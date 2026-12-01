@@ -154,7 +154,7 @@ Changes are written automatically. The `.ncproj` is placed beside the source whe
 | Look / HDR | Cineon-input `.cube` print looks, SDR/HDR roll rendering, HDR limit in stops, HDR contact sheets; direct PQ or Adaptive HDR HEIC (viewer support required) |
 | Reports | Per-frame report of input domain, base source and inversion parameters |
 
-Inputs include DNG, NEF, CR2/CR3, ARW, RAF, RW2, ORF, PEF, IIQ, Hasselblad/Flextight `.fff`, TIFF, and 8-bit JPEG (`.jpg`, `.jpeg`, `.jpe`, `.jfif`), BMP, PNG, WebP and GIF. For animated images, only the first frame is imported. HEIC is export-only.
+Inputs include DNG, NEF, CR2/CR3, ARW, RAF, RW2, ORF, PEF, IIQ, Hasselblad/Flextight `.fff`, TIFF, and 8-bit JPEG (`.jpg`, `.jpeg`, `.jpe`, `.jfif`), BMP and PNG. HEIC is export-only.
 
 ## How it works
 

@@ -19,8 +19,6 @@ public sealed class RasterInputTests
     [InlineData(".JFIF")]
     [InlineData(".bmp")]
     [InlineData(".PNG")]
-    [InlineData(".webp")]
-    [InlineData(".GIF")]
     public void Full_decode_and_cropped_preview_use_linear_light(string extension)
     {
         string path = Path.Combine(TestDataIsolation.Root, $"{Guid.NewGuid():N}{extension}");
@@ -29,11 +27,6 @@ public sealed class RasterInputTests
             using var image = new Image<Rgb24>(16, 8, new Rgb24(128, 128, 128));
             for (int y = 0; y < 8; y++)
                 for (int x = 8; x < 16; x++) image[x, y] = new Rgb24(255, 255, 255);
-            if (extension is ".webp" or ".GIF")
-            {
-                using var second = new Image<Rgb24>(16, 8, new Rgb24(0, 0, 0));
-                image.Frames.AddFrame(second.Frames.RootFrame);
-            }
             if (extension is ".jpe" or ".JFIF") image.SaveAsJpeg(path);
             else image.Save(path);
 
@@ -74,6 +67,24 @@ public sealed class RasterInputTests
             Assert.Equal(adobeRgb, source.Profile.IccBytes.ToArray());
         }
         finally { File.Delete(path); }
+    }
+
+    [Fact]
+    public void Excluded_formats_are_not_offered_or_decoded_as_photos()
+    {
+        using var image = new Image<Rgb24>(2, 2);
+        foreach (string extension in new[] { ".webp", ".gif" })
+        {
+            string path = Path.Combine(TestDataIsolation.Root, $"{Guid.NewGuid():N}.jpg");
+            try
+            {
+                Assert.False(ImportFiles.IsImage("scan" + extension));
+                if (extension == ".webp") image.SaveAsWebp(path);
+                else image.SaveAsGif(path);
+                Assert.Throws<UnknownImageFormatException>(() => RasterInput.ReadSize(path));
+            }
+            finally { File.Delete(path); }
+        }
     }
 
     [Fact]

@@ -153,7 +153,7 @@ OpenRevelare 是为相机翻拍和扫描胶片设计的独立桌面软件。导�
 | 风格 / HDR | Cineon 输入 `.cube` 印片风格、SDR/HDR 整卷渲染、以档数表示的 HDR 上限、HDR 印样；直接 PQ 或 Adaptive HDR HEIC（需查看器支持） |
 | 报告 | 本帧技术报告，记录输入域、片基来源和反转参数 |
 
-支持的输入包括 DNG、NEF、CR2/CR3、ARW、RAF、RW2、ORF、PEF、IIQ、哈苏/Flextight `.fff`、TIFF，以及 8 位 JPEG（`.jpg`、`.jpeg`、`.jpe`、`.jfif`）、BMP、PNG、WebP 和 GIF。动画只导入第一帧。HEIC 仅支持导出。
+支持的输入包括 DNG、NEF、CR2/CR3、ARW、RAF、RW2、ORF、PEF、IIQ、哈苏/Flextight `.fff`、TIFF，以及 8 位 JPEG（`.jpg`、`.jpeg`、`.jpe`、`.jfif`）、BMP 和 PNG。HEIC 仅支持导出。
 
 ## 工作原理
 

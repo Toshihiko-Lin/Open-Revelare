@@ -24,7 +24,7 @@
 
 ## ImageSharp 依赖审查（2026-11-04）
 
-**后续更新（8 位导入）：** 以下是引入图像解码之前的审查记录。新增的 `RasterInput` 仅注册 JPEG、BMP、PNG、WebP 和 GIF 解码器；不会调用 ImageSharp 的 TIFF / BigTIFF 解码器，也不访问 `IccProfile.Entries`，仅将 ICC 原始字节交给 LittleCMS。原有审计例外未扩大。
+**后续更新（8 位导入）：** 以下是引入图像解码之前的审查记录。新增的 `RasterInput` 仅注册 JPEG、BMP 和 PNG 解码器；不会调用 ImageSharp 的 TIFF / BigTIFF 解码器，也不访问 `IccProfile.Entries`，仅将 ICC 原始字节交给 LittleCMS。原有审计例外未扩大。
 
 当前固定使用 ImageSharp 3.1.12。4.1.2 修复了下列公告，但其 Release 构建需要另行申请的许可证；项目尚未配置该许可证。
 以下例外仅针对已审查的调用路径，不代表依赖库本身没有漏洞。NuGet 审计和其他公告检查保持开启。
