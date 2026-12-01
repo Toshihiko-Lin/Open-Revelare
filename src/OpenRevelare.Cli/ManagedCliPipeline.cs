@@ -20,7 +20,7 @@ internal static class ManagedCliPipeline
 
         if (!RawDecode.IsRawExtension(path))
         {
-            return TiffIO.LoadWorkingFrame(
+            return RasterInput.LoadWorkingFrame(
                 path,
                 tiffInputAssumption,
                 PipelineVersion,

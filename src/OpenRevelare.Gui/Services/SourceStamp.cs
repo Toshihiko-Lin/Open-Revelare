@@ -17,7 +17,7 @@ internal sealed record SourceStamp(string Path, long Length, long ModifiedTicks,
         if (!file.Exists) throw new FileNotFoundException(Loc.F($"原片不可用：{file.Name}"), absolute);
         string processing = RawDecode.IsRawExtension(absolute)
             ? $"raw-v1:{(int)Settings.Current.DecodeBackend}:{(int)Settings.Current.FbddMode}"
-            : "tiff-v1";
+            : RasterInput.IsPhoto(absolute) ? "photo-v1" : "tiff-v1";
         return new(OperatingSystem.IsWindows() ? absolute.ToUpperInvariant() : absolute,
             file.Length, file.LastWriteTimeUtc.Ticks, file.CreationTimeUtc.Ticks, processing);
     }
