@@ -49,7 +49,7 @@
                             <TextBlock Classes="groupHint" TextWrapping="Wrap"
                                        Text="{i18n:T '红外除尘仅支持 VueScan RGBI DNG，不适用于传统银盐黑白胶片。'}" />
                             <TextBlock Classes="groupHint" TextWrapping="Wrap"
-                                       Text="{i18n:T '也可导入 8 位 JPEG、BMP 和 PNG。扫描时保留未反转的负片，并在 VueScan 中关闭 Raw save film。'}" />
+                                       Text="{i18n:T '也可导入 8 位 JPEG、BMP、PNG、WebP 和 GIF。扫描时保留未反转的负片，并在 VueScan 中关闭 Raw save film。'}" />
                         </StackPanel>
                     </Expander>
                 </StackPanel>

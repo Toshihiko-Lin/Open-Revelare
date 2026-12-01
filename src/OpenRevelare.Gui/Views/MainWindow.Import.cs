@@ -78,7 +78,7 @@ public partial class MainWindow
             if (files.Rejected.Length > 0 || files.Images.Length == 0)
             {
                 await new InfoDialog(Loc.T("部分文件未加入"),
-                    Loc.T("支持 RAW、TIFF、8 位 JPEG / BMP / PNG、工程，或包含图像的文件夹。")
+                    Loc.T("支持 RAW、TIFF、8 位 JPEG / BMP / PNG / WebP / GIF、工程，或包含图像的文件夹。")
                     + "\n\n" + string.Join("\n", files.Rejected.Select(System.IO.Path.GetFileName)))
                     .ShowDialog(this);
             }

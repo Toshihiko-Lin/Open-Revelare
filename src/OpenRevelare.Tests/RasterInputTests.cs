@@ -15,8 +15,12 @@ public sealed class RasterInputTests
     [Theory]
     [InlineData(".JPG")]
     [InlineData(".jpeg")]
+    [InlineData(".jpe")]
+    [InlineData(".JFIF")]
     [InlineData(".bmp")]
     [InlineData(".PNG")]
+    [InlineData(".webp")]
+    [InlineData(".GIF")]
     public void Full_decode_and_cropped_preview_use_linear_light(string extension)
     {
         string path = Path.Combine(TestDataIsolation.Root, $"{Guid.NewGuid():N}{extension}");
@@ -25,8 +29,15 @@ public sealed class RasterInputTests
             using var image = new Image<Rgb24>(16, 8, new Rgb24(128, 128, 128));
             for (int y = 0; y < 8; y++)
                 for (int x = 8; x < 16; x++) image[x, y] = new Rgb24(255, 255, 255);
-            image.Save(path);
+            if (extension is ".webp" or ".GIF")
+            {
+                using var second = new Image<Rgb24>(16, 8, new Rgb24(0, 0, 0));
+                image.Frames.AddFrame(second.Frames.RootFrame);
+            }
+            if (extension is ".jpe" or ".JFIF") image.SaveAsJpeg(path);
+            else image.Save(path);
 
+            Assert.Equal(new[] { path }, ImportFiles.Collect([path]).Images);
             using var engine = new LittleCmsEngine();
             var full = ImageIo.LoadWorking(path, ColorPipelineVersion.ManagedV2, engine, TiffInputAssumption.Unspecified);
             var previews = ImageIo.LoadWorkingPreviewBatch(path, [null, (0.5, 0, 0.5, 1)], 4,

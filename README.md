@@ -154,7 +154,7 @@ Changes are written automatically. The `.ncproj` is placed beside the source whe
 | Look / HDR | Cineon-input `.cube` print looks, SDR/HDR roll rendering, HDR limit in stops, HDR contact sheets; direct PQ or Adaptive HDR HEIC (viewer support required) |
 | Reports | Per-frame report of input domain, base source and inversion parameters |
 
-Inputs include DNG, NEF, CR2/CR3, ARW, RAF, RW2, ORF, PEF, IIQ, Hasselblad/Flextight `.fff`, TIFF, and 8-bit JPEG, BMP and PNG. File-dialog filters accept upper- and lower-case extensions.
+Inputs include DNG, NEF, CR2/CR3, ARW, RAF, RW2, ORF, PEF, IIQ, Hasselblad/Flextight `.fff`, TIFF, and 8-bit JPEG (`.jpg`, `.jpeg`, `.jpe`, `.jfif`), BMP, PNG, WebP and GIF. For animated images, only the first frame is imported. HEIC is export-only.
 
 ## How it works
 
@@ -196,7 +196,7 @@ Cache locations and limits are configurable. Uninstalling does not remove these 
 
 ## Frequently asked questions
 
-**Can I import an 8-bit scan?** Yes. JPEG, BMP and PNG scans use their embedded RGB ICC profile when present and otherwise assume sRGB. Only RGB image data is used, not transparency. For new scans, prefer 16-bit TIFF to retain more shadow detail.
+**Can I import an 8-bit scan?** Yes. These scans use their embedded RGB ICC profile when present and otherwise assume sRGB. Only RGB image data is used, not transparency. For new scans, prefer 16-bit TIFF to retain more shadow detail.
 
 **Do edits change my originals?** No. Edits are stored in `.ncproj` project files. For a complete backup, retain the originals, projects, LUTs and calibration references together; an exported TIFF does not replace them.
 

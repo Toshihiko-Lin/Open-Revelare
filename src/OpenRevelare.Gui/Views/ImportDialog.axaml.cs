@@ -115,7 +115,7 @@ public partial class ImportDialog : Window
             if (existing.Add(path)) Files.Add(path);
         if (selection.Rejected.Length + selection.Projects.Length > 0)
             await new InfoDialog(Loc.T("部分文件未加入"),
-                Loc.T("支持相机 RAW、TIFF、FFF、兼容的扫描 DNG 及 8 位 JPEG、BMP、PNG。请从主窗口打开工程。") + "\n\n" +
+                Loc.T("支持相机 RAW、TIFF、FFF、兼容的扫描 DNG 及 8 位 JPEG、BMP、PNG、WebP、GIF。请从主窗口打开工程。") + "\n\n" +
                 string.Join("\n", selection.Rejected.Concat(selection.Projects).Select(System.IO.Path.GetFileName)))
                 .ShowDialog(this);
     }

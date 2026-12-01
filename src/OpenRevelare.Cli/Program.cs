@@ -809,7 +809,7 @@ static void PrintUsage()
         "  audit-input --input FILE_OR_FOLDER --output REPORT.json [--compare-full] [--repeat 3] [--workers 1]\n" +
         "  --install-deep-wb          install optional CC BY-NC-SA 4.0 model (non-commercial); no input/output needed\n" +
         "  --awb-model <path>         use an offline model for --print-awb\n" +
-        "  -i, --input <path>          RAW, TIFF (RGB uint8/uint16/float32), or 8-bit JPEG, BMP, PNG\n" +
+        "  -i, --input <path>          RAW, TIFF (RGB uint8/uint16/float32), or 8-bit JPEG, BMP, PNG, WebP, GIF\n" +
         "  -o, --output <path>         output TIFF, JPEG, or HEIC (.heic/.heif)\n" +
         "  --heic-adaptive            ISO gain-map HDR HEIC instead of direct PQ\n" +
         "  --no-source-exif           omit source capture EXIF (preserved by default)\n" +

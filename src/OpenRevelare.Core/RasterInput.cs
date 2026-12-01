@@ -2,8 +2,10 @@ using OpenRevelare.ColorManagement;
 using SixLabors.ImageSharp;
 using SixLabors.ImageSharp.Formats;
 using SixLabors.ImageSharp.Formats.Bmp;
+using SixLabors.ImageSharp.Formats.Gif;
 using SixLabors.ImageSharp.Formats.Jpeg;
 using SixLabors.ImageSharp.Formats.Png;
+using SixLabors.ImageSharp.Formats.Webp;
 using SixLabors.ImageSharp.Metadata.Profiles.Exif;
 using SixLabors.ImageSharp.PixelFormats;
 using SixLabors.ImageSharp.Processing;
@@ -14,7 +16,7 @@ namespace OpenRevelare.Core;
 public static class RasterInput
 {
     private static readonly HashSet<string> PhotoExtensions = new(StringComparer.OrdinalIgnoreCase)
-        { ".jpg", ".jpeg", ".bmp", ".png" };
+        { ".jpg", ".jpeg", ".jpe", ".jfif", ".bmp", ".png", ".webp", ".gif" };
 
     public static IReadOnlyList<string> SupportedExtensions { get; } = Array.AsReadOnly(
         RawDecode.RawExtensions.Concat(new[] { ".tif", ".tiff" }).Concat(PhotoExtensions)
@@ -26,7 +28,8 @@ public static class RasterInput
     // enter ImageSharp's TIFF decoder. Only the primary image belongs to a film frame.
     private static readonly DecoderOptions Options = new()
     {
-        Configuration = new Configuration(new JpegConfigurationModule(), new BmpConfigurationModule(), new PngConfigurationModule()),
+        Configuration = new Configuration(new JpegConfigurationModule(), new BmpConfigurationModule(),
+            new PngConfigurationModule(), new WebpConfigurationModule(), new GifConfigurationModule()),
         MaxFrames = 1,
     };
 

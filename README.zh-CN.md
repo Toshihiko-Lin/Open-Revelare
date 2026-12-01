@@ -153,7 +153,7 @@ OpenRevelare 是为相机翻拍和扫描胶片设计的独立桌面软件。导�
 | 风格 / HDR | Cineon 输入 `.cube` 印片风格、SDR/HDR 整卷渲染、以档数表示的 HDR 上限、HDR 印样；直接 PQ 或 Adaptive HDR HEIC（需查看器支持） |
 | 报告 | 本帧技术报告，记录输入域、片基来源和反转参数 |
 
-支持的输入包括 DNG、NEF、CR2/CR3、ARW、RAF、RW2、ORF、PEF、IIQ、哈苏/Flextight `.fff`、TIFF，以及 8 位 JPEG、BMP 和 PNG。文件选择器同时接受扩展名的大写和小写形式。
+支持的输入包括 DNG、NEF、CR2/CR3、ARW、RAF、RW2、ORF、PEF、IIQ、哈苏/Flextight `.fff`、TIFF，以及 8 位 JPEG（`.jpg`、`.jpeg`、`.jpe`、`.jfif`）、BMP、PNG、WebP 和 GIF。动画只导入第一帧。HEIC 仅支持导出。
 
 ## 工作原理
 
@@ -195,7 +195,7 @@ $$T_{pos} = 10^{\left(\frac{R_{out}}{D_{max}[c]}D[c]-R_{out}\right)}$$
 
 ## 常见问题
 
-**可以导入 8 位扫描件吗？** 可以。JPEG、BMP 和 PNG 优先使用嵌入的 RGB ICC 配置文件，否则按 sRGB 处理。仅读取 RGB 图像数据，不使用透明度。新扫描建议优先保存为 16 位 TIFF，以保留更多暗部细节。
+**可以导入 8 位扫描件吗？** 可以。此类扫描件优先使用嵌入的 RGB ICC 配置文件，否则按 sRGB 处理。仅读取 RGB 图像数据，不使用透明度。新扫描建议优先保存为 16 位 TIFF，以保留更多暗部细节。
 
 **修片会改动原片吗？** 不会。调整保存在 `.ncproj` 工程中。完整备份时请同时保留原片、工程、LUT 与校正参考文件；导出的 TIFF 不能代替完整归档。
 

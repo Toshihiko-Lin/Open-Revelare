@@ -6,7 +6,7 @@ The menu or toolbar's Reset this frame's finishing adjustments keeps film calibr
 
 ## 1. Import one roll
 
-Add the RAW files or scans from one roll. Scans can be TIFF or 8-bit JPEG, BMP or PNG. The default Path B is for white-light camera copying. For negatives captured with RGB light, select that light source and provide matching reference images. Keep one input family per roll: use RAW flat fields with RAW originals and scanned flat fields with scans.
+Add the RAW files or scans from one roll. Scans can be TIFF or 8-bit JPEG, BMP, PNG, WebP or GIF. The default Path B is for white-light camera copying. For negatives captured with RGB light, select that light source and provide matching reference images. Keep one input family per roll: use RAW flat fields with RAW originals and scanned flat fields with scans.
 
 Add originals, choose the film type, then import. Enable splitting for multi-frame scans when needed. Device calibration has its own menu entry; light-source selection is shown directly, without an advanced section.
 
