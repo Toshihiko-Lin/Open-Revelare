@@ -38,7 +38,7 @@ New users can start with [Your first roll](src/OpenRevelare.Gui/Assets/docs/FIRS
 
 OpenRevelare is a standalone desktop application for photographers who digitise film with a camera or scanner. Import a roll, share its base calibration across frames, make individual edits and export your photographs. No subscription or host photo editor is required.
 
-Colour negatives have an orange mask. OpenRevelare removes it by dividing each linear-light RGB channel by the corresponding film-base reference. It then balances and inverts the negative in the Cineon log-density domain before converting the result back to a linear-light positive.
+Colour negatives contain an orange base and dye layers. OpenRevelare linearises the input and removes the base in linear light, white-balances and inverts it in the Cineon log-density domain, then exports a positive.
 
 - **Explainable**: base, maximum density and channel-balance parameters have defined meanings.
 - **Reproducible**: settings are stored in a `.ncproj` beside the image; source files remain untouched.
@@ -196,9 +196,7 @@ Cache locations and limits are configurable. Uninstalling does not remove these 
 
 ## Frequently asked questions
 
-**Can I import an 8-bit scan?** Yes. You can use an existing 8-bit TIFF, JPEG, BMP or PNG. For new negative scans, **scan at 16 bits per channel and save as TIFF**. An 8-bit scan records only 256 levels per channel; inversion can reveal those steps as bands, especially in dense areas of the negative that become highlights in the positive. Saving an existing 8-bit scan as a 16-bit TIFF won't recover the missing tones.
-
-JPEG, BMP and PNG use the embedded RGB ICC profile if present, or sRGB if untagged. Only RGB data is used; transparency is ignored. TIFF uses its own colour-space detection.
+**Can I import an 8-bit scan?** Yes. JPEG, BMP and PNG scans use their embedded RGB ICC profile when present and otherwise assume sRGB. Only RGB image data is used, not transparency. For new negative scans, prefer 16-bit-per-channel TIFF to reduce the risk of banding after inversion.
 
 **Do edits change my originals?** No. Edits are stored in `.ncproj` project files. For a complete backup, retain the originals, projects, LUTs and calibration references together; an exported TIFF does not replace them.
 
@@ -294,7 +292,7 @@ The project is maintained independently and released under GPL-3.0-only. If it i
 ## Limitations and feedback
 
 - No per-roll colour-chart calibration.
-- Inverting an 8-bit negative scan can reveal banding; use a 16-bit-per-channel TIFF when scanning.
+- 8-bit TIFF may show banding in shadows; 16-bit input is recommended.
 - Linux uses an SDR preview fallback; HDR editing and export remain available.
 - macOS native presentation still requires real-device validation; TIFF/CPU rendering remains available.
 
