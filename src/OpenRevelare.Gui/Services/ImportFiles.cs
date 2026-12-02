@@ -6,7 +6,7 @@ namespace OpenRevelare.Gui.Services;
 internal static class ImportFiles
 {
     private static readonly HashSet<string> Extensions = new(
-        RawDecode.RawExtensions.Concat(new[] { ".tif", ".tiff" }), StringComparer.OrdinalIgnoreCase);
+        RasterInput.SupportedExtensions, StringComparer.OrdinalIgnoreCase);
 
     internal sealed record Selection(string[] Images, string[] Projects, string[] Rejected);
 

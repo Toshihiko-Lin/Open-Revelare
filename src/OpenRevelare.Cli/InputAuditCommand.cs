@@ -36,9 +36,8 @@ internal static class InputAuditCommand
             if (input is null || output is null)
                 throw new ArgumentException("audit-input --input FILE_OR_FOLDER --output REPORT.json [--repeat 3] [--workers 1] [--compare-full] [--max-full-mp 32] [--tiff-assumption auto|linear|srgb]");
             string[] paths = Directory.Exists(input)
-                ? Directory.GetFiles(input).Where(path => RawDecode.HasRawExtension(path)
-                    || Path.GetExtension(path).Equals(".tif", StringComparison.OrdinalIgnoreCase)
-                    || Path.GetExtension(path).Equals(".tiff", StringComparison.OrdinalIgnoreCase)).Order().ToArray()
+                ? Directory.GetFiles(input).Where(path => RasterInput.SupportedExtensions.Contains(
+                    Path.GetExtension(path), StringComparer.OrdinalIgnoreCase)).Order().ToArray()
                 : new[] { input };
             var comparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
             if (paths.Any(path => comparer.Equals(Path.GetFullPath(path), Path.GetFullPath(output))))

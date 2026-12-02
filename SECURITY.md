@@ -19,10 +19,12 @@
 
 - **不联网**，唯一的例外是启动时向 GitHub / Gitee 的 release API 各发一次更新检查（只读，失败静默）。没有账号、没有遥测、不上传任何图像。
 - **不改源文件。** 参数写在源文件旁边的 `.ncproj` 里。
-- **本地文件解析是主要的攻击面。** RAW 解码走 [LibRaw](https://www.libraw.org/)，TIFF/JPEG 与 ICC、`.cube` LUT 由本仓库代码解析。恶意构造的图像文件导致崩溃、越界读写或任意代码执行——这些都算漏洞，请报告。
+- **本地文件解析是主要的攻击面。** RAW 解码走 [LibRaw](https://www.libraw.org/)，TIFF 走 LibTiff，8 位图像走 ImageSharp，嵌入的 RGB ICC 由 LittleCMS 转换，`.cube` LUT 由本仓库代码解析。恶意构造的图像文件导致崩溃、越界读写或任意代码执行——这些都算漏洞，请报告。
 - macOS 版为 ad-hoc 签名，未经 Apple 公证；Windows 安装包未做代码签名。这是已知情况（个人项目无开发者证书），不必单独报告。
 
 ## ImageSharp 依赖审查（2026-11-04）
+
+**后续更新（8 位导入）：** 以下是引入图像解码之前的审查记录。新增的 `RasterInput` 仅注册 JPEG、BMP 和 PNG 解码器；不会调用 ImageSharp 的 TIFF / BigTIFF 解码器，也不访问 `IccProfile.Entries`，仅将 ICC 原始字节交给 LittleCMS。原有审计例外未扩大。
 
 当前固定使用 ImageSharp 3.1.12。4.1.2 修复了下列公告，但其 Release 构建需要另行申请的许可证；项目尚未配置该许可证。
 以下例外仅针对已审查的调用路径，不代表依赖库本身没有漏洞。NuGet 审计和其他公告检查保持开启。

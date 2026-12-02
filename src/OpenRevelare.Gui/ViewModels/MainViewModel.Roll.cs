@@ -1607,9 +1607,9 @@ public partial class MainViewModel
                 }
                 else
                 {
-                    var (width, height) = TiffIO.ReadTiffSize(sourcePath);
+                    var (width, height) = RasterInput.ReadSize(sourcePath);
                     // Include rounding at both edges of a TIFF window.
-                    decodePixels = box is { } region
+                    decodePixels = !RasterInput.IsPhoto(sourcePath) && box is { } region
                         ? (long)Math.Min(width, Math.Ceiling(width * region.W) + 1)
                             * (long)Math.Min(height, Math.Ceiling(height * region.H) + 1)
                         : (long)width * height;

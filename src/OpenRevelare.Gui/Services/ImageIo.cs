@@ -6,14 +6,12 @@ namespace OpenRevelare.Gui.Services;
 /// <summary>
 /// Image load + preview-downsample helpers for the GUI, all in the linear-light
 /// domain Core works in. Load dispatch mirrors the CLI's <c>LoadLinear</c>: RAW
-/// files go through LibRaw (UniWB), everything else is read as a linear TIFF.
+/// files go through LibRaw (UniWB); raster inputs are converted to linear light.
 /// </summary>
 public static class ImageIo
 {
     /// <summary>
-    /// File dialog filter patterns for supported inputs — TIFF plus every RAW the decoder
-    /// accepts, derived from <see cref="RawDecode.RawExtensions"/> so a format added there
-    /// becomes selectable here without a second edit.
+    /// File dialog filter patterns for all supported RAW and raster inputs.
     ///
     /// Each extension is listed in BOTH cases, because the dialog's matching is not
     /// case-insensitive everywhere: Win32 and GTK fold case for us, but macOS hands these to
@@ -24,8 +22,7 @@ public static class ImageIo
     /// must never be a file the picker refuses to show.
     /// </summary>
     public static readonly string[] OpenPatterns =
-        new[] { ".tif", ".tiff" }
-            .Concat(RawDecode.RawExtensions.OrderBy(e => e, StringComparer.Ordinal))
+        RasterInput.SupportedExtensions
             .SelectMany(e => new[] { "*" + e, "*" + e.ToUpperInvariant() })
             .ToArray();
 
@@ -218,12 +215,12 @@ public static class ImageIo
 
     /// <summary>
     /// A full-quality decode of <paramref name="path"/>: the RAW slot for RAW, the file's own
-    /// size for a TIFF — see <see cref="TiffFullBytes"/> for why the fixed slot could not stand
+    /// size for a raster — see <see cref="RasterFullBytes"/> for why the fixed slot could not stand
     /// in for it.
     /// </summary>
     private static T GatedFull<T>(string path, Func<T> decode)
         => SourceStamp.ReadStable(path, () => _ownsExport ? decode() :
-            Gated(RawDecode.IsRawExtension(path) ? RawDecodeBytes(path, full: true) : TiffFullBytes(path), decode));
+            Gated(RawDecode.IsRawExtension(path) ? RawDecodeBytes(path, full: true) : RasterFullBytes(path), decode));
 
     /// <summary>A preview decode's weight — light when it is a half-size LibRaw decode or a
     /// TIFF window (which streams: the output plus one scanline, whatever the file's size — see
@@ -235,6 +232,7 @@ public static class ImageIo
             long outputBytes = maxEdges.Sum(edge => (long)Math.Max(0, edge) * Math.Max(0, edge) * 12);
             long bytes = RawDecode.IsRawExtension(path)
                 ? RawDecodeBytes(path, Settings.Current.DecodeBackend == RawDecode.RawBackend.Dng, outputBytes)
+                : RasterInput.IsPhoto(path) ? checked(RasterFullBytes(path) + outputBytes)
                 : Math.Max(PreviewSlotBytes, (64L << 20) + outputBytes);
             return Gated(bytes, decode);
         });
@@ -272,7 +270,8 @@ public static class ImageIo
     private static T GatedTiffRegion<T>(string path, (double X, double Y, double W, double H) rect, Func<T> decode)
     {
         double share = Math.Clamp(rect.W, 0.0, 1.0) * Math.Clamp(rect.H, 0.0, 1.0);
-        long bytes = Math.Max((long)(TiffFullBytes(path) * share), 64L << 20);
+        long fullBytes = RasterFullBytes(path);
+        long bytes = RasterInput.IsPhoto(path) ? fullBytes : Math.Max((long)(fullBytes * share), 64L << 20);
         return Gated(bytes, () => SourceStamp.ReadStable(path, decode));
     }
 
@@ -289,12 +288,13 @@ public static class ImageIo
     /// what it is admitting is not a gate. Falls back to the RAW slot only when the header
     /// cannot be read; the decode itself will then report the file properly.
     /// </summary>
-    private static long TiffFullBytes(string path)
+    private static long RasterFullBytes(string path)
     {
         try
         {
-            var (w, h) = TiffIO.ReadTiffSize(path);
+            var (w, h) = RasterInput.ReadSize(path);
             long frame = checked((long)w * h * 12);
+            if (RasterInput.IsPhoto(path)) return Math.Max(checked(frame * 2), 64L << 20);
             return Math.Max(frame + frame / 4, 64L << 20);
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
@@ -305,10 +305,10 @@ public static class ImageIo
     }
 
     /// <summary>Load any supported file into a linear ImageBuffer (RAW → LibRaw/UniWB,
-    /// otherwise a linear TIFF). RAW honours the user's backend + FBDD preferences.</summary>
+    /// otherwise a raster decoded to linear light). RAW honours the user's backend + FBDD preferences.</summary>
     public static ImageBuffer LoadLinear(string path) => GatedFull(path, () =>
     {
-        if (!RawDecode.IsRawExtension(path)) return TiffIO.LoadTiff(path, inputIsSrgb: false);
+        if (!RawDecode.IsRawExtension(path)) return RasterInput.LoadLinear(path, inputIsSrgb: false);
         var s = Settings.Current;
         return RawDecode.DecodeRaw(path, s.DecodeBackend, s.FbddMode, out _);
     });
@@ -328,7 +328,7 @@ public static class ImageIo
         ArgumentNullException.ThrowIfNull(colorManagement);
         if (!RawDecode.IsRawExtension(path))
         {
-            return TiffIO.LoadWorkingFrame(
+            return RasterInput.LoadWorkingFrame(
                 path,
                 tiffInputAssumption,
                 pipelineVersion,
@@ -375,6 +375,7 @@ public static class ImageIo
     /// </summary>
     public static double[] RoiMeanFull(string path)
     {
+        if (RasterInput.IsPhoto(path)) return DecoupleCalibration.RoiMean(LoadLinear(path));
         if (!RawDecode.IsRawExtension(path))
         {
             // Only the ROI is decoded — the same pixels RoiMean would have read out of the whole
@@ -421,11 +422,11 @@ public static class ImageIo
         if (!RawDecode.IsRawExtension(path))
         {
             // As above: the ROI alone, off the typed decoder.
-            var (w, h) = TiffIO.ReadTiffSize(path);
+            var (w, h) = RasterInput.ReadSize(path);
             var (rect, whole) = RoiPixels(w, h);
             if (whole)
             {
-                return GatedFull(path, () => DecoupleCalibration.RoiMean(TiffIO.LoadWorkingFrame(
+                return GatedFull(path, () => DecoupleCalibration.RoiMean(RasterInput.LoadWorkingFrame(
                     path, tiffInputAssumption, pipelineVersion, colorManagement).Pixels));
             }
             var slice = LoadWorkingRegion(
@@ -489,6 +490,11 @@ public static class ImageIo
     public static (ImageBuffer[] Previews, int SourceWidth, int SourceHeight) LoadPreviews(
         string path, params int[] maxEdges) => GatedPreview(path, maxEdges, () =>
     {
+        if (RasterInput.IsPhoto(path))
+        {
+            var full = RasterInput.LoadLinear(path, inputIsSrgb: false);
+            return (maxEdges.Select(edge => edge > 0 ? Resample.Box(full, edge) : full).ToArray(), full.Width, full.Height);
+        }
         if (!RawDecode.IsRawExtension(path))
         {
             var (fullW, fullH) = TiffIO.ReadTiffSize(path);
@@ -525,11 +531,10 @@ public static class ImageIo
             // PREVIEW precision: these pixels are looked at and measured, never written out, so
             // a profiled file takes the CMM's fast 16-bit path (~4x on a matrix-shaper profile)
             // and agrees with the exact decode to ~1e-4 — see TransformPrecision.
-            var (fullW, fullH) = TiffIO.ReadTiffSize(path);
-            WorkingFrame[] previews = TiffIO.LoadWorkingRegions(
+            var (fullW, fullH) = RasterInput.ReadSize(path);
+            WorkingFrame[] previews = RasterInput.LoadWorkingRegionBatch(
                 path,
-                (0, 0, 1, 1),
-                maxEdges,
+                [new((0, 0, 1, 1), maxEdges)],
                 tiffInputAssumption,
                 pipelineVersion,
                 colorManagement,
@@ -602,7 +607,7 @@ public static class ImageIo
             // exactly the pixels asked for.
             var rect = ((double)x / frameWidth, (double)y / frameHeight,
                         (double)width / frameWidth, (double)height / frameHeight);
-            WorkingFrame slice = GatedTiffRegion(path, rect, () => TiffIO.LoadWorkingRegion(
+            WorkingFrame slice = GatedTiffRegion(path, rect, () => RasterInput.LoadWorkingRegion(
                 path,
                 rect,
                 maxEdge: 0,
@@ -680,6 +685,11 @@ public static class ImageIo
                 path, settings.DecodeBackend, settings.FbddMode, rect, maxEdge);
         }
 
+        if (RasterInput.IsPhoto(path))
+        {
+            ImageBuffer crop = Geometry.ApplyCrop(RasterInput.LoadLinear(path, inputIsSrgb: false), rect);
+            return (maxEdge > 0 ? Resample.Box(crop, maxEdge) : crop, crop.Width, crop.Height);
+        }
         ImageBuffer region = TiffIO.LoadTiffRegion(path, rect, inputIsSrgb: false, maxEdge);
         // Taken from the file's own dimensions rather than back-computed from the returned
         // buffer: the box factor truncates, so that route loses up to a factor's worth of pixels.
@@ -726,8 +736,8 @@ public static class ImageIo
             return (working, regionWidth, regionHeight);
         }
 
-        var (fullW, fullH) = TiffIO.ReadTiffSize(path);
-        WorkingFrame preview = TiffIO.LoadWorkingRegion(
+        var (fullW, fullH) = RasterInput.ReadSize(path);
+        WorkingFrame preview = RasterInput.LoadWorkingRegion(
             path,
             rect,
             maxEdge,
@@ -797,9 +807,9 @@ public static class ImageIo
         if (RawDecode.IsRawExtension(path)) throw new NotSupportedException("TIFF batches require a raster source.");
         return SourceStamp.ReadStable(path, () =>
         {
-            var (width, height) = TiffIO.ReadTiffSize(path);
+            var (width, height) = RasterInput.ReadSize(path);
             var requests = new TiffIO.RegionRequest[rects.Length];
-            long bytes = 64L << 20;
+            long bytes = RasterInput.IsPhoto(path) ? checked((long)width * height * 24 + (64L << 20)) : 64L << 20;
             for (int i = 0; i < rects.Length; i++)
             {
                 var rect = rects[i] ?? (0, 0, 1, 1);
@@ -812,7 +822,7 @@ public static class ImageIo
             }
             return Gated(bytes, () =>
             {
-                WorkingFrame[] frames = TiffIO.LoadWorkingRegionBatch(path, requests, tiffInputAssumption,
+                WorkingFrame[] frames = RasterInput.LoadWorkingRegionBatch(path, requests, tiffInputAssumption,
                     pipelineVersion, colorManagement, TransformPrecision.Preview);
                 var result = new (WorkingFrame, int, int)[frames.Length];
                 for (int i = 0; i < frames.Length; i++)
@@ -841,7 +851,7 @@ public static class ImageIo
         RequirePipelineVersion(pipelineVersion);
         ArgumentNullException.ThrowIfNull(colorManagement);
         if (RawDecode.IsRawExtension(path)) return null;
-        return GatedTiffRegion(path, rect, () => TiffIO.LoadWorkingRegion(
+        return GatedTiffRegion(path, rect, () => RasterInput.LoadWorkingRegion(
             path,
             rect,
             maxEdge: 0,
