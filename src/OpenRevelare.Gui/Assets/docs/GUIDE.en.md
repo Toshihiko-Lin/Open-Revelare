@@ -19,10 +19,10 @@ Settle which one you are on first; everything after this follows from it.
 |---|---|---|---|
 | **Path B** | Camera RAW | Broad-spectrum (white panel) | None. Most people are here |
 | **Path A** | Camera RAW | Narrow-band (RGB LEDs) | Three calibration shots, see section 9 |
-| **TIFF** | Scanner TIFF | — | Keep the ICC profile, 16-bit if you can |
+| **Scan** | TIFF, or 8-bit JPEG, BMP or PNG | — | Keep the ICC profile; prefer 16-bit-per-channel TIFF |
 
 Path A can measure the CFA's channel crosstalk and separate it out, at the cost of three extra
-shots. Path B and TIFF are identical as far as calibration goes.
+shots. Path B and scans follow the same roll calibration steps.
 
 ---
 
@@ -80,10 +80,12 @@ single leader frame carries every reference the calibration needs:
   roll shares one set of Stage 1 parameters, and that is the premise.
 - Keep the film and lens as clean as you can. Dust degrades the accuracy of the auto analysis (below).
 
-### Scanner TIFF
+### Scanning negatives
 
-- Export **16-bit** if you can. 8-bit leaves the log-density maths with very few levels in the
-  shadows, which can band.
+- **Scan at 16 bits per channel and save as TIFF.** 8-bit scans are supported, but record only
+  256 levels per channel. Mask removal divides the linear-light signal by the film-base reference
+  for each channel. Inversion then works in log density, where small steps in dense parts of the
+  negative can become visible bands in the positive highlights.
 - Turn off every automatic colour / contrast / inversion feature in the scanner software. What is
   wanted is the rawest negative data available.
 - Keep the ICC profile. A scan with a full profile (including rXYZ/gXYZ/bXYZ) is carried correctly
@@ -101,7 +103,8 @@ single leader frame carries every reference the calibration needs:
 **File → New roll…** (Ctrl+N), or the first toolbar button.
 
 **Pick the files.** Drag them in or click "Add files…". RAW covers ARW / NEF / CR2 / CR3 / DNG /
-RAF / RW2 / ORF / PEF and others; TIFF covers .tif / .tiff. One roll cannot mix RAW and TIFF.
+RAF / RW2 / ORF / PEF and others. For scans, choose TIFF or 8-bit JPEG, BMP or PNG. JPEG, BMP and
+PNG use the embedded RGB ICC profile if present, or sRGB if untagged. One roll cannot mix RAW and scans.
 Selecting several files puts you in roll mode.
 
 **Copying light source (camera RAW only)**: choose “White light” or “RGB composite light.” For RGB composite light, select a calibration folder.
