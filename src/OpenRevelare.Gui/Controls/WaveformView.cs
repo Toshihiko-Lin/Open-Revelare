@@ -1,3 +1,4 @@
+using System.Globalization;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
@@ -27,6 +28,7 @@ public sealed class WaveformData
     public required float[] R { get; init; }
     public required float[] G { get; init; }
     public required float[] B { get; init; }
+    public float[]? L { get; init; }
 
     public required int Columns { get; init; }
     public required int Levels { get; init; }
@@ -58,7 +60,8 @@ public sealed class WaveformData
     /// merged afterwards.
     /// </summary>
     public static WaveformData FromBuffer(float[] data, int width, int height,
-                                          int columns = DefaultColumns, int levels = DefaultLevels)
+                                          int columns = DefaultColumns, int levels = DefaultLevels,
+                                          bool includeLuma = false)
     {
         columns = Math.Clamp(Math.Min(columns, Math.Max(1, width)), 1, DefaultColumns);
         levels = Math.Max(2, levels);
@@ -66,6 +69,7 @@ public sealed class WaveformData
         var r = new float[columns * levels];
         var g = new float[columns * levels];
         var b = new float[columns * levels];
+        var luma = includeLuma ? new float[columns * levels] : null;
 
         Parallel.For(0, columns, column =>
         {
@@ -78,22 +82,27 @@ public sealed class WaveformData
                 for (int y = 0; y < height; y++)
                 {
                     int i = (y * width + x) * 3;
-                    r[cell + Level(data[i], levels)]++;
-                    g[cell + Level(data[i + 1], levels)]++;
-                    b[cell + Level(data[i + 2], levels)]++;
+                    float red = data[i], green = data[i + 1], blue = data[i + 2];
+                    r[cell + Level(red, levels)]++;
+                    g[cell + Level(green, levels)]++;
+                    b[cell + Level(blue, levels)]++;
+                    if (luma is not null)
+                        luma[cell + Level((float)Luma(red, green, blue), levels)]++;
                 }
         });
 
         return new WaveformData
         {
-            R = r, G = g, B = b, Columns = columns, Levels = levels,
+            R = r, G = g, B = b, L = luma, Columns = columns, Levels = levels,
             ColumnSamples = Math.Max(1f, (float)width * height / columns),
         };
     }
 
     /// <summary>Convenience overload for a rendered frame's pixels.</summary>
-    public static WaveformData FromBuffer(ImageBuffer image)
-        => FromBuffer(image.Data, image.Width, image.Height);
+    public static WaveformData FromBuffer(ImageBuffer image, bool includeLuma = false)
+        => FromBuffer(image.Data, image.Width, image.Height, includeLuma: includeLuma);
+
+    internal static double Luma(double r, double g, double b) => 0.2126 * r + 0.7152 * g + 0.0722 * b;
 
     private static int Level(float value, int levels)
     {
@@ -115,17 +124,38 @@ public sealed class WaveformView : Control
 {
     public static readonly StyledProperty<IBrush> BackgroundProperty = HistogramView.BackgroundProperty.AddOwner<WaveformView>();
     public static readonly StyledProperty<IBrush> GridBrushProperty = HistogramView.GridBrushProperty.AddOwner<WaveformView>();
+    public static readonly StyledProperty<IBrush> AxisBrushProperty = HistogramView.AxisBrushProperty.AddOwner<WaveformView>();
+    public static readonly StyledProperty<IBrush> ReferenceBrushProperty =
+        AvaloniaProperty.Register<WaveformView, IBrush>(nameof(ReferenceBrush), Brushes.Goldenrod);
     public IBrush Background { get => GetValue(BackgroundProperty); set => SetValue(BackgroundProperty, value); }
     public IBrush GridBrush { get => GetValue(GridBrushProperty); set => SetValue(GridBrushProperty, value); }
+    public IBrush AxisBrush { get => GetValue(AxisBrushProperty); set => SetValue(AxisBrushProperty, value); }
+    public IBrush ReferenceBrush { get => GetValue(ReferenceBrushProperty); set => SetValue(ReferenceBrushProperty, value); }
     public static readonly StyledProperty<WaveformData?> DataProperty =
         AvaloniaProperty.Register<WaveformView, WaveformData?>(nameof(Data));
 
     public WaveformData? Data { get => GetValue(DataProperty); set => SetValue(DataProperty, value); }
 
-    static WaveformView() => AffectsRender<WaveformView>(DataProperty, BackgroundProperty, GridBrushProperty);
+    public static readonly StyledProperty<bool> IsParadeProperty =
+        AvaloniaProperty.Register<WaveformView, bool>(nameof(IsParade));
+
+    public bool IsParade { get => GetValue(IsParadeProperty); set => SetValue(IsParadeProperty, value); }
+
+    static WaveformView() => AffectsRender<WaveformView>(DataProperty, BackgroundProperty, GridBrushProperty,
+                                                         AxisBrushProperty, ReferenceBrushProperty, IsParadeProperty);
 
     private WriteableBitmap? _bitmap;
     private int _bitmapColumns, _bitmapLevels;
+    private static readonly string[] ChannelLabels = { "R", "G", "B", "L" };
+    private static readonly Color[] ChannelColors =
+    {
+        Color.FromRgb(255, 98, 105), Color.FromRgb(100, 225, 130),
+        Color.FromRgb(102, 173, 255), Color.FromRgb(229, 232, 237),
+    };
+    private const int ParadeRampSteps = 1024;
+    private static readonly uint[][] ParadeTraceRamps = ChannelColors.Select(BuildParadeTraceRamp).ToArray();
+    private static readonly IBrush ParadeBackground = new SolidColorBrush(Color.FromRgb(15, 16, 18));
+    private static readonly Pen ParadeGrid = new(new SolidColorBrush(Color.FromArgb(72, 125, 132, 145)), 1);
 
     /// <summary>
     /// Trace brightness against the fraction of a column sitting in that cell. A linear ramp would
@@ -138,36 +168,90 @@ public sealed class WaveformView : Control
 
     public override void Render(DrawingContext ctx)
     {
-        double w = Bounds.Width, h = Bounds.Height;
-        ctx.FillRectangle(Background, new Rect(0, 0, w, h));
-        if (w < 2 || h < 2) return;
+        const double left = 32, bottom = 8;
+        bool parade = IsParade;
+        double top = parade ? 20 : 8;
+        double plotHeight = Bounds.Height - top - bottom;
+        double plotWidth = Bounds.Width - left - (parade ? 0 : 32);
+        ctx.FillRectangle(Background, new Rect(Bounds.Size));
+        if (plotWidth <= 1 || plotHeight <= 1) return;
 
-        WaveformData? d = Data;
-        if (d is not null && Paint(d) is { } bitmap)
-            ctx.DrawImage(bitmap, new Rect(0, 0, bitmap.PixelSize.Width, bitmap.PixelSize.Height),
-                          new Rect(0, 0, w, h));
-
-        // The quarters of the range, as a ruler behind nothing: a waveform is read against levels,
-        // and without them "how high is that sky" has no answer.
-        var grid = new Pen(GridBrush, 1);
-        for (int q = 1; q < 4; q++)
+        var plot = new Rect(left, top, plotWidth, plotHeight);
+        if (parade) ctx.FillRectangle(ParadeBackground, plot);
+        if (Data is { } data && (!parade || data.L is not null))
         {
-            double y = h * q / 4d;
-            ctx.DrawLine(grid, new Point(0, y), new Point(w, y));
+            // The parade bitmap packs the four traces edge to edge. Drawing it once gives the
+            // channels one shared plot and avoids seams between separately scaled images.
+            var bitmap = Paint(data, parade);
+            ctx.DrawImage(bitmap, new Rect(0, 0, bitmap.PixelSize.Width, bitmap.PixelSize.Height), plot);
+        }
+
+        var grid = parade ? ParadeGrid : new Pen(GridBrush, 1);
+        for (int percent = 0; percent <= 100; percent += 25)
+        {
+            double y = DrawLevel(ctx, plot, grid, percent);
+            var label = ScopeLabel(PercentLabel(percent, sign: percent == 100), AxisBrush);
+            ctx.DrawText(label, new Point(left - label.Width - 4, y - label.Height / 2));
+        }
+
+        if (parade) DrawChannelLabels(ctx, plot);
+        else DrawReferenceLevels(ctx, plot);
+    }
+
+    private void DrawChannelLabels(DrawingContext ctx, Rect plot)
+    {
+        bool light = ActualThemeVariant == Avalonia.Styling.ThemeVariant.Light;
+        double channelWidth = plot.Width / ChannelLabels.Length;
+        for (int channel = 0; channel < ChannelLabels.Length; channel++)
+        {
+            IBrush ink = light ? AxisBrush : new SolidColorBrush(ChannelColors[channel]);
+            var label = ScopeLabel(ChannelLabels[channel], ink);
+            double center = plot.Left + (channel + 0.5) * channelWidth;
+            ctx.DrawText(label, new Point(center - label.Width / 2, plot.Top - label.Height - 3));
         }
     }
 
+    private void DrawReferenceLevels(DrawingContext ctx, Rect plot)
+    {
+        // Keep these labels on the right so they can sit at the true levels without running
+        // into the 0 and 100% labels on the left.
+        var guide = new Pen(ReferenceBrush, 1, DashStyle.Dash);
+        DrawReference(5);
+        DrawReference(95);
+
+        void DrawReference(int percent)
+        {
+            double y = DrawLevel(ctx, plot, guide, percent);
+            var label = ScopeLabel(PercentLabel(percent, sign: true), ReferenceBrush);
+            ctx.DrawText(label, new Point(plot.Right + 4, y - label.Height / 2));
+        }
+    }
+
+    private static double DrawLevel(DrawingContext ctx, Rect plot, Pen pen, int percent)
+    {
+        double y = plot.Bottom - plot.Height * percent / 100d;
+        ctx.DrawLine(pen, new Point(plot.Left, y), new Point(plot.Right, y));
+        return y;
+    }
+
+    private static string PercentLabel(int percent, bool sign) =>
+        percent.ToString(CultureInfo.InvariantCulture) + (sign ? "%" : "");
+
+    private static FormattedText ScopeLabel(string value, IBrush brush) =>
+        new(value, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, Typeface.Default, 10, brush);
+
     /// <summary>The cells as an image. The bitmap is kept and rewritten while the data keeps its
     /// shape, so a drag does not allocate one per frame.</summary>
-    private WriteableBitmap? Paint(WaveformData d)
+    private WriteableBitmap Paint(WaveformData d, bool parade)
     {
         bool light = ActualThemeVariant == Avalonia.Styling.ThemeVariant.Light;
-        if (_bitmap is null || _bitmapColumns != d.Columns || _bitmapLevels != d.Levels)
+        int bitmapColumns = parade ? ChannelLabels.Length * d.Columns : d.Columns;
+        if (_bitmap is null || _bitmapColumns != bitmapColumns || _bitmapLevels != d.Levels)
         {
             _bitmap?.Dispose();
-            _bitmap = new WriteableBitmap(new PixelSize(d.Columns, d.Levels), new Vector(96, 96),
+            _bitmap = new WriteableBitmap(new PixelSize(bitmapColumns, d.Levels), new Vector(96, 96),
                                           PixelFormat.Bgra8888, AlphaFormat.Premul);
-            _bitmapColumns = d.Columns;
+            _bitmapColumns = bitmapColumns;
             _bitmapLevels = d.Levels;
         }
 
@@ -182,6 +266,14 @@ public sealed class WaveformView : Control
                 // picture is, white at the top.
                 int y = d.Levels - 1 - level;
                 byte* line = row + (long)y * buffer.RowBytes;
+                if (parade)
+                {
+                    PaintParadeTrace(line, d, level, inverseColumn, 0, d.R);
+                    PaintParadeTrace(line, d, level, inverseColumn, 1, d.G);
+                    PaintParadeTrace(line, d, level, inverseColumn, 2, d.B);
+                    PaintParadeTrace(line, d, level, inverseColumn, 3, d.L!);
+                    continue;
+                }
                 for (int column = 0; column < d.Columns; column++)
                 {
                     int cell = column * d.Levels + level;
@@ -201,6 +293,40 @@ public sealed class WaveformView : Control
             }
         }
         return _bitmap;
+    }
+
+    private static unsafe void PaintParadeTrace(byte* line, WaveformData data, int level, float inverseColumn,
+                                                int channel, float[] counts)
+    {
+        var pixels = new Span<uint>(line + channel * data.Columns * 4, data.Columns);
+        for (int column = 0; column < data.Columns; column++)
+            pixels[column] = ParadeTracePixel(channel, counts[column * data.Levels + level] * inverseColumn);
+    }
+
+    internal static uint ParadeTracePixel(int channel, float fraction)
+    {
+        if (fraction <= 0f) return 0;
+        // Index by the square root so rare samples get more of the lookup table's precision.
+        int index = (int)(MathF.Sqrt(Math.Min(1f, fraction)) * (ParadeRampSteps - 1) + 0.5f);
+        return ParadeTraceRamps[channel][index];
+    }
+
+    private static uint[] BuildParadeTraceRamp(Color ink)
+    {
+        var ramp = new uint[ParadeRampSteps];
+        for (int i = 1; i < ramp.Length; i++)
+        {
+            float density = i / (ramp.Length - 1f);
+            // Accumulating samples brighten toward a ceiling, with only the brightest cores
+            // fading from the channel hue toward white. Use the same scale for every image.
+            float opacity = 1f - MathF.Exp(-8f * density);
+            float white = Math.Clamp((opacity - 0.46f) / 0.51f, 0f, 1f);
+            white = white * white * (3f - 2f * white);
+            uint Premultiplied(byte component) => (uint)((component + (255 - component) * white) * opacity + 0.5f);
+            uint alpha = (uint)(255 * opacity + 0.5f);
+            ramp[i] = (alpha << 24) | (Premultiplied(ink.R) << 16) | (Premultiplied(ink.G) << 8) | Premultiplied(ink.B);
+        }
+        return ramp;
     }
 
     private static byte Trace(float count, float inverseColumn)

@@ -1,3 +1,4 @@
+using Avalonia.Media;
 using OpenRevelare.Gui.Controls;
 using Xunit;
 
@@ -64,6 +65,37 @@ public sealed class WaveformDataTests
 
         Assert.True(Busiest(d.R, 8, d.Levels) > Busiest(d.G, 8, d.Levels));
         Assert.True(Busiest(d.G, 8, d.Levels) > Busiest(d.B, 8, d.Levels));
+    }
+
+    [Fact]
+    public void Luma_uses_weighted_pixels_and_preserves_horizontal_position()
+    {
+        float[] pixels = Fill(16, 8, (x, _) => x < 8 ? (1f, 0f, 0f) : (0f, 1f, 0f));
+        WaveformData scope = WaveformData.FromBuffer(pixels, 16, 8, levels: 100, includeLuma: true);
+
+        float[] luma = Assert.IsType<float[]>(scope.L);
+        Assert.Equal(21, Busiest(luma, 2, scope.Levels));
+        Assert.Equal(71, Busiest(luma, 13, scope.Levels));
+        Assert.Null(WaveformData.FromBuffer(pixels, 16, 8).L);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    public void Parade_traces_brighten_with_density_and_dense_cores_turn_white(int channel)
+    {
+        Assert.Equal(0u, WaveformView.ParadeTracePixel(channel, 0f));
+        Color sparse = Color.FromUInt32(WaveformView.ParadeTracePixel(channel, 0.001f));
+        Color medium = Color.FromUInt32(WaveformView.ParadeTracePixel(channel, 0.02f));
+        Color dense = Color.FromUInt32(WaveformView.ParadeTracePixel(channel, 1f));
+
+        Assert.True(sparse.A > 0 && sparse.A < medium.A && medium.A < dense.A);
+        Assert.True(medium.R > sparse.R && medium.G > sparse.G && medium.B > sparse.B);
+        if (channel < 3)
+            Assert.True(Math.Max(medium.R, Math.Max(medium.G, medium.B)) - Math.Min(medium.R, Math.Min(medium.G, medium.B)) > 30);
+        Assert.Equal(Colors.White, dense);
     }
 
     [Theory]

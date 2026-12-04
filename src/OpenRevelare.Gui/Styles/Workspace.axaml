@@ -61,6 +61,8 @@
     <Style Selector="ctl|WaveformView">
         <Setter Property="Background" Value="{DynamicResource PanelBrush}" />
         <Setter Property="GridBrush" Value="{DynamicResource BorderSoftBrush}" />
+        <Setter Property="AxisBrush" Value="{DynamicResource TextDimBrush}" />
+        <Setter Property="ReferenceBrush" Value="{DynamicResource WarnBrush}" />
     </Style>
     <!-- Surface hierarchy replaces repeated outlines; focus keeps an explicit edge. -->
     <Style Selector="Button, ToggleButton">
