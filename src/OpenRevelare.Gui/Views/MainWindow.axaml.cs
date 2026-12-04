@@ -1599,6 +1599,12 @@ public partial class MainWindow : Window
     }
 
     private void OnAutoInvertFrameClick(object? sender, RoutedEventArgs e) => Vm?.AutoInvertCurrentFrame();
+
+    private async void OnAutoInvertFramesInRollClick(object? sender, RoutedEventArgs e)
+    {
+        if (Vm is { } vm) await vm.AutoInvertFramesInRollAsync();
+    }
+
     private void OnAutoLevelsClick(object? sender, RoutedEventArgs e) => Vm?.AutoLevels();
 
     private void OnAutoFilmBaseClick(object? sender, RoutedEventArgs e) => Vm?.AutoFilmBase();

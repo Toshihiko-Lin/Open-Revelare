@@ -1614,41 +1614,6 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     /// <inheritdoc cref="ClipShadowPercent"/>
     [ObservableProperty] private double _clipHighlightPercent = Settings.Current.ClipHighlightThreshold * 100d;
 
-    /// <summary>
-    /// Whether the waveform is shown under the histogram. Off by default and computed only while
-    /// on: it is a per-pixel pass on every published preview, and most of the time the histogram
-    /// answers the question.
-    /// </summary>
-    [ObservableProperty] private bool _showWaveform;
-    [ObservableProperty] private WaveformData? _waveform;
-
-    /// <summary>
-    /// The other half of the scope switch. The two share one slot in the panel — they answer the
-    /// same question from two directions and nobody reads both at once — so this is the inverse of
-    /// <see cref="ShowWaveform"/> rather than a second flag that could disagree with it.
-    /// </summary>
-    public bool ShowHistogram
-    {
-        get => !ShowWaveform;
-        set => ShowWaveform = !value;
-    }
-
-    partial void OnShowWaveformChanged(bool value)
-    {
-        HistogramData? histogram = !value && _previewRenderedFrame is { } rendered
-            ? HistogramData.FromFrame(rendered, CurrentTargetHeadroom)
-            : Histogram;
-        UpdatePresentation(() =>
-        {
-            Waveform = value && _previewRenderedFrame is { } current
-                ? WaveformData.FromBuffer(current.Pixels)
-                : null;
-            Histogram = histogram;
-            OnPropertyChanged(nameof(ShowHistogram));
-            InvalidatePresentation();
-        });
-    }
-
     partial void OnClipShadowPercentChanged(double value) => ApplyClipThresholds();
     partial void OnClipHighlightPercentChanged(double value) => ApplyClipThresholds();
 
@@ -2676,9 +2641,14 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     {
         if (neg is null) return null;
         if (ReferenceEquals(neg, _previewLinear)) _previewStamp?.RequireCurrent();
-        CalibrationSources.RequireCurrent(BuildParams());
-        ImageBuffer? lcc = LccEnabled && LccAvailable ? _lccFlatField : null;
-        bool lensfunVignette = LensfunEnabled && _lensfunCalibration is { IsUsable: true, Vignetting: not null } && lcc is null;
+        return Stage1Source(neg, BuildParams());
+    }
+
+    private static ImageBuffer Stage1Source(ImageBuffer neg, FrameParams p)
+    {
+        CalibrationSources.RequireCurrent(p);
+        ImageBuffer? lcc = p.LccFlatField;
+        bool lensfunVignette = p.LensfunEnabled && p.Lensfun is { IsUsable: true, Vignetting: not null } && lcc is null;
         // Path-A decoupling is C-41 correction: it undoes the orange mask's cross-channel
         // contamination of three dye layers. A positive has no such mask, and Pipeline.ProcessFrame
         // therefore SKIPS the matrix on a slide roll. This method's contract is "the buffer the
@@ -2689,28 +2659,28 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         // differences that are supposed to be the highlight balance are the matrix's instead.
         // On a negative the two paths agree (both apply it), which is why this only showed up
         // after switching a roll to positive.
-        bool decouple = _decoupleMatrix is not null && !IsPositiveFilm;
-        if (lcc is null && _embeddedLens is not { HasVignette: true } && !lensfunVignette && VignetteAmount == 0.0 && !decouple && !Monochrome) return neg;
+        bool decouple = p.DecoupleMatrix is not null && !p.IsPositiveFilm;
+        if (lcc is null && p.EmbeddedLens is not { HasVignette: true } && !lensfunVignette && p.VignetteAmount == 0.0 && !decouple && !p.Monochrome) return neg;
 
         var src = new ImageBuffer(neg.Width, neg.Height, (float[])neg.Data.Clone())
             .InheritSourceFrom(neg);
         if (lcc is not null)
             Lcc.Apply(src.Data, src.Width, src.Height, lcc);
-        else if (_embeddedLens is { HasVignette: true } embedded)
+        else if (p.EmbeddedLens is { HasVignette: true } embedded)
             EmbeddedLensCorrections.ApplyVignetting(src, embedded);
         else if (lensfunVignette)
-            LensfunCorrections.ApplyVignetting(src, _lensfunCalibration!);
-        if (VignetteAmount != 0.0)
-            LensCorrections.ApplyVignette(src.Data, src.Width, src.Height, VignetteAmount, VignetteFalloff);
+            LensfunCorrections.ApplyVignetting(src, p.Lensfun!);
+        if (p.VignetteAmount != 0.0)
+            LensCorrections.ApplyVignette(src.Data, src.Width, src.Height, p.VignetteAmount, p.VignetteFalloff);
         if (decouple)
-            Decouple.Apply(src.Data, _decoupleMatrix!, DecoupleMode.Linear);
+            Decouple.Apply(src.Data, p.DecoupleMatrix!, DecoupleMode.Linear);
         // The fold belongs here for the same reason decouple does: this method's contract is "the
         // buffer the density inversion is handed", and on a black-and-white roll that buffer is
         // folded. Measuring the unfolded channels and then rendering the folded one would put every
         // endpoint out by the difference between green and the luminance mix — around 0.08 D on a
         // copy light that is not neutral, which lands squarely in the shadows.
         // Fully qualified: the view model's own Monochrome property shadows the Core type's name.
-        if (Monochrome) OpenRevelare.Core.Monochrome.FoldInPlace(src.Data);
+        if (p.Monochrome) OpenRevelare.Core.Monochrome.FoldInPlace(src.Data);
         return src;
     }
 
@@ -3044,27 +3014,8 @@ public partial class MainViewModel : ViewModelBase, IDisposable
             // (its luma is where the sprocket threshold was calibrated). Mirrors Python's valueImages.
             ImageBuffer? dec = Stage1Source(_previewLinear);
             ImageBuffer? values = ReferenceEquals(dec, _previewLinear) ? null : dec;
-            double[]? tb = useMode
-                ? FilmBase.EstimateTBaseByMode(_previewLinear, sprocketThreshold, values)
-                : null;
-            bool physicalCandidate = tb is not null;
-            // Then the edge sliver: a scan with no board still often keeps a thin strip of bare
-            // rebate, which is the real base but far too small for any percentile to find. Tried
-            // before the tail estimator because when it answers at all it has identified an
-            // actual piece of film base, whereas the tail is a fallback that measures whatever
-            // happens to be brightest.
-            if (tb is null)
-            {
-                tb = FilmBase.EstimateTBaseFromEdgeSliver(
-                    _previewLinear, values, allowNeutralCarrier: Monochrome || IsPositiveFilm,
-                    upperLumaCut: sprocketThreshold);
-                physicalCandidate = tb is not null;
-            }
-            if (tb is null)
-                tb = values is null
-                    ? FilmBase.EstimateTBaseFromRoll(new[] { _previewLinear }, sprocketThreshold)
-                    : FilmBase.EstimateTBaseFromRoll(new[] { _previewLinear }, sprocketThreshold,
-                                                     valueImages: new[] { values });
+            var (tb, physicalCandidate) = EstimateFrameBase(_previewLinear, values, sprocketThreshold,
+                useMode, allowNeutralCarrier: Monochrome || IsPositiveFilm);
             // A POSITIVE's white end is the brightest material in the frame — the picture's own
             // highlight or the light table. The base estimators above were written for a negative,
             // where the brightest material is the bare orange base, so on a slide they can place
@@ -3155,9 +3106,23 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         // them before restarting. Otherwise DecodeThumbnailsAsync skips frames that still show
         // stale thumbnails. For per-frame calls only the current frame's thumbnail needs refresh;
         // the caller handles that.
-        if (ok && broadcastToRoll) foreach (RollFrame f in Frames) SetThumbnail(f, null);
-        RestartThumbnails();
+        if (ok && broadcastToRoll)
+        {
+            foreach (RollFrame f in Frames) SetThumbnail(f, null);
+            RestartThumbnails();
+        }
         return ok;
+    }
+
+    private static (double[] Transmittance, bool PhysicalCandidate) EstimateFrameBase(
+        ImageBuffer raw, ImageBuffer? values, double? cut, bool useMode, bool allowNeutralCarrier)
+    {
+        double[]? physical = useMode ? FilmBase.EstimateTBaseByMode(raw, cut, values) : null;
+        physical ??= FilmBase.EstimateTBaseFromEdgeSliver(raw, values, allowNeutralCarrier, upperLumaCut: cut);
+        return physical is not null
+            ? (physical, true)
+            : (FilmBase.EstimateTBaseFromRoll(new[] { raw }, cut,
+                valueImages: values is null ? null : new[] { values }), false);
     }
 
     /// <summary>
@@ -3288,7 +3253,15 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     /// <summary>One frame's board cut at full resolution, or null when it has no board.</summary>
     private Func<double?> BoardCutMeasurement(RollFrame frame, Action? previewReady = null)
     {
-        bool isCurrent = ReferenceEquals(frame, CurrentFrame);
+        ImageBuffer? preview = ReferenceEquals(frame, CurrentFrame) ? _previewLinear : null;
+        var measure = PrepareBoardCutMeasurement(frame, previewReady);
+        return () => measure(preview);
+    }
+
+    private Func<ImageBuffer?, double?> PrepareBoardCutMeasurement(
+        RollFrame frame, Action? previewReady = null, bool useLivePreview = true)
+    {
+        bool isCurrent = useLivePreview && ReferenceEquals(frame, CurrentFrame);
 
         // Reproduce the preview's own framing on the full decode. A margin decode is a window
         // onto a file holding several negatives, so it goes on first; the crop is expressed
@@ -3306,12 +3279,12 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         ColorPipelineVersion pipelineVersion = _colorPipelineVersion;
         TiffInputAssumption assumption = _tiffInputAssumption;
         IColorManagementEngine colorManagement = ColorManagement;
-        ImageBuffer? preview = isCurrent ? _previewLinear : null;
-        SourceStamp stamp = SourceStamp.Capture(path);
+        SourceStamp? capturedStamp = useLivePreview ? SourceStamp.Capture(path) : SourceStamp.TryCapture(path);
         long previewGeneration = _previews.Generation;
 
-        return () =>
+        return preview =>
         {
+            SourceStamp stamp = capturedStamp ?? SourceStamp.Capture(path);
             stamp.RequireCurrent();
 
             ImageBuffer region;
@@ -3985,6 +3958,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     private void CancelRollAnalysis()
     {
         CancelAutoCrop();
+        _frameAutoBatch?.Cancel();
         _autoInvertCts?.Cancel();
         _autoInvertCts = null;
         _rollProgressOwner = null;
@@ -4217,7 +4191,6 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         // to preserve, and D_min is added back so the endpoint stays absolute. See the roll
         // chain's stage 2 for the cast that measuring absolute densities produced.
         double[] dMin = DMinPerChannel;
-        double[] tBase = TBaseFromDensity(dMin);
         // The physical black reference, measured on the UNCROPPED preview: a 3:2 crop removes the
         // perforation band. Failure is allowed and means the scene estimator below decides.
         ImageBuffer full = Stage1Source(_previewLinear) ?? _previewLinear!;
@@ -4227,37 +4200,8 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         bool blackFromPerforations = edgeBlackSpan is not null;
         _blackEndFromPerforations = blackFromPerforations;
         _calibrationDiagnosticsRollWide = false;
-        HighlightEndpointEstimate? highlightEstimate = null;
-        double[]? highlight = null;
-        if (mask is not null)
-        {
-            // The border inset is RESOLVED from the frame rather than assumed: a positive's
-            // unexposed margin is the densest thing in the frame, so a scan that still shows it
-            // needs a wider inset than a negative's bright base ever did. See
-            // FilmBase.DetectDMaxPerChannelResolvingBorderInset.
-            highlightEstimate = FilmBase.DetectDMaxPerChannelResolvingBorderInset(
-                new[] { src }, tBase, 90.0, new[] { mask }, cut,
-                protectIndependentChannelExtrema: true,
-                positiveFilm: IsPositiveFilm && AutoCrop is null);
-            highlight = highlightEstimate?.Density;
-
-            // Fallback: the densest-highlight solve. It answers from the same masked pixels but
-            // reduces them differently, so it still produces a triplet where the percentile
-            // detector abstained. Throws when there is genuinely no usable highlight, which is
-            // the one case where leaving the endpoint alone is right.
-            if (highlight is null)
-            {
-                try
-                {
-                    highlight = FilmBase.AutoWbHighFromRoll(
-                        new[] { mask }, tBase, cut,
-                        valueImages: ReferenceEquals(mask, src) ? null : new[] { src },
-                        edgeInset: IsPositiveFilm && AutoCrop is null
-                            ? FilmBase.WideBorderInsetForMeasurement : FilmBase.TightBorderInsetForMeasurement);
-                }
-                catch { /* no usable highlight in this frame — say so below */ }
-            }
-        }
+        var (highlight, highlightEstimate) = EstimateFrameHighlight(mask, src, dMin, cut,
+            positiveWithBorder: IsPositiveFilm && AutoCrop is null);
 
         // The unexposed edge wins when it is valid: it is the film's true D_max, while the scene
         // solve can be dragged by frame gaps and the black surround. Same relative-density unit
@@ -4282,6 +4226,26 @@ public partial class MainViewModel : ViewModelBase, IDisposable
                 : Loc.T("⚠ 这一帧测不到高光——亮端保持原值，请用【高光采样】手动标定或改用【自动（整卷）】"));
     }
 
+    private static (double[]? Span, HighlightEndpointEstimate? Estimate) EstimateFrameHighlight(
+        ImageBuffer? mask, ImageBuffer values, double[] dMin, double? cut, bool positiveWithBorder)
+    {
+        if (mask is null) return (null, null);
+        double[] tBase = TBaseFromDensity(dMin);
+        var estimate = FilmBase.DetectDMaxPerChannelResolvingBorderInset(
+            new[] { values }, tBase, 90.0, new[] { mask }, cut,
+            protectIndependentChannelExtrema: true, positiveFilm: positiveWithBorder);
+        if (estimate is not null) return (estimate.Density, estimate);
+
+        try
+        {
+            return (FilmBase.AutoWbHighFromRoll(new[] { mask }, tBase, cut,
+                valueImages: ReferenceEquals(mask, values) ? null : new[] { values },
+                edgeInset: positiveWithBorder
+                    ? FilmBase.WideBorderInsetForMeasurement : FilmBase.TightBorderInsetForMeasurement), null);
+        }
+        catch { /* The fallback can reject a frame with no usable highlight. */ return (null, null); }
+    }
+
     /// <summary>
     /// The 自动（单张）button: geometry + the full inversion chain, for the CURRENT frame only.
     ///
@@ -4296,7 +4260,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     /// </summary>
     public void AutoInvertCurrentFrame()
     {
-        if (IsPositiveFilm) return;
+        if (IsPositiveFilm || _frameAutoBatch is not null) return;
         if (_previewLinear is null) return;
 
         // The base step mutates the live controls before the highlight step can know whether the
@@ -4310,13 +4274,13 @@ public partial class MainViewModel : ViewModelBase, IDisposable
             _rollBaseCalibration, _rollHighlightCalibration, _rollUsedFallbackHighlight,
             _lastHighlightMeasured);
 
-        double? cut = AutoBoardCut();
         bool baseMeasured = false;
         bool highlightMeasured = false;
         bool committed = false;
         _suppressRender = true;
         try
         {
+            double? cut = AutoBoardCut();
             committed = SingleFrameAutoTransaction.Run(
                 () => baseMeasured = AutoFilmBaseFromRoll(
                     cut, useMode: true, broadcastToRoll: false),
@@ -4396,7 +4360,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     /// It does overwrite wb_high and the levels across the roll, which is why it is a distinct,
     /// explicitly-pressed button rather than something that re-runs on its own.
     /// </summary>
-    public Task AutoInvertRollCommandAsync() => AutoInvertRollAsync();
+    public Task AutoInvertRollCommandAsync() => _frameAutoBatch is null ? AutoInvertRollAsync() : Task.CompletedTask;
 
     /// <summary>
     /// A normalised (x,y,w,h) selection turned into half-open pixel bounds on <paramref name="img"/>.
@@ -5173,6 +5137,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         _disposed = true;
         DisposeScopeSubscriptions();
         CancelAutoCrop();
+        _frameAutoBatch?.Cancel();
         CancelPreviewWarmup();
         _preparedPreviews.Clear();
         _filmPreviews.Clear();
