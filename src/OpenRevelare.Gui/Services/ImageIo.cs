@@ -590,7 +590,7 @@ public static class ImageIo
         int frameHeight,
         ColorPipelineVersion pipelineVersion,
         IColorManagementEngine colorManagement,
-        TiffInputAssumption tiffInputAssumption)
+        TiffInputAssumption tiffInputAssumption, int rawWhiteLevel = 0)
     {
         RequirePipelineVersion(pipelineVersion);
         ArgumentNullException.ThrowIfNull(colorManagement);
@@ -623,7 +623,8 @@ public static class ImageIo
                 width,
                 height,
                 frameWidth,
-                frameHeight);
+                frameHeight,
+                whiteLevel: rawWhiteLevel);
             if (decoded is not { } region) return null;
             return (
                 RawDecode.AdmitRawWorking(

@@ -238,7 +238,8 @@ public partial class MainViewModel
         int frameW,
         int frameH,
         ColorPipelineVersion pipelineVersion,
-        TiffInputAssumption tiffInputAssumption)
+        TiffInputAssumption tiffInputAssumption,
+        int rawWhiteLevel)
     {
         using var regionTrace = RenderTrace.Scope("zoom.region-read");
         SourceStamp stamp = SourceStamp.Capture(path);
@@ -246,6 +247,7 @@ public partial class MainViewModel
             && s.Source == stamp
             && s.PipelineVersion == pipelineVersion
             && s.TiffInputAssumption == tiffInputAssumption
+            && s.Working.Pixels.RawWhiteLevel == rawWhiteLevel
             && s.X0 <= need.X0 && s.Y0 <= need.Y0 && s.X1 >= need.X1 && s.Y1 >= need.Y1)
             return s.Working;
 
@@ -258,6 +260,7 @@ public partial class MainViewModel
             && string.Equals(full.Path, path, StringComparison.OrdinalIgnoreCase)
             && full.PipelineVersion == pipelineVersion
             && full.TiffInputAssumption == tiffInputAssumption
+            && full.Working.Pixels.RawWhiteLevel == rawWhiteLevel
             // Only when it really is THIS frame's grid. A split roll's full slot holds the whole
             // scan while frameW/frameH are derived by scaling the region entry back up, and the
             // two can land a pixel or two apart — enough to offset every patch on the frame.
@@ -287,7 +290,8 @@ public partial class MainViewModel
             frameH,
             pipelineVersion,
             ColorManagement,
-            tiffInputAssumption);
+            tiffInputAssumption,
+            rawWhiteLevel);
         if (decoded is not ({ } working, int gx, int gy)) return null;
         stamp.RequireCurrent();
         DecodedSources.Track(working, stamp);
@@ -372,6 +376,7 @@ public partial class MainViewModel
 
         FrameParams p = WithDustReviewPreview(BuildParams());
         string srcPath = frame.Path;
+        int rawWhiteLevel = _previewLinear?.RawWhiteLevel ?? 0;
         int frameW, frameH;
 
         // Budget FIRST, and off the source DIMENSIONS, which the preview cache already knows.
@@ -398,7 +403,7 @@ public partial class MainViewModel
         long cost = RegionRender.SourcePixelsFor(frameW, frameH, p, roi);
         if (cost > RegionRender.MaxSourcePixels)
         {
-            SchedulePatchCleanup();   // zooming back out lands here, over and over
+            ClearSharpPatch();
             return;
         }
         // Spend whatever budget the visible area did not use on a WIDER patch. The patch's edge
@@ -445,7 +450,8 @@ public partial class MainViewModel
                     frameW,
                     frameH,
                     pipelineVersion,
-                    tiffInputAssumption);
+                    tiffInputAssumption,
+                    rawWhiteLevel);
                 cts.Token.ThrowIfCancellationRequested();
                 if (slice is not null)
                 {
@@ -472,6 +478,7 @@ public partial class MainViewModel
                         pipelineVersion,
                         tiffInputAssumption);
                     cts.Token.ThrowIfCancellationRequested();
+                    if (rawWhiteLevel > 0 && full.Pixels.RawWhiteLevel != rawWhiteLevel) return null;
                     region = RegionRender.Render(
                         full,
                         p,
@@ -494,7 +501,7 @@ public partial class MainViewModel
                     realised.H);
             }, cts.Token);
 
-            if (tok != _patchToken || cts.IsCancellationRequested || !patchSource.IsCurrent)
+            if (tok != _patchToken || cts.IsCancellationRequested || !ReferenceEquals(CurrentFrame, frame) || !patchSource.IsCurrent)
             { result?.Image.Dispose(); return; }
             if (result is not null) { Patch = result; _patchDirty = true; }
         }

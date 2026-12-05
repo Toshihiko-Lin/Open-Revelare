@@ -132,7 +132,7 @@ API void or_raw_crop(LibRaw* r, int* values) {
     values[0] = c.cleft; values[1] = c.ctop;
     values[2] = c.cwidth; values[3] = c.cheight;
 }
-API int or_raw_process(LibRaw* r, int fbdd, int half, const unsigned* crop) {
+API int or_raw_process_v2(LibRaw* r, int fbdd, int half, const unsigned* crop, int white) {
     auto& p = r->imgdata.params;
     p.use_camera_wb = p.use_auto_wb = 0;
     for (int i = 0; i < 4; ++i) p.user_mul[i] = 1.f;
@@ -148,9 +148,14 @@ API int or_raw_process(LibRaw* r, int fbdd, int half, const unsigned* crop) {
     p.fbdd_noiserd = fbdd;
     p.half_size = half;
     if (crop) for (int i = 0; i < 4; ++i) p.cropbox[i] = crop[i];
-    static_cast<open_revelare::ParallelRaw*>(r)->configure_parallel_ahd(half != 0);
+    auto* raw = static_cast<open_revelare::ParallelRaw*>(r);
+    raw->use_preview_white_level(white);
+    raw->configure_parallel_ahd(half != 0);
     open_revelare::ProcessingScope processing;
     return r->dcraw_process();
+}
+API int or_raw_process(LibRaw* r, int fbdd, int half, const unsigned* crop) {
+    return or_raw_process_v2(r, fbdd, half, crop, 0);
 }
 API libraw_processed_image_t* or_raw_image(LibRaw* r, int* error) {
     return r->dcraw_make_mem_image(error);

@@ -204,6 +204,7 @@ public partial class MainWindow : Window
 
         // Zoom/pan transform on the whole preview stack (image + overlay move together).
         ZoomGrid.RenderTransform = new TransformGroup { Children = { _scale, _translate } };
+        ViewPort.AddHandler(Gestures.PointerTouchPadGestureMagnifyEvent, OnViewportMagnify);
 
         // A resize changes the letterbox and the fit scale, so the pan clamp and the zoom
         // percentage both go stale unless the transform is recomputed.
@@ -380,6 +381,7 @@ public partial class MainWindow : Window
 
     // ── Zoom / pan (visual transform on the whole preview stack; sampling math is
     // unaffected because GetPosition(Overlay) returns pre-transform local coords) ──
+    private const double MaxZoom = 80.0;
     private double _zoom = 1.0;          // 1.0 = fit-to-window
     private Point _pan;                  // translate in viewport space
     private bool _panning;
@@ -547,7 +549,14 @@ public partial class MainWindow : Window
         QueueWindowsPresentation();
     }
 
-    private void ResetZoom() { _zoom = 1.0; _pan = default; ApplyTransform(); Vm?.ClearSharpPatch(); }
+    private void ResetZoom()
+    {
+        _zoom = 1.0;
+        _pan = default;
+        _patchDebounce?.Stop();
+        Vm?.ClearSharpPatch();
+        ApplyTransform();
+    }
 
     // ── Crop frame: coordinate helpers ──────────────────────────────────────────
     /// <summary>Overlay point → normalised image coords (undoing the Uniform letterbox).</summary>
@@ -1058,29 +1067,49 @@ public partial class MainWindow : Window
         // Floor is MinZoom(), not 1.0, so this still works on a cropped frame that fit has
         // upscaled — see MinZoom. The ceiling is generous: a 100 MP scan in a small window needs
         // a larger multiple of fit to reach 1:1 than a 24 MP one does.
-        double target = Math.Clamp(oneToOne, MinZoom(), 80.0);
-        // Zoom about the viewport centre.
-        Point c = new(ViewPort.Bounds.Width / 2, ViewPort.Bounds.Height / 2);
-        double factor = target / _zoom;
-        _pan = new Point(c.X - (c.X - _pan.X) * factor, c.Y - (c.Y - _pan.Y) * factor);
-        _zoom = target;
-        ApplyTransform();
-        SyncSharpPatch();
+        ZoomAt(new Point(ViewPort.Bounds.Width / 2, ViewPort.Bounds.Height / 2), oneToOne);
     }
 
     private void OnViewportWheel(object? sender, PointerWheelEventArgs e)
     {
         if (Vm?.HasImage != true) return;
-        Point cur = e.GetPosition(ViewPort);
-        // Same ceiling as 实际像素: on a high-resolution scan 1:1 is itself a large multiple of
-        // fit, and a wheel that stopped at 40 could not reach the zoom the button jumps to.
-        double newZoom = Math.Clamp(_zoom * (e.Delta.Y > 0 ? 1.15 : 1 / 1.15), MinZoom(), 80.0);
-        double factor = newZoom / _zoom;
-        _pan = new Point(cur.X - (cur.X - _pan.X) * factor, cur.Y - (cur.Y - _pan.Y) * factor);
-        _zoom = newZoom;
+        ZoomAt(e.GetPosition(ViewPort), _zoom * WheelZoomFactor(e.Delta.Y, OperatingSystem.IsMacOS()));
+        e.Handled = true;
+    }
+
+    internal static double WheelZoomFactor(double delta, bool proportional)
+    {
+        if (!double.IsFinite(delta)) return 1;
+        // macOS sends fractional deltas even for the small residual motion at the end of a scroll.
+        return Math.Pow(1.15, proportional ? delta : Math.Sign(delta));
+    }
+
+    private void OnViewportMagnify(object? sender, PointerDeltaEventArgs e)
+    {
+        if (Vm?.HasImage != true) return;
+        // Avalonia forwards NSEvent.magnification as the relative change since the last event.
+        ZoomAt(e.GetPosition(ViewPort), _zoom * (1 + e.Delta.Y));
+        e.Handled = true;
+    }
+
+    private void ZoomAt(Point anchor, double requestedZoom)
+    {
+        if (!double.IsFinite(requestedZoom) || requestedZoom <= 0) return;
+        double target = Math.Clamp(requestedZoom, MinZoom(), MaxZoom);
+        if (target == _zoom) return;
+
+        // Use viewport coordinates, outside the transformed grid, so the anchor doesn't move
+        // when the transform changes. ClampPan still keeps the image within its visible edges.
+        double factor = target / _zoom;
+        _pan = new Point(anchor.X - (anchor.X - _pan.X) * factor,
+                         anchor.Y - (anchor.Y - _pan.Y) * factor);
+        bool zoomingOut = target < _zoom;
+        _zoom = target;
+        // A zoom-out exposes pixels beyond the old patch. Clear it and cancel any in-flight
+        // render before presenting the wider view, including above the sharp-patch threshold.
+        if (zoomingOut) Vm?.ClearSharpPatch();
         ApplyTransform();
         SyncSharpPatch();
-        e.Handled = true;
     }
 
     private ToggleButton[] AllToggles() => new[]

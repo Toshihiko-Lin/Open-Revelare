@@ -26,6 +26,7 @@ internal static class Native
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] internal static extern void or_raw_wb(RawHandle raw, [Out] float[] values);
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] internal static extern void or_raw_crop(RawHandle raw, [Out] int[] values);
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] internal static extern int or_raw_process(RawHandle raw, int fbdd, int half, uint[]? crop);
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] internal static extern int or_raw_process_v2(RawHandle raw, int fbdd, int half, uint[]? crop, int white);
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] internal static extern IntPtr or_raw_image(RawHandle raw, out int error);
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] internal static extern void or_raw_image_free(IntPtr image);
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] internal static extern IntPtr or_raw_image_data(ImageHandle image, [Out] int[] info);
@@ -151,10 +152,12 @@ internal sealed class RawContext : IDisposable
             string.Join(",", info[8..12]), camera.Make, camera.Model, serial,
             exposure[0], exposure[1], exposure[2], sessionId, Native.BuildInfo, exposure[3], exposure[4]), Path.GetFullPath(sourcePath));
     }
-    public void Process(int fbdd, bool halfSize, System.Drawing.Rectangle? crop)
+    public void Process(int fbdd, bool halfSize, System.Drawing.Rectangle? crop, int whiteLevel = 0)
     {
         uint[]? box = crop is { } c ? [(uint)c.X, (uint)c.Y, (uint)c.Width, (uint)c.Height] : null;
-        Native.Check(Native.or_raw_process(_raw, fbdd, halfSize ? 1 : 0, box));
+        Native.Check(whiteLevel > 0
+            ? Native.or_raw_process_v2(_raw, fbdd, halfSize ? 1 : 0, box, whiteLevel)
+            : Native.or_raw_process(_raw, fbdd, halfSize ? 1 : 0, box));
     }
     public ProcessedImage MakeDcrawMemoryImage()
     {

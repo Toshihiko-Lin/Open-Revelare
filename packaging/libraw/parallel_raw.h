@@ -94,6 +94,19 @@ template<class Work> void parallel_jobs(int count, unsigned requested, Work work
 }
 
 class ParallelRaw final : public LibRaw {
+public:
+    void use_preview_white_level(int white) {
+        imgdata.params.user_sat = white;
+        callbacks.pre_scalecolors_cb = white > 0 ? &set_effective_white_level : nullptr;
+    }
+
+private:
+    static void set_effective_white_level(void* context) {
+        auto& data = static_cast<LibRaw*>(context)->imgdata;
+        // scale_colors subtracts the remaining black level before applying the gain.
+        data.color.maximum = data.params.user_sat + data.color.black;
+    }
+
 protected:
     void fuji_decode_loop(fuji_compressed_params* common, int count, INT64* offsets,
                           unsigned* sizes, uchar* q_bases) override {
