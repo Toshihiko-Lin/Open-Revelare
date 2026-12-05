@@ -204,6 +204,7 @@ public partial class MainWindow : Window
 
         // Zoom/pan transform on the whole preview stack (image + overlay move together).
         ZoomGrid.RenderTransform = new TransformGroup { Children = { _scale, _translate } };
+        AddHandler(KeyDownEvent, OnHoveredSliderArrow, RoutingStrategies.Tunnel);
 
         // A resize changes the letterbox and the fit scale, so the pan clamp and the zoom
         // percentage both go stale unless the transform is recomputed.
@@ -1432,6 +1433,18 @@ public partial class MainWindow : Window
     /// </summary>
     private static KeyModifiers Accel =>
         OperatingSystem.IsMacOS() ? KeyModifiers.Meta : KeyModifiers.Control;
+
+    private void OnHoveredSliderArrow(object? sender, KeyEventArgs e)
+    {
+        if (e.KeyModifiers != KeyModifiers.None || e.Key is not (Key.Left or Key.Right) ||
+            Vm is not { HasImage: true, IsLibraryMode: false } ||
+            ((IInputRoot)this).PointerOverElement is not Visual hovered) return;
+
+        // Key events are routed from the focused control. A tunnel handler gives the hovered
+        // slider the arrow without moving focus or letting a focused film strip change frames.
+        if (hovered.FindAncestorOfType<SliderRow>(includeSelf: true) is { IsSliderPointerOver: true } row &&
+            row.TryNudgeWithArrow(e.Key)) e.Handled = true;
+    }
 
     protected override void OnKeyDown(KeyEventArgs e)
     {

@@ -1,3 +1,4 @@
+using Avalonia.Input;
 using OpenRevelare.Gui.Controls;
 using Xunit;
 
@@ -89,5 +90,36 @@ public class SliderRowBridgeTests
 
         Assert.Equal(0.42, row.Value, 9);
         Assert.Equal(0.42m, row.SpinValue);
+    }
+
+    [Theory]
+    [InlineData(0.001, 0.14345)]
+    [InlineData(0.01, 0.32345)]
+    public void Arrow_repeats_keep_full_precision_and_use_the_keyboard_step(double step, double expected)
+    {
+        var row = Row(0.12345);
+        row.Increment = 0.005;
+        row.HoverKeyStep = step;
+
+        for (int i = 0; i < 20; i++) Assert.True(row.TryNudgeWithArrow(Key.Right));
+        Assert.Equal((decimal)expected, row.SpinValue);
+        for (int i = 0; i < 20; i++) Assert.True(row.TryNudgeWithArrow(Key.Left));
+        Assert.Equal(0.12345m, row.SpinValue);
+    }
+
+    [Theory]
+    [InlineData(Key.Left, -0.9995, -1)]
+    [InlineData(Key.Right, 0.9995, 1)]
+    public void Keyboard_nudge_is_opt_in_and_clamps_at_the_slider_limit(Key key, double start, double limit)
+    {
+        var row = Row(start);
+        Assert.False(row.TryNudgeWithArrow(key));
+        Assert.Equal(start, row.Value);
+
+        row.HoverKeyStep = 0.01;
+        Assert.True(row.TryNudgeWithArrow(key));
+        Assert.Equal(limit, row.Value);
+        Assert.True(row.TryNudgeWithArrow(key));
+        Assert.Equal(limit, row.Value);
     }
 }
