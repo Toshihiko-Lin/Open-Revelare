@@ -129,6 +129,40 @@ public sealed class LibRawRuntimeTests
     }
 
     [Fact]
+    public void Preview_dimensions_use_the_visible_extent_of_an_overhanging_camera_crop()
+    {
+        // The camera's inset is valid against the sensor, but LibRaw clips it to the visible
+        // frame before halving. The patch must use the full clipped size rather than the preview size.
+        var crop = new System.Drawing.Rectangle(64, 8, 9552, 6367);
+        Assert.Equal((9486, 6367), RawDecode.ClampedRawFrameSize(9550, 6376, crop));
+    }
+
+    [Fact]
+    public void Regional_raw_decode_uses_the_preview_white_level_when_requested()
+    {
+        string path = Path.Combine(TestDataIsolation.Root, $"region-white-{Guid.NewGuid():N}.dng");
+        try
+        {
+            WriteBayerDng(path, 384, 256, textured: true, blackLevel: 100);
+            var preview = RawDecode.DecodeRawDownsampled(path, RawDecode.FbddMode.Off,
+                new[] { 200 }, RawDecode.Demosaic.Preview);
+            Assert.True(preview.Previews[0].RawWhiteLevel > 0);
+
+            var original = RawDecode.DecodeRawRegion(path, RawDecode.RawBackend.LibRaw, RawDecode.FbddMode.Off,
+                140, 100, 80, 60, preview.SourceWidth, preview.SourceHeight)!.Value.Slice;
+            // The override must affect the actual pixels, including for inputs with a black offset.
+            // A smaller reference white raises the linear RAW signal before demosaicing.
+            int white = original.RawWhiteLevel * 2 / 3;
+            var matched = RawDecode.DecodeRawRegion(path, RawDecode.RawBackend.LibRaw, RawDecode.FbddMode.Off,
+                140, 100, 80, 60, preview.SourceWidth, preview.SourceHeight, whiteLevel: white)!.Value.Slice;
+            Assert.Equal(white, matched.RawWhiteLevel);
+            int center = 3 * (matched.Height / 2 * matched.Width + matched.Width / 2) + 1;
+            Assert.InRange(matched.Data[center] / original.Data[center], 1.48f, 1.52f);
+        }
+        finally { File.Delete(path); }
+    }
+
+    [Fact]
     public void Bayer_decode_preserves_unit_wb_crop_preview_and_unicode_metadata()
     {
         string path = Path.Combine(TestDataIsolation.Root, $"相机-é-{Guid.NewGuid():N}.dng");
@@ -152,6 +186,8 @@ public sealed class LibRawRuntimeTests
             var region = RawDecode.DecodeRawRegion(path, RawDecode.RawBackend.LibRaw,
                 RawDecode.FbddMode.Off, 60, 45, 8, 8, full.Width, full.Height);
             Assert.NotNull(region);
+            Assert.Null(RawDecode.DecodeRawRegion(path, RawDecode.RawBackend.LibRaw,
+                RawDecode.FbddMode.Off, 30, 20, 8, 8, preview.Previews[0].Width, preview.Previews[0].Height));
             var (slice, x0, y0) = region.Value;
             int local = ((45 - y0) * slice.Width + 60 - x0) * 3;
             int global = (45 * full.Width + 60) * 3;

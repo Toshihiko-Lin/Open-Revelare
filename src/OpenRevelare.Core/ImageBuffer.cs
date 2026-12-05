@@ -68,6 +68,9 @@ public sealed class ImageBuffer
     /// </summary>
     public double SourceQuantisationStep { get; set; }
 
+    /// <summary>Effective LibRaw white level used to scale the decoded input, or zero when unknown.</summary>
+    public int RawWhiteLevel { get; internal set; }
+
     /// <summary>
     /// Copy the source lattice from the buffer this one was derived from, and return this buffer.
     ///
@@ -79,6 +82,7 @@ public sealed class ImageBuffer
     public ImageBuffer InheritSourceFrom(ImageBuffer source)
     {
         SourceQuantisationStep = source.SourceQuantisationStep;
+        RawWhiteLevel = source.RawWhiteLevel;
         return this;
     }
 }
