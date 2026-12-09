@@ -13,6 +13,12 @@ internal sealed class RawSourceCache(long capacity, Func<long?> availableBytes)
             return new(OperatingSystem.IsWindows() ? file.FullName.ToUpperInvariant() : file.FullName,
                 file.Length, file.LastWriteTimeUtc.Ticks, file.CreationTimeUtc.Ticks);
         }
+
+        internal void RequireCurrent(string path)
+        {
+            if (Capture(path) != this)
+                throw new IOException("RAW source changed during decode. Retry the operation.");
+        }
     }
 
     private readonly object _gate = new();
@@ -31,9 +37,21 @@ internal sealed class RawSourceCache(long capacity, Func<long?> availableBytes)
         lock (_gate) { _entries.Clear(); _lru.Clear(); _resident = 0; _generation++; }
     }
 
-    public byte[] Read(string path, Func<string, byte[]> load, out string status)
+    internal void DiscardOtherRevisions(Revision revision)
     {
-        Revision revision = Revision.Capture(path);
+        lock (_gate) RemoveStaleEntries(revision);
+    }
+
+    private void RemoveStaleEntries(Revision revision)
+    {
+        foreach (var stale in _entries.Keys.Where(k => k.Path == revision.Path && k != revision).ToArray()) Remove(stale);
+    }
+
+    public byte[] Read(string path, Func<string, byte[]> load, out string status)
+        => Read(Revision.Capture(path), path, load, out status);
+
+    internal byte[] Read(Revision revision, string path, Func<string, byte[]> load, out string status)
+    {
         Lazy<byte[]> reader;
         long generation;
         lock (_gate)
@@ -41,7 +59,7 @@ internal sealed class RawSourceCache(long capacity, Func<long?> availableBytes)
             long budget = Budget();
             Trim(budget);
             // Replacement must release the previous revision even if the new file is too large.
-            foreach (var stale in _entries.Keys.Where(k => k.Path == revision.Path && k != revision).ToArray()) Remove(stale);
+            RemoveStaleEntries(revision);
             if (_entries.TryGetValue(revision, out var entry))
             {
                 _lru.Remove(entry.Node); _lru.AddFirst(entry.Node);

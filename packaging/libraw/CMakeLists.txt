@@ -68,6 +68,9 @@ target_include_directories(OpenRevelare.Raw.Native PRIVATE
   "${libraw_SOURCE_DIR}" "${jpeg_SOURCE_DIR}/src" "${JPEG_BUILD}")
 target_compile_definitions(OpenRevelare.Raw.Native PRIVATE
   LIBRAW_NODLL USE_JPEG USE_LCMS2)
+if(CMAKE_SIZEOF_VOID_P EQUAL 8)
+  target_compile_definitions(OpenRevelare.Raw.Native PRIVATE LIBRAW_MAX_DNG_RAW_FILE_SIZE=4294967295ULL)
+endif()
 # LIBRAW_NOTHREADS is deliberately absent: this is the thread-safe build.
 target_link_libraries(OpenRevelare.Raw.Native PRIVATE raw_jpeg raw_lcms)
 find_package(Threads REQUIRED)

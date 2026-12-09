@@ -185,7 +185,7 @@ public sealed class SourceExif
     }
 
     /// <summary>
-    /// Add metadata to a staged classic TIFF/DNG without decoding or re-encoding pixels.
+    /// Add metadata to a staged TIFF/DNG without decoding or re-encoding pixels.
     /// Existing strip/SubIFD offsets and DNG calibration stay absolute and untouched. Only
     /// the root directory moves; the caller still owns atomic replacement of the final file.
     /// </summary>
@@ -193,30 +193,36 @@ public sealed class SourceExif
     {
         using var stream = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
         using var reader = new BinaryReader(stream, Encoding.UTF8, leaveOpen: true);
-        if (reader.ReadUInt16() != 0x4949 || reader.ReadUInt16() != 42)
-            throw new NotSupportedException("EXIF attachment requires the application's little-endian classic TIFF output.");
-        stream.Position = reader.ReadUInt32();
-        int count = reader.ReadUInt16();
+        ushort order = reader.ReadUInt16(), version = reader.ReadUInt16();
+        if (order != 0x4949 || version is not (42 or 43))
+            throw new NotSupportedException("EXIF attachment requires little-endian TIFF output.");
+        bool wide = version == 43;
+        if (wide && (reader.ReadUInt16() != 8 || reader.ReadUInt16() != 0))
+            throw new InvalidDataException("Invalid BigTIFF header.");
+        stream.Position = checked((long)ReadTiffOffset(reader, wide));
+        int count = wide ? checked((int)reader.ReadUInt64()) : reader.ReadUInt16();
         var original = new Dictionary<ushort, Entry>();
         for (int i = 0; i < count; i++)
         {
             ushort tag = reader.ReadUInt16(), type = reader.ReadUInt16();
-            uint components = reader.ReadUInt32();
-            byte[] inline = reader.ReadBytes(4);
+            uint components = checked((uint)ReadTiffOffset(reader, wide));
+            int inlineSize = wide ? 8 : 4;
+            byte[] inline = reader.ReadBytes(inlineSize);
             int bytes = checked((int)components * TypeSize(type));
             byte[] payload;
-            if (bytes <= 4) payload = inline[..bytes];
+            if (bytes <= inlineSize) payload = inline[..bytes];
             else
             {
                 long resume = stream.Position;
-                stream.Position = BinaryPrimitives.ReadUInt32LittleEndian(inline);
+                stream.Position = wide ? checked((long)BinaryPrimitives.ReadUInt64LittleEndian(inline))
+                    : BinaryPrimitives.ReadUInt32LittleEndian(inline);
                 payload = reader.ReadBytes(bytes);
                 if (payload.Length != bytes) throw new EndOfStreamException("Truncated staged TIFF directory.");
                 stream.Position = resume;
             }
             original[tag] = new Entry(tag, type, components, payload);
         }
-        uint nextIfd = reader.ReadUInt32();
+        ulong nextIfd = ReadTiffOffset(reader, wide);
         var (root, exif, gps) = ForOutput(width, height, exactSrgb);
         foreach (Entry entry in root)
         {
@@ -228,14 +234,13 @@ public sealed class SourceExif
         if (MergeXmp(null) is { } xmp) original[700] = Bytes(700, 1, xmp);
         original.Remove(34665);
         original.Remove(34853);
-        long aligned = (stream.Length + 1) & ~1L;
-        uint offset = checked((uint)aligned);
-        byte[] metadata = Serialize(original.Values.ToList(), exif, gps, offset, nextIfd);
-        stream.Position = aligned;
+        ulong offset = AlignTiffValue((ulong)stream.Length, wide);
+        byte[] metadata = Serialize(original.Values.ToList(), exif, gps, offset, nextIfd, wide);
+        stream.Position = checked((long)offset);
         stream.Write(metadata);
-        stream.Position = 4;
+        stream.Position = wide ? 8 : 4;
         using var writer = new BinaryWriter(stream, Encoding.UTF8, leaveOpen: true);
-        writer.Write(checked(offset + 8));
+        WriteTiffOffset(writer, checked(offset + (wide ? 16UL : 8UL)), wide);
     }
 
     private sealed record Entry(ushort Tag, ushort Type, uint Count, byte[] Data);
@@ -299,67 +304,98 @@ public sealed class SourceExif
         1 or 2 or 6 or 7 => 1,
         3 or 8 => 2,
         4 or 9 or 11 or 13 => 4,
-        5 or 10 or 12 => 8,
+        5 or 10 or 12 or 16 or 17 or 18 => 8,
         _ => throw new InvalidDataException($"Unsupported EXIF/TIFF data type {type}."),
     };
 
-    private static byte[] Serialize(List<Entry> root, List<Entry> exif, List<Entry> gps, uint origin, uint nextIfd)
+    private static ulong ReadTiffOffset(BinaryReader reader, bool wide)
+        => wide ? reader.ReadUInt64() : reader.ReadUInt32();
+
+    private static void WriteTiffOffset(BinaryWriter writer, ulong value, bool wide)
+    {
+        if (wide) writer.Write(value);
+        else writer.Write(checked((uint)value));
+    }
+
+    private static ulong AlignTiffValue(ulong value, bool wide)
+    {
+        ulong mask = wide ? 7UL : 1UL;
+        return checked(value + mask) & ~mask;
+    }
+
+    private static byte[] Serialize(List<Entry> root, List<Entry> exif, List<Entry> gps, ulong origin,
+                                    ulong nextIfd, bool wide = false)
     {
         root = new List<Entry>(root);
         if (exif.Count > 0) root.Add(Long(34665, 0));
         if (gps.Count > 0) root.Add(Long(34853, 0));
         var directories = new[] { root, new List<Entry>(exif), new List<Entry>(gps) };
         foreach (var directory in directories) directory.Sort((a, b) => a.Tag.CompareTo(b.Tag));
-        uint cursor = 8;
-        var offsets = new uint[3];
+        int inlineSize = wide ? 8 : 4;
+        ulong cursor = wide ? 16UL : 8UL;
+        var offsets = new ulong[3];
         for (int i = 0; i < 3; i++)
         {
             if (directories[i].Count == 0) continue;
             offsets[i] = checked(origin + cursor);
-            cursor = checked(cursor + (uint)(2 + directories[i].Count * 12 + 4));
+            ulong directorySize = checked((ulong)(wide ? 16L + directories[i].Count * 20L
+                                                       : 6L + directories[i].Count * 12L));
+            cursor = AlignTiffValue(checked(cursor + directorySize), wide);
         }
         for (int i = 1; i < 3; i++)
         {
             ushort pointer = i == 1 ? (ushort)34665 : (ushort)34853;
             int entry = root.FindIndex(e => e.Tag == pointer);
-            if (entry >= 0) root[entry] = Long(pointer, offsets[i]);
+            if (entry >= 0)
+                root[entry] = wide ? new Entry(pointer, 18, 1, BitConverter.GetBytes(offsets[i]))
+                    : Long(pointer, checked((uint)offsets[i]));
         }
         using var data = new MemoryStream();
         using var writer = new BinaryWriter(data);
         writer.Write((ushort)0x4949);
-        writer.Write((ushort)42);
-        writer.Write(offsets[0]);
-        uint valueCursor = checked(origin + cursor);
+        writer.Write(wide ? (ushort)43 : (ushort)42);
+        if (wide) { writer.Write((ushort)8); writer.Write((ushort)0); }
+        WriteTiffOffset(writer, offsets[0], wide);
+        ulong valueCursor = checked(origin + cursor);
         for (int i = 0; i < 3; i++)
         {
             if (directories[i].Count == 0) continue;
-            writer.Write(checked((ushort)directories[i].Count));
+            if (wide) writer.Write((ulong)directories[i].Count);
+            else writer.Write(checked((ushort)directories[i].Count));
             foreach (Entry entry in directories[i])
             {
-                writer.Write(entry.Tag); writer.Write(entry.Type); writer.Write(entry.Count);
-                if (entry.Data.Length <= 4)
+                writer.Write(entry.Tag); writer.Write(entry.Type);
+                WriteTiffOffset(writer, entry.Count, wide);
+                if (entry.Data.Length <= inlineSize)
                 {
                     writer.Write(entry.Data);
-                    writer.Write(new byte[4 - entry.Data.Length]);
+                    writer.Write(new byte[inlineSize - entry.Data.Length]);
                 }
                 else
                 {
-                    writer.Write(valueCursor);
-                    valueCursor = checked(valueCursor + (uint)((entry.Data.Length + 1) & ~1));
+                    WriteTiffOffset(writer, valueCursor, wide);
+                    valueCursor = checked(valueCursor + AlignTiffValue((ulong)entry.Data.Length, wide));
                 }
             }
-            writer.Write(i == 0 ? nextIfd : 0u);
+            WriteTiffOffset(writer, i == 0 ? nextIfd : 0, wide);
+            PadTiffValue(writer, (ulong)data.Position, wide);
         }
         foreach (Entry entry in directories.SelectMany(d => d))
         {
-            if (entry.Data.Length <= 4) continue;
+            if (entry.Data.Length <= inlineSize) continue;
             writer.Write(entry.Data);
-            if ((entry.Data.Length & 1) != 0) writer.Write((byte)0);
+            PadTiffValue(writer, (ulong)entry.Data.Length, wide);
         }
         // A JPEG APP1 has a 16-bit length. Keeping one portable EXIF payload also makes
         // fitting a file-size limit count the exact metadata bytes attached to that file.
         if (origin == 0 && data.Length > 65527)
             throw new InvalidDataException("Source EXIF exceeds the portable JPEG EXIF size limit.");
         return data.ToArray();
+    }
+
+    private static void PadTiffValue(BinaryWriter writer, ulong length, bool wide)
+    {
+        int padding = (int)(AlignTiffValue(length, wide) - length);
+        for (int i = 0; i < padding; i++) writer.Write((byte)0);
     }
 }

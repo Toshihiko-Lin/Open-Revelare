@@ -23,7 +23,7 @@ public static class Resample
     {
         int longEdge = Math.Max(width, height);
         if (longEdge <= maxEdge) return 1;
-        int factor = (longEdge + maxEdge - 1) / maxEdge;
+        int factor = 1 + (longEdge - 1) / maxEdge;
         // A factor that would collapse either axis to nothing is not usable.
         return width / factor < 1 || height / factor < 1 ? 1 : factor;
     }
@@ -146,7 +146,7 @@ public static class Resample
 
         int dstWidth = horizontally ? length : width;
         int dstHeight = horizontally ? height : length;
-        var dst = new float[dstWidth * dstHeight * 3];
+        var dst = new float[checked(dstWidth * dstHeight * 3)];
         // Computed once per axis: every output row (or column) shares the same weights.
         (int Start, float[] Weights)[] taps = AxisTaps(srcLength, length);
 

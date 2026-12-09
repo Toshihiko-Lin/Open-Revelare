@@ -73,10 +73,11 @@ internal static class DngCache
                 string dir = DirectoryFor(sourcePath);
                 Directory.CreateDirectory(dir);
                 SourceStamp stamp = SourceStamp.Capture(sourcePath);
-                string target = Path.Combine(dir, KeyFor(sourcePath) + ".dng");
+                string target = Path.Combine(dir, KeyFor(sourcePath, stamp) + ".dng");
 
                 if (File.Exists(target))
                 {
+                    if (!stamp.IsCurrent) return null;
                     File.SetLastAccessTimeUtc(target, DateTime.UtcNow);   // LRU stamp
                     return target;
                 }
@@ -102,9 +103,9 @@ internal static class DngCache
 
     /// <summary>Identity of a source file: path + size + write time, so an edited or replaced
     /// original is a different key rather than a stale hit.</summary>
-    private static string KeyFor(string sourcePath)
+    private static string KeyFor(string sourcePath, SourceStamp stamp)
     {
-        string raw = SourceStamp.Capture(sourcePath).Key + "|adobe-linear-v1";
+        string raw = stamp.Key + "|adobe-linear-v2"; // Oversized conversions now use lossless compression.
         return Path.GetFileNameWithoutExtension(sourcePath) + "-" +
                Convert.ToHexString(System.Security.Cryptography.MD5.HashData(
                    System.Text.Encoding.UTF8.GetBytes(raw)))[..12];

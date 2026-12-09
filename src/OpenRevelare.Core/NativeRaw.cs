@@ -18,6 +18,7 @@ internal static class Native
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] internal static extern int or_raw_open_file(RawHandle raw, [MarshalAs(UnmanagedType.LPUTF8Str)] string path);
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] internal static extern int or_raw_open_file_wide(RawHandle raw, [MarshalAs(UnmanagedType.LPWStr)] string path);
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] internal static extern int or_raw_unpack(RawHandle raw);
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] internal static extern int or_raw_set_max_memory_mb_v1(RawHandle raw, uint maxMb);
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] internal static extern IntPtr or_raw_mosaic_v1(RawHandle raw, [Out] int[] info, [Out] double[] exposure);
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] internal static extern IntPtr or_raw_body_serial_v1(RawHandle raw);
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] internal static extern IntPtr or_raw_error(int error);
@@ -32,6 +33,7 @@ internal static class Native
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] internal static extern IntPtr or_raw_image(RawHandle raw, out int error);
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] internal static extern void or_raw_image_free(IntPtr image);
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] internal static extern IntPtr or_raw_image_data(ImageHandle image, [Out] int[] info);
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] internal static extern IntPtr or_raw_image_data_v2(ImageHandle image, [Out] ulong[] info);
     internal static string Version => Marshal.PtrToStringAnsi(or_raw_version()) ?? "unknown";
     internal static string BuildInfo
     {
@@ -154,6 +156,13 @@ internal sealed class RawContext : IDisposable
         }
     }
     public void Unpack() => Native.Check(Native.or_raw_unpack(_raw));
+    internal bool TrySetMaxMemoryMb(int maxMb)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(maxMb, 256);
+        try { Native.Check(Native.or_raw_set_max_memory_mb_v1(_raw, (uint)maxMb)); }
+        catch (EntryPointNotFoundException) { return false; }
+        return true;
+    }
     internal unsafe CameraRawMosaic CopyUnprocessedMosaic(string sourcePath, string sessionId)
     {
         var info = new int[12]; var exposure = new double[5];
@@ -206,7 +215,7 @@ internal sealed class ProcessedImage : IDisposable
 {
     private readonly ImageHandle _image;
     private readonly IntPtr _data;
-    private readonly int _bytes;
+    private readonly long _bytes;
     public int Width { get; }
     public int Height { get; }
     public int Channels { get; }
@@ -214,16 +223,52 @@ internal sealed class ProcessedImage : IDisposable
     internal ProcessedImage(ImageHandle image)
     {
         _image = image;
-        var info = new int[6]; _data = Native.or_raw_image_data(image, info);
-        (Width, Height, Channels, Bits, _bytes) = (info[0], info[1], info[2], info[3], info[4]);
-        if (info[5] != 2 || Width <= 0 || Height <= 0 || Channels is not (1 or 3 or 4)
-            || Bits != 16 || _bytes != checked(Width * Height * Channels * 2))
-            throw new NotSupportedException("LibRaw returned an invalid 16-bit bitmap");
+        ulong reportedBytes;
+        int type;
+        try
+        {
+            var info = new ulong[6];
+            _data = Native.or_raw_image_data_v2(image, info);
+            (Width, Height, Channels, Bits) = ((int)info[0], (int)info[1], (int)info[2], (int)info[3]);
+            reportedBytes = info[4];
+            type = (int)info[5];
+        }
+        catch (EntryPointNotFoundException)
+        {
+            var info = new int[6];
+            _data = Native.or_raw_image_data(image, info);
+            (Width, Height, Channels, Bits) = (info[0], info[1], info[2], info[3]);
+            reportedBytes = unchecked((uint)info[4]);
+            type = info[5];
+        }
+        _bytes = ValidateBitmapByteLength(Width, Height, Channels, Bits, reportedBytes, type);
     }
+
+    internal static long ValidateBitmapByteLength(int width, int height, int channels, int bits,
+                                                   ulong reportedBytes, int type)
+    {
+        if (type != 2 || width <= 0 || height <= 0 || channels is not (1 or 3 or 4) || bits != 16)
+            throw new NotSupportedException("LibRaw returned an invalid 16-bit bitmap");
+        if ((long)width * height > int.MaxValue / channels)
+            throw new NotSupportedException("LibRaw bitmap exceeds the maximum addressable sample count.");
+        long expected = checked((long)width * height * channels * sizeof(ushort));
+        if ((ulong)expected != reportedBytes)
+            throw new NotSupportedException("LibRaw returned an invalid 16-bit bitmap byte length.");
+        return expected;
+    }
+
+    internal static int SpanElementCount(long bytes, int elementSize)
+    {
+        long count = bytes / elementSize;
+        if (bytes % elementSize != 0 || count > int.MaxValue)
+            throw new NotSupportedException("LibRaw bitmap cannot be represented as a span of the requested element type.");
+        return (int)count;
+    }
+
     public unsafe ReadOnlySpan<T> AsSpan<T>() where T : unmanaged
     {
         ObjectDisposedException.ThrowIf(_image.IsClosed, this);
-        return new ReadOnlySpan<T>(_data.ToPointer(), _bytes / sizeof(T));
+        return new ReadOnlySpan<T>(_data.ToPointer(), SpanElementCount(_bytes, sizeof(T)));
     }
     public void Dispose() => _image.Dispose();
 }

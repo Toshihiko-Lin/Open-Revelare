@@ -1,6 +1,7 @@
 // Stable, application-owned C ABI. LibRaw structures never cross into managed code.
 #define LIBRAW_LIBRARY_BUILD
 #include <libraw/libraw.h>
+#include <cstdint>
 #include <cstring>
 #include "parallel_raw.h"
 #ifdef _WIN32
@@ -41,6 +42,11 @@ API int or_raw_open_file(LibRaw* r, const char* path) { return r->open_file(path
 API int or_raw_open_file_wide(LibRaw* r, const wchar_t* path) { return r->open_file(path); }
 #endif
 API int or_raw_unpack(LibRaw* r) { return r->unpack(); }
+API int or_raw_set_max_memory_mb_v1(LibRaw* r, unsigned max_mb) {
+    if (!r || max_mb < 256) return LIBRAW_UNSPECIFIED_ERROR;
+    r->imgdata.rawparams.max_raw_memory_mb = max_mb;
+    return LIBRAW_SUCCESS;
+}
 // Unprocessed, active-area Bayer samples after unpack only. No dcraw_process,
 // black subtraction, WB, normalization, demosaic or orientation is performed.
 // Pointer is borrowed until context disposal; managed code copies it immediately.
@@ -169,10 +175,26 @@ API int or_raw_process(LibRaw* r, int fbdd, int half, const unsigned* crop) {
     return or_raw_process_v2(r, fbdd, half, crop, 0);
 }
 API libraw_processed_image_t* or_raw_image(LibRaw* r, int* error) {
+    // Match the dimensions dcraw_make_mem_image actually uses, including orientation
+    // and any Fuji rotation or aspect correction that changes the output geometry.
+    int width, height, colors, bits;
+    r->get_mem_image_format(&width, &height, &colors, &bits);
+    const uint64_t expected = uint64_t(width) * height * colors * (bits / 8);
+    if (expected > UINT32_MAX || expected > SIZE_MAX - sizeof(libraw_processed_image_t)) {
+        if (error) *error = LIBRAW_TOO_BIG;
+        return nullptr;
+    }
+    if (error) *error = LIBRAW_SUCCESS;
     return r->dcraw_make_mem_image(error);
 }
 API void or_raw_image_free(libraw_processed_image_t* image) { LibRaw::dcraw_clear_mem(image); }
 API const void* or_raw_image_data(libraw_processed_image_t* image, int* info) {
+    info[0] = image->width; info[1] = image->height;
+    info[2] = image->colors; info[3] = image->bits;
+    info[4] = image->data_size; info[5] = image->type;
+    return image->data;
+}
+API const void* or_raw_image_data_v2(libraw_processed_image_t* image, unsigned long long* info) {
     info[0] = image->width; info[1] = image->height;
     info[2] = image->colors; info[3] = image->bits;
     info[4] = image->data_size; info[5] = image->type;

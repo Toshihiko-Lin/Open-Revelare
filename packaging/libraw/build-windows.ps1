@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([switch]$EnableIpo, [switch]$EnableOpenMp)
+param([switch]$EnableIpo, [switch]$EnableOpenMp, [string]$BuildDirectory)
 $ErrorActionPreference = "Stop"
 $root = (Resolve-Path (Join-Path $PSScriptRoot "../..")).Path
 $cmakeCommand = Get-Command cmake -ErrorAction SilentlyContinue
@@ -8,7 +8,8 @@ if ($null -eq $cmakeCommand) {
     $cmakePath = & $vswhere -latest -products * -find "Common7/IDE/CommonExtensions/Microsoft/CMake/CMake/bin/cmake.exe" | Select-Object -First 1
     if (-not $cmakePath) { throw "Install CMake 3.21+ and the Visual Studio C++ workload." }
 } else { $cmakePath = $cmakeCommand.Source }
-$work = Join-Path $root "scratch/libraw-build-win-x64"
+$work = if ($BuildDirectory) { [System.IO.Path]::GetFullPath($BuildDirectory) }
+        else { Join-Path $root "scratch/libraw-build-win-x64" }
 $destination = Join-Path $root "native/win-x64"
 $ipo = if ($EnableIpo) { "ON" } else { "OFF" }
 $openmp = if ($EnableOpenMp) { "ON" } else { "OFF" }

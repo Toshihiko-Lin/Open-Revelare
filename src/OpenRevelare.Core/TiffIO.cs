@@ -1749,6 +1749,9 @@ public static class TiffIO
     private static byte[]? ProfileBytes(ColorSpaceDef? space) =>
         space is ColorSpaceDef value ? IccProfiles.Build(value) : null;
 
+    internal static string TiffOpenWriteMode(int width, int height, int bytesPerSample, int channels = 3)
+        => checked((long)width * height * channels * bytesPerSample) > 3_500_000_000L ? "w8" : "w";
+
     private static void WriteTiff16(ImageBuffer img, string path, CompressionMode mode,
                                     byte[]? iccBytes, string? description)
     {
@@ -1762,7 +1765,7 @@ public static class TiffIO
         if (description is not null) RegisterUserCommentTag();
 
         int w = img.Width, h = img.Height;
-        using Tiff tif = Tiff.Open(path, "w")
+        using Tiff tif = Tiff.Open(path, TiffOpenWriteMode(w, h, sizeof(ushort)))
             ?? throw new IOException($"could not create TIFF: {path}");
 
         tif.SetField(TiffTag.IMAGEWIDTH, w);
@@ -1813,7 +1816,7 @@ public static class TiffIO
         byte[] strip = new byte[checked(w * 3 * sizeof(ushort) * rowsPerStrip)];
         for (int y = 0; y < h; y += rowsPerStrip)
         {
-            int offset = y * w * 3;
+            int offset = checked(y * w * 3);
             int samples = checked(Math.Min(rowsPerStrip, h - y) * w * 3);
             ParallelSweep.Over(samples, (from, to) =>
             {
@@ -1841,7 +1844,7 @@ public static class TiffIO
         if (description is not null) RegisterUserCommentTag();
 
         int w = img.Width, h = img.Height;
-        using Tiff tif = Tiff.Open(path, "w")
+        using Tiff tif = Tiff.Open(path, TiffOpenWriteMode(w, h, sizeof(float)))
             ?? throw new IOException($"could not create TIFF: {path}");
 
         tif.SetField(TiffTag.IMAGEWIDTH, w);
@@ -1883,13 +1886,14 @@ public static class TiffIO
         }
 
         float[] src = img.Data;
-        byte[] strip = new byte[checked(w * 3 * sizeof(float) * rowsPerStrip)];
+        int rowSamples = checked(w * 3);
+        byte[] strip = new byte[checked(rowSamples * sizeof(float) * rowsPerStrip)];
         for (int y = 0; y < h; y += rowsPerStrip)
         {
-            int sourceOffset = checked(y * w * 3 * sizeof(float));
-            int bytes = checked(Math.Min(rowsPerStrip, h - y) * w * 3 * sizeof(float));
-            Buffer.BlockCopy(src, sourceOffset, strip, 0, bytes);
-            if (tif.WriteEncodedStrip(y / rowsPerStrip, strip, bytes) < 0)
+            int samples = checked(Math.Min(rowsPerStrip, h - y) * rowSamples);
+            ReadOnlySpan<byte> bytes = MemoryMarshal.AsBytes(src.AsSpan(checked(y * rowSamples), samples));
+            bytes.CopyTo(strip);
+            if (tif.WriteEncodedStrip(y / rowsPerStrip, strip, bytes.Length) < 0)
                 throw new IOException($"failed writing float TIFF strip at row {y}");
         }
 
@@ -1909,12 +1913,13 @@ public static class TiffIO
         byte[] row = new byte[checked(samples * bytesPerSample)];
         for (int y = 0; y < height; y++)
         {
+            var scanline = source.AsSpan(checked(y * samples), samples);
             if (bytesPerSample == sizeof(ushort))
             {
-                SampleConversion.ToUInt16(source.AsSpan(y * samples, samples),
+                SampleConversion.ToUInt16(scanline,
                     MemoryMarshal.Cast<byte, ushort>(row.AsSpan()));
             }
-            else Buffer.BlockCopy(source, checked(y * row.Length), row, 0, row.Length);
+            else MemoryMarshal.AsBytes(scanline).CopyTo(row);
             if (!tif.WriteScanline(row, y)) throw new IOException($"failed writing LZW TIFF scanline {y}");
         }
     }
@@ -1944,14 +1949,14 @@ public static class TiffIO
                     int bytes = checked(samples * bytesPerSample);
                     DeflateStripBuffer buffer = buffers[i];
                     byte[] raw = buffer.Raw;
+                    var source = image.Data.AsSpan(checked(y * rowSamples), samples);
                     if (bytesPerSample == sizeof(ushort))
                     {
-                        int offset = y * rowSamples;
                         var words = MemoryMarshal.Cast<byte, ushort>(raw.AsSpan(0, bytes));
-                        SampleConversion.ToUInt16(image.Data.AsSpan(offset, samples), words);
+                        SampleConversion.ToUInt16(source, words);
                         TiffPredictor.ApplyHorizontal(words, rowSamples);
                     }
-                    else Buffer.BlockCopy(image.Data, checked(y * rowSamples * sizeof(float)), raw, 0, bytes);
+                    else MemoryMarshal.AsBytes(source).CopyTo(raw);
 
                     MemoryStream packed = buffer.Packed;
                     packed.SetLength(0);

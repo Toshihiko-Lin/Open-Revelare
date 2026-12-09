@@ -22,7 +22,9 @@ public static class RawDecode
     /// <summary>Opt-in phase timing; emits no file names or image content.</summary>
     internal const string DiagnosticsSourceName = "OpenRevelare.RawDecode";
     public static readonly ActivitySource Diagnostics = new(DiagnosticsSourceName);
-    private static readonly RawSourceCache SourceBytes = new(256L << 20,
+    internal const long BufferedReadMaxBytes = 256L << 20;
+    private const int DefaultRawMemoryMb = 2048;
+    private static readonly RawSourceCache SourceBytes = new(BufferedReadMaxBytes,
         () => PhysicalMemory.TryGetAvailableBytes(out long free) ? free : null);
 
     /// <summary>Release retained source bytes without interrupting active native decoders.</summary>
@@ -613,7 +615,7 @@ public static class RawDecode
     /// <summary>
     /// An opened LibRaw context together with the file bytes it is reading from.
     ///
-    /// LibRaw is handed the whole file in memory rather than a path. Its own file stream reads
+    /// For files up to the source-cache capacity, LibRaw is handed a pinned buffer. Its own file stream reads
     /// in 4 KB pieces, and on a DRAM-less SATA SSD that pattern ran at 9 MB/s on a file the OS
     /// had not cached yet — an 80 MP ORF took 17.5 s to unpack cold against 1.9 s warm, and a
     /// 487 MB linear DNG 50 s against 1.8 s. One sequential read of the file goes at the
@@ -622,10 +624,10 @@ public static class RawDecode
     ///
     /// <c>libraw_open_buffer</c> keeps a pointer into the buffer and reads from it during unpack,
     /// so the array is allocated on the pinned heap and held here for as long as the context
-    /// lives — that is the whole reason this type exists rather than returning the context bare.
+    /// lives. Larger files use LibRaw's file stream with no managed source buffer.
     /// </summary>
     private sealed class RawSession(
-        RawContext context, byte[] bytes, Rectangle frame, bool halfSize, Rectangle? region,
+        RawContext context, byte[]? bytes, Rectangle frame, bool halfSize, Rectangle? region,
         double sourceQuantisationStep, double rawQuantisationStep, Rectangle? sourceCrop)
         : IDisposable
     {
@@ -652,7 +654,8 @@ public static class RawDecode
         using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read,
                                       bufferSize: 1, FileOptions.SequentialScan);
         long length = fs.Length;
-        if (length > int.MaxValue) throw new NotSupportedException(CoreText.T("RAW 文件超过 2 GB"));
+        if (length > BufferedReadMaxBytes)
+            throw new IOException("The RAW exceeds the 256 MiB buffered-read limit. Retry to open it directly from disk.");
         byte[] bytes = GC.AllocateUninitializedArray<byte>((int)length, pinned: true);
         int read = 0;
         while (read < bytes.Length)
@@ -662,6 +665,20 @@ public static class RawDecode
             read += n;
         }
         return bytes;
+    }
+
+    internal static int ComputeRawMemoryLimitMb(long pixels, long? availableBytes)
+    {
+        const long mib = 1L << 20;
+        const int bytesPerPixel = 10, headroomMb = 512, maxMb = 6144;
+        ArgumentOutOfRangeException.ThrowIfNegative(pixels);
+        if (pixels > (maxMb - headroomMb) * mib / bytesPerPixel)
+            throw new OutOfMemoryException($"LibRaw unpack exceeds the supported {maxMb} MiB memory budget. Use a smaller source.");
+        long requiredMb = (pixels * bytesPerPixel + mib - 1) / mib + headroomMb;
+        if (requiredMb <= DefaultRawMemoryMb) return DefaultRawMemoryMb;
+        if (availableBytes is null || availableBytes < requiredMb * mib)
+            throw new OutOfMemoryException($"LibRaw needs {requiredMb} MiB of available memory to unpack this RAW. Free memory and retry.");
+        return (int)requiredMb;
     }
 
     /// <summary>Open + unpack + dcraw_process on the shared UniWB baseline. The caller owns
@@ -678,19 +695,32 @@ public static class RawDecode
         // the decoder at all (see UnsupportedRawReason).
         if (UnsupportedRawReason(path) is { } unsupported) throw new NotSupportedException(unsupported);
 
-        byte[] bytes;
+        var revision = RawSourceCache.Revision.Capture(path);
+        byte[]? bytes = null;
         using (var trace = Diagnostics.StartActivity("raw.read"))
         {
-            bytes = SourceBytes.Read(path, ReadFilePinned, out string status);
+            string status = "direct";
+            if (revision.Length <= BufferedReadMaxBytes)
+                bytes = SourceBytes.Read(revision, path, ReadFilePinned, out status);
+            else
+                SourceBytes.DiscardOtherRevisions(revision);
             trace?.SetTag("raw.source-cache", status);
-            trace?.SetTag("raw.source-bytes", bytes.LongLength);
+            trace?.SetTag("raw.source-bytes", revision.Length);
         }
         RawContext ctx;
-        using (Diagnostics.StartActivity("raw.open")) ctx = RawContext.FromBuffer(bytes);
+        using (Diagnostics.StartActivity("raw.open"))
+            ctx = bytes is null ? RawContext.OpenFile(path) : RawContext.FromBuffer(bytes);
         bool transferred = false;
         try
         {
+            if (bytes is null) revision.RequireCurrent(path);
+            long pixels = Math.Max((long)ctx.RawWidth * ctx.RawHeight, (long)ctx.Width * ctx.Height);
+            int limitMb = ComputeRawMemoryLimitMb(pixels,
+                PhysicalMemory.TryGetAvailableBytes(out long free) ? free : null);
+            if (limitMb > DefaultRawMemoryMb && !ctx.TrySetMaxMemoryMb(limitMb))
+                throw new NotSupportedException("This RAW needs a higher unpack memory limit. Update the OpenRevelare native RAW bridge and retry.");
             using (Diagnostics.StartActivity("raw.unpack")) ctx.Unpack();
+            if (bytes is null) revision.RequireCurrent(path);
 
             // Preserve the SENSOR lattice before dcraw_process scales it into a 16-bit output.
             // Use native per-channel black/white evidence when the extended bridge exposes it;
@@ -738,8 +768,9 @@ public static class RawDecode
                 frame = Orient(new Rectangle(Point.Empty, sensorFrame.Size),
                     sensorFrame.Width, sensorFrame.Height, sizes.Orientation);
             }
-            // Use full processing if we cannot derive the full-resolution preview grid.
-            halfSize &= rectangular || !requireSourceFrame;
+            // Linear RAW already comes back at full resolution. Mark it accordingly so
+            // the shared preview/full path can derive both outputs from one processed image.
+            halfSize &= geometry is not { Filters: 0 } && (rectangular || !requireSourceFrame);
             if (region is { } requested)
             {
                 if (!rectangular || geometry is not { } before || !frame.Contains(requested)) return null;
@@ -820,7 +851,7 @@ public static class RawDecode
         double s0 = 0, s1 = 0, s2 = 0;
         for (int y = r0; y < r1; y++)
         {
-            int row = y * w * ch;
+            int row = checked(y * w * ch);
             for (int x = c0; x < c1; x++)
             {
                 int i = row + x * ch;
@@ -1226,8 +1257,8 @@ public static class RawDecode
             ReadOnlySpan<ushort> s = img.AsSpan<ushort>();
             if (factor == 1 && ch == 3)
             {
-                SampleConversion.ToFloat(s.Slice(((y0 + oy) * strideWidth + x0) * 3, ow * 3),
-                    d.AsSpan(oy * ow * 3, ow * 3), Inv);
+                SampleConversion.ToFloat(s.Slice(checked(((y0 + oy) * strideWidth + x0) * 3), ow * 3),
+                    d.AsSpan(checked(oy * ow * 3), ow * 3), Inv);
                 return;
             }
             for (int ox = 0; ox < ow; ox++)
@@ -1236,7 +1267,7 @@ public static class RawDecode
                 for (int fy = 0; fy < factor; fy++)
                 {
                     int sy = y0 + oy * factor + fy;
-                    int rowBase = (sy * strideWidth + x0 + ox * factor) * ch;
+                    int rowBase = checked((sy * strideWidth + x0 + ox * factor) * ch);
                     for (int fx = 0; fx < factor; fx++)
                     {
                         int i = rowBase + fx * ch;
@@ -1305,7 +1336,7 @@ public static class RawDecode
         int n = 0;
         for (int y = r0; y < r1; y++)          // row-major, matching DecoupleCalibration.RoiMean
         {
-            int row = y * w * ch;
+            int row = checked(y * w * ch);
             for (int x = c0; x < c1; x++)
             {
                 int i = row + x * ch;
@@ -1350,10 +1381,28 @@ public static class RawDecode
     /// <paramref name="destPath"/>. The intermediate lives in a temp directory that is always
     /// removed; only the linear DNG survives, for the caller to keep or discard.</summary>
     private static void ConvertToLinearDng(string sourcePath, string destPath)
+        => WithConvertedLinearDng(sourcePath, linearDng =>
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(destPath)!);
+            File.Move(linearDng, destPath, overwrite: true);
+            return true;
+        });
+
+    internal static string LinearDngCompressionFlag(long sourceBytes, long pixels)
     {
-        string? converter = FindDngConverter()
+        const long maxUncompressedBytes = 1536L << 20;
+        return sourceBytes > BufferedReadMaxBytes || pixels > maxUncompressedBytes / (3 * sizeof(ushort))
+            ? "-c" : "-u";
+    }
+
+    private static T WithConvertedLinearDng<T>(string sourcePath, Func<string, T> read)
+    {
+        string converter = FindDngConverter()
             ?? throw new FileNotFoundException(CoreText.T("未找到 Adobe DNG Converter，请安装或改用 LibRaw 后端。"));
 
+        long sourceBytes = new FileInfo(sourcePath).Length;
+        string compression = LinearDngCompressionFlag(sourceBytes,
+            sourceBytes > BufferedReadMaxBytes ? 0 : EstimateDecodePixels(sourcePath));
         string stem = Path.GetFileNameWithoutExtension(sourcePath);
         string tmpDir = Path.Combine(Path.GetTempPath(), "revelare_dng_" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(tmpDir);
@@ -1361,12 +1410,11 @@ public static class RawDecode
         {
             string preDng = Path.Combine(tmpDir, stem + "_pre.dng");
             string linearDng = Path.Combine(tmpDir, stem + ".dng");
-            RunConverter(converter, new[] { "-u", "-p0", "-cr5.4", "-d", tmpDir, "-o", Path.GetFileName(preDng), sourcePath });
+            RunConverter(converter, new[] { compression, "-p0", "-cr5.4", "-d", tmpDir, "-o", Path.GetFileName(preDng), sourcePath });
             if (!File.Exists(preDng)) throw new InvalidOperationException(CoreText.T("DNG Converter 第一步失败"));
-            RunConverter(converter, new[] { "-u", "-l", "-p0", "-dng1.1", "-d", tmpDir, "-o", Path.GetFileName(linearDng), preDng });
+            RunConverter(converter, new[] { compression, "-l", "-p0", "-dng1.1", "-d", tmpDir, "-o", Path.GetFileName(linearDng), preDng });
             if (!File.Exists(linearDng)) throw new InvalidOperationException(CoreText.T("DNG Converter 第二步失败"));
-            Directory.CreateDirectory(Path.GetDirectoryName(destPath)!);
-            File.Move(linearDng, destPath, overwrite: true);
+            return read(linearDng);
         }
         finally
         {
@@ -1382,32 +1430,7 @@ public static class RawDecode
     {
         if (LinearDngCache?.Invoke(path, dest => ConvertToLinearDng(path, dest)) is { } cached)
             return read(cached);
-
-        string? converter = FindDngConverter()
-            ?? throw new FileNotFoundException(CoreText.T("未找到 Adobe DNG Converter，请安装或改用 LibRaw 后端。"));
-
-        string stem = Path.GetFileNameWithoutExtension(path);
-        string tmpDir = Path.Combine(Path.GetTempPath(), "revelare_dng_" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(tmpDir);
-        try
-        {
-            string preDng = Path.Combine(tmpDir, stem + "_pre.dng");
-            string linearDng = Path.Combine(tmpDir, stem + ".dng");
-
-            // Pass 1: RAW → uncompressed DNG (mosaic preserved).
-            RunConverter(converter, new[] { "-u", "-p0", "-cr5.4", "-d", tmpDir, "-o", Path.GetFileName(preDng), path });
-            if (!File.Exists(preDng)) throw new InvalidOperationException(CoreText.T("DNG Converter 第一步失败"));
-
-            // Pass 2: mosaic DNG → linear DNG (Adobe demosaic).
-            RunConverter(converter, new[] { "-u", "-l", "-p0", "-dng1.1", "-d", tmpDir, "-o", Path.GetFileName(linearDng), preDng });
-            if (!File.Exists(linearDng)) throw new InvalidOperationException(CoreText.T("DNG Converter 第二步失败"));
-
-            return read(linearDng);
-        }
-        finally
-        {
-            try { Directory.Delete(tmpDir, recursive: true); } catch { /* temp cleanup best-effort */ }
-        }
+        return WithConvertedLinearDng(path, read);
     }
 
     /// <summary>
@@ -1437,11 +1460,16 @@ public static class RawDecode
     /// where a requested DNG decode silently became a LibRaw one.
     /// </summary>
     private static T WithBackend<T>(string path, RawBackend backend, Func<string, T> read, out bool dngFellBack)
+        => WithBackend(path, backend, read, out dngFellBack, WithDngLinear,
+            () => DngRescues(backend));
+
+    internal static T WithBackend<T>(string path, RawBackend backend, Func<string, T> read, out bool dngFellBack,
+                                     Func<string, Func<string, T>, T> readViaDng, Func<bool> canRescue)
     {
         dngFellBack = false;
         if (UseDngBackend(backend))
         {
-            try { return WithDngLinear(path, read); }
+            try { return readViaDng(path, read); }
             catch (Exception ex) when (ex is InvalidOperationException or FileNotFoundException or TimeoutException)
             {
                 dngFellBack = true;
@@ -1449,9 +1477,15 @@ public static class RawDecode
             }
         }
         try { return read(path); }
-        catch (LibRawException) when (DngRescues(backend))
+        catch (LibRawException first) when (backend == RawBackend.Auto && canRescue())
         {
-            return WithDngLinear(path, read);
+            try { return readViaDng(path, read); }
+            catch (Exception fallback)
+            {
+                throw new InvalidOperationException(
+                    $"LibRaw decode failed: {first.Message}\nAdobe DNG fallback failed: {fallback.Message}",
+                    new AggregateException(first, fallback));
+            }
         }
     }
 

@@ -259,8 +259,11 @@ public static class ImageIo
     {
         // Estimated from the existing 60 MP full and 80 MP half-size decode baselines.
         // A native context owns one sensor grid even when multiple crop outputs are requested.
+        // Budget ultra-high-resolution sources as full-size because a linear pixel-shift
+        // DNG needs the full unpack and processed bitmap even when producing a small preview.
+        bool fullFootprint = full || pixels >= 160_000_000;
         long native = pixels > 0
-            ? checked(pixels * (full ? 20 : 6))
+            ? checked(pixels * (fullFootprint ? 20 : 6))
             : full ? FullSlotBytes : PreviewSlotBytes;
         return Math.Max(64L << 20, checked(native + sourceBytes + outputBytes));
     }

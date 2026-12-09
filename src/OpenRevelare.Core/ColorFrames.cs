@@ -266,12 +266,17 @@ public abstract record RenderFingerprint
 
     private static void AppendFloatBits(IncrementalHash hash, ReadOnlySpan<float> values)
     {
-        // Every supported production target is little-endian. Hash its contiguous backing bytes
-        // directly instead of serialising tens of millions of samples one at a time; retain the
-        // explicit path below so the fingerprint format itself is still architecture-independent.
+        // Hash bounded views of the backing bytes. A float frame can have a valid sample
+        // count while its total byte length exceeds the limit of a byte span.
         if (BitConverter.IsLittleEndian)
         {
-            hash.AppendData(MemoryMarshal.AsBytes(values));
+            const int chunkSamples = 1 << 20;
+            while (!values.IsEmpty)
+            {
+                int count = Math.Min(chunkSamples, values.Length);
+                hash.AppendData(MemoryMarshal.AsBytes(values[..count]));
+                values = values[count..];
+            }
             return;
         }
 

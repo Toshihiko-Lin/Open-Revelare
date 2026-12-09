@@ -36,19 +36,22 @@ public sealed class TypedTiffExportTests
         });
     }
 
-    [Fact]
-    public void Extended_scene_linear_export_uses_float32_and_preserves_exact_icc_and_range()
+    [Theory]
+    [InlineData(TiffIO.CompressionMode.None)]
+    [InlineData(TiffIO.CompressionMode.Lzw)]
+    [InlineData(TiffIO.CompressionMode.Deflate)]
+    public void Extended_scene_linear_export_uses_float32_and_preserves_exact_icc_and_range(TiffIO.CompressionMode mode)
     {
         float[] samples =
         {
             -0.25f, 0.18f, 1.50f,
             2.25f, -0.03125f, 0.75f,
         };
-        RenderedFrame frame = LinearFrame(new ImageBuffer(2, 1, (float[])samples.Clone()));
+        RenderedFrame frame = LinearFrame(new ImageBuffer(1, 2, (float[])samples.Clone()));
 
         WithTempTiff(path =>
         {
-            TiffIO.ExportTiff(frame, path, TiffIO.CompressionMode.Lzw);
+            TiffIO.ExportTiff(frame, path, mode);
 
             using (Tiff tif = Assert.IsType<Tiff>(Tiff.Open(path, "r")))
             {
@@ -63,9 +66,12 @@ public sealed class TypedTiffExportTests
                     Convert.ToHexString(SHA256.HashData(embedded)).ToLowerInvariant());
 
                 byte[] row = new byte[tif.ScanlineSize()];
-                Assert.True(tif.ReadScanline(row, 0));
-                for (int i = 0; i < samples.Length; i++)
-                    Assert.Equal(samples[i], BitConverter.ToSingle(row, i * sizeof(float)));
+                for (int y = 0; y < frame.Pixels.Height; y++)
+                {
+                    Assert.True(tif.ReadScanline(row, y));
+                    for (int i = 0; i < 3; i++)
+                        Assert.Equal(samples[y * 3 + i], BitConverter.ToSingle(row, i * sizeof(float)));
+                }
             }
 
             // Exercise the application reader too, not just LibTiff's raw scanline API. The
