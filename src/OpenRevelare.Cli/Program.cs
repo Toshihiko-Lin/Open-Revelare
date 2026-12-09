@@ -346,7 +346,7 @@ static int Run(string[] args)
         // bar is that the converged wb_high lands in the same ballpark — see ref_awb.py.
         if (flags.Contains("print-awb"))
         {
-            ImageBuffer srgb = RasterInput.LoadLinear(opts["input"], inputIsSrgb: false);
+            ImageBuffer srgb = LoadAwbInput(opts["input"]);
             using var onnx = new OpenRevelare.DeepWb.Onnx.OnnxDeepWbCorrector(
                 opts.TryGetValue("awb-model", out var mp) ? mp : null);
 
@@ -698,6 +698,20 @@ static int Run(string[] args)
 // Diagnostics and calibration probes intentionally consume naked legacy pixels: their output is
 // a numeric parity signature or an explicitly unprofiled dump, never a standard image export.
 static ImageBuffer LoadDiagnosticLinear(string path) => LoadDiagnosticInput(path, inputIsSrgb: false);
+
+static ImageBuffer LoadAwbInput(string path)
+{
+    // The AWB diagnostic's TIFF input is already encoded sRGB.
+    if (!RasterInput.IsPhoto(path)) return TiffIO.LoadTiff(path, inputIsSrgb: false);
+
+    using var engine = new LittleCmsEngine();
+    ImageBuffer pixels = RasterInput.LoadWorkingFrame(path, TiffInputAssumption.Unspecified,
+        ColorPipelineVersion.ManagedV2, engine).Pixels;
+    using var transform = engine.Lease(new ColorTransformRequest(BuiltInColorProfiles.LinearAcesCg(),
+        BuiltInColorProfiles.Srgb(), TransformPurpose.WorkingToOutput));
+    transform.Apply(pixels.Data, pixels.Data, pixels.PixelCount);
+    return pixels;
+}
 
 static ImageBuffer LoadDiagnosticInput(string path, bool inputIsSrgb)
     => RawDecode.IsRawExtension(path) ? RawDecode.DecodeRaw(path) : RasterInput.LoadLinear(path, inputIsSrgb);
