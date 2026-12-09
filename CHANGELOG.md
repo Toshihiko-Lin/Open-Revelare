@@ -1,5 +1,51 @@
 # OpenRevelare — 更新日志
 
+## v1.11.4（2026-11-27）
+
+**新增**
+
+- 线性 DNG 导出新增「PhotoLab 兼容」选项。
+
+**修复**
+
+- 改善 macOS 上选择导出位置时的稳定性。
+- 改善长文件名和重名处理，减少在较慢的目录导出时窗口无响应的情况。
+
+---
+
+**Added**
+
+- Added a PhotoLab compatibility option for linear DNG exports.
+
+**Fixed**
+
+- Improved stability when choosing where to save exports on macOS.
+- Improved handling of long and duplicate names, and kept the window responsive when checking slow export folders.
+
+## v1.11.3（2026-11-26）
+
+**修复**
+
+- 导出的 DNG 在兼容软件中打开时，颜色和亮度更接近 OpenRevelare 里的预览。
+
+---
+
+**Fixed**
+
+- Exported DNGs now look closer to the OpenRevelare preview in compatible apps, with more consistent colors and brightness.
+
+## v1.11.2（2026-11-24）
+
+**修复**
+
+- 修复 macOS 导出 JPEG 或 HEIC 时可能误报内存不足的问题。可用内存估算现在会计入部分可回收的文件缓存。[#13](https://github.com/Toshihiko-Lin/Open-Revelare/issues/13)
+
+---
+
+**Fixed**
+
+- Fixed an incorrect low-memory error that could block JPEG or HEIC exports on macOS. The available memory estimate now includes a portion of the reclaimable file cache. [#13](https://github.com/Toshihiko-Lin/Open-Revelare/issues/13)
+
 ## v1.11.1（2026-11-22）
 
 **性能优化**
