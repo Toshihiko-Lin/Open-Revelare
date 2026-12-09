@@ -31,7 +31,7 @@ public partial class ImportDialog : Window
     /// </summary>
     public static bool IsScan(string path)
     {
-        if (ScanExt.Contains(System.IO.Path.GetExtension(path))) return true;
+        if (ScanExt.Contains(System.IO.Path.GetExtension(path)) || RasterInput.IsPhoto(path)) return true;
         // A RAW extension that content-sniffing rejected as RAW is a scanner export (today only
         // .fff and Epson VueScan .dng reach this). Anything the decoder still claims is one frame per file.
         return RawDecode.HasRawExtension(path) && !RawDecode.IsRawExtension(path);
@@ -115,7 +115,7 @@ public partial class ImportDialog : Window
             if (existing.Add(path)) Files.Add(path);
         if (selection.Rejected.Length + selection.Projects.Length > 0)
             await new InfoDialog(Loc.T("部分文件未加入"),
-                Loc.T("支持相机 RAW、TIFF、FFF 和兼容的扫描 DNG。请从主窗口打开工程。") + "\n\n" +
+                Loc.T("支持相机 RAW、TIFF、FFF、兼容的扫描 DNG 及 8 位 JPEG、BMP、PNG。请从主窗口打开工程。") + "\n\n" +
                 string.Join("\n", selection.Rejected.Concat(selection.Projects).Select(System.IO.Path.GetFileName)))
                 .ShowDialog(this);
     }

@@ -38,7 +38,7 @@ New users can start with [Your first roll](src/OpenRevelare.Gui/Assets/docs/FIRS
 
 OpenRevelare is a standalone desktop application for photographers who digitise film with a camera or scanner. Import a roll, share its base calibration across frames, make individual edits and export your photographs. No subscription or host photo editor is required.
 
-Colour negatives contain an orange base and dye layers. OpenRevelare linearises the input, removes the base, white-balances and inverts it in the Cineon log-density domain, then exports a positive.
+Colour negatives contain an orange base and dye layers. OpenRevelare linearises the input and removes the base in linear light, white-balances and inverts it in the Cineon log-density domain, then exports a positive.
 
 - **Explainable**: base, maximum density and channel-balance parameters have defined meanings.
 - **Reproducible**: settings are stored in a `.ncproj` beside the image; source files remain untouched.
@@ -154,7 +154,7 @@ Changes are written automatically. The `.ncproj` is placed beside the source whe
 | Look / HDR | Cineon-input `.cube` print looks, SDR/HDR roll rendering, HDR limit in stops, HDR contact sheets; direct PQ or Adaptive HDR HEIC (viewer support required) |
 | Reports | Per-frame report of input domain, base source and inversion parameters |
 
-Inputs include DNG, NEF, CR2/CR3, ARW, RAF, RW2, ORF, PEF, IIQ, Hasselblad/Flextight `.fff` and TIFF. JPEG/PNG are export or cache formats, not negative-input formats. RAW file-dialog filters accept upper- and lower-case extensions.
+Inputs include DNG, NEF, CR2/CR3, ARW, RAF, RW2, ORF, PEF, IIQ, Hasselblad/Flextight `.fff`, TIFF, and 8-bit JPEG (`.jpg`, `.jpeg`, `.jpe`, `.jfif`), BMP and PNG. HEIC is export-only.
 
 ## How it works
 
@@ -196,7 +196,7 @@ Cache locations and limits are configurable. Uninstalling does not remove these 
 
 ## Frequently asked questions
 
-**Can I import JPEG or PNG negatives?** No. Use a supported RAW file or TIFF; 16-bit TIFF is preferable to 8-bit for shadow detail.
+**Can I import an 8-bit scan?** Yes. JPEG, BMP and PNG scans use their embedded RGB ICC profile when present and otherwise assume sRGB. Only RGB image data is used, not transparency. For new negative scans, prefer 16-bit-per-channel TIFF to reduce the risk of banding after inversion.
 
 **Do edits change my originals?** No. Edits are stored in `.ncproj` project files. For a complete backup, retain the originals, projects, LUTs and calibration references together; an exported TIFF does not replace them.
 

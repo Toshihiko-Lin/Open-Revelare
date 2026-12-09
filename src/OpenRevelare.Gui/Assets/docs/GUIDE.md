@@ -16,7 +16,7 @@
 |---|---|---|---|
 | **Path B** | 相机 RAW | 宽谱（白光灯箱）| 无。大多数人走这条 |
 | **Path A** | 相机 RAW | 窄谱（RGB 三色 LED）| 三张校正图，见第八节 |
-| **TIFF** | 扫描仪 TIFF | — | 保留 ICC Profile，尽量 16-bit |
+| **扫描件** | 扫描仪 TIFF 或 8 位 JPEG、BMP、PNG | — | 保留 ICC Profile，尽量 16-bit TIFF |
 
 Path A 能把 CFA 通道串扰精确标定并分离出去，代价是要多拍三张校正图。Path B 与 TIFF 在标定流程上完全一样。
 
@@ -80,7 +80,7 @@ Path A 能把 CFA 通道串扰精确标定并分离出去，代价是要多拍�
 
 **文件 → 新建卷…**（Ctrl+N），或工具栏第一个按钮。
 
-**选文件。** 拖拽或点「添加文件…」。RAW 支持 ARW / NEF / CR2 / CR3 / DNG / RAF / RW2 / ORF / PEF 等；TIFF 支持 .tif / .tiff。同一个卷不能混用 RAW 和 TIFF。选多个文件自动进入整卷模式。
+**选文件。** 拖拽或点「添加文件…」。RAW 支持 ARW / NEF / CR2 / CR3 / DNG / RAF / RW2 / ORF / PEF 等；扫描件支持 TIFF（.tif / .tiff）或 8 位 JPEG、BMP、PNG。同一个卷不能混用 RAW 和扫描件。选多个文件自动进入整卷模式。
 
 **翻拍光源（仅相机 RAW）**：选「白光」或「RGB 合成光」。选择 RGB 合成光时，请指定校正图文件夹。
 

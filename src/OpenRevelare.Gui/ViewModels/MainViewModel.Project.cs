@@ -146,7 +146,7 @@ public partial class MainViewModel
             && _tiffInputAssumption == TiffInputAssumption.Unspecified)
         {
             string? path = Frames
-                .FirstOrDefault(frame => !frame.IsVirtual && !RawDecode.IsRawExtension(frame.Path))
+                .FirstOrDefault(frame => !frame.IsVirtual && !RasterInput.IsPhoto(frame.Path) && !RawDecode.IsRawExtension(frame.Path))
                 ?.Path;
             if (path is not null && File.Exists(path))
                 detection = TiffInputDetector.Detect(path);

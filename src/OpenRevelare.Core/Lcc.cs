@@ -73,7 +73,7 @@ public static class Lcc
         }
         else
         {
-            ff = Resample.Box(TiffIO.LoadTiff(path, inputIsSrgb: !tiffIsLinear), MaxEdge);
+            ff = Resample.Box(RasterInput.LoadLinear(path, inputIsSrgb: !tiffIsLinear), MaxEdge);
         }
 
         return FromDecoded(ff);

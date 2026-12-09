@@ -1153,7 +1153,7 @@ public static class TiffIO
         // pixel whether it is batched with the image or on its own. Because a 3-D colour
         // conversion has no exact scalar lattice, SourceQuantisationStep records the
         // conservative largest first-code component in working-space units.
-        double quantisationStep = ManagedQuantisationStep(ConvertProbes(transform, codeStep, path));
+        double quantisationStep = MeasureSourceStep(transform, codeStep, path);
 
         // Converted row by row as the reader produces it, in place, before any box average —
         // the average has to be taken in the working space, the same order as converting the
@@ -1361,7 +1361,7 @@ public static class TiffIO
     /// <paramref name="transform"/>. Twelve floats in, twelve out; see the caller for why they
     /// no longer ride along with the image.
     /// </summary>
-    private static float[] ConvertProbes(IColorTransformLease transform, float codeStep, string path)
+    internal static double MeasureSourceStep(IColorTransformLease transform, float codeStep, string path)
     {
         var probes = new float[12];
         probes[3] = codeStep;
@@ -1374,11 +1374,11 @@ public static class TiffIO
         catch (Exception ex) when (ex is not OperationCanceledException and not OutOfMemoryException)
         {
             throw new ColorManagementException(
-                $"Managed TIFF input failed while applying the ICC transform to the lattice " +
+                $"Managed input failed while applying the ICC transform to the lattice " +
                 $"probes for '{Path.GetFileName(path)}'.",
                 ex);
         }
-        return probes;
+        return ManagedQuantisationStep(probes);
     }
 
     private static double ManagedQuantisationStep(ReadOnlySpan<float> convertedProbes)

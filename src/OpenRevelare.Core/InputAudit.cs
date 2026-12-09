@@ -85,7 +85,7 @@ public static class InputAudit
             string sourceBefore = SourceHash(path, token);
             raw = RawDecode.IsRawExtension(path);
             RawColorMetadata? metadata = raw ? RawDecode.ReadColorMetadata(path) : null;
-            TiffInputDetection? tiff = raw ? null : TiffInputDetector.Detect(path);
+            TiffInputDetection? tiff = raw || RasterInput.IsPhoto(path) ? null : TiffInputDetector.Detect(path);
             using var engine = new LittleCmsEngine();
             var runs = new List<InputAuditRun>();
             ImageBuffer? comparePreview = null;
@@ -112,13 +112,13 @@ public static class InputAudit
                     }
                     else
                     {
-                        (width, height) = TiffIO.ReadTiffSize(path);
-                        var frames = TiffIO.LoadWorkingRegions(path, (0, 0, 1, 1),
-                            new[] { options.PreviewEdge, options.CompareEdge }, options.TiffAssumption,
+                        (width, height) = RasterInput.ReadSize(path);
+                        var frames = RasterInput.LoadWorkingRegionBatch(path,
+                            [new((0, 0, 1, 1), [options.PreviewEdge, options.CompareEdge])], options.TiffAssumption,
                             ColorPipelineVersion.ManagedV2, engine, TransformPrecision.Preview);
                         preview = frames[0].Pixels; comparePreview = frames[1].Pixels;
                         recipe = frames[0].Source.DecodeRecipe;
-                        tiffCharacterized = frames[0].Source.OriginalEncoding is CharacterizedPixelEncoding;
+                        if (tiff is not null) tiffCharacterized = frames[0].Source.OriginalEncoding is CharacterizedPixelEncoding;
                     }
                     double elapsed = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
                     string hash = Convert.ToHexString(SHA256.HashData(MemoryMarshal.AsBytes(preview.Data.AsSpan())));
@@ -138,7 +138,7 @@ public static class InputAudit
                 token.ThrowIfCancellationRequested();
                 ImageBuffer full = raw
                     ? RawDecode.DecodeRawDownsampled(path, RawDecode.FbddMode.Off, new[] { options.CompareEdge }, RawDecode.Demosaic.Full).Previews[0]
-                    : TiffIO.LoadWorkingRegion(path, (0, 0, 1, 1), options.CompareEdge, options.TiffAssumption,
+                    : RasterInput.LoadWorkingRegion(path, (0, 0, 1, 1), options.CompareEdge, options.TiffAssumption,
                         ColorPipelineVersion.ManagedV2, engine, TransformPrecision.Exact).Pixels;
                 var a = Statistics(comparePreview!); var b = Statistics(full);
                 bool same = comparePreview!.Width == full.Width && comparePreview.Height == full.Height;

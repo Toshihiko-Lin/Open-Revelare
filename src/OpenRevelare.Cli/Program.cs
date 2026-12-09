@@ -346,7 +346,7 @@ static int Run(string[] args)
         // bar is that the converged wb_high lands in the same ballpark — see ref_awb.py.
         if (flags.Contains("print-awb"))
         {
-            ImageBuffer srgb = TiffIO.LoadTiff(opts["input"], inputIsSrgb: false);
+            ImageBuffer srgb = LoadAwbInput(opts["input"]);
             using var onnx = new OpenRevelare.DeepWb.Onnx.OnnxDeepWbCorrector(
                 opts.TryGetValue("awb-model", out var mp) ? mp : null);
 
@@ -573,7 +573,7 @@ static int Run(string[] args)
             if (tiffInputAssumption == TiffInputAssumption.Linear)
                 throw new ArgumentException(
                     "--input-linear cannot be combined with --dump-preinv; this diagnostic preserves the frozen legacy TIFF decoder. Use the normal managed-v2 route for an explicit linear admission.");
-            ImageBuffer pre = TiffIO.LoadTiff(opts["input"], flags.Contains("input-srgb"));
+            ImageBuffer pre = RasterInput.LoadLinear(opts["input"], flags.Contains("input-srgb"));
             if (cal.DistortionK1 != 0.0) pre = LensCorrections.ApplyDistortion(pre, cal.DistortionK1);
             if (cal.LccFlatField is not null) Lcc.Apply(pre.Data, pre.Width, pre.Height, cal.LccFlatField);
             if (cal.VignetteAmount != 0.0)
@@ -594,7 +594,7 @@ static int Run(string[] args)
             bool rawDiagnostic = RawDecode.IsRawExtension(opts["input"]);
             ImageBuffer decoded = LoadDiagnosticInput(
                 opts["input"], flags.Contains("input-srgb"));
-            Console.WriteLine($"loaded {(rawDiagnostic ? "RAW" : "TIFF")} {decoded.Width}×{decoded.Height} "
+            Console.WriteLine($"loaded {(rawDiagnostic ? "RAW" : "raster")} {decoded.Width}×{decoded.Height} "
                             + $"({decoded.PixelCount / 1e6:F1} MP) in {decodeTimer.Elapsed.TotalMilliseconds:F1} ms");
             TiffIO.ExportTiff16(decoded, opts["output"], TiffIO.CompressionMode.None);
             Console.WriteLine($"wrote decoded linear {opts["output"]}");
@@ -610,7 +610,7 @@ static int Run(string[] args)
         WorkingFrame working = ManagedCliPipeline.LoadWorking(
             opts["input"], tiffInputAssumption, colorManagement);
         double tLoad = sw.Elapsed.TotalMilliseconds;
-        Console.WriteLine($"loaded {(isRaw ? "RAW" : "TIFF")} {working.Pixels.Width}×{working.Pixels.Height} "
+        Console.WriteLine($"loaded {(isRaw ? "RAW" : "raster")} {working.Pixels.Width}×{working.Pixels.Height} "
                         + $"({working.Pixels.PixelCount / 1e6:F1} MP) in {tLoad:F1} ms");
 
         RenderedFrame rendered;
@@ -699,8 +699,22 @@ static int Run(string[] args)
 // a numeric parity signature or an explicitly unprofiled dump, never a standard image export.
 static ImageBuffer LoadDiagnosticLinear(string path) => LoadDiagnosticInput(path, inputIsSrgb: false);
 
+static ImageBuffer LoadAwbInput(string path)
+{
+    // The AWB diagnostic's TIFF input is already encoded sRGB.
+    if (!RasterInput.IsPhoto(path)) return TiffIO.LoadTiff(path, inputIsSrgb: false);
+
+    using var engine = new LittleCmsEngine();
+    ImageBuffer pixels = RasterInput.LoadWorkingFrame(path, TiffInputAssumption.Unspecified,
+        ColorPipelineVersion.ManagedV2, engine).Pixels;
+    using var transform = engine.Lease(new ColorTransformRequest(BuiltInColorProfiles.LinearAcesCg(),
+        BuiltInColorProfiles.Srgb(), TransformPurpose.WorkingToOutput));
+    transform.Apply(pixels.Data, pixels.Data, pixels.PixelCount);
+    return pixels;
+}
+
 static ImageBuffer LoadDiagnosticInput(string path, bool inputIsSrgb)
-    => RawDecode.IsRawExtension(path) ? RawDecode.DecodeRaw(path) : TiffIO.LoadTiff(path, inputIsSrgb);
+    => RawDecode.IsRawExtension(path) ? RawDecode.DecodeRaw(path) : RasterInput.LoadLinear(path, inputIsSrgb);
 
 // '' → 0, 'guard' → 1, 'maxiter' → 2 (compare_calib.py compares numbers, not strings).
 static double ReasonCode(string reason) => reason switch { "" => 0, "guard" => 1, _ => 2 };
@@ -809,12 +823,12 @@ static void PrintUsage()
         "  audit-input --input FILE_OR_FOLDER --output REPORT.json [--compare-full] [--repeat 3] [--workers 1]\n" +
         "  --install-deep-wb          install optional CC BY-NC-SA 4.0 model (non-commercial); no input/output needed\n" +
         "  --awb-model <path>         use an offline model for --print-awb\n" +
-        "  -i, --input <path>          input negative TIFF (RGB uint8/uint16/float32)\n" +
+        "  -i, --input <path>          RAW, TIFF (RGB uint8/uint16/float32), or 8-bit JPEG, BMP, PNG\n" +
         "  -o, --output <path>         output TIFF, JPEG, or HEIC (.heic/.heif)\n" +
         "  --heic-adaptive            ISO gain-map HDR HEIC instead of direct PQ\n" +
         "  --no-source-exif           omit source capture EXIF (preserved by default)\n" +
         "  --quality <1-100>           JPEG/HEIC quality (defaults: JPEG 95, HEIC 90)\n" +
-        "  --input-linear              OVERRIDE the detected untagged/unusable-ICC input:\n" +
+        "  --input-linear              OVERRIDE the detected untagged/unusable-ICC TIFF input:\n" +
         "                              samples are linear\n" +
         "  --input-srgb                OVERRIDE it with the exact sRGB profile\n" +
         "                              (mutually exclusive, both optional; omitting them detects\n" +

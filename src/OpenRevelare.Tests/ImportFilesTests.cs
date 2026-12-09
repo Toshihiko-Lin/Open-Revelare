@@ -22,10 +22,10 @@ public sealed class ImportFilesTests : IDisposable
     {
         string tiff = FileAt("01.TIFF");
         string raw = FileAt("02.dng");
-        FileAt("preview.jpg");
+        string jpeg = FileAt("03.JpG");
         FileAt("another-roll/03.tif");
         var files = ImportFiles.Collect(new[] { _root, tiff, raw });
-        Assert.Equal(new[] { tiff, raw }, files.Images);
+        Assert.Equal(new[] { tiff, raw, jpeg }, files.Images);
         Assert.Empty(files.Projects);
         Assert.Empty(files.Rejected);
     }
@@ -35,11 +35,11 @@ public sealed class ImportFilesTests : IDisposable
     {
         string project = FileAt("roll.ncproj");
         string image = FileAt("frame.tif");
-        string preview = FileAt("preview.png");
-        var files = ImportFiles.Collect(new[] { project, image, preview, project });
-        Assert.Equal(new[] { image }, files.Images);
+        string png = FileAt("preview.png"), bmp = FileAt("frame.BMP"), unsupported = FileAt("notes.txt");
+        var files = ImportFiles.Collect(new[] { project, image, png, bmp, unsupported, project });
+        Assert.Equal(new[] { image, png, bmp }, files.Images);
         Assert.Equal(new[] { project }, files.Projects);
-        Assert.Equal(new[] { preview }, files.Rejected);
+        Assert.Equal(new[] { unsupported }, files.Rejected);
     }
 
     [Fact]

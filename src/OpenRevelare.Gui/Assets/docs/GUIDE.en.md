@@ -19,7 +19,7 @@ Settle which one you are on first; everything after this follows from it.
 |---|---|---|---|
 | **Path B** | Camera RAW | Broad-spectrum (white panel) | None. Most people are here |
 | **Path A** | Camera RAW | Narrow-band (RGB LEDs) | Three calibration shots, see section 9 |
-| **TIFF** | Scanner TIFF | — | Keep the ICC profile, 16-bit if you can |
+| **Scans** | Scanner TIFF or 8-bit JPEG, BMP or PNG | — | Keep the ICC profile, 16-bit TIFF if you can |
 
 Path A can measure the CFA's channel crosstalk and separate it out, at the cost of three extra
 shots. Path B and TIFF are identical as far as calibration goes.
@@ -101,7 +101,7 @@ single leader frame carries every reference the calibration needs:
 **File → New roll…** (Ctrl+N), or the first toolbar button.
 
 **Pick the files.** Drag them in or click "Add files…". RAW covers ARW / NEF / CR2 / CR3 / DNG /
-RAF / RW2 / ORF / PEF and others; TIFF covers .tif / .tiff. One roll cannot mix RAW and TIFF.
+RAF / RW2 / ORF / PEF and others; scans can be TIFF (.tif / .tiff) or 8-bit JPEG, BMP or PNG. One roll cannot mix RAW and scans.
 Selecting several files puts you in roll mode.
 
 **Copying light source (camera RAW only)**: choose “White light” or “RGB composite light.” For RGB composite light, select a calibration folder.
