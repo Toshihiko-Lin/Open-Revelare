@@ -1235,38 +1235,45 @@
                             <StackPanel Spacing="4">
                         <TextBlock Text="{Binding SelectionContext}" FontSize="12" Foreground="{DynamicResource TextDimBrush}"
                                    IsVisible="{Binding SelectionContext, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
-                        <!-- One slot, two readings of it. They are not shown together: both answer
-                             "how is this frame exposed", and stacking them spent twice the height of
-                             the pinned block on one question. The switch sits under the plot, right
-                             where the eye already is. -->
-                        <ctl:HistogramView Data="{Binding Histogram}" IsVisible="{Binding ShowHistogram}"
-                                           DisplayHeadroom="{Binding DisplayHdrHeadroom}" ToolTip.Tip="{Binding HistogramTooltip}"
-                                           Height="64" HorizontalAlignment="Stretch" />
-                        <ctl:WaveformView Data="{Binding Waveform}" IsVisible="{Binding ShowWaveform}"
-                                          Height="64" HorizontalAlignment="Stretch"
-                                          ToolTip.Tip="{i18n:T '波形：横轴是画面的横向位置，纵轴是显示亮度，三通道叠加。中性是灰的，偏色会看到通道上下分开；整幅渐变（灯板不匀、翻拍架偏斜）在直方图上看不出来，在这里一眼可见。'}" />
-                        <Grid ColumnDefinitions="*,Auto" Margin="0,2,0,0">
-                        <ToggleButton Name="ClippingBtn" Grid.Column="0" VerticalAlignment="Center" Padding="6,2" Height="22" MinHeight="22"
+                        <!-- All analysis plots share one viewport so the tabs stay in place. -->
+                        <Grid Height="188">
+                            <ctl:HistogramView Data="{Binding Histogram}" IsVisible="{Binding ShowHistogram}"
+                                               DisplayHeadroom="{Binding DisplayHdrHeadroom}" ToolTip.Tip="{Binding HistogramTooltip}" />
+                            <ctl:WaveformView Data="{Binding Waveform}" IsVisible="{Binding ShowWaveform}"
+                                              ToolTip.Tip="{i18n:T '波形：横轴是画面的横向位置，纵轴是显示亮度，三通道叠加。中性是灰的，偏色会看到通道上下分开；整幅渐变（灯板不匀、翻拍架偏斜）在直方图上看不出来，在这里一眼可见。'}" />
+                            <ctl:WaveformView Data="{Binding Waveform}" IsVisible="{Binding ShowScope}" IsParade="True"
+                                              ToolTip.Tip="{i18n:T 'RGB分量图显示正片的 R、G、B 和亮度（L）。横轴为画面位置，纵轴为信号百分比，超过参考白的信号显示在 100。'}" />
+                            <Grid IsVisible="{Binding ShowVectorscope}">
+                                <ctl:VectorscopeView Data="{Binding Vectorscope}" IsZoomed="{Binding VectorscopeZoomed}"
+                                                     ToolTip.Tip="{i18n:T '方向表示色相。同心圆每圈相差 10% 色度，彩色外圈在 1× 时为 100%，在 2× 时为 50%。斜线为肤色参考。'}" />
+                                <ToggleButton HorizontalAlignment="Right" VerticalAlignment="Top"
+                                              Content="2×" Padding="8,1" MinHeight="22"
+                                              IsChecked="{Binding VectorscopeZoomed, Mode=TwoWay}" IsEnabled="{Binding HasImage}"
+                                              AutomationProperties.Name="{i18n:T '矢量示波器 2× 放大'}"
+                                              ToolTip.Tip="{i18n:T '以中心为基准放大色度轨迹两倍，靶标保持原位。'}" />
+                            </Grid>
+                        </Grid>
+                        <TabStrip Classes="inspectorTabs" SelectedIndex="{Binding AnalysisPlotIndex, Mode=TwoWay}"
+                                  IsEnabled="{Binding HasImage}" KeyboardNavigation.TabNavigation="Once">
+                            <TabStrip.Styles>
+                                <Style Selector="TabStripItem">
+                                    <Setter Property="MinHeight" Value="23" />
+                                    <Setter Property="Padding" Value="5,1" />
+                                    <Setter Property="FontSize" Value="11" />
+                                </Style>
+                            </TabStrip.Styles>
+                            <TabStrip.ItemsPanel><ItemsPanelTemplate><UniformGrid Rows="1" /></ItemsPanelTemplate></TabStrip.ItemsPanel>
+                            <TabStripItem Content="{i18n:T '直方图'}" ToolTip.Tip="{i18n:T '直方图：各亮度上有多少像素。判断有没有溢出。'}" />
+                            <TabStripItem Content="{i18n:T '波形'}" ToolTip.Tip="{i18n:T '波形：同样的亮度分布，但保留横向位置。判断偏色是整幅均匀还是渐变。'}" />
+                            <TabStripItem Content="{i18n:T 'RGB分量图'}" />
+                            <TabStripItem Content="{i18n:T '矢量示波器'}" />
+                        </TabStrip>
+                        <ToggleButton Name="ClippingBtn" HorizontalAlignment="Left" Padding="6,2" Height="22" MinHeight="22"
                                       IsChecked="{Binding ShowClipping, Mode=TwoWay}"
                                       IsEnabled="{Binding HasImage}"
                                       ToolTip.Tip="{i18n:T '在预览上叠加红色（过曝）和蓝色（欠曝）指示（J）。两端的判据在下面调，按显示亮度计。'}">
                             <TextBlock Text="{i18n:T '过曝 / 欠曝指示'}" FontSize="11" VerticalAlignment="Center" />
                         </ToggleButton>
-                        <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="4" Margin="0,2,0,0">
-                            <ToggleButton Name="HistogramBtn" Padding="6,1" Height="19" MinHeight="19"
-                                          IsChecked="{Binding ShowHistogram, Mode=TwoWay}"
-                                          IsEnabled="{Binding HasImage}"
-                                          ToolTip.Tip="{i18n:T '直方图：各亮度上有多少像素。判断有没有溢出。'}">
-                                <TextBlock Text="{i18n:T '直方图'}" FontSize="10" VerticalAlignment="Center" />
-                            </ToggleButton>
-                            <ToggleButton Name="WaveformBtn" Padding="6,1" Height="19" MinHeight="19"
-                                          IsChecked="{Binding ShowWaveform, Mode=TwoWay}"
-                                          IsEnabled="{Binding HasImage}"
-                                          ToolTip.Tip="{i18n:T '波形：同样的亮度分布，但保留横向位置。判断偏色是整幅均匀还是渐变。'}">
-                                <TextBlock Text="{i18n:T '波形'}" FontSize="10" VerticalAlignment="Center" />
-                            </ToggleButton>
-                        </StackPanel>
-                        </Grid>
                         <!-- Lightroom's HDR Limit, where Lightroom puts it: under the histogram whose
                              right quarter it governs, only while HDR is on. Stops above SDR white;
                              the readout also says the mastering peak in nits. It is the MASTER's
@@ -1389,27 +1396,35 @@
 
                                 <!-- ── 一键去色罩 / 正片校准 ─────────────────────────────
                                      The whole chain, at the top, before the parameters it
-                                     solves. The individual buttons below stay exactly as they
-                                     were: these two are the fast path, not a replacement. -->
+                                     solves. -->
                                 <StackPanel Spacing="4" Margin="0,0,0,6" IsVisible="{Binding IsNegativeFilm}">
-                                    <Grid Classes="pairedActions" ColumnDefinitions="*,*">
-                                        <Button Grid.Column="0" Classes="primary" Margin="0,0,3,0"
-                                                HorizontalAlignment="Stretch"
+                                    <Grid Classes="pairedActions" ColumnDefinitions="*,*,1.2*" IsEnabled="{Binding !HasLongTask}">
+                                        <Button Grid.Column="0" Classes="primary" Margin="0,0,3,0" Padding="5,5"
+                                                HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
                                                 Click="OnAutoInvertRollClick" IsEnabled="{Binding HasImage}"
                                                 ToolTip.Tip="{i18n:T '遍历整卷解出片基/端点、白平衡、D-max 与黑白场，一套参数应用到所有帧。覆盖已有的白平衡与色阶，不改动裁切。'}">
                                             <Grid ColumnDefinitions="Auto,*">
-                                                <ctl:Icon Grid.Column="0" Margin="0,0,6,0" VerticalAlignment="Center" Data="{StaticResource IcoWand}" />
+                                                <ctl:Icon Grid.Column="0" Margin="0,0,4,0" VerticalAlignment="Center" Data="{StaticResource IcoWand}" />
                                                 <TextBlock Grid.Column="1" TextWrapping="Wrap" Text="{Binding AutoRollBtnText}" VerticalAlignment="Center"
                                                            Foreground="{DynamicResource AccentFgBrush}" />
                                             </Grid>
                                         </Button>
-                                        <Button Grid.Column="1" Margin="3,0,0,0"
-                                                HorizontalAlignment="Stretch"
+                                        <Button Grid.Column="1" Margin="3,0" Padding="5,5"
+                                                HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
                                                 Click="OnAutoInvertFrameClick" IsEnabled="{Binding HasImage}"
                                                 ToolTip.Tip="{i18n:T '只对当前帧做同样的自动流程，不动其他帧、也不改动裁切——用于整卷参数对这一张不合适时。'}">
                                             <Grid ColumnDefinitions="Auto,*">
-                                                <ctl:Icon Grid.Column="0" Margin="0,0,6,0" VerticalAlignment="Center" Data="{StaticResource IcoWand}" />
+                                                <ctl:Icon Grid.Column="0" Margin="0,0,4,0" VerticalAlignment="Center" Data="{StaticResource IcoWand}" />
                                                 <TextBlock Grid.Column="1" TextWrapping="Wrap" Text="{Binding AutoFrameBtnText}" VerticalAlignment="Center" />
+                                            </Grid>
+                                        </Button>
+                                        <Button Grid.Column="2" Margin="3,0,0,0" Padding="5,5"
+                                                HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
+                                                Click="OnAutoInvertFramesInRollClick" IsEnabled="{Binding HasImage}"
+                                                ToolTip.Tip="{i18n:T '对当前卷的每一帧独立运行自动（单张），按各自的裁切和遮罩测量，不改裁切。'}">
+                                            <Grid ColumnDefinitions="Auto,*">
+                                                <ctl:Icon Margin="0,0,4,0" VerticalAlignment="Center" Data="{StaticResource IcoWand}" />
+                                                <TextBlock Grid.Column="1" TextWrapping="Wrap" Text="{i18n:T '整卷单张（自动）'}" VerticalAlignment="Center" />
                                             </Grid>
                                         </Button>
                                     </Grid>

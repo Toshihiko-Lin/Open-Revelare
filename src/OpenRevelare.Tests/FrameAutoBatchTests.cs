@@ -1,0 +1,238 @@
+using System.ComponentModel;
+using OpenRevelare.Core;
+using OpenRevelare.Core.NativeRaw;
+using OpenRevelare.Gui.Services;
+using OpenRevelare.Gui.ViewModels;
+using Xunit;
+
+namespace OpenRevelare.Tests;
+
+[CollectionDefinition("Frame auto batch", DisableParallelization = true)]
+public sealed class FrameAutoBatchCollection { }
+
+[Collection("Frame auto batch")]
+public sealed class FrameAutoBatchTests
+{
+    [Fact]
+    public async Task Roll_batch_matches_each_frames_auto_and_undoes_together()
+    {
+        var (project, frames) = CreateRoll([(true, null), (false, null), (false, ".tif")], cropped: true);
+        using var vm = new MainViewModel();
+        await vm.OpenProjectAsync(project);
+        await WaitForFrame(vm);
+        Assert.Equal(3, vm.Frames.Count);
+        var current = vm.CurrentFrame;
+
+        void CancelOnProgress(object? sender, PropertyChangedEventArgs e)
+        {
+            if (e.PropertyName == nameof(vm.LongTaskStatus) && vm.HasLongTask) vm.CancelLongTask();
+        }
+        vm.PropertyChanged += CancelOnProgress;
+        await vm.AutoInvertFramesInRollAsync();
+        vm.PropertyChanged -= CancelOnProgress;
+        Assert.All(vm.Frames, f => Assert.Equal(new[] { 2d, 2d, 2d }, f.Params.DMaxPerChannel));
+        Assert.False(vm.HasLongTask);
+
+        vm.Frames[1].IsSelected = true;
+        await vm.AutoInvertFramesInRollAsync();
+        Assert.Same(current, vm.CurrentFrame);
+        Assert.Equal(frames.Select(f => f.Params.CropRect), vm.Frames.Select(f => f.Params.CropRect));
+        Assert.Equal(frames.Select(f => f.Params.ExposureEv), vm.Frames.Select(f => f.Params.ExposureEv));
+        var batch = vm.Frames.Select(f => f.Params.Clone()).ToArray();
+        Assert.NotEqual(batch[0].DMaxPerChannel, batch[1].DMaxPerChannel);
+        Assert.Equal(batch[0].DMaxPerChannel, vm.DMaxPerChannel);
+        Assert.Equal(frames[2].Params.BlackPoint, batch[2].BlackPoint);
+        Assert.Equal(frames[2].Params.DMaxPerChannel, batch[2].DMaxPerChannel);
+        Assert.True(vm.CanUndo);
+
+        vm.Undo();
+        await WaitForFrame(vm);
+        Assert.All(vm.Frames, f => Assert.Equal(new[] { 2d, 2d, 2d }, f.Params.DMaxPerChannel));
+        for (int index = 0; index < 2; index++)
+        {
+            if (!ReferenceEquals(vm.CurrentFrame, vm.Frames[index]))
+            {
+                // The command already saved the outgoing parameters. There is no bitmap backend
+                // in this runner to refresh the outgoing thumbnail during selection.
+                vm.HasImage = false;
+                vm.CurrentFrame = vm.Frames[index];
+                await WaitForFrame(vm);
+            }
+            vm.AutoInvertCurrentFrame();
+            Assert.Equal(vm.DMinPerChannel, batch[index].DMinPerChannel);
+            Assert.Equal(vm.DMaxPerChannel, batch[index].DMaxPerChannel);
+            Assert.Equal(vm.CurrentFrame.Params.BlackPoint, batch[index].BlackPoint);
+            Assert.Equal(vm.CurrentFrame.Params.WhitePoint, batch[index].WhitePoint);
+        }
+    }
+
+    [Fact]
+    public async Task Corrupt_raw_reference_does_not_block_other_frames()
+    {
+        var (project, frames) = CreateRoll([(false, null), (false, null), (false, ".rw2")]);
+        var settings = Settings.Current;
+        var previousBackend = settings.DecodeBackend;
+        // Auto may rescue a failed RAW decode with Adobe DNG Converter on Windows.
+        settings.DecodeBackend = RawDecode.RawBackend.LibRaw;
+        try
+        {
+            Assert.Throws<LibRawException>(() => ImageIo.LoadLinear(frames[^1].SourcePath));
+            using var vm = new MainViewModel();
+            await vm.OpenProjectAsync(project);
+            await WaitForFrame(vm);
+            Assert.Equal(3, vm.Frames.Count);
+
+            await vm.AutoInvertFramesInRollAsync();
+
+            Assert.All(vm.Frames.Take(2), frame => Assert.True(frame.HasCalibration));
+            AssertCalibrationEquals(frames[^1].Params, vm.Frames[^1].Params);
+            Assert.Contains(vm.Frames[^1].FileName, vm.StatusText);
+        }
+        finally { settings.DecodeBackend = previousBackend; }
+    }
+
+    [Fact]
+    public async Task Stale_board_reference_discards_dependent_results_and_keeps_valid_undo_and_redo()
+    {
+        var (project, frames) = CreateRoll([(false, null), (true, null), (false, null), (false, null)], lastHasBoard: true);
+        string referencePath = frames[^1].SourcePath;
+        using var vm = new MainViewModel();
+        await vm.OpenProjectAsync(project);
+        await WaitForFrame(vm);
+        Assert.Equal(4, vm.Frames.Count);
+        var original = vm.Frames.Select(frame => frame.Params.Clone()).ToArray();
+        var measuredSource = SourceStamp.Capture(referencePath);
+
+        await RunBatchWithLastFrameAction(vm, () => File.SetLastWriteTimeUtc(referencePath,
+            new DateTime(measuredSource.ModifiedTicks, DateTimeKind.Utc).AddSeconds(2)));
+
+        Assert.False(measuredSource.IsCurrent);
+        Assert.Contains(vm.Frames[^1].FileName, vm.StatusText, StringComparison.OrdinalIgnoreCase);
+        AssertCalibrationEquals(original[0], vm.Frames[0].Params);
+        AssertCalibrationEquals(original[2], vm.Frames[2].Params);
+        Assert.True(vm.Frames[1].HasCalibration); // Manual sprocket threshold has no board-reference dependency.
+        Assert.True(vm.Frames[3].HasCalibration); // The final frame measures its fresh revision as the target.
+        var calibrated = vm.Frames.Select(frame => frame.Params.Clone()).ToArray();
+
+        Assert.True(vm.CanUndo);
+        vm.Undo();
+        await WaitForFrame(vm);
+        for (int i = 0; i < original.Length; i++) AssertCalibrationEquals(original[i], vm.Frames[i].Params);
+
+        Assert.True(vm.CanRedo);
+        vm.Redo();
+        await WaitForFrame(vm);
+        for (int i = 0; i < calibrated.Length; i++) AssertCalibrationEquals(calibrated[i], vm.Frames[i].Params);
+    }
+
+    [Fact]
+    public async Task Changed_calibration_source_discards_only_its_pending_result()
+    {
+        var (project, _) = CreateRoll([(true, null), (true, null), (true, null)]);
+        string calibrationPath = Path.Combine(Path.GetDirectoryName(project)!, "decouple.txt");
+        File.WriteAllText(calibrationPath, "original calibration");
+        using var vm = new MainViewModel();
+        await vm.OpenProjectAsync(project);
+        await WaitForFrame(vm);
+        var affected = vm.Frames[1];
+        affected.Params.DecoupleMatrix = CalibrationSources.Track(new double[,] { { 1, 0, 0 }, { 0, 1, 0 }, { 0, 0, 1 } },
+            new SourceSnapshot(new[] { calibrationPath }));
+        var original = affected.Params.Clone();
+
+        await RunBatchWithLastFrameAction(vm, () => File.AppendAllText(calibrationPath, "changed"));
+
+        AssertCalibrationEquals(original, affected.Params);
+        Assert.True(vm.Frames[0].HasCalibration);
+        Assert.True(vm.Frames[2].HasCalibration);
+        Assert.Contains(Path.GetFileName(calibrationPath), vm.StatusText, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static async Task RunBatchWithLastFrameAction(MainViewModel vm, Action action)
+    {
+        void OnProgress(object? sender, PropertyChangedEventArgs e)
+        {
+            // Progress for the final frame is raised after results for the earlier frames are ready.
+            if (e.PropertyName == nameof(vm.LongTaskStatus) && vm.LongTaskStatus.Contains(vm.Frames[^1].FileName))
+                action();
+        }
+        vm.PropertyChanged += OnProgress;
+        try { await vm.AutoInvertFramesInRollAsync(); }
+        finally { vm.PropertyChanged -= OnProgress; }
+    }
+
+    private static void AssertCalibrationEquals(FrameParams expected, FrameParams actual)
+    {
+        Assert.Equal(expected.DMinPerChannel, actual.DMinPerChannel);
+        Assert.Equal(expected.DMaxPerChannel, actual.DMaxPerChannel);
+        Assert.Equal(expected.BlackPoint, actual.BlackPoint);
+        Assert.Equal(expected.WhitePoint, actual.WhitePoint);
+    }
+
+    private static (string Path, List<Project.Frame> Frames) CreateRoll(
+        (bool SprocketEnabled, string? CorruptExtension)[] specs, bool cropped = false, bool lastHasBoard = false)
+    {
+        string folder = Path.Combine(TestDataIsolation.Root, "auto-each-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(folder);
+        var frames = new List<Project.Frame>();
+        for (int index = 0; index < specs.Length; index++)
+        {
+            var (sprocketEnabled, corruptExtension) = specs[index];
+            string path = Path.Combine(folder, $"frame{index}{corruptExtension ?? ".tif"}");
+            if (corruptExtension is null)
+            {
+                bool withBoard = lastHasBoard && index == specs.Length - 1;
+                var negative = Negative(index, withBoard);
+                if (withBoard) Assert.True(Sprocket.EstimateSprocketThreshold(negative) < Sprocket.NoBoard);
+                TiffIO.ExportTiff16(negative, path);
+            }
+            else
+            {
+                File.WriteAllText(path, "unreadable image");
+            }
+            frames.Add(new()
+            {
+                SourcePath = path,
+                Params = new()
+                {
+                    CropRect = cropped ? (0.05 + 0.1 * index, 0.05, 0.7, 0.9) : null,
+                    SprocketEnabled = sprocketEnabled,
+                    SprocketThreshold = sprocketEnabled ? 0.9 : null,
+                    ExposureEv = index + 0.25,
+                    BlackPoint = WbMath.BlackSliderToPoint(0.1),
+                    WhitePoint = WbMath.WhiteSliderToPoint(-0.1),
+                },
+            });
+        }
+        string project = Path.Combine(folder, "roll.ncproj");
+        Project.Save(project, new Project.Data { Meta = new() { InputType = "tiff", TiffIsLinear = true }, Frames = frames });
+        return (project, frames);
+    }
+
+    private static async Task WaitForFrame(MainViewModel vm)
+    {
+        for (int i = 0; i < 400 && vm.IsBusy; i++) await Task.Delay(25);
+        Assert.True(vm.HasImage && !vm.IsBusy);
+        await vm.ScheduledRenderTask;
+    }
+
+    private static ImageBuffer Negative(int index, bool withBoard)
+    {
+        var pixels = new ImageBuffer(240, 160);
+        for (int y = 0; y < pixels.Height; y++)
+        for (int x = 0; x < pixels.Width; x++)
+        {
+            int offset = 3 * (y * pixels.Width + x);
+            if (withBoard && x < 24)
+            {
+                pixels.Data[offset] = pixels.Data[offset + 1] = pixels.Data[offset + 2] = 0.94f;
+                continue;
+            }
+            float t = x < 8 || x >= pixels.Width - 8 ? 1
+                : 0.12f + (0.58f + 0.16f * index) * x / pixels.Width * (0.6f + 0.4f * y / pixels.Height);
+            pixels.Data[offset] = 0.74f * t;
+            pixels.Data[offset + 1] = 0.53f * t;
+            pixels.Data[offset + 2] = (0.33f + 0.07f * index) * t;
+        }
+        return pixels;
+    }
+}
