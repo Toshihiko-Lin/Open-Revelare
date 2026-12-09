@@ -312,7 +312,7 @@ public partial class MainWindow : Window
     // Mirrors Python's role="sampling" checkable buttons: clicking a tool arms a
     // persistent sampling mode (the button stays lit) until you draw a rect or press
     // Esc. The tools are mutually exclusive — arming one disarms the others.
-    private enum SampleMode
+    internal enum SampleMode
     {
         None, FilmBase, DMax, NeutralGrey, DisplayNeutral, Black, White, Crop, DustAdd, DustErase,
         StraightenH, StraightenV,
@@ -1436,14 +1436,26 @@ public partial class MainWindow : Window
 
     private void OnHoveredSliderArrow(object? sender, KeyEventArgs e)
     {
+        if (Vm is not { HasImage: true, IsLibraryMode: false }) return;
+        TryHandleHoveredSliderArrow(e, FocusManager?.GetFocusedElement(), _mode,
+            ((IInputRoot)this).PointerOverElement);
+    }
+
+    internal static bool TryHandleHoveredSliderArrow(KeyEventArgs e, IInputElement? focused,
+        SampleMode mode, IInputElement? pointerOver, Func<SliderRow, bool>? isSliderHovered = null)
+    {
         if (e.KeyModifiers != KeyModifiers.None || e.Key is not (Key.Left or Key.Right) ||
-            Vm is not { HasImage: true, IsLibraryMode: false } ||
-            ((IInputRoot)this).PointerOverElement is not Visual hovered) return;
+            focused is Visual focus && focus.FindAncestorOfType<TextBox>(includeSelf: true) is not null ||
+            mode != SampleMode.None || pointerOver is not Visual hovered) return false;
 
         // Key events are routed from the focused control. A tunnel handler gives the hovered
         // slider the arrow without moving focus or letting a focused film strip change frames.
-        if (hovered.FindAncestorOfType<SliderRow>(includeSelf: true) is { IsSliderPointerOver: true } row &&
-            row.TryNudgeWithArrow(e.Key)) e.Handled = true;
+        if (hovered.FindAncestorOfType<SliderRow>(includeSelf: true) is not { } row ||
+            !(isSliderHovered?.Invoke(row) ?? row.IsSliderPointerOver) ||
+            !row.TryNudgeWithArrow(e.Key)) return false;
+
+        e.Handled = true;
+        return true;
     }
 
     protected override void OnKeyDown(KeyEventArgs e)
