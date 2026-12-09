@@ -1,5 +1,33 @@
 # OpenRevelare — 更新日志
 
+## v1.12.0（2026-12-10）
+
+**新增**
+
+- **支持直接导入 8 位扫描件。** GUI 与 CLI 现可直接导入 8 位 JPEG（含 `.jpe`、`.jfif`）、BMP 与 PNG 扫描图，自动校验位深、尺寸与色彩声明（优先使用嵌入 RGB ICC，否则按 PNG 色彩声明或 sRGB 线性化）。[#15](https://github.com/Toshihiko-Lin/Open-Revelare/pull/15)
+- **扩展底片分析示波器。** 在直方图和波形基础上新增 RGB 分量图（R、G、B、L）与矢量示波器（支持 2× 放大与肤色参考线），统一直方图与各示波器视图高度；波形增加纵轴刻度及 5% / 95% 参考线。[#16](https://github.com/Toshihiko-Lin/Open-Revelare/pull/16)
+- **新增「整卷单张（自动）」校准。** 按每帧各自的裁切与遮罩设置逐张独立运行自动校准，支持进度显示、取消、保留失败帧原参数与单步撤销。[#16](https://github.com/Toshihiko-Lin/Open-Revelare/pull/16)
+- **支持悬停滑条用方向键微调。** 鼠标悬停在滑条轨道上时可用左右方向键精细步进调节，文本编辑和裁切／采样模式下自动让出按键。[#17](https://github.com/Toshihiko-Lin/Open-Revelare/pull/17)
+
+**修复**
+
+- **修复大体积与超高像素 RAW（如富士 GFX 像素位移合成 400 MP DNG）打开失败的问题。** 大于 256 MiB 的 RAW 改由原生文件流直接打开，不再受 2 GB 托管缓存读取上限限制；64 位原生解码桥放宽 Classic DNG 上限、按可用内存预算动态调整解包上限并升级为 64 位位图尺寸接口，Adobe 转换超大文件时改用无损压缩并保留原始诊断信息；同时修复超大 32 位浮点 TIFF 导出的偏移溢出并自动切换 BigTIFF（保留 EXIF）。
+- **修复预览缩放跳位与高清局部亮度／位置偏差。** macOS 触控板滚轮与双指捏合按连续增量平滑缩放并以指针为中心；高清局部解码复用预览白电平、对齐 X-Trans 与旋转 RAW 坐标，并防止过期局部渲染覆盖新画面。[#18](https://github.com/Toshihiko-Lin/Open-Revelare/pull/18)
+
+---
+
+**Added**
+
+- **8-bit JPEG, BMP, and PNG scan import.** Open 8-bit JPEG (including `.jpe` and `.jfif`), BMP, and PNG scans directly in the GUI and CLI with pre-decode validation for bit depth, size budget, and color declarations (using embedded RGB ICC profiles when present, or PNG color metadata / sRGB otherwise). [#15](https://github.com/Toshihiko-Lin/Open-Revelare/pull/15)
+- **Expanded analysis scopes.** Added RGB Parade (R, G, B, L) and Vectorscope (with 2× zoom and skin-tone reference line) in a unified scope viewport height, plus vertical ticks and 5% / 95% guides on the waveform. [#16](https://github.com/Toshihiko-Lin/Open-Revelare/pull/16)
+- **Per-frame roll auto-calibration ("Auto (each frame)").** Run single-frame auto-calibration independently across a roll using each frame's own crop and mask, with progress, cancellation, preservation of failed frames, and single-step undo. [#16](https://github.com/Toshihiko-Lin/Open-Revelare/pull/16)
+- **Hover-slider arrow-key nudging.** Fine-tune sliders with Left/Right arrow keys while hovering over the track, automatically yielding to focused text inputs and active crop/sampling tools. [#17](https://github.com/Toshihiko-Lin/Open-Revelare/pull/17)
+
+**Fixed**
+
+- **Large and ultra-high-resolution RAW support (e.g. Fujifilm GFX 400 MP Pixel Shift DNG).** RAW files over 256 MiB now open directly via native file streams instead of hitting the 2 GB managed buffer cap; the 64-bit native RAW bridge raises Classic DNG limits, applies memory-budgeted unpack ceilings, and uses a 64-bit bitmap-size ABI; oversized Adobe DNG conversions use lossless compression and preserve root-cause errors; 32-bit float TIFF exports avoid 32-bit offset overflow and switch to BigTIFF with EXIF preservation when needed.
+- **Preview zoom jumps and sharp-patch brightness/alignment mismatches.** macOS trackpad scroll and pinch gestures now scale smoothly around the pointer; high-resolution sharp patches match preview RAW white levels, honor X-Trans alignment and rotated RAW coordinates, and prevent stale patches from overwriting newer frames. [#18](https://github.com/Toshihiko-Lin/Open-Revelare/pull/18)
+
 ## v1.11.4（2026-11-27）
 
 **新增**
