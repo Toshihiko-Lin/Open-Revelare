@@ -26,8 +26,8 @@ public partial class MainWindow
 {
     private readonly object _windowsPresentationGate = new();
     private WindowsPresentationSnapshot? _pendingWindowsPresentation;
-    // The most recently CAPTURED snapshot, kept after the worker takes it: the worker compares a
-    // finished frame's size against it before presenting (see PublishWindowsPresentation).
+    // The most recently captured snapshot stays here after the worker takes it so the worker
+    // can check viewport size and patch identity at presentation time.
     private WindowsPresentationSnapshot? _newestWindowsSnapshot;
     private bool _windowsPresentationWorkerActive;
     private bool _windowsPresentationClosed;
@@ -182,8 +182,7 @@ public partial class MainWindow
 
     /// <summary>
     /// Coalescing worker: at most one expensive viewport compose is running, while the pending
-    /// slot always contains the newest UI snapshot. Old results are discarded by epoch before
-    /// they reach the host.
+    /// slot always contains the newest UI snapshot.
     /// </summary>
     private void QueueWindowsPresentation()
     {
@@ -194,15 +193,14 @@ public partial class MainWindow
             return;
         }
 
-        WindowsPresentationSnapshot? snapshot = CaptureWindowsPresentationSnapshot();
-        if (snapshot is null) return;
-
         bool startWorker = false;
         lock (_windowsPresentationGate)
         {
             if (_windowsPresentationClosed) return;
+            WindowsPresentationSnapshot? snapshot = CaptureWindowsPresentationSnapshot();
             _pendingWindowsPresentation = snapshot;
             _newestWindowsSnapshot = snapshot;
+            if (snapshot is null) return;
             if (!_windowsPresentationWorkerActive)
             {
                 _windowsPresentationWorkerActive = true;
@@ -284,13 +282,16 @@ public partial class MainWindow
         // a resize reached it. A resize always captures a new snapshot, so compare against the
         // newest one captured and let that one carry the picture instead. A removed or replaced
         // sharp patch also invalidates a frame, so a completed composition cannot bring it back.
-        if (_windowsPresentationClosed) return;
-        if (Volatile.Read(ref _newestWindowsSnapshot) is { } newest &&
-            (newest.ViewportSize != buffer.Size ||
-             (snapshot.SharpPatch is { } patch && !ReferenceEquals(patch, newest.SharpPatch)))) return;
         try
         {
-            ActivePreview!.PresentNewest(buffer);
+            // Commit under the same gate used to capture and publish updated snapshots.
+            lock (_windowsPresentationGate)
+            {
+                if (_windowsPresentationClosed || _newestWindowsSnapshot is not { } newest
+                    || newest.ViewportSize != buffer.Size
+                    || (snapshot.SharpPatch is { } patch && !ReferenceEquals(patch, newest.SharpPatch))) return;
+                ActivePreview!.PresentNewest(buffer);
+            }
             if (Volatile.Read(ref _restoreNativeAfterCropPresentation))
                 Dispatcher.UIThread.Post(RestoreNativeAfterCropPresentation, DispatcherPriority.Render);
             Dispatcher.UIThread.Post(() =>

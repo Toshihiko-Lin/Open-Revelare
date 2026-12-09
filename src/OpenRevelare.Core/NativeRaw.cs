@@ -1,3 +1,4 @@
+using System.Drawing;
 using System.Runtime.InteropServices;
 using Microsoft.Win32.SafeHandles;
 
@@ -25,6 +26,7 @@ internal static class Native
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] internal static extern void or_raw_matrix(RawHandle raw, [Out] float[] values);
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] internal static extern void or_raw_wb(RawHandle raw, [Out] float[] values);
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] internal static extern void or_raw_crop(RawHandle raw, [Out] int[] values);
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] private static extern void or_raw_geometry_v1(RawHandle raw, [Out] int[] info);
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] internal static extern int or_raw_process(RawHandle raw, int fbdd, int half, uint[]? crop);
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] internal static extern int or_raw_process_v2(RawHandle raw, int fbdd, int half, uint[]? crop, int white);
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] internal static extern IntPtr or_raw_image(RawHandle raw, out int error);
@@ -44,6 +46,16 @@ internal static class Native
         catch (EntryPointNotFoundException) { return null; }
         return new(v[0], v[1..5], v[5], v[6], v[7..11], v[11], v[12], v[13], (int)v[14], (uint)v[15]);
     }
+
+    internal static RawGeometry? ReadGeometry(RawHandle raw)
+    {
+        var info = new int[10];
+        try { or_raw_geometry_v1(raw, info); }
+        catch (EntryPointNotFoundException) { return null; }
+        return new(info[0], info[1], info[2], info[3], info[4], (uint)info[5],
+            info[6], info[7], info[8] != 0, info[9]);
+    }
+
     internal static void Check(int error)
     {
         const int insufficientMemory = -100007; // LIBRAW_UNSUFFICIENT_MEMORY
@@ -80,6 +92,13 @@ internal sealed class ImageHandle : SafeHandleZeroOrMinusOneIsInvalid
     protected override bool ReleaseHandle() { Native.or_raw_image_free(handle); return true; }
 }
 
+internal readonly record struct RawGeometry(
+    int Width, int Height, int IWidth, int IHeight, int Flip, uint Filters,
+    int LeftMargin, int TopMargin, bool Rectangular, int MinimumCropSize)
+{
+    public int Orientation => Flip switch { 90 => 6, 180 => 3, 270 => 5, _ => Flip };
+}
+
 internal sealed class RawContext : IDisposable
 {
     private readonly RawHandle _raw;
@@ -105,6 +124,7 @@ internal sealed class RawContext : IDisposable
     public int RawHeight => Native.or_raw_value(_raw, 3);
     public int ColorMaximum => Native.or_raw_value(_raw, 4);
     public RawLevelMetadata? Levels => Native.ReadLevels(_raw);
+    public RawGeometry? Geometry => Native.ReadGeometry(_raw);
     public (string Make, string Model) ImageParams => (
         Marshal.PtrToStringAnsi(Native.or_raw_model(_raw, 0)) ?? "",
         Marshal.PtrToStringAnsi(Native.or_raw_model(_raw, 1)) ?? "");
@@ -152,12 +172,20 @@ internal sealed class RawContext : IDisposable
             string.Join(",", info[8..12]), camera.Make, camera.Model, serial,
             exposure[0], exposure[1], exposure[2], sessionId, Native.BuildInfo, exposure[3], exposure[4]), Path.GetFullPath(sourcePath));
     }
-    public void Process(int fbdd, bool halfSize, System.Drawing.Rectangle? crop, int whiteLevel = 0)
+    public void Process(int fbdd, bool halfSize, Rectangle? crop)
+        => TryProcess(fbdd, halfSize, crop, whiteLevel: 0);
+
+    public bool TryProcess(int fbdd, bool halfSize, Rectangle? crop, int whiteLevel)
     {
         uint[]? box = crop is { } c ? [(uint)c.X, (uint)c.Y, (uint)c.Width, (uint)c.Height] : null;
-        Native.Check(whiteLevel > 0
-            ? Native.or_raw_process_v2(_raw, fbdd, halfSize ? 1 : 0, box, whiteLevel)
-            : Native.or_raw_process(_raw, fbdd, halfSize ? 1 : 0, box));
+        int half = halfSize ? 1 : 0;
+        if (whiteLevel > 0)
+        {
+            try { Native.Check(Native.or_raw_process_v2(_raw, fbdd, half, box, whiteLevel)); }
+            catch (EntryPointNotFoundException) { return false; }
+        }
+        else Native.Check(Native.or_raw_process(_raw, fbdd, half, box));
+        return true;
     }
     public ProcessedImage MakeDcrawMemoryImage()
     {

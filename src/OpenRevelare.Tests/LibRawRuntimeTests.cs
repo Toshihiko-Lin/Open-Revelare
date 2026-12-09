@@ -137,6 +137,112 @@ public sealed class LibRawRuntimeTests
         Assert.Equal((9486, 6367), RawDecode.ClampedRawFrameSize(9550, 6376, crop));
     }
 
+    [Theory]
+    [InlineData(100, 10)]
+    [InlineData(10, 80)]
+    [InlineData(-1, 10)]
+    [InlineData(10, -1)]
+    public void Invalid_inset_origin_uses_the_visible_frame(int x, int y)
+    {
+        Assert.Equal((100, 80),
+            RawDecode.ClampedRawFrameSize(100, 80, new System.Drawing.Rectangle(x, y, 30, 40)));
+    }
+
+    [Fact]
+    public void XTrans_region_reports_its_aligned_origin_and_matches_full_pixels()
+    {
+        string path = Path.Combine(TestDataIsolation.Root, $"xtrans-{Guid.NewGuid():N}.dng");
+        try
+        {
+            WriteCfaDng(path, 912, 774, xTrans: true, signal: (x, y) => 5 * x + 7 * y);
+            using (var raw = OpenRevelare.Core.NativeRaw.RawContext.OpenFile(path))
+                Assert.Equal(9u, raw.Geometry?.Filters);
+            var full = RawDecode.DecodeRaw(path);
+            // The X-Trans inset origin (8, 6) rounds to (6, 6). With the
+            // demosaic margin, the requested slice starts at frame pixel (77, 153).
+            var region = RawDecode.DecodeRawRegion(path, RawDecode.RawBackend.LibRaw, RawDecode.FbddMode.Off,
+                125, 201, 24, 20, full.Width, full.Height);
+            Assert.NotNull(region);
+            Assert.Equal((72, 150), (region.Value.X0, region.Value.Y0));
+            AssertRegionPixels(full, region.Value, 125, 201, 24, 20);
+        }
+        finally { File.Delete(path); }
+    }
+
+    [Theory]
+    [InlineData(6)]
+    [InlineData(8)]
+    public void Rotated_bayer_preview_and_region_use_the_oriented_full_frame(ushort orientation)
+    {
+        string path = Path.Combine(TestDataIsolation.Root, $"rotated-{Guid.NewGuid():N}.dng");
+        try
+        {
+            WriteCfaDng(path, 384, 256, orientation: orientation, signal: (x, y) => 11 * x + 17 * y);
+            var full = RawDecode.DecodeRaw(path);
+            Assert.Equal((244, 368), (full.Width, full.Height));
+            var preview = RawDecode.DecodeRawDownsampled(path, RawDecode.FbddMode.Off,
+                new[] { 1000 }, RawDecode.Demosaic.Preview);
+            Assert.Equal((full.Width, full.Height), (preview.SourceWidth, preview.SourceHeight));
+            Assert.Equal((122, 184), (preview.Previews[0].Width, preview.Previews[0].Height));
+            var shared = RawDecode.DecodeRawWithPreview(path, RawDecode.RawBackend.LibRaw, RawDecode.FbddMode.Off,
+                1000, (_, width, height) => Assert.Equal((full.Width, full.Height), (width, height)));
+            Assert.Equal((full.Width, full.Height), (shared.SourceWidth, shared.SourceHeight));
+            var region = RawDecode.DecodeRawRegion(path, RawDecode.RawBackend.LibRaw, RawDecode.FbddMode.Off,
+                67, 231, 25, 18, preview.SourceWidth, preview.SourceHeight, RawDecode.Demosaic.Preview);
+            Assert.NotNull(region);
+            AssertRegionPixels(full, region.Value, 67, 231, 25, 18);
+        }
+        finally { File.Delete(path); }
+    }
+
+    private static void AssertRegionPixels(ImageBuffer full, (ImageBuffer Slice, int X0, int Y0) region,
+        int x, int y, int width, int height)
+    {
+        var (slice, x0, y0) = region;
+        Assert.True(x0 <= x && y0 <= y && x0 + slice.Width >= x + width && y0 + slice.Height >= y + height);
+        for (int row = y; row < y + height; row++)
+            for (int col = x; col < x + width; col++)
+                for (int c = 0; c < 3; c++)
+                {
+                    int global = (row * full.Width + col) * 3 + c;
+                    int local = ((row - y0) * slice.Width + col - x0) * 3 + c;
+                    Assert.InRange(Math.Abs(full.Data[global] - slice.Data[local]), 0, 2f / 65535);
+                }
+    }
+
+    [Fact]
+    public void Region_matches_half_preview_white_and_brightness_with_black_offset()
+    {
+        string path = Path.Combine(TestDataIsolation.Root, $"half-region-white-{Guid.NewGuid():N}.dng");
+        try
+        {
+            // A highlight outside the region makes LibRaw choose a different automatic white
+            // for the full preview. Flat samples inside isolate normalization from demosaicing.
+            WriteCfaDng(path, 384, 256, blackLevel: 512, signal: (x, _) => x > 320 ? 28000 : 0);
+            var (previews, width, height) = RawDecode.DecodeRawDownsampled(path, RawDecode.FbddMode.Off,
+                new[] { 1000 }, RawDecode.Demosaic.Preview);
+            var preview = previews[0];
+            Assert.Equal((width, height), (2 * preview.Width, 2 * preview.Height));
+            const int X = 156, Y = 104;
+            var independent = RawDecode.DecodeRawRegion(path, RawDecode.RawBackend.LibRaw, RawDecode.FbddMode.Off,
+                X, Y, 24, 24, width, height);
+            Assert.NotNull(independent);
+            Assert.NotEqual(independent.Value.Slice.RawWhiteLevel, preview.RawWhiteLevel);
+            var matching = RawDecode.DecodeRawRegion(path, RawDecode.RawBackend.LibRaw, RawDecode.FbddMode.Off,
+                X, Y, 24, 24, width, height, RawDecode.Demosaic.Preview, preview.RawWhiteLevel);
+            Assert.NotNull(matching);
+            var (slice, x0, y0) = matching.Value;
+            Assert.Equal(preview.RawWhiteLevel, slice.RawWhiteLevel);
+            for (int c = 0; c < 3; c++)
+            {
+                float expected = preview.Data[(Y / 2 * preview.Width + X / 2) * 3 + c];
+                float actual = slice.Data[((Y - y0) * slice.Width + X - x0) * 3 + c];
+                Assert.InRange(Math.Abs(expected - actual), 0, 2f / 65535);
+            }
+        }
+        finally { File.Delete(path); }
+    }
+
     [Fact]
     public void Regional_raw_decode_uses_the_preview_white_level_when_requested()
     {
@@ -273,7 +379,20 @@ public sealed class LibRawRuntimeTests
     // Independent, minimal TIFF/DNG fixture: RGGB, constant per-channel sensor values,
     // deliberately non-unit as-shot WB, and a vendor crop smaller than the sensor.
     internal static void WriteBayerDng(string path, int width = 160, int height = 128, bool textured = false, ushort blackLevel = 0)
+        => WriteCfaDng(path, width, height, blackLevel, signal: textured ? (x, y) => (x * 17 + y * 29) % 1000 : null);
+
+    private static void WriteCfaDng(string path, int width, int height, ushort blackLevel = 0,
+        ushort orientation = 1, bool xTrans = false, Func<int, int, int>? signal = null)
     {
+        byte[] cfa = xTrans
+            ? [1, 2, 1, 1, 0, 1,
+               0, 1, 0, 2, 1, 2,
+               1, 2, 1, 1, 0, 1,
+               1, 0, 1, 1, 2, 1,
+               2, 1, 2, 0, 1, 0,
+               1, 0, 1, 1, 2, 1]
+            : [0, 1, 1, 2];
+        ushort period = xTrans ? (ushort)6 : (ushort)2;
         byte[] Shorts(params ushort[] values) => values.SelectMany(BitConverter.GetBytes).ToArray();
         byte[] Longs(params uint[] values) => values.SelectMany(BitConverter.GetBytes).ToArray();
         var entries = new List<(ushort Tag, ushort Type, uint Count, byte[] Data)>
@@ -283,10 +402,10 @@ public sealed class LibRawRuntimeTests
             (262, 3, 1, Shorts(32803)),
             (271, 2, 10, System.Text.Encoding.ASCII.GetBytes("Synthetic\0")),
             (272, 2, 6, System.Text.Encoding.ASCII.GetBytes("Bayer\0")),
-            (273, 4, 1, Longs(0)), (277, 3, 1, Shorts(1)),
+            (273, 4, 1, Longs(0)), (274, 3, 1, Shorts(orientation)), (277, 3, 1, Shorts(1)),
             (278, 4, 1, Longs((uint)height)), (279, 4, 1, Longs((uint)(width * height * 2))),
-            (284, 3, 1, Shorts(1)), (33421, 3, 2, Shorts(2, 2)),
-            (33422, 1, 4, new byte[] { 0, 1, 1, 2 }),
+            (284, 3, 1, Shorts(1)), (33421, 3, 2, Shorts(period, period)),
+            (33422, 1, (uint)cfa.Length, cfa),
             (50706, 1, 4, new byte[] { 1, 4, 0, 0 }),
             (50713, 3, 2, Shorts(1, 1)), (50714, 5, 1, Longs(blackLevel, 1)),
             (50717, 4, 1, Longs(65535)),
@@ -312,8 +431,8 @@ public sealed class LibRawRuntimeTests
         foreach (var e in entries.Where(e => e.Data.Length > 4)) writer.Write(e.Data);
         for (int y = 0; y < height; y++)
             for (int x = 0; x < width; x++)
-                writer.Write((ushort)((y % 2 == 0 ? x % 2 == 0 ? 1 : 2 : x % 2 == 0 ? 2 : 3) * 10000
-                    + (textured ? (x * 17 + y * 29) % 1000 : 0) + blackLevel));
+                writer.Write((ushort)((cfa[y % period * period + x % period] + 1) * 10000
+                    + (signal?.Invoke(x, y) ?? 0) + blackLevel));
         File.WriteAllBytes(path, stream.ToArray());
     }
 }

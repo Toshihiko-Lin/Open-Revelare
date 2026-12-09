@@ -23,4 +23,26 @@ public sealed class PreviewWheelZoomTests
     {
         Assert.Equal(1, MainWindow.WheelZoomFactor(0, proportional));
     }
+
+    [Theory]
+    [InlineData(0.25, 0.25)]
+    [InlineData(-0.25, -0.25)]
+    [InlineData(-1, -1)]
+    [InlineData(-1.5, -1.5)]
+    [InlineData(-3, -2)]
+    [InlineData(3, 2)]
+    [InlineData(0, 0)]
+    public void Magnification_factors_remain_positive_at_fast_pinch_speeds(double delta, double expectedExponent)
+    {
+        Assert.Equal(Math.Exp(expectedExponent), MainWindow.MagnifyZoomFactor(delta), 12);
+    }
+
+    [Theory]
+    [InlineData(double.NaN)]
+    [InlineData(double.PositiveInfinity)]
+    [InlineData(double.NegativeInfinity)]
+    public void Non_finite_magnification_does_not_zoom(double delta)
+    {
+        Assert.Equal(1, MainWindow.MagnifyZoomFactor(delta));
+    }
 }

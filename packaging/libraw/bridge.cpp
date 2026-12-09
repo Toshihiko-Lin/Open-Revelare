@@ -132,6 +132,17 @@ API void or_raw_crop(LibRaw* r, int* values) {
     values[0] = c.cleft; values[1] = c.ctop;
     values[2] = c.cwidth; values[3] = c.cheight;
 }
+API void or_raw_geometry_v1(LibRaw* r, int* info) {
+    const auto& s = r->imgdata.sizes;
+    info[0] = s.width; info[1] = s.height;
+    info[2] = s.iwidth; info[3] = s.iheight;
+    info[4] = s.flip; info[5] = static_cast<int>(r->imgdata.idata.filters);
+    // raw2image_ex leaves cropbox unchanged. It adds the applied origin to these
+    // margins, which can be compared with the unpacked margins after processing.
+    info[6] = s.left_margin; info[7] = s.top_margin;
+    info[8] = !r->is_fuji_rotated() && s.pixel_aspect >= 0.995 && s.pixel_aspect <= 1.005;
+    info[9] = r->imgdata.idata.filters == LIBRAW_XTRANS ? LIBRAW_AHD_TILE : 1;
+}
 API int or_raw_process_v2(LibRaw* r, int fbdd, int half, const unsigned* crop, int white) {
     auto& p = r->imgdata.params;
     p.use_camera_wb = p.use_auto_wb = 0;

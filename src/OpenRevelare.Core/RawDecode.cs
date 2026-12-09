@@ -1,6 +1,7 @@
 using OpenRevelare.Core.NativeRaw;
 using OpenRevelare.ColorManagement;
 using System.Diagnostics;
+using System.Drawing;
 
 namespace OpenRevelare.Core;
 
@@ -379,16 +380,45 @@ public static class RawDecode
 
     /// <summary>Read the vendor inset through the native bridge compiled against LibRaw's
     /// headers. No reflection or assumptions about libraw_data_t offsets are needed.</summary>
-    private static System.Drawing.Rectangle? CameraInsetCrop(RawContext ctx) => ctx.InsetCrop;
+    private static Rectangle? CameraInsetCrop(RawContext ctx)
+        => ctx.InsetCrop is { } c && c.X >= 0 && c.Y >= 0 && c.X < ctx.Width && c.Y < ctx.Height
+            ? c : null;
 
     internal static (int Width, int Height) ClampedRawFrameSize(
         int width, int height, System.Drawing.Rectangle? crop)
     {
-        if (crop is not { } c) return (width, height);
+        if (crop is not { } c || c.X < 0 || c.Y < 0 || c.X >= width || c.Y >= height
+            || c.Width <= 0 || c.Height <= 0) return (width, height);
         // The camera's crop may be valid against the sensor but extend past LibRaw's visible area.
         // LibRaw clips that crop before halving the pixels. Comparing against the unclipped size
         // then mistakes a half-size preview for the full frame and shifts every sharp patch.
         return (Math.Min(c.Width, width - c.X), Math.Min(c.Height, height - c.Y));
+    }
+
+    private static Rectangle SensorFrame(RawGeometry geometry, Rectangle? crop)
+    {
+        if (crop is { } c)
+        {
+            // raw2image_ex rounds these origins down before clipping the size.
+            // Ordinary Bayer instead adjusts its filter pattern for the crop origin.
+            int period = geometry.Filters switch { 9 => 6, 1 => 16, _ => 1 };
+            crop = new Rectangle(c.X / period * period, c.Y / period * period, c.Width, c.Height);
+        }
+        var (width, height) = ClampedRawFrameSize(geometry.Width, geometry.Height, crop);
+        return new Rectangle(crop?.X ?? 0, crop?.Y ?? 0, width, height);
+    }
+
+    // LibRaw's flip_index transposes the output coordinates, then reflects the
+    // sensor axes. Use half-open bounds so a reflection also accounts for slice size.
+    private static Rectangle Orient(Rectangle rect, int width, int height, int flip, bool inverse = false)
+    {
+        bool transpose = (flip & 4) != 0;
+        if (inverse && transpose) rect = Transpose(rect);
+        if ((flip & 1) != 0) rect.X = width - rect.Right;
+        if ((flip & 2) != 0) rect.Y = height - rect.Bottom;
+        return !inverse && transpose ? Transpose(rect) : rect;
+
+        static Rectangle Transpose(Rectangle r) => new(r.Y, r.X, r.Height, r.Width);
     }
 
     /// <summary>The actual runtime decoder version, including the upstream release suffix.</summary>
@@ -594,18 +624,15 @@ public static class RawDecode
     /// so the array is allocated on the pinned heap and held here for as long as the context
     /// lives — that is the whole reason this type exists rather than returning the context bare.
     /// </summary>
-    /// <param name="FrameWidth">Width of the frame a FULL-SIZE decode of this context produces:
-    /// the camera's inset crop when it declares one, else LibRaw's visible width. Recorded before
-    /// processing, because a half-size process rewrites the context's size fields to the shrunk
-    /// buffer, and callers need the full-resolution size for crop and region geometry.</param>
     private sealed class RawSession(
-        RawContext context, byte[] bytes, int frameWidth, int frameHeight,
-        double sourceQuantisationStep, double rawQuantisationStep, System.Drawing.Rectangle? sourceCrop)
+        RawContext context, byte[] bytes, Rectangle frame, bool halfSize, Rectangle? region,
+        double sourceQuantisationStep, double rawQuantisationStep, Rectangle? sourceCrop)
         : IDisposable
     {
         public RawContext Context { get; } = context;
-        public int FrameWidth { get; } = frameWidth;
-        public int FrameHeight { get; } = frameHeight;
+        public Rectangle Frame { get; } = frame;
+        public bool HalfSize { get; } = halfSize;
+        public Rectangle? Region { get; } = region;
         public double SourceQuantisationStep { get; } = sourceQuantisationStep;
         public double RawQuantisationStep { get; } = rawQuantisationStep;
         public System.Drawing.Rectangle? SourceCrop { get; } = sourceCrop;
@@ -639,9 +666,13 @@ public static class RawDecode
 
     /// <summary>Open + unpack + dcraw_process on the shared UniWB baseline. The caller owns
     /// the returned session and pulls the processed image out of its context.</summary>
-    private static RawSession OpenAndProcess(string path, FbddMode fbdd, bool halfSize,
-                                             Demosaic demosaic = Demosaic.Full,
-                                             System.Drawing.Rectangle? regionInFrame = null, int whiteLevel = 0)
+    private static RawSession OpenAndProcess(string path, FbddMode fbdd, bool halfSize, bool requireSourceFrame = true)
+        => TryOpenAndProcess(path, fbdd, halfSize, requireSourceFrame: requireSourceFrame)
+            ?? throw new InvalidOperationException("LibRaw did not process a full-frame request.");
+
+    private static RawSession? TryOpenAndProcess(string path, FbddMode fbdd, bool halfSize,
+                                                Rectangle? region = null, int whiteLevel = 0,
+                                                bool requireSourceFrame = true)
     {
         // Ahead of the read, not after it: a file LibRaw would silently get wrong must not reach
         // the decoder at all (see UnsupportedRawReason).
@@ -656,6 +687,7 @@ public static class RawDecode
         }
         RawContext ctx;
         using (Diagnostics.StartActivity("raw.open")) ctx = RawContext.FromBuffer(bytes);
+        bool transferred = false;
         try
         {
             using (Diagnostics.StartActivity("raw.unpack")) ctx.Unpack();
@@ -695,25 +727,51 @@ public static class RawDecode
             // to the uncropped half-size decode shifted by half the crop origin (0 of 60 M
             // samples differ). So a preview covers exactly the frame the export covers, at
             // half the pixels — which is what the crop overlay and the sharp patch assume.
-            System.Drawing.Rectangle? cropbox = CameraInsetCrop(ctx);
-            // A region decode is always full size: the sharp patch exists to show real pixels.
-            halfSize |= demosaic == Demosaic.Preview && regionInFrame is null;
-            var (frameW, frameH) = ClampedRawFrameSize(ctx.Width, ctx.Height, cropbox);
-
-            // A region request is expressed in the INSET-CROPPED frame's coordinates (the frame
-            // every other part of the app sees), so it composes with the camera's own inset
-            // rather than replacing it.
-            if (!halfSize && regionInFrame is System.Drawing.Rectangle reg)
+            Rectangle? cropbox = CameraInsetCrop(ctx);
+            RawGeometry? geometry = ctx.Geometry;
+            Rectangle frame = default;
+            Rectangle sensorFrame = default;
+            bool rectangular = geometry is { Rectangular: true, Orientation: >= 0 and <= 7 };
+            if (rectangular && geometry is { } sizes)
             {
-                int baseX = cropbox?.X ?? 0, baseY = cropbox?.Y ?? 0;
-                cropbox = new System.Drawing.Rectangle(baseX + reg.X, baseY + reg.Y, reg.Width, reg.Height);
+                sensorFrame = SensorFrame(sizes, cropbox);
+                frame = Orient(new Rectangle(Point.Empty, sensorFrame.Size),
+                    sensorFrame.Width, sensorFrame.Height, sizes.Orientation);
+            }
+            // Use full processing if we cannot derive the full-resolution preview grid.
+            halfSize &= rectangular || !requireSourceFrame;
+            if (region is { } requested)
+            {
+                if (!rectangular || geometry is not { } before || !frame.Contains(requested)) return null;
+                var unrotated = Orient(requested, sensorFrame.Width, sensorFrame.Height, before.Orientation, inverse: true);
+                int period = before.Filters switch { 0 => 1, 1 => 16, 9 => 6, >= 1000 => 2, _ => 0 };
+                int minimum = before.MinimumCropSize;
+                if (period == 0 || sensorFrame.Width < minimum || sensorFrame.Height < minimum) return null;
+                // X-Trans interpolation requires at least a full native tile per axis.
+                // Near the far edge, move the aligned origin back to make room for it.
+                int left = Math.Min(unrotated.X, sensorFrame.Width - minimum) / period * period;
+                int top = Math.Min(unrotated.Y, sensorFrame.Height - minimum) / period * period;
+                cropbox = new Rectangle(sensorFrame.X + left, sensorFrame.Y + top,
+                    Math.Max(minimum, unrotated.Right - left), Math.Max(minimum, unrotated.Bottom - top));
             }
 
             // Mirror rawpy.postprocess(..) from _decode_rawpy: UniWB, raw colour,
             // linear gamma, 16-bit, no auto-bright, AHD demosaic, FBDD per preference.
             double rawQuantisationStep = sourceQuantisationStep;
             using (Diagnostics.StartActivity(halfSize ? "raw.process.preview" : "raw.process.full"))
-                ctx.Process((int)fbdd, halfSize, cropbox, whiteLevel);
+                if (!ctx.TryProcess((int)fbdd, halfSize, cropbox, whiteLevel)) return null;
+
+            Rectangle? actual = null;
+            if (region is { } required && geometry is { } original)
+            {
+                if (ctx.Geometry is not { Rectangular: true } applied || applied.Orientation != original.Orientation
+                    || applied.Width != applied.IWidth || applied.Height != applied.IHeight) return null;
+                var sensorRegion = new Rectangle(applied.LeftMargin - original.LeftMargin - sensorFrame.X,
+                    applied.TopMargin - original.TopMargin - sensorFrame.Y, applied.Width, applied.Height);
+                Rectangle oriented = Orient(sensorRegion, sensorFrame.Width, sensorFrame.Height, original.Orientation);
+                if (!frame.Contains(oriented) || !oriented.Contains(required)) return null;
+                actual = oriented;
+            }
             // Maximum adjustment can change the scale after unpack. Keep the precision bound
             // conservative against that effective normalization too, without touching pixels.
             var after = ctx.Levels;
@@ -727,9 +785,12 @@ public static class RawDecode
                 processed?.SetTag("raw.source-step", sourceQuantisationStep);
                 processed?.SetTag("raw.warnings", after?.Warnings);
             }
-            return new RawSession(ctx, bytes, frameW, frameH, sourceQuantisationStep, rawQuantisationStep, cropbox);
+            var session = new RawSession(ctx, bytes, frame, halfSize, actual,
+                sourceQuantisationStep, rawQuantisationStep, cropbox);
+            transferred = true;
+            return session;
         }
-        catch { ctx.Dispose(); throw; }
+        finally { if (!transferred) ctx.Dispose(); }
     }
 
     /// <summary>
@@ -745,7 +806,7 @@ public static class RawDecode
     /// </summary>
     public static double[] RoiMeanProbe(string path)
     {
-        using RawSession session = OpenAndProcess(path, FbddMode.Off, halfSize: true);
+        using RawSession session = OpenAndProcess(path, FbddMode.Off, halfSize: true, requireSourceFrame: false);
         using ProcessedImage img = session.Context.MakeDcrawMemoryImage();
         if (img.Bits != 16)
             throw new NotSupportedException($"expected 16-bit RAW output, got {img.Bits}-bit");
@@ -778,7 +839,8 @@ public static class RawDecode
     /// the DNG backend's linear sources, where LibRaw ignores the half-size request.
     /// </summary>
     private readonly struct Decoded(
-        ProcessedImage image, int frameWidth, int frameHeight, double sourceQuantisationStep, int whiteLevel)
+        ProcessedImage image, int frameWidth, int frameHeight, double sourceQuantisationStep, int whiteLevel,
+        Rectangle? region)
         : IDisposable
     {
         public ProcessedImage Image { get; } = image;
@@ -786,6 +848,7 @@ public static class RawDecode
         public int FrameHeight { get; } = frameHeight;
         public double SourceQuantisationStep { get; } = sourceQuantisationStep;
         public int WhiteLevel { get; } = whiteLevel;
+        public Rectangle? Region { get; } = region;
         public void Dispose() => Image.Dispose();
     }
 
@@ -801,35 +864,37 @@ public static class RawDecode
     /// is worth hundreds of megabytes of peak.
     /// </summary>
     private static Decoded Process(string path, FbddMode fbdd, bool halfSize,
-                                   Demosaic demosaic = Demosaic.Full,
-                                   System.Drawing.Rectangle? regionInFrame = null, int whiteLevel = 0)
+                                   Demosaic demosaic = Demosaic.Full)
     {
-        ProcessedImage img;
-        int frameW, frameH, effectiveWhite;
-        double sourceQuantisationStep;
-        using (RawSession session = OpenAndProcess(path, fbdd, halfSize, demosaic, regionInFrame, whiteLevel))
-        {
-            using (Diagnostics.StartActivity("raw.output-copy")) img = session.Context.MakeDcrawMemoryImage();
-            frameW = session.FrameWidth; frameH = session.FrameHeight;
-            sourceQuantisationStep = session.SourceQuantisationStep;
-            effectiveWhite = session.Context.ColorMaximum;
-        }
-        if (img.Bits != 16)
-        {
-            img.Dispose();
-            throw new NotSupportedException("expected 16-bit RAW output");
-        }
-        // For a region the output size describes only the slice. Keep the full frame dimensions
-        // so its caller can check the coordinate grid before using the returned pixels.
-        if (regionInFrame is null)
-            (frameW, frameH) = FullSizeForPreview(img, frameW, frameH);
-        return new Decoded(img, frameW, frameH, sourceQuantisationStep, effectiveWhite);
+        using RawSession session = OpenAndProcess(path, fbdd, halfSize || demosaic == Demosaic.Preview);
+        return CopyDecoded(session);
     }
 
-    private static (int Width, int Height) FullSizeForPreview(ProcessedImage image, int width, int height)
+    private static Decoded? TryProcessRegion(string path, FbddMode fbdd, Rectangle requested,
+                                             int frameWidth, int frameHeight, int whiteLevel = 0)
     {
-        bool halfSize = image.Width < width && image.Width == (width + 1) / 2 && image.Height == (height + 1) / 2;
-        return halfSize ? (width, height) : (image.Width, image.Height);
+        try
+        {
+            using RawSession? session = TryOpenAndProcess(path, fbdd, halfSize: false, requested, whiteLevel);
+            if (session?.Region is not { } actual || session.Frame.Width != frameWidth || session.Frame.Height != frameHeight)
+                return null;
+            Decoded decoded = CopyDecoded(session);
+            if (decoded.Image.Width == actual.Width && decoded.Image.Height == actual.Height
+                && (whiteLevel <= 0 || decoded.WhiteLevel == whiteLevel)) return decoded;
+            decoded.Dispose();
+            return null;
+        }
+        catch (Exception ex) when (ex is LibRawException or NotSupportedException) { return null; }
+    }
+
+    private static Decoded CopyDecoded(RawSession session)
+    {
+        int white = session.Context.ColorMaximum;
+        using var trace = Diagnostics.StartActivity("raw.output-copy");
+        ProcessedImage image = session.Context.MakeDcrawMemoryImage();
+        bool useSourceFrame = session.HalfSize || session.Region is not null;
+        return new Decoded(image, useSourceFrame ? session.Frame.Width : image.Width,
+            useSourceFrame ? session.Frame.Height : image.Height, session.SourceQuantisationStep, white, session.Region);
     }
 
     private static ImageBuffer DecodeLibRaw(string path, FbddMode fbdd, bool halfSize)
@@ -879,19 +944,17 @@ public static class RawDecode
         {
             using (RawSession session = OpenAndProcess(path, fbdd, halfSize: true))
             {
-                using (ProcessedImage half = session.Context.MakeDcrawMemoryImage())
+                if (session.HalfSize)
                 {
-                    if (half.Bits != 16) throw new NotSupportedException("expected 16-bit RAW output");
+                    using ProcessedImage half = session.Context.MakeDcrawMemoryImage();
                     preview = BoxFromRaw(half, half.Width, half.Height, half.Channels,
                         Resample.BoxFactor(half.Width, half.Height, maxEdge), session.SourceQuantisationStep);
                     preview.RawWhiteLevel = session.Context.ColorMaximum;
-                    var (width, height) = FullSizeForPreview(half, session.FrameWidth, session.FrameHeight);
-                    previewReady?.Invoke(preview, width, height);
+                    previewReady?.Invoke(preview, session.Frame.Width, session.Frame.Height);
+                    // raw2image_start restores the unpacked sensor geometry for the full pass.
+                    using (Diagnostics.StartActivity("raw.process.full"))
+                        session.Context.Process((int)fbdd, halfSize: false, session.SourceCrop);
                 }
-                // LibRaw's raw2image_start restores the original unpacked sensor data, colour
-                // metadata and sizes. Reapply the original crop, not the half-size output bounds.
-                using (Diagnostics.StartActivity("raw.process.full"))
-                    session.Context.Process((int)fbdd, halfSize: false, session.SourceCrop);
                 fullStep = session.RawQuantisationStep;
                 fullWhite = session.Context.ColorMaximum;
                 if (session.Context.Levels is { White: > 0 } levels) fullStep = Math.Max(fullStep, 1d / levels.White);
@@ -907,7 +970,13 @@ public static class RawDecode
         }
         using (fullNative)
         {
-            if (fullNative.Bits != 16) throw new NotSupportedException("expected 16-bit RAW output");
+            if (preview is null)
+            {
+                preview = BoxFromRaw(fullNative, fullNative.Width, fullNative.Height, fullNative.Channels,
+                    Resample.BoxFactor(fullNative.Width, fullNative.Height, maxEdge), fullStep);
+                preview.RawWhiteLevel = fullWhite;
+                previewReady?.Invoke(preview, fullNative.Width, fullNative.Height);
+            }
             using var conversion = Diagnostics.StartActivity("raw.rgb-float");
             var full = new ImageBuffer(fullNative.Width, fullNative.Height, ConvertRawPixels(fullNative))
                 { SourceQuantisationStep = fullStep, RawWhiteLevel = fullWhite };
@@ -981,38 +1050,41 @@ public static class RawDecode
     /// line up as long as the caller's frame size came from the same backend, which it does (it
     /// comes from the decoded preview). Only worth doing because
     /// <see cref="LinearDngCache"/> keeps that conversion off the per-decode path.
+    /// The slice uses full demosaicing even when the source preview used half-size processing.
     /// </remarks>
     public static (ImageBuffer Slice, int X0, int Y0)? DecodeRawRegion(
         string path, RawBackend backend, FbddMode fbdd,
         int x, int y, int width, int height, int frameWidth, int frameHeight,
         Demosaic demosaic = Demosaic.Full, int whiteLevel = 0)
         => WithBackend(path, backend,
-                       p => DecodeRegionLibRaw(p, fbdd, demosaic, x, y, width, height, frameWidth, frameHeight, whiteLevel),
+                       p => DecodeRegionLibRaw(p, fbdd, x, y, width, height, frameWidth, frameHeight, whiteLevel),
                        out _);
 
     private static (ImageBuffer Slice, int X0, int Y0)? DecodeRegionLibRaw(
-        string path, FbddMode fbdd, Demosaic demosaic,
+        string path, FbddMode fbdd,
         int x, int y, int width, int height, int frameWidth, int frameHeight, int whiteLevel)
     {
-        int x0 = Math.Clamp(x - RegionDemosaicMargin, 0, Math.Max(0, frameWidth - 1));
-        int y0 = Math.Clamp(y - RegionDemosaicMargin, 0, Math.Max(0, frameHeight - 1));
-        int x1 = Math.Clamp(x + width + RegionDemosaicMargin, x0 + 1, frameWidth);
-        int y1 = Math.Clamp(y + height + RegionDemosaicMargin, y0 + 1, frameHeight);
+        int left = Math.Max(0, x), top = Math.Max(0, y);
+        long right = Math.Min(frameWidth, (long)x + width), bottom = Math.Min(frameHeight, (long)y + height);
+        if (right <= left || bottom <= top) return null;
+        var requested = Rectangle.FromLTRB(Math.Max(0, left - RegionDemosaicMargin),
+            Math.Max(0, top - RegionDemosaicMargin),
+            (int)Math.Min(frameWidth, right + RegionDemosaicMargin),
+            (int)Math.Min(frameHeight, bottom + RegionDemosaicMargin));
 
-        using Decoded decoded = Process(path, fbdd, halfSize: false, demosaic,
-                                        new System.Drawing.Rectangle(x0, y0, x1 - x0, y1 - y0), whiteLevel);
-        using var conversionTrace = Diagnostics.StartActivity("raw.region-rgb-float");
-        ProcessedImage img = decoded.Image;
-        int w = img.Width, h = img.Height;
-        if (decoded.FrameWidth != frameWidth || decoded.FrameHeight != frameHeight || w != x1 - x0 || h != y1 - y0
-            || (whiteLevel > 0 && decoded.WhiteLevel != whiteLevel))
+        if (TryProcessRegion(path, fbdd, requested, frameWidth, frameHeight, whiteLevel) is not { } decoded)
             return null;
-        var buf = new ImageBuffer(w, h, ConvertRawPixels(img))
+        using (decoded)
         {
-            SourceQuantisationStep = decoded.SourceQuantisationStep,
-            RawWhiteLevel = decoded.WhiteLevel,
-        };
-        return (buf, x0, y0);
+            using var conversionTrace = Diagnostics.StartActivity("raw.region-rgb-float");
+            Rectangle actual = decoded.Region!.Value;
+            var buf = new ImageBuffer(actual.Width, actual.Height, ConvertRawPixels(decoded.Image))
+            {
+                SourceQuantisationStep = decoded.SourceQuantisationStep,
+                RawWhiteLevel = decoded.WhiteLevel,
+            };
+            return (buf, actual.X, actual.Y);
+        }
     }
 
     /// <summary>
@@ -1196,12 +1268,15 @@ public static class RawDecode
         // Matrix calibration consumes only the central 40–60% rectangle. Demosaic that
         // rectangle with the same guard band as the sharp-patch path instead of spending
         // AHD and a 16-bit output allocation on the other 96% of a high-resolution scan.
-        int fullW, fullH;
+        int fullW = 0, fullH = 0;
         using (RawContext probe = RawContext.OpenFile(path))
         {
-            var inset = CameraInsetCrop(probe);
-            fullW = inset?.Width ?? probe.Width;
-            fullH = inset?.Height ?? probe.Height;
+            if (probe.Geometry is { Rectangular: true, Orientation: >= 0 and <= 7 } sizes)
+            {
+                Rectangle sensor = SensorFrame(sizes, CameraInsetCrop(probe));
+                (fullW, fullH) = (sizes.Orientation & 4) != 0
+                    ? (sensor.Height, sensor.Width) : (sensor.Width, sensor.Height);
+            }
         }
         int wantedX0 = (int)(fullW * 0.4), wantedX1 = (int)(fullW * 0.6);
         int wantedY0 = (int)(fullH * 0.4), wantedY1 = (int)(fullH * 0.6);
@@ -1212,35 +1287,17 @@ public static class RawDecode
         // Retain the established full-image noise-reduction context when FBDD is requested.
         bool canCrop = fbdd == FbddMode.Off && wantedX1 > wantedX0 && wantedY1 > wantedY0
                        && (x1 - x0 < fullW || y1 - y0 < fullH);
-        Decoded? region = null;
-        if (canCrop)
-        {
-            try
-            {
-                region = Process(path, fbdd, halfSize: false,
-                    regionInFrame: new System.Drawing.Rectangle(x0, y0, x1 - x0, y1 - y0));
-            }
-            catch (LibRawException)
-            {
-                // A crop unsupported by this RAW layout must not make a valid full decode fail.
-            }
-        }
-        // Some RAW layouts do not honour a crop request. Keep the established full path
-        // when the decoder's geometry cannot prove these are the requested sensor pixels.
-        if (region is { } cropped && (cropped.Image.Width != x1 - x0 || cropped.Image.Height != y1 - y0))
-        {
-            cropped.Dispose();
-            region = null;
-        }
+        Decoded? region = canCrop
+            ? TryProcessRegion(path, fbdd, Rectangle.FromLTRB(x0, y0, x1, y1), fullW, fullH)
+            : null;
         using Decoded decoded = region ?? Process(path, fbdd, halfSize: false);
         ProcessedImage img = decoded.Image;
         int w = img.Width, h = img.Height, ch = img.Channels;
         const float Inv = 1.0f / 65535.0f;
 
-        int r0 = region is not null ? wantedY0 - y0 : (int)(h * 0.4);
-        int r1 = region is not null ? wantedY1 - y0 : (int)(h * 0.6);
-        int c0 = region is not null ? wantedX0 - x0 : (int)(w * 0.4);
-        int c1 = region is not null ? wantedX1 - x0 : (int)(w * 0.6);
+        var (c0, r0, c1, r1) = decoded.Region is { } actual
+            ? (wantedX0 - actual.X, wantedY0 - actual.Y, wantedX1 - actual.X, wantedY1 - actual.Y)
+            : ((int)(w * 0.4), (int)(h * 0.4), (int)(w * 0.6), (int)(h * 0.6));
         if (r0 >= r1 || c0 >= c1) { r0 = 0; r1 = h; c0 = 0; c1 = w; }
 
         ReadOnlySpan<ushort> s = img.AsSpan<ushort>();

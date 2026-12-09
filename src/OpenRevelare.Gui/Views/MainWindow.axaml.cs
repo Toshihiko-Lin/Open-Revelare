@@ -1072,7 +1072,7 @@ public partial class MainWindow : Window
 
     private void OnViewportWheel(object? sender, PointerWheelEventArgs e)
     {
-        if (Vm?.HasImage != true) return;
+        if (Vm?.HasImage != true || e.Delta.Y == 0) return;
         ZoomAt(e.GetPosition(ViewPort), _zoom * WheelZoomFactor(e.Delta.Y, OperatingSystem.IsMacOS()));
         e.Handled = true;
     }
@@ -1088,9 +1088,12 @@ public partial class MainWindow : Window
     {
         if (Vm?.HasImage != true) return;
         // Avalonia forwards NSEvent.magnification as the relative change since the last event.
-        ZoomAt(e.GetPosition(ViewPort), _zoom * (1 + e.Delta.Y));
+        ZoomAt(e.GetPosition(ViewPort), _zoom * MagnifyZoomFactor(e.Delta.Y));
         e.Handled = true;
     }
+
+    internal static double MagnifyZoomFactor(double delta)
+        => double.IsFinite(delta) ? Math.Exp(Math.Clamp(delta, -2.0, 2.0)) : 1;
 
     private void ZoomAt(Point anchor, double requestedZoom)
     {
