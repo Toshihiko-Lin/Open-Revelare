@@ -1427,7 +1427,7 @@
                                           ToolTip.Tip="{Binding FilmBaseToolTip}">
                                     <StackPanel Spacing="2">
                                         <TextBlock Classes="groupHint" Text="{Binding FilmBaseToolTip}" IsVisible="{Binding IsPositiveFilm}" TextWrapping="Wrap" />
-                                        <ctl:SliderRow Label="D_min" Minimum="-2" Maximum="2" Decimals="3" Increment="0.005" DefaultValue="0"
+                                        <ctl:SliderRow Label="D_min" Minimum="-2" Maximum="2" Decimals="3" Increment="0.005" DefaultValue="0" HoverKeyStep="0.001"
                                                        Value="{Binding DMinLevel}" IsVisible="{Binding IsNegativeFilm}" />
                                         <Grid Classes="pairedActions" ColumnDefinitions="*,*">
                                             <ToggleButton Name="FilmBaseBtn" Grid.Column="0" Classes="sampling" Margin="0,0,3,0"
@@ -1460,9 +1460,9 @@
                                         <Expander Header="{i18n:T '逐通道'}" Theme="{StaticResource SubExpander}" Margin="0,4,0,0"
                                                   IsVisible="{Binding CanEditNegativeChannels}">
                                             <StackPanel Spacing="1">
-                                                <ctl:SliderRow Label="R" Minimum="-2" Maximum="2" Decimals="3" Increment="0.001" DefaultValue="0" Value="{Binding DMinR}" TrackBrush="{DynamicResource TrackRBrush}" />
-                                                <ctl:SliderRow Label="G" Minimum="-2" Maximum="2" Decimals="3" Increment="0.001" DefaultValue="0" Value="{Binding DMinG}" TrackBrush="{DynamicResource TrackGBrush}" />
-                                                <ctl:SliderRow Label="B" Minimum="-2" Maximum="2" Decimals="3" Increment="0.001" DefaultValue="0" Value="{Binding DMinB}" TrackBrush="{DynamicResource TrackBBrush}" />
+                                                <ctl:SliderRow Label="R" Minimum="-2" Maximum="2" Decimals="3" Increment="0.001" DefaultValue="0" HoverKeyStep="0.001" Value="{Binding DMinR}" TrackBrush="{DynamicResource TrackRBrush}" />
+                                                <ctl:SliderRow Label="G" Minimum="-2" Maximum="2" Decimals="3" Increment="0.001" DefaultValue="0" HoverKeyStep="0.001" Value="{Binding DMinG}" TrackBrush="{DynamicResource TrackGBrush}" />
+                                                <ctl:SliderRow Label="B" Minimum="-2" Maximum="2" Decimals="3" Increment="0.001" DefaultValue="0" HoverKeyStep="0.001" Value="{Binding DMinB}" TrackBrush="{DynamicResource TrackBBrush}" />
                                             </StackPanel>
                                         </Expander>
                                     </StackPanel>
@@ -1473,7 +1473,7 @@
                                           ToolTip.Tip="{Binding DMaxToolTip}">
                                     <StackPanel Spacing="2">
                                         <TextBlock Classes="groupHint" Text="{Binding DMaxToolTip}" IsVisible="{Binding IsPositiveFilm}" TextWrapping="Wrap" />
-                                        <ctl:SliderRow Label="D_max" Minimum="0.3" Maximum="4" Decimals="3" Increment="0.005" DefaultValue="2"
+                                        <ctl:SliderRow Label="D_max" Minimum="0.3" Maximum="4" Decimals="3" Increment="0.005" DefaultValue="2" HoverKeyStep="0.001"
                                                        Value="{Binding DMaxLevel}" IsVisible="{Binding IsNegativeFilm}"
                                                        ToolTip.Tip="{i18n:T 'Cineon 亮端映射：改变高光反差和亮端位置，保持三通道色彩比例。需要整体提亮请使用 Display 曝光。'}" />
                                         <Grid Classes="pairedActions" ColumnDefinitions="*,*">
@@ -1503,9 +1503,9 @@
                                         <Expander Header="{i18n:T '逐通道'}" Theme="{StaticResource SubExpander}" Margin="0,4,0,0"
                                                   IsVisible="{Binding CanUseDeepWb}">
                                             <StackPanel Spacing="1">
-                                                <ctl:SliderRow Label="R" Minimum="0.3" Maximum="4" Decimals="3" Increment="0.001" DefaultValue="2" Value="{Binding DMaxR}" TrackBrush="{DynamicResource TrackRBrush}" ToolTip.Tip="{i18n:T '高级：单独改变红色亮端，会改变高光色偏。'}" />
-                                                <ctl:SliderRow Label="G" Minimum="0.3" Maximum="4" Decimals="3" Increment="0.001" DefaultValue="2" Value="{Binding DMaxG}" TrackBrush="{DynamicResource TrackGBrush}" ToolTip.Tip="{i18n:T '高级：单独改变绿色亮端，会改变高光色偏。'}" />
-                                                <ctl:SliderRow Label="B" Minimum="0.3" Maximum="4" Decimals="3" Increment="0.001" DefaultValue="2" Value="{Binding DMaxB}" TrackBrush="{DynamicResource TrackBBrush}" ToolTip.Tip="{i18n:T '高级：单独改变蓝色亮端，会改变高光色偏。'}" />
+                                                <ctl:SliderRow Label="R" Minimum="0.3" Maximum="4" Decimals="3" Increment="0.001" DefaultValue="2" HoverKeyStep="0.001" Value="{Binding DMaxR}" TrackBrush="{DynamicResource TrackRBrush}" ToolTip.Tip="{i18n:T '高级：单独改变红色亮端，会改变高光色偏。'}" />
+                                                <ctl:SliderRow Label="G" Minimum="0.3" Maximum="4" Decimals="3" Increment="0.001" DefaultValue="2" HoverKeyStep="0.001" Value="{Binding DMaxG}" TrackBrush="{DynamicResource TrackGBrush}" ToolTip.Tip="{i18n:T '高级：单独改变绿色亮端，会改变高光色偏。'}" />
+                                                <ctl:SliderRow Label="B" Minimum="0.3" Maximum="4" Decimals="3" Increment="0.001" DefaultValue="2" HoverKeyStep="0.001" Value="{Binding DMaxB}" TrackBrush="{DynamicResource TrackBBrush}" ToolTip.Tip="{i18n:T '高级：单独改变蓝色亮端，会改变高光色偏。'}" />
                                             </StackPanel>
                                         </Expander>
                                     </StackPanel>
@@ -1585,6 +1585,11 @@
                             </Grid>
                         </TabItem.Header>
                         <Border Classes="finishingStage">
+                            <Border.Styles>
+                                <Style Selector="ctl|SliderRow">
+                                    <Setter Property="HoverKeyStep" Value="0.01" />
+                                </Style>
+                            </Border.Styles>
                             <StackPanel Spacing="0" Margin="16,4,16,12">
                                 <StackPanel Spacing="1" Margin="0,0,0,8">
                                     <ctl:SliderRow Label="{i18n:T '曝光'}" IsVisible="{Binding IsNegativeFilm}" Minimum="-3" Maximum="3" Decimals="2" Increment="0.1" DefaultValue="0" Value="{Binding ExposureEv}" Bipolar="True" TrackBrush="{DynamicResource TrackLumBrush}"
@@ -1602,7 +1607,7 @@
                                           ToolTip.Tip="{Binding ColourAdjustmentHint}">
                                     <StackPanel Spacing="1">
                                         <Grid ColumnDefinitions="*,Auto">
-                                            <ctl:SliderRow Grid.Column="0" Label="{i18n:T '色温'}" Minimum="-250" Maximum="250" Decimals="0" Increment="1" DefaultValue="0" Value="{Binding Temp}" Bipolar="True" TrackBrush="{DynamicResource TrackTempBrush}" />
+                                            <ctl:SliderRow Grid.Column="0" Label="{i18n:T '色温'}" Minimum="-250" Maximum="250" Decimals="0" Increment="1" HoverKeyStep="1" DefaultValue="0" Value="{Binding Temp}" Bipolar="True" TrackBrush="{DynamicResource TrackTempBrush}" />
                                             <!-- The eyedropper sets BOTH sliders, so it sits on the
                                                  pair rather than on either one; it is anchored to
                                                  the first row for the same reason the levels
@@ -1613,7 +1618,7 @@
                                                 <ctl:Icon Data="{StaticResource IcoMarquee}" />
                                             </ToggleButton>
                                         </Grid>
-                                        <ctl:SliderRow Label="{i18n:T '色调'}" Minimum="-250" Maximum="250" Decimals="0" Increment="1" DefaultValue="0" Value="{Binding Tint}" Bipolar="True" TrackBrush="{DynamicResource TrackTintBrush}" />
+                                        <ctl:SliderRow Label="{i18n:T '色调'}" Minimum="-250" Maximum="250" Decimals="0" Increment="1" HoverKeyStep="1" DefaultValue="0" Value="{Binding Tint}" Bipolar="True" TrackBrush="{DynamicResource TrackTintBrush}" />
                                     </StackPanel>
                                 </Expander>
 

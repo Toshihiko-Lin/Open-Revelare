@@ -38,6 +38,9 @@ public partial class SliderRow : UserControl
     public static readonly StyledProperty<double> IncrementProperty =
         AvaloniaProperty.Register<SliderRow, double>(nameof(Increment), 0.01);
 
+    public static readonly StyledProperty<double> HoverKeyStepProperty =
+        AvaloniaProperty.Register<SliderRow, double>(nameof(HoverKeyStep));
+
     public static readonly StyledProperty<int> DecimalsProperty =
         AvaloniaProperty.Register<SliderRow, int>(nameof(Decimals), 2);
 
@@ -144,11 +147,23 @@ public partial class SliderRow : UserControl
     public double Value { get => GetValue(ValueProperty); set => SetValue(ValueProperty, value); }
     public double DefaultValue { get => GetValue(DefaultValueProperty); set => SetValue(DefaultValueProperty, value); }
     public double Increment { get => GetValue(IncrementProperty); set => SetValue(IncrementProperty, value); }
+    public double HoverKeyStep { get => GetValue(HoverKeyStepProperty); set => SetValue(HoverKeyStepProperty, value); }
     public int Decimals { get => GetValue(DecimalsProperty); set => SetValue(DecimalsProperty, value); }
     public string FormatString { get => GetValue(FormatStringProperty); set => SetValue(FormatStringProperty, value); }
     public decimal? SpinValue { get => GetValue(SpinValueProperty); set => SetValue(SpinValueProperty, value); }
     public IBrush? TrackBrush { get => GetValue(TrackBrushProperty); set => SetValue(TrackBrushProperty, value); }
     public bool Bipolar { get => GetValue(BipolarProperty); set => SetValue(BipolarProperty, value); }
+
+    internal bool IsSliderPointerOver => _sld is { IsPointerOver: true, IsEffectivelyEnabled: true };
+
+    internal bool TryNudgeWithArrow(Key key)
+    {
+        if (HoverKeyStep <= 0 || key is not (Key.Left or Key.Right)) return false;
+        decimal delta = (decimal)HoverKeyStep * (key == Key.Left ? -1 : 1);
+        double next = Math.Clamp((double)((decimal)Value + delta), Minimum, Maximum);
+        if (next != Value) SetCurrentValue(ValueProperty, next);
+        return true;
+    }
 
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {
