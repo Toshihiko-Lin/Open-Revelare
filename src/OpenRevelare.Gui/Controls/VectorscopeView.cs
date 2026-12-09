@@ -28,24 +28,65 @@ public sealed class VectorscopeData
         var result = new VectorscopeData();
         var pixels = scene.LinearExtendedSrgbRgba.AsSpan();
         var transfer = Srgb.ForwardLut;
-        int step = 1 + (scene.Size.PixelCount - 1) / SampleBudget;
-        for (int i = 0; i < pixels.Length; i += step * 4)
+        if (scene.Size.PixelCount <= SampleBudget)
         {
-            float alpha = (float)pixels[i + 3];
-            if (alpha <= 0f) continue;
-            float r = Encode((float)pixels[i] / alpha, transfer);
-            float g = Encode((float)pixels[i + 1] / alpha, transfer);
-            float b = Encode((float)pixels[i + 2] / alpha, transfer);
-            Point chroma = PlotCoordinates(r, g, b);
-            Plot(result._normal, chroma, 1);
-            Plot(result._zoomed, chroma, ZoomFactor);
-            result.SampleCount++;
+            for (int i = 0; i < pixels.Length; i += 4) result.Accumulate(pixels, i, transfer);
+            return result;
+        }
+
+        int width = scene.Size.Width, height = scene.Size.Height;
+        int gridX = Math.Clamp((int)Math.Sqrt((double)SampleBudget * width / height), 1, Math.Min(width, SampleBudget));
+        int gridY = Math.Min(height, SampleBudget / gridX);
+        // Jitter within each cell so periodic image detail cannot synchronize with the sampling grid.
+        for (int cy = 0; cy < gridY; cy++)
+        {
+            int y0 = (int)((long)cy * height / gridY);
+            int cellHeight = (int)((long)(cy + 1) * height / gridY) - y0;
+            int x0 = 0;
+            for (int cx = 0; cx < gridX; cx++)
+            {
+                int x1 = (int)((long)(cx + 1) * width / gridX);
+                ulong hash = HashCell((uint)(cy * gridX + cx));
+                int x = x0 + (int)(unchecked((uint)hash) % (uint)(x1 - x0));
+                int y = y0 + (int)((hash >> 32) % (uint)cellHeight);
+                result.Accumulate(pixels, (y * width + x) * 4, transfer);
+                x0 = x1;
+            }
         }
         return result;
     }
 
-    private static float Encode(float value, float[] transfer) =>
-        transfer[(int)(Math.Clamp(value, 0f, 1f) * (transfer.Length - 1) + 0.5f)];
+    private static ulong HashCell(uint cell)
+    {
+        // SplitMix64 provides separate jitter for both axes from one cell index.
+        unchecked
+        {
+            ulong hash = cell + 0x9E3779B97F4A7C15UL;
+            hash = (hash ^ (hash >> 30)) * 0xBF58476D1CE4E5B9UL;
+            hash = (hash ^ (hash >> 27)) * 0x94D049BB133111EBUL;
+            return hash ^ (hash >> 31);
+        }
+    }
+
+    private void Accumulate(ReadOnlySpan<Half> pixels, int i, float[] transfer)
+    {
+        float alpha = (float)pixels[i + 3];
+        if (alpha <= 0f || !float.IsFinite(alpha)) return;
+        float r = Encode((float)pixels[i] / alpha, transfer);
+        float g = Encode((float)pixels[i + 1] / alpha, transfer);
+        float b = Encode((float)pixels[i + 2] / alpha, transfer);
+        Point chroma = PlotCoordinates(r, g, b);
+        Plot(_normal, chroma, 1);
+        Plot(_zoomed, chroma, ZoomFactor);
+        SampleCount++;
+    }
+
+    private static float Encode(float value, float[] transfer)
+    {
+        if (float.IsNaN(value) || value <= 0f) return transfer[0];
+        if (value >= 1f) return transfer[^1];
+        return transfer[(int)(value * (transfer.Length - 1) + 0.5f)];
+    }
 
     // Rec.709 luma coefficients on the sRGB-encoded preview. Cr increases upward.
     internal static Point PlotCoordinates(float r, float g, float b)

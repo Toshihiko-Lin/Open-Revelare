@@ -29,9 +29,8 @@ public partial class MainViewModel
             var frames = Frames.ToArray();
             var pipelineVersion = _colorPipelineVersion;
             var inputAssumption = _tiffInputAssumption;
-            var results = new List<(RollFrame Frame, SourceStamp? Source, FrameAutoResult Result)>();
-            var boardMeasurements = new Dictionary<RollFrame, Func<ImageBuffer?, double?>>();
-            var referenceCuts = new Dictionary<RollFrame, Lazy<double?>>();
+            var results = new List<PendingFrameAutoResult>();
+            var referenceCuts = new Dictionary<RollFrame, MeasuredReferenceCut>();
             string? lastFailure = null;
 
             for (int i = 0; i < frames.Length; i++)
@@ -47,25 +46,33 @@ public partial class MainViewModel
                     var entry = await PreviewAsync(frame.Path, box, pipelineVersion, inputAssumption).WaitAsync(ct);
                     // Match the single-frame board measurement. The middle and last source
                     // references recur, so measure each of those only once for the batch.
-                    Func<ImageBuffer?, double?>[] samples = p.SprocketEnabled ? [] : BoardCutSampleFrames(frame)
-                        .Select(sample =>
-                        {
-                            if (!boardMeasurements.TryGetValue(sample, out var measure))
-                                boardMeasurements[sample] = measure = PrepareBoardCutMeasurement(sample, useLivePreview: false);
-                            if (ReferenceEquals(sample, frame)) return measure;
-                            if (!referenceCuts.TryGetValue(sample, out var cut))
-                                referenceCuts[sample] = cut = new(() => TryMeasureBoardReference(measure));
-                            return _ => cut.Value;
-                        }).ToArray();
-                    var result = await Task.Run(() =>
+                    var samples = p.SprocketEnabled ? [] : BoardCutSampleFrames(frame)
+                        .Select(sample => (Frame: sample, Measure: ReferenceEquals(sample, frame) || !referenceCuts.ContainsKey(sample)
+                            ? PrepareBoardCutMeasurement(sample, useLivePreview: false) : null)).ToArray();
+                    var pending = await Task.Run(() =>
                     {
                         entry.Source?.RequireCurrent();
                         ImageBuffer raw = entry.Working.Pixels;
                         double? cut = p.SprocketEnabled ? p.SprocketThreshold ?? 0.9 : null;
-                        foreach (var measure in samples)
+                        var referenceSources = new List<SourceStamp>(2);
+                        foreach (var (sample, measure) in samples)
                         {
                             ct.ThrowIfCancellationRequested();
-                            if (measure(raw) is { } value && (cut is null || value > cut)) cut = value;
+                            double? sampleCut;
+                            if (ReferenceEquals(sample, frame))
+                            {
+                                sampleCut = referenceCuts.TryGetValue(sample, out var cached)
+                                    && cached.Source is { IsCurrent: true } source && source == entry.Source
+                                    ? cached.Cut : measure!(raw);
+                            }
+                            else
+                            {
+                                if (!referenceCuts.TryGetValue(sample, out var reference))
+                                    referenceCuts[sample] = reference = TryMeasureBoardReference(sample.Path, measure!);
+                                if (reference.Source is { } stamp) referenceSources.Add(stamp);
+                                sampleCut = reference.Cut;
+                            }
+                            if (sampleCut is { } value && (cut is null || value > cut)) cut = value;
                         }
                         ct.ThrowIfCancellationRequested();
                         ImageBuffer values = Stage1Source(raw, p);
@@ -76,9 +83,10 @@ public partial class MainViewModel
                         ImageBuffer keptValues = crop is { } r ? Geometry.ApplyCrop(values, r) : values;
                         var (span, estimate) = EstimateFrameHighlight(mask, keptValues, dMin, cut, positiveWithBorder: false);
                         if (span is null) throw new InvalidOperationException(Loc.T("这一帧测不到可用的高光。"));
-                        return new FrameAutoResult(dMin, AddDMin(span, dMin), physicalBase, estimate);
+                        var result = new FrameAutoResult(dMin, AddDMin(span, dMin), physicalBase, estimate);
+                        return new PendingFrameAutoResult(frame, entry.Source, referenceSources, p, result);
                     }, ct);
-                    results.Add((frame, entry.Source, result));
+                    results.Add(pending);
                 }
                 catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
                 catch (Exception ex) { lastFailure = $"{frame.FileName} · {ex.Message}"; }
@@ -94,16 +102,25 @@ public partial class MainViewModel
 
             for (int i = results.Count - 1; i >= 0; i--)
             {
-                var (frame, source, _) = results[i];
-                if (source is null || source.IsCurrent) continue;
-                lastFailure = Loc.F($"处理期间原片已改变，请重试：{frame.FileName}");
-                results.RemoveAt(i);
+                var pending = results[i];
+                try
+                {
+                    pending.Source?.RequireCurrent();
+                    foreach (var reference in pending.ReferenceSources) reference.RequireCurrent();
+                    CalibrationSources.RequireCurrent(pending.SnapshotParams);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    lastFailure = $"{pending.Frame.FileName} · {ex.Message}";
+                    results.RemoveAt(i);
+                }
             }
 
             if (results.Count > 0)
             {
                 CommitUndo();
-                foreach (var (frame, _, result) in results)
+                _rollBaseCalibration = null;
+                foreach (var (frame, _, _, _, result) in results)
                 {
                     FrameParams p = frame.Params.Clone();
                     p.DMinPerChannel = result.DMin;
@@ -112,7 +129,7 @@ public partial class MainViewModel
                     p.WhitePoint = WbMath.WhiteSliderToPoint(0);
                     frame.Params = p;
                     SetThumbnail(frame, null);
-                    if (ReferenceEquals(frame, CurrentFrame)) ApplyCurrentFrameAutoResult(result);
+                    if (ReferenceEquals(frame, CurrentFrame) && _paramsLoaded) ApplyCurrentFrameAutoResult(result);
                 }
                 MarkEdit();
                 CommitUndo();
@@ -137,11 +154,19 @@ public partial class MainViewModel
         }
     }
 
-    private static double? TryMeasureBoardReference(Func<ImageBuffer?, double?> measure)
+    private static MeasuredReferenceCut TryMeasureBoardReference(string path, Func<ImageBuffer?, double?> measure)
     {
-        try { return measure(null); }
-        catch (IOException) { return null; }
-        catch (UnauthorizedAccessException) { return null; }
+        try
+        {
+            if (SourceStamp.TryCapture(path) is not { } stamp) return default;
+            double? cut = measure(null);
+            stamp.RequireCurrent();
+            return new(cut, stamp);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException and not AccessViolationException)
+        {
+            return default;
+        }
     }
 
     private void ApplyCurrentFrameAutoResult(FrameAutoResult result)
@@ -157,11 +182,15 @@ public partial class MainViewModel
         finally { _suppressRender = false; }
         _filmBaseSampled = true;
         _calibrationDiagnosticsRollWide = false;
-        _rollBaseCalibration = null;
         FilmBaseText = result.PhysicalBase ? "" : Loc.T("⚠ 未测到裸露片基——自动结果只是画面最亮处，建议手动【片基采样】");
         UpdateHighlightConfidence(result.Highlight, usedFallback: result.Highlight is null, rollWide: false);
         SetSmartCastFeedback(null);
     }
+
+    private readonly record struct MeasuredReferenceCut(double? Cut, SourceStamp? Source);
+
+    private sealed record PendingFrameAutoResult(RollFrame Frame, SourceStamp? Source,
+        IReadOnlyList<SourceStamp> ReferenceSources, FrameParams SnapshotParams, FrameAutoResult Result);
 
     private sealed record FrameAutoResult(double[] DMin, double[] DMax, bool PhysicalBase,
         HighlightEndpointEstimate? Highlight);

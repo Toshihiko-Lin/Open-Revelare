@@ -3311,8 +3311,10 @@ public partial class MainViewModel : ViewModelBase, IDisposable
                     region = box is { } bx2 ? Geometry.ApplyCrop(full, bx2) : full;
                 }
             }
-            catch (Exception ex) when (ex is IOException or NotSupportedException or InvalidOperationException
-                                       or OutOfMemoryException)
+            // Batch reference reads report failures to the batch so they are not cached as a successful no-board measurement.
+            catch (Exception ex) when ((preview is not null || useLivePreview)
+                                       && ex is (IOException or NotSupportedException or InvalidOperationException
+                                           or OutOfMemoryException))
             {
                 // A file the full decoder cannot open is not a reason to lose the estimate entirely —
                 // for the current frame the preview is already in hand and its answer, while placed
