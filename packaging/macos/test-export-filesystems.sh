@@ -21,7 +21,7 @@ run_on_filesystem() (
     mkdir "$mount"
 
     echo "Testing exports on $label"
-    hdiutil create -size 256m -format UDRW -fs "$filesystem" -volname RevelareExportTest "$@" "$image"
+    hdiutil create -size 256m -type UDIF -fs "$filesystem" -volname RevelareExportTest "$@" "$image"
     hdiutil attach -readwrite -nobrowse -noautoopen -mountpoint "$mount" "$image"
     mounted=true
 
@@ -43,5 +43,5 @@ run_on_filesystem() (
 )
 
 run_on_filesystem APFS APFS no
-run_on_filesystem "Case-sensitive APFS" APFS yes -fsargs '-e'
+run_on_filesystem "Case-sensitive APFS" "Case-sensitive APFS" yes
 run_on_filesystem ExFAT ExFAT no
