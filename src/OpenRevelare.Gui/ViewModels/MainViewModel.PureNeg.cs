@@ -18,6 +18,7 @@ public partial class MainViewModel
     private DustMask? _dustReviewPreviewMask;
     private bool _previewWithoutDust;
     private bool HasDustPreviewOverride => _previewWithoutDust || _dustReviewPreviewMask is not null;
+    internal bool IsDustReviewFrameReady => _paramsLoaded;
 
     partial void OnDustReviewOverlayChanging(Bitmap? oldValue, Bitmap? newValue) => Retire(oldValue);
     partial void OnDustReviewSceneChanged(PresentationScene? value) => InvalidatePresentation();
@@ -56,6 +57,8 @@ public partial class MainViewModel
             SourceStamp.TryCapture(frame.Path) != stamp) return null;
         return (new(stamp, mask.Width, mask.Height, mask.Bounds), mask);
     }
+
+    internal string? AppliedAutomaticDustHash() => _automaticDustMask?.ContentHash;
 
     internal void SetDustReviewPreview(DustMask? mask, bool refresh = true, bool before = false)
     {

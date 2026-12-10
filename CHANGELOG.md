@@ -12,6 +12,7 @@
 **界面优化**
 
 - 优化界面布局与操作体验。
+- **改进除尘审核体验（同步 PURE Neg 0.4.10）。** 除尘画笔与橡皮擦自动记住最近使用的半径（滑块与 `[`、`]` 快捷键调整均会保存并跨重启沿用）；切换照片、往返图库或暂时收起除尘栏时，保留尚未应用的审核草稿与蒙版，切回后直接复用已有修复预览与撤销记录。
 
 **修复**
 
@@ -30,6 +31,7 @@
 **UI improvements**
 
 - Improved interface layout and user experience.
+- **Improved dust review workflow (aligned with PURE Neg 0.4.10).** The dust brush and eraser remember the last used radius across frames, sessions, and app restarts (via both the slider and `[` / `]` shortcuts); unapplied review drafts and masks are preserved when switching frames, visiting the library, or closing the dust bar, reusing the ready repaired preview and undo history on return.
 
 **Fixed**
 

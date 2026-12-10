@@ -56,7 +56,9 @@ public partial class MainWindow
             stamp.RequireCurrent();
             var selected = new DustMask(mask.Width, mask.Height, mask.Bounds,
                 runs.Where(run => projection.VisibleIds.Contains(run.RegionId)).Select(run => run.Run));
-            _dustReviewDraft = new(input, geometry, projection, new(selected));
+            _stashedDustDrafts.Discard(frame);
+            _dustReviewDraft = new(frame, input, geometry, projection, new(selected),
+                AppliedMaskHash: vm.AppliedAutomaticDustHash());
             _dustView = DustView.After;
             vm.IsDustReviewActive = true;
             UpdateDustReviewDisplay();
@@ -71,14 +73,25 @@ public partial class MainWindow
         }
     }
 
-    private enum DustView { Mask, After }
+    internal enum DustView { Mask, After }
 
-    private sealed record DustReviewDraft(MainViewModel.PureNegInput Input,
+    internal sealed record DustReviewDraft(object FrameKey, MainViewModel.PureNegInput Input,
         DustReviewProjection.GeometryKey Geometry,
         DustReviewProjection Projection, DustMaskEditor Editor, bool Detected = true,
         string? Workspace = null, PureNegComponent.ReviewImage? Detection = null, DustMask? Automatic = null,
-        DustTrainingSample? Sample = null, IReadOnlyList<DustMaskEditor.Stroke>? HistoryPrefix = null);
+        DustTrainingSample? Sample = null, IReadOnlyList<DustMaskEditor.Stroke>? HistoryPrefix = null,
+        string? AppliedMaskHash = null, DustView View = DustView.After)
+    {
+        internal bool IsCurrent(string sourcePath, DustReviewProjection.GeometryKey? geometry, string? appliedMaskHash) =>
+            SourceStamp.TryCapture(sourcePath) == Input.Stamp &&
+            geometry == Geometry &&
+            string.Equals(appliedMaskHash, AppliedMaskHash, StringComparison.Ordinal) &&
+            (Workspace is null || Directory.Exists(Workspace));
+    }
 
+    private const int MaxStashedDustDrafts = 12;
+    private readonly DustReviewDraftCache<object, DustReviewDraft> _stashedDustDrafts =
+        new(MaxStashedDustDrafts, ReleaseDustDraft);
     private DustReviewDraft? _dustReviewDraft;
     private readonly List<DustTrainingSample> _dustTrainingSamples = [];
     private readonly DustTrainingStore _dustTrainingStore = new(Path.Combine(Settings.DataDir, "pureneg-training-samples"));
@@ -102,7 +115,8 @@ public partial class MainWindow
         Closed += (_, _) =>
         {
             _dustTrainingClosed = true;
-            ResetDustReview(refresh: false);
+            ResetDustReview(refresh: false, stashDraft: false);
+            _stashedDustDrafts.Clear();
             ClearDustTrainingSamples();
             PureNegModelSession.Shutdown();
         };
@@ -154,11 +168,12 @@ public partial class MainWindow
 
     private void OnDustToolClick(object? sender, RoutedEventArgs e)
     {
-        if (DustToolBtn.IsChecked != true) { CloseDustToolbar(); return; }
+        if (DustToolBtn.IsChecked != true) { CloseDustToolbar(stashDraft: true); return; }
         if (Vm?.HasImage != true) { DustToolBtn.IsChecked = false; return; }
         if (_mode != SampleMode.None) ExitMode();
         EnterDustPositiveView();
         DustToolbar.IsVisible = true;
+        TryRestoreStashedDustDraft();
         UpdateDustReviewDisplay();
     }
 
@@ -167,12 +182,33 @@ public partial class MainWindow
         if (ViewNegBtn.IsChecked == true) ToggleNegative();
     }
 
-    private void CloseDustToolbar()
+    private bool TryRestoreStashedDustDraft(DustView? overrideView = null)
     {
-        if (DustToolbar.IsVisible) ResetDustReview();
+        if (HasDustReview || Vm is not { HasImage: true, IsDustReviewFrameReady: true, CurrentFrame: { } frame } vm)
+            return false;
+        _stashedDustDrafts.RetainOnly(vm.Frames);
+        if (!_stashedDustDrafts.TryTake(frame, out var draft)) return false;
+        if (!draft.IsCurrent(frame.Path, vm.CurrentDustReviewGeometry(), vm.AppliedAutomaticDustHash()))
+        {
+            ReleaseDustDraft(draft);
+            return false;
+        }
+
+        _dustReviewDraft = draft;
+        _dustView = overrideView ?? draft.View;
+        vm.IsDustReviewActive = true;
+        return true;
     }
 
-    private void ResetDustReview(bool refresh = true)
+    private static bool ShouldStashDustDraft(DustReviewDraft draft) =>
+        draft.Detected || draft.Editor.IsModified || draft.Editor.CanUndo || draft.Editor.CanRedo;
+
+    private void CloseDustToolbar(bool stashDraft = true)
+    {
+        if (DustToolbar.IsVisible) ResetDustReview(stashDraft: stashDraft);
+    }
+
+    private void ResetDustReview(bool refresh = true, bool stashDraft = false)
     {
         DustOptionsBtn.Flyout?.Hide();
         DustToolBtn.IsChecked = false;
@@ -183,8 +219,21 @@ public partial class MainWindow
         var operation = _dustReviewOperation;
         _dustReviewOperation = null;
         operation?.Cancel();
-        ReleaseDustDraft(_dustReviewDraft);
+        var draft = _dustReviewDraft;
         _dustReviewDraft = null;
+        if (stashDraft && draft is not null && ShouldStashDustDraft(draft))
+        {
+            _stashedDustDrafts.Put(draft.FrameKey, draft with { View = _dustView });
+        }
+        else
+        {
+            ReleaseDustDraft(draft);
+            if (!stashDraft)
+            {
+                if (draft is not null) _stashedDustDrafts.Discard(draft.FrameKey);
+                if (Vm?.CurrentFrame is { } frame) _stashedDustDrafts.Discard(frame);
+            }
+        }
         _dustView = DustView.After;
         DustReviewStatus.Text = null;
         if (Vm is { } vm)
@@ -213,7 +262,7 @@ public partial class MainWindow
         if (Vm is { } vm)
             vm.DustHistory = !idle ? (false, false) : _dustReviewDraft is { } draft
                 ? (draft.Editor.CanUndo, draft.Editor.CanRedo) : null;
-        DustAddBtn.IsEnabled = DustEraseBtn.IsEnabled = idle;
+        DustAddBtn.IsEnabled = DustEraseBtn.IsEnabled = idle && Vm?.IsDustReviewFrameReady == true;
         DustRadiusControl.IsEnabled = idle;
         DustOptionsBtn.IsEnabled = idle;
         bool hasTrainingSamples = _dustReviewDraft?.Sample is not null || _dustTrainingSamples.Count > 0;
@@ -378,8 +427,9 @@ public partial class MainWindow
             var previousSample = _dustTrainingSamples.LastOrDefault(s => ReferenceEquals(s.FrameKey, frame));
             var sample = new DustTrainingSample(frame, frame.Label, workspace.FullName, input, review,
                 selected, geometry, projection.VisibleIds, identity: previousSample?.Identity);
-            _dustReviewDraft = new(input, geometry, projection, new(selected), Workspace: workspace.FullName,
-                Detection: review, Automatic: selected, Sample: sample);
+            _stashedDustDrafts.Discard(frame);
+            _dustReviewDraft = new(frame, input, geometry, projection, new(selected), Workspace: workspace.FullName,
+                Detection: review, Automatic: selected, Sample: sample, AppliedMaskHash: vm.AppliedAutomaticDustHash());
             workspace = null; // The review owns its immutable input until apply/cancel/replacement.
             _dustView = DustView.After;
             vm.IsDustReviewActive = true;
@@ -498,18 +548,18 @@ public partial class MainWindow
 
     private void BeginAppliedDustReview()
     {
-        if (_dustReviewDraft is not null || Vm is not { } vm ||
+        if (_dustReviewDraft is not null || Vm is not { IsDustReviewFrameReady: true, CurrentFrame: { } frame } vm ||
             vm.AppliedDustReview() is not { } applied || vm.CurrentDustReviewGeometry() is not { } geometry) return;
         var runs = applied.Mask.EnumerateRuns().Select(run => new PureNegComponent.CandidateRun(0, run)).ToArray();
         var projection = new DustReviewProjection(geometry, applied.Input.Width, applied.Input.Height,
             applied.Input.Bounds, runs);
-        var previous = _dustTrainingSamples.LastOrDefault(s => s.Label == vm.CurrentFrame?.Label &&
+        var previous = _dustTrainingSamples.LastOrDefault(s => s.Label == frame.Label &&
             s.Input.Stamp == applied.Input.Stamp && s.Input.Bounds == applied.Input.Bounds &&
             s.Final.ContentHash == applied.Mask.ContentHash && DustTrainingStore.SameGeometry(s.Geometry, geometry));
         var sample = previous?.ForkReview(applied.Mask, previous.History);
-        _dustReviewDraft = new(applied.Input, geometry, projection, new(applied.Mask), Detected: false,
+        _dustReviewDraft = new(frame, applied.Input, geometry, projection, new(applied.Mask), Detected: false,
             Workspace: sample?.Workspace, Detection: sample?.Detection, Automatic: sample?.Automatic,
-            Sample: sample, HistoryPrefix: previous?.History);
+            Sample: sample, HistoryPrefix: previous?.History, AppliedMaskHash: applied.Mask.ContentHash);
         vm.IsDustReviewActive = true;
     }
 
@@ -551,7 +601,7 @@ public partial class MainWindow
     private void CheckDustReviewGeometry()
     {
         if (_dustReviewDraft is not { } draft || Vm?.CurrentDustReviewGeometry() == draft.Geometry) return;
-        ResetDustReview();
+        ResetDustReview(stashDraft: false);
         if (Vm is { } vm) vm.StatusText = Loc.T("画面构图已更改，请重新检测。");
     }
 
@@ -559,7 +609,7 @@ public partial class MainWindow
     {
         if (_dustReviewDraft is null)
         {
-            if (_dustReviewOperation is null) CloseDustToolbar();
+            if (_dustReviewOperation is null) CloseDustToolbar(stashDraft: true);
             return;
         }
         CheckDustReviewGeometry();
@@ -578,7 +628,7 @@ public partial class MainWindow
                 // Transfer ownership to the session's thumbnail picker.
                 _dustReviewDraft = draft with { Workspace = null, Sample = null };
             }
-            ResetDustReview(refresh: false);
+            ResetDustReview(refresh: false, stashDraft: false);
             if (_dustTrainingSamples.Count > 0)
                 vm.StatusText = Loc.T("已应用修复。可在「除尘设置」导出 PURE Neg 训练数据包，帮助原项目改进识别。");
         }
@@ -591,7 +641,7 @@ public partial class MainWindow
 
     private void OnCancelDustReviewClick(object? sender, RoutedEventArgs e)
     {
-        if (_dustReviewOperation is not { } operation) { ResetDustReview(); return; }
+        if (_dustReviewOperation is not { } operation) { ResetDustReview(stashDraft: false); return; }
         _dustReviewOperation = null;
         operation.Cancel();
         DustReviewStatus.Text = null;
@@ -599,7 +649,12 @@ public partial class MainWindow
         else UpdateDustToolbar();
     }
 
-    private void OnClearAutomaticDustClick(object? sender, RoutedEventArgs e) => Vm?.ClearAutomaticDust();
+    private void OnClearAutomaticDustClick(object? sender, RoutedEventArgs e)
+    {
+        if (Vm is not { } vm) return;
+        if (vm.CurrentFrame is { } frame) _stashedDustDrafts.Discard(frame);
+        vm.ClearAutomaticDust();
+    }
 
     private static void ReleaseDustDraft(DustReviewDraft? draft)
     {
@@ -676,7 +731,10 @@ public partial class MainWindow
             if (dialog.ClearCache)
             {
                 await _dustTrainingSaveTask;
-                var leasedSamples = _dustTrainingSamples.Concat(_dustReviewDraft?.Sample is { } draftSample ? [draftSample] : []).ToArray();
+                var leasedSamples = _dustTrainingSamples
+                    .Concat(_dustReviewDraft?.Sample is { } draftSample ? [draftSample] : [])
+                    .Concat(_stashedDustDrafts.Values.Select(stashed => stashed.Sample).OfType<DustTrainingSample>())
+                    .ToArray();
                 _dustTrainingStore.Clear(leasedSamples.Select(s => s.Workspace));
                 foreach (var sample in leasedSamples) sample.DeleteWhenReleased();
                 ClearDustTrainingSamples();

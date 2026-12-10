@@ -851,6 +851,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
 
     /// <summary>True while <see cref="Reorder"/> is shuffling Frames — see the guard above.</summary>
     private bool _reordering;
+    internal bool IsReorderingFrames => _reordering;
 
     // ══ Undo / redo (full-roll snapshots, coalesced) ════════════════════════════
     private sealed record RollSnapshot(RollFrame[] Frames, FrameParams[] Params, bool[] Selection,
@@ -1156,9 +1157,33 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     // undo/autosave never observes a collection being edited underneath it.
     [ObservableProperty] private bool _dustEnabled;
     [ObservableProperty] private bool _showDustMask;
-    [ObservableProperty] private double _dustBrushSize = 0.006;
+    internal const double DustBrushSizeMin = 0.001d;
+    internal const double DustBrushSizeMax = 0.03d;
+    internal const double DefaultDustBrushSize = 0.006d;
+
+    [ObservableProperty] private double _dustBrushSize = ClampDustBrushSize(Settings.Current.DustBrushSize);
     private List<DustSpot> _dustSpots = new();
     private DustMask? _automaticDustMask;
+
+    internal static double ClampDustBrushSize(double value) =>
+        double.IsFinite(value) ? Math.Clamp(value, DustBrushSizeMin, DustBrushSizeMax) : DefaultDustBrushSize;
+
+    partial void OnDustBrushSizeChanged(double value)
+    {
+        double clamped = ClampDustBrushSize(value);
+        if (!double.IsFinite(value) || Math.Abs(value - clamped) > 1e-12)
+        {
+            DustBrushSize = clamped;
+            return;
+        }
+
+        if (!double.IsFinite(Settings.Current.DustBrushSize) ||
+            Math.Abs(Settings.Current.DustBrushSize - clamped) > 1e-9)
+        {
+            Settings.Current.DustBrushSize = clamped;
+            Settings.Save();
+        }
+    }
 
     public int DustSpotCount => _dustSpots.Count;
     public bool HasAutomaticDust => _automaticDustMask is not null;

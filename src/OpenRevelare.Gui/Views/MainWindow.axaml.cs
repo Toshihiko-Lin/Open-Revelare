@@ -1,4 +1,5 @@
 ﻿using System.Diagnostics;
+using System.Collections.Specialized;
 using System.Runtime.InteropServices;
 using Avalonia;
 using Avalonia.Controls;
@@ -167,6 +168,13 @@ public partial class MainWindow : Window
                     return accepted;
                 };
                 vm.PickFileAsync = PickPrintLutFileAsync;
+                vm.PropertyChanging += (_, args) =>
+                {
+                    // Finish an in-progress stroke while the outgoing preview still supplies its geometry.
+                    if (args.PropertyName == nameof(MainViewModel.CurrentFrame) &&
+                        !vm.IsReorderingFrames && _dustStrokeSamples.Count > 0)
+                        EndOverlayGesture();
+                };
                 vm.PropertyChanged += (_, args) =>
                 {
                     if (args.PropertyName == nameof(MainViewModel.HasImage)) UpdateWorkspaceLayout();
@@ -180,13 +188,37 @@ public partial class MainWindow : Window
                         UpdatePatchLayout();
                     if (args.PropertyName is nameof(MainViewModel.IsLibraryMode) or nameof(MainViewModel.ShowRollProgressBanner))
                         UpdateRollProgressPlacement();
-                    if (args.PropertyName is nameof(MainViewModel.CurrentFrame) or nameof(MainViewModel.IsLibraryMode))
-                        CloseDustToolbar();
+                    if (args.PropertyName == nameof(MainViewModel.IsLibraryMode) ||
+                        (args.PropertyName == nameof(MainViewModel.CurrentFrame) && !vm.IsReorderingFrames))
+                    {
+                        CloseDustToolbar(stashDraft: true);
+                        _stashedDustDrafts.RetainOnly(vm.Frames);
+                    }
                     if (args.PropertyName is nameof(MainViewModel.HasLongTask) or nameof(MainViewModel.IsBusy))
-                        UpdateDustToolbar();
+                    {
+                        // A toolbar opened during a decode can restore once this frame's
+                        // geometry and applied mask have arrived.
+                        if (args.PropertyName == nameof(MainViewModel.IsBusy) && !vm.IsBusy &&
+                            DustToolbar.IsVisible && TryRestoreStashedDustDraft())
+                            UpdateDustReviewDisplay();
+                        else
+                            UpdateDustToolbar();
+                    }
                     if (args.PropertyName == nameof(MainViewModel.HasLongTask) && !vm.HasLongTask && vm.Patch is null)
                         SyncSharpPatch();
                     OnWindowsPresentationViewModelPropertyChanged(vm, args.PropertyName);
+                };
+                vm.Frames.CollectionChanged += (_, args) =>
+                {
+                    if (_stashedDustDrafts.Count == 0 ||
+                        (args.OldItems is null && args.Action != NotifyCollectionChangedAction.Reset))
+                        return;
+
+                    // A reorder can temporarily remove frames from the strip and reinsert them.
+                    if (vm.IsReorderingFrames)
+                        Dispatcher.UIThread.Post(() => _stashedDustDrafts.RetainOnly(vm.Frames), DispatcherPriority.Background);
+                    else
+                        _stashedDustDrafts.RetainOnly(vm.Frames);
                 };
                 vm.FrameParamsLoaded += p =>
                 {
@@ -1158,7 +1190,7 @@ public partial class MainWindow : Window
         UpdateModeButtons();
         if (IsDustMode)
         {
-            BeginAppliedDustReview();
+            if (!TryRestoreStashedDustDraft(DustView.Mask)) BeginAppliedDustReview();
             DustToolBtn.IsChecked = true;
             DustToolbar.IsVisible = true;
             SetDustView(DustView.Mask);
@@ -1236,7 +1268,12 @@ public partial class MainWindow : Window
             Loc.T("恢复原图：从除尘蒙版中减去涂画部分，保留原有细节。"),
             useNegative: false);
 
-    private void OnClearAllDustClick(object? sender, RoutedEventArgs e) => Vm?.ClearAllDust();
+    private void OnClearAllDustClick(object? sender, RoutedEventArgs e)
+    {
+        if (Vm is not { } vm) return;
+        if (vm.CurrentFrame is { } frame) _stashedDustDrafts.Discard(frame);
+        vm.ClearAllDust();
+    }
 
     /// <summary>
     /// Show the banner for the mode being armed, honouring a dismissal.
@@ -1515,12 +1552,13 @@ public partial class MainWindow : Window
         }
         else if (bare && !typing && e.Key == Key.N && img) { ToggleNegative(); e.Handled = true; }
         else if (bare && !typing && e.Key == Key.J && img) { if (Vm is { } v) v.ShowClipping = !v.ShowClipping; e.Handled = true; }
-        else if (bare && !typing && IsDustMode && Vm is { } dustVm &&
-                 e.Key is Key.OemOpenBrackets or Key.OemCloseBrackets)
+        else if (bare && !typing && (IsDustMode || (DustToolbar.IsVisible && _dustReviewOperation is null)) &&
+                 Vm is { } dustVm && e.Key is Key.OemOpenBrackets or Key.OemCloseBrackets)
         {
             int step = e.Key == Key.OemOpenBrackets ? -1 : 1;
             dustVm.DustBrushSize = Math.Clamp(
-                Math.Round(dustVm.DustBrushSize + step * 0.001, 4), 0.001, 0.03);
+                Math.Round(dustVm.DustBrushSize + step * 0.001, 4),
+                MainViewModel.DustBrushSizeMin, MainViewModel.DustBrushSizeMax);
             if (DustBrushRing.IsVisible)
                 UpdateDustBrushRing(new Point(
                     Canvas.GetLeft(DustBrushRing) + DustBrushRing.Width / 2,

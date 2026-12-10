@@ -152,6 +152,10 @@ public static class Settings
         /// <inheritdoc cref="ClipShadowThreshold"/>
         public double ClipHighlightThreshold { get; set; } = 0.98d;
 
+        /// <summary>Shared brush/eraser radius for dust repair (in normalized source units, 0.001–0.03).
+        /// Persisted across frames, review sessions, and launches.</summary>
+        public double DustBrushSize { get; set; } = 0.006d;
+
         /// <summary>Last confirmed export settings. An export preset is picked once and wanted
         /// every time after, so the dialog opens on what was used last rather than on defaults.</summary>
         public Models.ExportOptions Export { get; set; } = new();
