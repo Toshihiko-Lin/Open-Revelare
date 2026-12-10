@@ -103,8 +103,8 @@ public partial class MainViewModel
     public string TaskCenterResultText => LastBatchExportJob is null
         ? Loc.T("还没有批量导出记录")
         : Loc.T("已有批量导出结果，可打开查看或重试。");
-    public string TaskCenterSummary => HasLongTask ? Loc.T("任务 · 进行中")
-        : BackgroundStatus.Length > 0 ? Loc.T("任务 · 后台")
+    public string TaskCenterSummary => BackgroundStatus.Length > 0 ? BackgroundStatus
+        : HasLongTask ? Loc.T("任务 · 进行中")
         : LastBatchExportJob is not null ? Loc.T("任务 · 有结果")
         : SaveNeedsAttention ? Loc.T("任务 · 需处理")
         : Loc.T("任务");

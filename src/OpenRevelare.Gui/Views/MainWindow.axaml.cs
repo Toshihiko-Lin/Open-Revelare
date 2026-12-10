@@ -20,6 +20,10 @@ namespace OpenRevelare.Gui.Views;
 
 public partial class MainWindow : Window
 {
+    private enum AutoCalibrationMode { RollShared, CurrentFrame, RollPerFrame }
+
+    private AutoCalibrationMode _autoCalibrationMode = AutoCalibrationMode.RollShared;
+
     private bool _rollProgressPlacementQueued;
     private void UpdateRollProgressPlacement()
     {
@@ -47,16 +51,24 @@ public partial class MainWindow : Window
 
     private void OnCancelLongTaskClick(object? sender, RoutedEventArgs e) => Vm?.CancelLongTask();
 
-    private void OnPrintLutOutputClick(object? sender, RoutedEventArgs e)
+    private void OnSliderInteractionStarted(object? sender, RoutedEventArgs e)
     {
-        if (sender is MenuItem { Tag: string tag } && int.TryParse(tag, out var index) && Vm is { } vm)
-            vm.PrintLutOutputIndex = index;
+        Vm?.BeginInteractive();
+        e.Handled = true;
+    }
+
+    private void OnSliderInteractionEnded(object? sender, RoutedEventArgs e)
+    {
+        Vm?.EndInteractive();
+        e.Handled = true;
     }
 
     public MainWindow()
     {
         InitializeComponent();
         SyncQuickPreferenceControls();
+        SyncAutoCalibrationModeUi();
+        Loc.Changed += SyncAutoCalibrationModeUi;
         SetUpDropImport();
         SizeChanged += (_, _) => { UpdateWorkspaceLayout(); UpdateRollProgressPlacement(); };
         PreviewWorkspace.SizeChanged += (_, _) =>
@@ -85,18 +97,20 @@ public partial class MainWindow : Window
             if (e.Source != PanelTabs) return;
             bool calibration = PanelTabs.SelectedIndex == 0;
             bool finishing = PanelTabs.SelectedIndex == 1;
+            bool geometry = PanelTabs.SelectedIndex == 2;
             CalibrationSyncFooter.IsVisible = calibration;
             SceneSyncFooter.IsVisible = finishing;
-            InspectorSyncFooter.IsVisible = calibration || finishing;
+            GeometrySyncFooter.IsVisible = geometry;
+            SyncOptionsFlyoutBtn.IsVisible = calibration || finishing;
+            InspectorSyncFooter.IsVisible = calibration || finishing || geometry;
             if (calibration || finishing)
                 _clipboardUsesCalibration = calibration;
             PanelScroll.Offset = default;
             Dispatcher.UIThread.Post(() => TabsMoreHint.IsVisible = HasMoreBelow(PanelScroll));
         };
-        // Drag mode for every parameter control in the window. SliderRow's events bubble, so one
-        // subscription here covers all of them — including rows added later.
-        AddHandler(SliderRow.InteractionStartedEvent, (_, _) => Vm?.BeginInteractive());
-        AddHandler(SliderRow.InteractionEndedEvent, (_, _) => Vm?.EndInteractive());
+        // Popup sliders wire these same handlers directly because their events route in the popup.
+        AddHandler(SliderRow.InteractionStartedEvent, OnSliderInteractionStarted);
+        AddHandler(SliderRow.InteractionEndedEvent, OnSliderInteractionEnded);
         Curves.InteractionStarted += (_, _) => Vm?.BeginInteractive();
         Curves.InteractionEnded += (_, _) => Vm?.EndInteractive();
         DataContextChanged += (_, _) =>
@@ -168,8 +182,6 @@ public partial class MainWindow : Window
                         UpdateRollProgressPlacement();
                     if (args.PropertyName is nameof(MainViewModel.CurrentFrame) or nameof(MainViewModel.IsLibraryMode))
                         CloseDustToolbar();
-                    if (DustToolbar.IsVisible && args.PropertyName is (nameof(MainViewModel.CanUndo) or nameof(MainViewModel.CanRedo)))
-                        UpdateDustToolbar();
                     if (args.PropertyName is nameof(MainViewModel.HasLongTask) or nameof(MainViewModel.IsBusy))
                         UpdateDustToolbar();
                     if (args.PropertyName == nameof(MainViewModel.HasLongTask) && !vm.HasLongTask && vm.Patch is null)
@@ -1116,16 +1128,19 @@ public partial class MainWindow : Window
         SyncSharpPatch();
     }
 
-    private ToggleButton[] AllToggles() => new[]
+    private void UpdateModeButtons()
     {
-        FilmBaseBtn, DMaxBtn, GreyBtn, BlackBtn, WhiteBtn, CropBtn, DustAddBtn, DustEraseBtn,
-        StraightenHBtn, StraightenVBtn,
-    };
-
-    private void SetTogglesExcept(ToggleButton? keep)
-    {
-        foreach (var b in AllToggles())
-            if (!ReferenceEquals(b, keep)) b.IsChecked = false;
+        FilmBaseBtn.IsChecked = _mode == SampleMode.FilmBase;
+        DMaxBtn.IsChecked = _mode == SampleMode.DMax;
+        GreyBtn.IsChecked = _mode == SampleMode.NeutralGrey;
+        NeutralBtn.IsChecked = _mode == SampleMode.DisplayNeutral;
+        BlackBtn.IsChecked = _mode == SampleMode.Black;
+        WhiteBtn.IsChecked = _mode == SampleMode.White;
+        QuickCropBtn.IsChecked = CropBtn.IsChecked = _mode == SampleMode.Crop;
+        DustAddBtn.IsChecked = _mode == SampleMode.DustAdd;
+        DustEraseBtn.IsChecked = _mode == SampleMode.DustErase;
+        StraightenHBtn.IsChecked = _mode == SampleMode.StraightenH;
+        StraightenVBtn.IsChecked = _mode == SampleMode.StraightenV;
     }
 
     private void EnterMode(SampleMode mode, string banner, bool useNegative)
@@ -1140,6 +1155,7 @@ public partial class MainWindow : Window
         bool leavingDust = IsDustMode && mode is not SampleMode.DustAdd and not SampleMode.DustErase;
         if (_negativeShown) { Vm?.ShowPositiveView(); _negativeShown = false; }
         _mode = mode;
+        UpdateModeButtons();
         if (IsDustMode)
         {
             BeginAppliedDustReview();
@@ -1309,41 +1325,14 @@ public partial class MainWindow : Window
         QueueDustPresentation();
         Banner.IsVisible = false;
         BannerCloseBtn.IsVisible = false;   // sibling of the banner, so it needs hiding too
-        SetTogglesExcept(null);   // programmatic uncheck does not re-fire Click
+        UpdateModeButtons();
         if (_negativeShown) { Vm?.ShowPositiveView(); _negativeShown = false; }
     }
 
-    /// <summary>The panel toggle that represents a mode, so a mode armed from the MENU still lights
-    /// its button (and so the menu path can find a button to un-light on exit).</summary>
-    private ToggleButton? ToggleFor(SampleMode mode) => mode switch
-    {
-        SampleMode.FilmBase => FilmBaseBtn,
-        SampleMode.DMax => DMaxBtn,
-        SampleMode.NeutralGrey => GreyBtn,
-        SampleMode.Black => BlackBtn,
-        SampleMode.White => WhiteBtn,
-        SampleMode.Crop => CropBtn,
-        SampleMode.DustAdd => DustAddBtn,
-        SampleMode.DustErase => DustEraseBtn,
-        SampleMode.StraightenH => StraightenHBtn,
-        SampleMode.StraightenV => StraightenVBtn,
-        _ => null,
-    };
-
-    /// <summary>
-    /// Shared arm/disarm logic for every checkable sampling tool, from either entry point.
-    ///
-    /// A ToggleButton arrives having ALREADY flipped its own IsChecked, so that flag is the
-    /// request. A MenuItem is a plain command with no state of its own — it used to fall through
-    /// the <c>IsChecked == true</c> test as "false" and disarm, which is why arming a tool from the
-    /// menu did nothing. Treat it as a request to arm (or, if that tool is already armed, to
-    /// toggle off), and mirror the result onto the panel button so the two views agree.
-    /// </summary>
     private void ToggleSampling(object? sender, SampleMode mode, string banner, bool useNegative)
     {
-        ToggleButton? btn = sender as ToggleButton ?? ToggleFor(mode);
-        if (Vm?.HasImage != true) { if (btn is not null) btn.IsChecked = false; return; }
-
+        if (Vm?.HasImage != true) { UpdateModeButtons(); return; }
+        // ToggleButtons have already flipped. Menu commands toggle the active mode directly.
         bool arm = sender is ToggleButton tb ? tb.IsChecked == true : _mode != mode;
         if (!arm)
         {
@@ -1352,8 +1341,6 @@ public partial class MainWindow : Window
             return;
         }
 
-        SetTogglesExcept(btn);
-        if (btn is not null) btn.IsChecked = true;   // programmatic set does not re-fire Click
         EnterMode(mode, banner, useNegative);
     }
 
@@ -1377,6 +1364,7 @@ public partial class MainWindow : Window
         // Loc.Changed 是静态事件，订阅方却是这个窗口：不摘掉就会把窗口钉在进程生命周期上。
         // 实际只有一个主窗口，但配对的 -= 是这个项目里其余订阅一贯的写法。
         TearDownNativeMenu();
+        Loc.Changed -= SyncAutoCalibrationModeUi;
         base.OnClosing(e);
     }
 
@@ -1477,7 +1465,7 @@ public partial class MainWindow : Window
         SampleMode mode, IInputElement? pointerOver, Func<SliderRow, bool>? isSliderHovered = null)
     {
         if (e.KeyModifiers != KeyModifiers.None || e.Key is not (Key.Left or Key.Right) ||
-            focused is Visual focus && focus.FindAncestorOfType<TextBox>(includeSelf: true) is not null ||
+            IsTextEditing(focused) ||
             mode != SampleMode.None || pointerOver is not Visual hovered) return false;
 
         // Key events are routed from the focused control. A tunnel handler gives the hovered
@@ -1490,6 +1478,9 @@ public partial class MainWindow : Window
         return true;
     }
 
+    private static bool IsTextEditing(IInputElement? focused) =>
+        focused is Visual visual && visual.FindAncestorOfType<TextBox>(includeSelf: true) is not null;
+
     protected override void OnKeyDown(KeyEventArgs e)
     {
         bool ctrl = e.KeyModifiers.HasFlag(Accel);
@@ -1498,7 +1489,7 @@ public partial class MainWindow : Window
         bool img = Vm?.HasImage == true;
 
         // A bare letter must not fire while the user is typing in 卷注释 / a numeric field.
-        bool typing = FocusManager?.GetFocusedElement() is TextBox;
+        bool typing = IsTextEditing(FocusManager?.GetFocusedElement());
 
         if (e.Key == Key.Escape && IsDustComparing) { EndDustComparison(); e.Handled = true; }
         else if (e.Key == Key.Escape && _mode == SampleMode.Crop) { CancelCropDraft(); e.Handled = true; }
@@ -1506,9 +1497,9 @@ public partial class MainWindow : Window
         { ExitMode(); UpdateDustReviewDisplay(); e.Handled = true; }
         else if (e.Key == Key.Escape && _panning)
         { EndOverlayGesture(); UpdatePanCursor(); e.Handled = true; }
-        else if (e.Key == Key.Escape && HasDustReview) { ResetDustReview(); e.Handled = true; }
+        else if (e.Key == Key.Escape && DustToolbar.IsVisible) { CloseDustToolbar(); e.Handled = true; }
         else if (e.Key == Key.Escape && _mode != SampleMode.None) { ExitMode(); e.Handled = true; }
-        else if ((e.Key == Key.Enter || e.Key == Key.Return) && _mode == SampleMode.Crop)
+        else if (!typing && (e.Key == Key.Enter || e.Key == Key.Return) && _mode == SampleMode.Crop)
         { CommitCrop(); e.Handled = true; }
         else if (bare && !typing && e.Key == Key.G) { OnLibraryModeClick(this, e); e.Handled = true; }
         else if (bare && !typing && e.Key == Key.D && img) { Vm?.EnterDevelop(); e.Handled = true; }
@@ -1587,14 +1578,23 @@ public partial class MainWindow : Window
     private void OnPasteSceneToCurrentClick(object? sender, RoutedEventArgs e) =>
         Vm?.PasteSceneToCurrent();
 
+    private void OnPreviewToolsWheel(object? sender, PointerWheelEventArgs e)
+    {
+        if (sender is not ScrollViewer tools || tools.Extent.Width <= tools.Viewport.Width || e.Delta.Y == 0) return;
+        tools.Offset = new Vector(tools.Offset.X - e.Delta.Y * 48, 0);
+        e.Handled = true;
+    }
+
     private void OnUndoClick(object? sender, RoutedEventArgs e)
     {
+        if (_dustReviewOperation is not null) return;
         if (_dustReviewDraft is not null) OnUndoDustMaskClick(sender, e);
         else Vm?.Undo();
     }
 
     private void OnRedoClick(object? sender, RoutedEventArgs e)
     {
+        if (_dustReviewOperation is not null) return;
         if (_dustReviewDraft is not null) OnRedoDustMaskClick(sender, e);
         else Vm?.Redo();
     }
@@ -1649,6 +1649,53 @@ public partial class MainWindow : Window
         ToggleSampling(sender, SampleMode.StraightenV,
             Loc.T("取垂直：沿画面中【应当垂直】的边（门框、旗杆、墙角）拖一条线，松开即转正。按 Esc 取消。"),
             useNegative: false);
+
+    private void SyncAutoCalibrationModeUi()
+    {
+        var label = _autoCalibrationMode switch
+        {
+            AutoCalibrationMode.CurrentFrame => "自动校准 · 单张",
+            AutoCalibrationMode.RollPerFrame => "自动校准 · 逐帧",
+            _ => "自动校准 · 整卷",
+        };
+        var localizedLabel = Loc.T(label);
+        AutoCalPrimaryLabel.Text = localizedLabel;
+        ToolTip.SetTip(AutoCalPrimaryBtn, Loc.F($"点击运行「{localizedLabel}」。"));
+        AutoCalRollMenuItem.IsChecked = _autoCalibrationMode == AutoCalibrationMode.RollShared;
+        AutoCalFrameMenuItem.IsChecked = _autoCalibrationMode == AutoCalibrationMode.CurrentFrame;
+        AutoCalRollPerFrameMenuItem.IsChecked = _autoCalibrationMode == AutoCalibrationMode.RollPerFrame;
+    }
+
+    private void OnAutoCalPrimaryClick(object? sender, RoutedEventArgs e)
+    {
+        switch (_autoCalibrationMode)
+        {
+            case AutoCalibrationMode.RollShared:
+                OnAutoInvertRollClick(sender, e);
+                break;
+            case AutoCalibrationMode.CurrentFrame:
+                OnAutoInvertFrameClick(sender, e);
+                break;
+            case AutoCalibrationMode.RollPerFrame:
+                OnAutoInvertFramesInRollClick(sender, e);
+                break;
+        }
+    }
+
+    private void SelectAutoCalibrationMode(AutoCalibrationMode mode)
+    {
+        _autoCalibrationMode = mode;
+        SyncAutoCalibrationModeUi();
+    }
+
+    private void OnAutoCalRollMenuClick(object? sender, RoutedEventArgs e)
+        => SelectAutoCalibrationMode(AutoCalibrationMode.RollShared);
+
+    private void OnAutoCalFrameMenuClick(object? sender, RoutedEventArgs e)
+        => SelectAutoCalibrationMode(AutoCalibrationMode.CurrentFrame);
+
+    private void OnAutoCalRollPerFrameMenuClick(object? sender, RoutedEventArgs e)
+        => SelectAutoCalibrationMode(AutoCalibrationMode.RollPerFrame);
 
     private async void OnAutoInvertRollClick(object? sender, RoutedEventArgs e)
     {
@@ -1723,29 +1770,35 @@ public partial class MainWindow : Window
         s.Theme = s.Theme == "light" ? "dark" : "light";
         Services.Settings.Save();
         App.ApplyTheme(s.Theme);
-        SyncQuickPreferenceControls();
     }
 
     private void OnQuickLanguageClick(object? sender, RoutedEventArgs e)
     {
-        if (sender is not RadioButton { Tag: string language }) return;
-        Services.Settings.Current.Language = language;
-        Services.Settings.Save();
-        Services.Loc.Apply(language);
+        if (sender is MenuItem { Tag: string language }) ApplyQuickLanguage(language);
+    }
+
+    private void ApplyQuickLanguage(string language)
+    {
+        Settings.Current.Language = language;
+        Settings.Save();
+        Loc.Apply(language);
         SyncQuickPreferenceControls();
     }
 
     private void SyncQuickPreferenceControls()
     {
-        string language = Services.Settings.Current.Language;
+        string language = Settings.Current.Language switch
+        {
+            "zh" or "zh-CN" => "zh",
+            "en" => "en",
+            _ => "auto",
+        };
         QuickLanguageAuto.IsChecked = language == "auto";
         QuickLanguageZh.IsChecked = language == "zh";
         QuickLanguageEn.IsChecked = language == "en";
-        bool light = Services.Settings.Current.Theme == "light";
-        // The glyph describes the action: moon while light means "switch to dark", and sun while
-        // dark means "switch to light". This avoids a state icon that reads backwards as a button.
-        QuickThemeMoonIcon.IsVisible = light;
-        QuickThemeSunIcon.IsVisible = !light;
+
+        foreach (var (tag, item) in _nativeLanguageItems)
+            item.IsChecked = tag == language;
     }
 
     // ── Photo backdrop (预览区右键 / 视图 → 背景色) ──────────────────────────────
@@ -2089,9 +2142,6 @@ public partial class MainWindow : Window
         // outright. The user then drags it over the picture and confirms.
         if (_mode != SampleMode.Crop)
         {
-            ToggleButton? btn = ToggleFor(SampleMode.Crop);
-            SetTogglesExcept(btn);
-            if (btn is not null) btn.IsChecked = true;
             // Seeds _cropDraft from the applied crop when there is one, which is what
             // ReseedCropDraftFromCurrent then re-shapes to the chosen ratio.
             EnterMode(SampleMode.Crop, Loc.T("裁切：拖动框内移动位置，拖角/拖边改变大小（选了预设则锁定比例）。回车应用，Esc 取消。"), useNegative: false);
@@ -2927,7 +2977,8 @@ public partial class MainWindow : Window
 
     private async Task RunPhotoExportDialogAsync(Func<MainViewModel, Task> export)
     {
-        if (_photoExportDialogPending || _closePending || CloseApproved || Vm is not { HasLongTask: false } vm)
+        if (DustToolbar.IsVisible || _photoExportDialogPending || _closePending || CloseApproved ||
+            Vm is not { HasImage: true, HasLongTask: false } vm)
             return;
 
         _photoExportDialogPending = true;
@@ -3102,14 +3153,14 @@ public partial class MainWindow : Window
                 if (frame is not null) vm.CurrentFrame = frame;
                 return;
             }
-            if (action?.Retry != true) return;
+            if (action?.Retry != true || DustToolbar.IsVisible) return;
             await vm.RetryBatchExportAsync();
         }
     }
 
     private async void OnContactSheetClick(object? sender, RoutedEventArgs e)
     {
-        if (Vm is null) return;
+        if (DustToolbar.IsVisible || Vm is null) return;
 
         // Build → show → only then ask where to save. Building costs a pass over the whole roll,
         // so the filename prompt has no business coming first.

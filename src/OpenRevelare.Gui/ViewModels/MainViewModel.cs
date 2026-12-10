@@ -862,8 +862,14 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     private bool _restoring;
     private CancellationTokenSource? _undoCts;
     private const int UndoDepth = 80;
-    [ObservableProperty] private bool _canUndo;
-    [ObservableProperty] private bool _canRedo;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(CanUndoActiveEdit))] private bool _canUndo;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(CanRedoActiveEdit))] private bool _canRedo;
+
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(CanUndoActiveEdit), nameof(CanRedoActiveEdit))]
+    private (bool CanUndo, bool CanRedo)? _dustHistory;
+
+    public bool CanUndoActiveEdit => DustHistory?.CanUndo ?? CanUndo;
+    public bool CanRedoActiveEdit => DustHistory?.CanRedo ?? CanRedo;
 
     /// <summary>Snapshot every frame's params (folding current UI into the current frame) + index.</summary>
     private RollSnapshot CaptureSnapshot()

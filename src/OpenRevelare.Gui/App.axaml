@@ -23,9 +23,9 @@
             <x:Double x:Key="FontMd">14</x:Double>
             <x:Double x:Key="FontLg">20</x:Double>
 
-            <CornerRadius x:Key="RadiusSm">4</CornerRadius>
-            <CornerRadius x:Key="RadiusMd">6</CornerRadius>
-            <CornerRadius x:Key="RadiusLg">10</CornerRadius>
+            <CornerRadius x:Key="RadiusSm">3</CornerRadius>
+            <CornerRadius x:Key="RadiusMd">4</CornerRadius>
+            <CornerRadius x:Key="RadiusLg">6</CornerRadius>
 
             <x:Double x:Key="Space1">4</x:Double>
             <x:Double x:Key="Space2">6</x:Double>
@@ -33,13 +33,16 @@
             <x:Double x:Key="Space4">12</x:Double>
             <x:Double x:Key="Space5">18</x:Double>
 
+            <x:Double x:Key="ControlMinHeight">26</x:Double>
+            <x:Double x:Key="DialogControlMinHeight">28</x:Double>
+
             <!-- The label column every parameter row starts at. One number, so the
                  sliders, the pickers and the crop preset all break at the same x and
                  the panel has a spine — the single change that most makes a dense
                  column of controls look composed rather than assembled. Wide enough
                  for the longest English label the rows carry (「Exposure」), since a
                  width that fits 「曝光」 clips it. -->
-            <x:Double x:Key="LabelColumn">62</x:Double>
+            <x:Double x:Key="LabelColumn">66</x:Double>
 
             <!-- Neutral surfaces protect colour judgement; blue marks actions and selection. -->
             <ResourceDictionary.ThemeDictionaries>
@@ -52,30 +55,56 @@
                     <SolidColorBrush x:Key="RepairAccentBrush">#989898</SolidColorBrush>
                     <SolidColorBrush x:Key="RepairTintBrush">#202020</SolidColorBrush>
 
-                    <SolidColorBrush x:Key="BgBrush">#171717</SolidColorBrush>
-                    <SolidColorBrush x:Key="ChromeBrush">#1D1D1D</SolidColorBrush>
-                    <SolidColorBrush x:Key="PanelBrush">#242424</SolidColorBrush>
-                    <SolidColorBrush x:Key="Panel2Brush">#1C1C1C</SolidColorBrush>
-                    <SolidColorBrush x:Key="ElevatedBrush">#343434</SolidColorBrush>
-                    <SolidColorBrush x:Key="TextBrush">#ECECEC</SolidColorBrush>
-                    <SolidColorBrush x:Key="TextDimBrush">#B2B2B2</SolidColorBrush>
-                    <SolidColorBrush x:Key="TextMuteBrush">#9A9A9A</SolidColorBrush>
-                    <SolidColorBrush x:Key="BorderBrush2">#3E3E3E</SolidColorBrush>
-                    <SolidColorBrush x:Key="BorderSoftBrush">#313131</SolidColorBrush>
-                    <SolidColorBrush x:Key="GrooveBrush">#1C1C1C</SolidColorBrush>
+                    <SolidColorBrush x:Key="BgBrush">#131416</SolidColorBrush>
+                    <SolidColorBrush x:Key="ChromeBrush">#18191C</SolidColorBrush>
+                    <SolidColorBrush x:Key="PanelBrush">#1F2024</SolidColorBrush>
+                    <LinearGradientBrush x:Key="PanelFadeBrush" StartPoint="0%,0%" EndPoint="0%,100%">
+                        <GradientStop Offset="0" Color="#001F2024" />
+                        <GradientStop Offset="1" Color="#F01F2024" />
+                    </LinearGradientBrush>
+                    <SolidColorBrush x:Key="CurveRBrush">#DC6B6B</SolidColorBrush>
+                    <SolidColorBrush x:Key="CurveGBrush">#5EC271</SolidColorBrush>
+                    <SolidColorBrush x:Key="CurveBBrush">#6B94E8</SolidColorBrush>
+                    <SolidColorBrush x:Key="FrameBadgeBgBrush">#CC121212</SolidColorBrush>
+                    <SolidColorBrush x:Key="Panel2Brush">#1B1C20</SolidColorBrush>
+                    <SolidColorBrush x:Key="ElevatedBrush">#282A2F</SolidColorBrush>
+                    <SolidColorBrush x:Key="TextBrush">#F0F1F4</SolidColorBrush>
+                    <SolidColorBrush x:Key="TextDimBrush">#A8ACB4</SolidColorBrush>
+                    <SolidColorBrush x:Key="TextMuteBrush">#9096A2</SolidColorBrush>
+                    <SolidColorBrush x:Key="BorderBrush2">#1EFFFFFF</SolidColorBrush>
+                    <SolidColorBrush x:Key="PaneDividerBrush">#16FFFFFF</SolidColorBrush>
+                    <SolidColorBrush x:Key="BorderSoftBrush">#12FFFFFF</SolidColorBrush>
+                    <SolidColorBrush x:Key="GrooveBrush">#141518</SolidColorBrush>
                     <!-- Instrument grey: sliders and meters read as measurement, not decoration. -->
-                    <SolidColorBrush x:Key="TrackFillBrush">#808080</SolidColorBrush>
-                    <SolidColorBrush x:Key="AccentBrush">#8AAED1</SolidColorBrush>
-                    <SolidColorBrush x:Key="AccentHoverBrush">#A2C2E0</SolidColorBrush>
-                    <SolidColorBrush x:Key="AccentSoftBrush">#248AAED1</SolidColorBrush>
-                    <SolidColorBrush x:Key="AccentFgBrush">#121212</SolidColorBrush>
+                    <SolidColorBrush x:Key="TrackFillBrush">#7C818B</SolidColorBrush>
+                    <SolidColorBrush x:Key="AccentBrush">#4177B0</SolidColorBrush>
+                    <SolidColorBrush x:Key="AccentHoverBrush">#5089C4</SolidColorBrush>
+                    <SolidColorBrush x:Key="AccentSoftBrush">#264177B0</SolidColorBrush>
+                    <SolidColorBrush x:Key="AccentTextBrush">#7FB5EB</SolidColorBrush>
+                    <SolidColorBrush x:Key="AccentFgBrush">#FFFFFF</SolidColorBrush>
+                    <SolidColorBrush x:Key="ControlHoverBrush">#31343B</SolidColorBrush>
+                    <SolidColorBrush x:Key="ScopeBgBrush">#141518</SolidColorBrush>
+                    <SolidColorBrush x:Key="PrimaryBorderBrush">#38FFFFFF</SolidColorBrush>
+                    <SolidColorBrush x:Key="ThumbFaceBrush">#E5E7EB</SolidColorBrush>
+                    <SolidColorBrush x:Key="ThumbRimBrush">#121316</SolidColorBrush>
+                    <SolidColorBrush x:Key="SurfaceBorderBrush">#14FFFFFF</SolidColorBrush>
+                    <SolidColorBrush x:Key="DialogBorderBrush">#18FFFFFF</SolidColorBrush>
+                    <LinearGradientBrush x:Key="PrimaryBgBrush" StartPoint="0%,0%" EndPoint="0%,100%">
+                        <GradientStop Offset="0" Color="#4B84BF" />
+                        <GradientStop Offset="1" Color="#36689D" />
+                    </LinearGradientBrush>
+                    <LinearGradientBrush x:Key="PrimaryHoverBgBrush" StartPoint="0%,0%" EndPoint="0%,100%">
+                        <GradientStop Offset="0" Color="#5690CB" />
+                        <GradientStop Offset="1" Color="#4075AD" />
+                    </LinearGradientBrush>
                     <SolidColorBrush x:Key="HoverSoftBrush">#14FFFFFF</SolidColorBrush>
                     <SolidColorBrush x:Key="PressSoftBrush">#0AFFFFFF</SolidColorBrush>
-                    <SolidColorBrush x:Key="WarnBrush">#C09A52</SolidColorBrush>
+                    <SolidColorBrush x:Key="WarnBrush">#D49A3A</SolidColorBrush>
+                    <SolidColorBrush x:Key="WarnSoftBrush">#24D49A3A</SolidColorBrush>
                     <!-- Keyboard focus. Brighter than the accent on purpose: it has to be
                          findable at a glance on a dark panel, and it is only ever on screen
                          while the pointer is not being used. -->
-                    <SolidColorBrush x:Key="FocusBrush">#9CC2E0</SolidColorBrush>
+                    <SolidColorBrush x:Key="FocusBrush">#69A3DE</SolidColorBrush>
                     <!-- Slider track gradients (SliderRow.TrackBrush). Saturation is held down
                          to the panel's graphite register: the colour is a direction cue read
                          up close, not a stripe that competes with the photo. -->
@@ -117,11 +146,11 @@
                         <GradientStop Offset="0" Color="#6678B4" />
                         <GradientStop Offset="1" Color="#A8915A" />
                     </LinearGradientBrush>
-                    <Color x:Key="SystemAccentColor">#8AAED1</Color>
-                    <Color x:Key="SystemAccentColorDark1">#8AAED1</Color>
-                    <Color x:Key="SystemAccentColorDark2">#5D7890</Color>
-                    <Color x:Key="SystemAccentColorDark3">#4D657A</Color>
-                    <Color x:Key="SystemAccentColorLight1">#A2C2E0</Color>
+                    <Color x:Key="SystemAccentColor">#3B6EA5</Color>
+                    <Color x:Key="SystemAccentColorDark1">#3B6EA5</Color>
+                    <Color x:Key="SystemAccentColorDark2">#315C89</Color>
+                    <Color x:Key="SystemAccentColorDark3">#294D73</Color>
+                    <Color x:Key="SystemAccentColorLight1">#4A80BA</Color>
                 </ResourceDictionary>
 
                 <ResourceDictionary x:Key="Light">
@@ -132,26 +161,52 @@
                     <SolidColorBrush x:Key="RepairAccentBrush">#686868</SolidColorBrush>
                     <SolidColorBrush x:Key="RepairTintBrush">#F3F3F3</SolidColorBrush>
 
-                    <SolidColorBrush x:Key="BgBrush">#E4E4E4</SolidColorBrush>
-                    <SolidColorBrush x:Key="ChromeBrush">#FBFBFB</SolidColorBrush>
-                    <SolidColorBrush x:Key="PanelBrush">#F7F7F7</SolidColorBrush>
-                    <SolidColorBrush x:Key="Panel2Brush">#EDEDED</SolidColorBrush>
+                    <SolidColorBrush x:Key="BgBrush">#E2E4E8</SolidColorBrush>
+                    <SolidColorBrush x:Key="ChromeBrush">#EFEFF2</SolidColorBrush>
+                    <SolidColorBrush x:Key="PanelBrush">#F6F7F9</SolidColorBrush>
+                    <LinearGradientBrush x:Key="PanelFadeBrush" StartPoint="0%,0%" EndPoint="0%,100%">
+                        <GradientStop Offset="0" Color="#00F6F7F9" />
+                        <GradientStop Offset="1" Color="#F0F6F7F9" />
+                    </LinearGradientBrush>
+                    <SolidColorBrush x:Key="CurveRBrush">#B83B3B</SolidColorBrush>
+                    <SolidColorBrush x:Key="CurveGBrush">#2E8B47</SolidColorBrush>
+                    <SolidColorBrush x:Key="CurveBBrush">#3564C4</SolidColorBrush>
+                    <SolidColorBrush x:Key="FrameBadgeBgBrush">#D9FFFFFF</SolidColorBrush>
+                    <SolidColorBrush x:Key="Panel2Brush">#E9EAEE</SolidColorBrush>
                     <SolidColorBrush x:Key="ElevatedBrush">#FFFFFF</SolidColorBrush>
-                    <SolidColorBrush x:Key="TextBrush">#1C1C1C</SolidColorBrush>
-                    <SolidColorBrush x:Key="TextDimBrush">#525252</SolidColorBrush>
-                    <SolidColorBrush x:Key="TextMuteBrush">#646464</SolidColorBrush>
-                    <SolidColorBrush x:Key="BorderBrush2">#CACACA</SolidColorBrush>
-                    <SolidColorBrush x:Key="BorderSoftBrush">#DADADA</SolidColorBrush>
-                    <SolidColorBrush x:Key="GrooveBrush">#EDEDED</SolidColorBrush>
-                    <SolidColorBrush x:Key="TrackFillBrush">#6E6E6E</SolidColorBrush>
-                    <SolidColorBrush x:Key="AccentBrush">#47698A</SolidColorBrush>
-                    <SolidColorBrush x:Key="AccentHoverBrush">#587C9F</SolidColorBrush>
-                    <SolidColorBrush x:Key="AccentSoftBrush">#2447698A</SolidColorBrush>
+                    <SolidColorBrush x:Key="TextBrush">#1A1C20</SolidColorBrush>
+                    <SolidColorBrush x:Key="TextDimBrush">#4E535C</SolidColorBrush>
+                    <SolidColorBrush x:Key="TextMuteBrush">#5A606B</SolidColorBrush>
+                    <SolidColorBrush x:Key="BorderBrush2">#C5C9D1</SolidColorBrush>
+                    <SolidColorBrush x:Key="PaneDividerBrush">#D2D5DC</SolidColorBrush>
+                    <SolidColorBrush x:Key="BorderSoftBrush">#DDE0E6</SolidColorBrush>
+                    <SolidColorBrush x:Key="GrooveBrush">#E4E6EA</SolidColorBrush>
+                    <SolidColorBrush x:Key="TrackFillBrush">#6C717B</SolidColorBrush>
+                    <SolidColorBrush x:Key="AccentBrush">#2E6196</SolidColorBrush>
+                    <SolidColorBrush x:Key="AccentHoverBrush">#3970A9</SolidColorBrush>
+                    <SolidColorBrush x:Key="AccentSoftBrush">#1D2E6196</SolidColorBrush>
+                    <SolidColorBrush x:Key="AccentTextBrush">#235284</SolidColorBrush>
                     <SolidColorBrush x:Key="AccentFgBrush">#FFFFFF</SolidColorBrush>
+                    <SolidColorBrush x:Key="ControlHoverBrush">#F0F2F5</SolidColorBrush>
+                    <SolidColorBrush x:Key="ScopeBgBrush">#ECEEF2</SolidColorBrush>
+                    <SolidColorBrush x:Key="PrimaryBorderBrush">#28000000</SolidColorBrush>
+                    <SolidColorBrush x:Key="ThumbFaceBrush">#FFFFFF</SolidColorBrush>
+                    <SolidColorBrush x:Key="ThumbRimBrush">#9DA3AE</SolidColorBrush>
+                    <SolidColorBrush x:Key="SurfaceBorderBrush">#D0D3D8</SolidColorBrush>
+                    <SolidColorBrush x:Key="DialogBorderBrush">#D4D6DA</SolidColorBrush>
+                    <LinearGradientBrush x:Key="PrimaryBgBrush" StartPoint="0%,0%" EndPoint="0%,100%">
+                        <GradientStop Offset="0" Color="#386FA8" />
+                        <GradientStop Offset="1" Color="#28588B" />
+                    </LinearGradientBrush>
+                    <LinearGradientBrush x:Key="PrimaryHoverBgBrush" StartPoint="0%,0%" EndPoint="0%,100%">
+                        <GradientStop Offset="0" Color="#427BB5" />
+                        <GradientStop Offset="1" Color="#306399" />
+                    </LinearGradientBrush>
                     <SolidColorBrush x:Key="HoverSoftBrush">#0E000000</SolidColorBrush>
                     <SolidColorBrush x:Key="PressSoftBrush">#16000000</SolidColorBrush>
                     <SolidColorBrush x:Key="FocusBrush">#2A5C88</SolidColorBrush>
-                    <SolidColorBrush x:Key="WarnBrush">#8A6A18</SolidColorBrush>
+                    <SolidColorBrush x:Key="WarnBrush">#996B14</SolidColorBrush>
+                    <SolidColorBrush x:Key="WarnSoftBrush">#1A996B14</SolidColorBrush>
                     <LinearGradientBrush x:Key="TrackTempBrush" StartPoint="0%,50%" EndPoint="100%,50%">
                         <GradientStop Offset="0" Color="#6A8CBE" />
                         <GradientStop Offset="0.5" Color="#B8BCC2" />
@@ -187,11 +242,11 @@
                         <GradientStop Offset="0" Color="#7286C8" />
                         <GradientStop Offset="1" Color="#C8AC64" />
                     </LinearGradientBrush>
-                    <Color x:Key="SystemAccentColor">#47698A</Color>
-                    <Color x:Key="SystemAccentColorDark1">#3E5D7B</Color>
-                    <Color x:Key="SystemAccentColorDark2">#35506A</Color>
-                    <Color x:Key="SystemAccentColorDark3">#2C4358</Color>
-                    <Color x:Key="SystemAccentColorLight1">#587C9F</Color>
+                    <Color x:Key="SystemAccentColor">#2F5E91</Color>
+                    <Color x:Key="SystemAccentColorDark1">#294F7A</Color>
+                    <Color x:Key="SystemAccentColorDark2">#244569</Color>
+                    <Color x:Key="SystemAccentColorDark3">#1C3856</Color>
+                    <Color x:Key="SystemAccentColorLight1">#3A6FA8</Color>
                 </ResourceDictionary>
             </ResourceDictionary.ThemeDictionaries>
 
@@ -199,17 +254,19 @@
                  startup from Settings.ViewerBackground (预览区右键 → 背景色). -->
             <SolidColorBrush x:Key="ViewerBrush">#5E5E5E</SolidColorBrush>
 
-            <!-- ══ Thin flat slider (Lightroom-style) ═════════════════════════════ -->
             <ControlTheme x:Key="SliderThumb" TargetType="Thumb">
-                <Setter Property="Background" Value="{DynamicResource TextDimBrush}" />
+                <!-- SliderRow.ThumbSize mirrors this width for its zero tick and centre fill. -->
+                <Setter Property="Width" Value="12" />
+                <Setter Property="Height" Value="12" />
+                <Setter Property="Background" Value="{DynamicResource ThumbFaceBrush}" />
                 <Setter Property="Template">
                     <ControlTemplate>
-                        <Border Background="{TemplateBinding Background}" CornerRadius="7"
-                                BorderBrush="{DynamicResource PanelBrush}" BorderThickness="2" />
+                        <Border Background="{TemplateBinding Background}" CornerRadius="6"
+                                BorderBrush="{DynamicResource ThumbRimBrush}" BorderThickness="1.5" />
                     </ControlTemplate>
                 </Setter>
                 <Style Selector="^:pointerover /template/ Border">
-                    <Setter Property="Background" Value="{DynamicResource TextBrush}" />
+                    <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
                 </Style>
                 <Style Selector="^:pressed /template/ Border">
                     <Setter Property="Background" Value="{DynamicResource AccentHoverBrush}" />
@@ -219,7 +276,7 @@
             <ControlTheme x:Key="SliderFill" TargetType="RepeatButton">
                 <Setter Property="Template">
                     <ControlTemplate>
-                        <Border Background="{DynamicResource TrackFillBrush}" Height="3" CornerRadius="1.5"
+                        <Border Background="{DynamicResource TrackFillBrush}" Height="2" CornerRadius="1"
                                 VerticalAlignment="Center" />
                     </ControlTemplate>
                 </Setter>
@@ -239,7 +296,7 @@
                 <Setter Property="Template">
                     <ControlTemplate>
                         <Grid x:Name="HorizontalTemplate" MinHeight="20">
-                            <Border x:Name="TrackBackground" Height="3" CornerRadius="1.5"
+                            <Border x:Name="TrackBackground" Height="2" CornerRadius="1"
                                     VerticalAlignment="Center" Background="{TemplateBinding Background}" />
                             <Track x:Name="PART_Track" Orientation="Horizontal"
                                    Minimum="{TemplateBinding Minimum}" Maximum="{TemplateBinding Maximum}"
@@ -253,10 +310,7 @@
                                     <RepeatButton x:Name="PART_IncreaseButton" Focusable="False"
                                                   Theme="{StaticResource SliderEmpty}" />
                                 </Track.IncreaseButton>
-                                <!-- 14, and SliderRow.ThumbSize must agree: the row places its
-                                     zero tick and centre fill from that number. -->
-                                <Thumb x:Name="thumb" Width="14" Height="14" Padding="0"
-                                       Theme="{StaticResource SliderThumb}" />
+                                <Thumb x:Name="thumb" Padding="0" Theme="{StaticResource SliderThumb}" />
                             </Track>
                         </Grid>
                     </ControlTemplate>
@@ -266,9 +320,9 @@
                      its way. Opacity rather than a template swap keeps the button's hit area,
                      so clicking the track still steps the value. -->
                 <Style Selector="^.gradient /template/ Border#TrackBackground">
-                    <Setter Property="Height" Value="6" />
-                    <Setter Property="CornerRadius" Value="3" />
-                    <Setter Property="BorderBrush" Value="{DynamicResource GrooveBrush}" />
+                    <Setter Property="Height" Value="4" />
+                    <Setter Property="CornerRadius" Value="2" />
+                    <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush2}" />
                     <Setter Property="BorderThickness" Value="1" />
                 </Style>
                 <Style Selector="^.gradient /template/ RepeatButton#PART_DecreaseButton">
@@ -297,44 +351,32 @@
                      12,6 padding) onto every section caption. -->
                 <Setter Property="Template">
                     <ControlTemplate>
-                        <Border x:Name="face" Background="Transparent" Padding="0,4" CornerRadius="4">
+                        <Border x:Name="SectionFace" Background="Transparent" Padding="0,4"
+                                MinHeight="34" CornerRadius="{DynamicResource RadiusLg}">
                             <Border.Transitions>
                                 <Transitions>
                                     <BrushTransition Property="Background" Duration="0:0:0.12" />
                                 </Transitions>
                             </Border.Transitions>
-                            <Grid ColumnDefinitions="*,Auto" MinHeight="26">
-                                <!-- A rubric, not a title: one step DOWN in size from the
-                                     controls it labels, tracked out, and at full contrast.
-                                     Small and dark, not big and dark (that is a page of
-                                     headlines) and not small and dim either — that was the
-                                     first cut, and it left every heading fainter than its own
-                                     content. Tracking is what keeps it legible at 11 px, and
-                                     it is the device Chinese type has in place of small caps. -->
-                                <TextBlock Grid.Column="0" Text="{TemplateBinding Content}"
+                            <Grid ColumnDefinitions="*,Auto">
+                                <TextBlock Name="SectionCaption" Grid.Column="0" Text="{TemplateBinding Content}"
                                            VerticalAlignment="Center"
                                            FontWeight="SemiBold" FontSize="{DynamicResource FontXs}"
                                            LetterSpacing="0.3"
                                            Foreground="{TemplateBinding Foreground}" />
-                                <!-- 16, the Icon authoring grid: the glyph is drawn unscaled, so a
-                                     smaller box does not shrink it, it crops it and moves the
-                                     rotation centre off the glyph. -->
-                                <!-- rotate(0deg) rather than no transform at all: the
-                                     transition below interpolates BETWEEN transforms, and
-                                     there is nothing to interpolate from if the start state
-                                     is unset — the chevron would snap as it always did. -->
-                                <ctl:Icon x:Name="chev" Grid.Column="1" Width="16" Height="16"
-                                          Data="{StaticResource IcoChevron}" StrokeThickness="1.6"
-                                          Foreground="{DynamicResource TextMuteBrush}"
-                                          VerticalAlignment="Center" RenderTransformOrigin="50%,50%"
-                                          RenderTransform="rotate(0deg)">
-                                    <ctl:Icon.Transitions>
-                                        <Transitions>
-                                            <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.16" />
-                                            <BrushTransition Property="Foreground" Duration="0:0:0.12" />
-                                        </Transitions>
-                                    </ctl:Icon.Transitions>
-                                </ctl:Icon>
+                                <Viewbox Name="ChevBox" Grid.Column="1" Width="16" Height="16" VerticalAlignment="Center">
+                                    <ctl:Icon x:Name="chev" Width="16" Height="16"
+                                              Data="{StaticResource IcoChevron}" StrokeThickness="1.6"
+                                              Foreground="{DynamicResource TextMuteBrush}"
+                                              RenderTransformOrigin="50%,50%" RenderTransform="rotate(0deg)">
+                                        <ctl:Icon.Transitions>
+                                            <Transitions>
+                                                <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.16" />
+                                                <BrushTransition Property="Foreground" Duration="0:0:0.12" />
+                                            </Transitions>
+                                        </ctl:Icon.Transitions>
+                                    </ctl:Icon>
+                                </Viewbox>
                             </Grid>
                         </Border>
                     </ControlTemplate>
@@ -342,7 +384,7 @@
                 <Style Selector="^:checked /template/ ctl|Icon#chev">
                     <Setter Property="RenderTransform" Value="rotate(90deg)" />
                 </Style>
-                <Style Selector="^:pointerover /template/ Border#face">
+                <Style Selector="^:pointerover /template/ Border#SectionFace">
                     <Setter Property="Background" Value="{DynamicResource HoverSoftBrush}" />
                 </Style>
                 <Style Selector="^:pointerover /template/ ctl|Icon#chev">
@@ -356,7 +398,8 @@
             <ControlTheme x:Key="{x:Type Expander}" TargetType="Expander">
                 <Setter Property="Template">
                     <ControlTemplate>
-                        <Border Name="SectionSurface" Background="{TemplateBinding Background}" CornerRadius="0" Padding="0">
+                        <Border Name="SectionSurface" Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}">
                             <StackPanel>
                                 <ToggleButton x:Name="PART_toggle" Theme="{StaticResource SectionHeader}"
                                               IsChecked="{TemplateBinding IsExpanded, Mode=TwoWay}"
@@ -447,17 +490,7 @@
         <Style Selector="TextBlock">
             <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
         </Style>
-        <!-- A section is separated by SPACE and nothing else — no rule, no fill, no
-             outline. This is the last line to come out, and the one the whole look
-             turns on: with a rubric set small, tracked and at full contrast against
-             body text a step larger, the register alone says "new group", and a rule
-             on top of that is a belt over braces. What a rule is actually for is
-             rescuing a layout whose rhythm does not group on its own.
-
-             The gap is asymmetric by design: above, never below, so the caption belongs
-             to what follows it rather than floating between two modules. 16 is enough to
-             group at this type size — at 26 the panel was mostly air and the sections
-             drifted apart rather than reading as parts of one thing. -->
+        <!-- Inspector sections add a top hairline and tighter spacing in Workspace.axaml. -->
         <Style Selector="Expander">
             <Setter Property="Margin" Value="0,8,0,8" />
         </Style>
@@ -518,7 +551,7 @@
             <Setter Property="CornerRadius" Value="{DynamicResource RadiusMd}" />
             <Setter Property="Padding" Value="10,4" />
             <Setter Property="FontSize" Value="{DynamicResource FontSm}" />
-            <Setter Property="MinHeight" Value="28" />
+            <Setter Property="MinHeight" Value="{DynamicResource ControlMinHeight}" />
             <Setter Property="HorizontalContentAlignment" Value="Center" />
             <Setter Property="VerticalContentAlignment" Value="Center" />
         </Style>
@@ -533,7 +566,7 @@
             </Setter>
         </Style>
         <Style Selector="Button:pointerover /template/ ContentPresenter#PART_ContentPresenter">
-            <Setter Property="Background" Value="{DynamicResource AccentSoftBrush}" />
+            <Setter Property="Background" Value="{DynamicResource ControlHoverBrush}" />
             <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
             <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
         </Style>
@@ -553,7 +586,7 @@
              showing it cannot move anything: these controls already carry a 1 px
              border, and a ring that reflows the panel is worse than no ring.
              ════════════════════════════════════════════════════════════════════ -->
-        <Style Selector="Button:focus-visible /template/ ContentPresenter#PART_ContentPresenter">
+        <Style Selector="Button:not(.primary):focus-visible /template/ ContentPresenter#PART_ContentPresenter">
             <Setter Property="BorderBrush" Value="{DynamicResource FocusBrush}" />
             <Setter Property="Background" Value="{DynamicResource AccentSoftBrush}" />
         </Style>
@@ -572,14 +605,24 @@
         </Style>
 
         <Style Selector="Button.primary">
-            <Setter Property="Background" Value="{DynamicResource AccentBrush}" />
+            <Setter Property="Background" Value="{DynamicResource PrimaryBgBrush}" />
             <Setter Property="Foreground" Value="{DynamicResource AccentFgBrush}" />
-            <Setter Property="BorderBrush" Value="Transparent" />
+            <Setter Property="BorderBrush" Value="{DynamicResource PrimaryBorderBrush}" />
+            <Setter Property="BorderThickness" Value="1" />
             <Setter Property="FontWeight" Value="SemiBold" />
         </Style>
         <Style Selector="Button.primary:pointerover /template/ ContentPresenter#PART_ContentPresenter">
-            <Setter Property="Background" Value="{DynamicResource AccentHoverBrush}" />
-            <Setter Property="BorderBrush" Value="Transparent" />
+            <Setter Property="Background" Value="{DynamicResource PrimaryHoverBgBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource PrimaryBorderBrush}" />
+            <Setter Property="Foreground" Value="{DynamicResource AccentFgBrush}" />
+        </Style>
+        <Style Selector="Button.primary:pressed /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource AccentBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource PrimaryBorderBrush}" />
+            <Setter Property="Foreground" Value="{DynamicResource AccentFgBrush}" />
+        </Style>
+        <Style Selector="Button.primary:focus-visible /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="BorderBrush" Value="{DynamicResource FocusBrush}" />
             <Setter Property="Foreground" Value="{DynamicResource AccentFgBrush}" />
         </Style>
         <Style Selector="Button.saveStatus.warning">
@@ -622,7 +665,7 @@
             <Setter Property="CornerRadius" Value="{DynamicResource RadiusMd}" />
             <Setter Property="Padding" Value="10,4" />
             <Setter Property="FontSize" Value="{DynamicResource FontSm}" />
-            <Setter Property="MinHeight" Value="28" />
+            <Setter Property="MinHeight" Value="{DynamicResource ControlMinHeight}" />
             <Setter Property="VerticalContentAlignment" Value="Center" />
         </Style>
         <Style Selector="ToggleButton /template/ ContentPresenter#PART_ContentPresenter">
@@ -634,15 +677,17 @@
             </Setter>
         </Style>
         <Style Selector="ToggleButton:pointerover /template/ ContentPresenter#PART_ContentPresenter">
-            <Setter Property="Background" Value="{DynamicResource AccentSoftBrush}" />
+            <Setter Property="Background" Value="{DynamicResource ControlHoverBrush}" />
             <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+            <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
         </Style>
         <Style Selector="ToggleButton:checked /template/ ContentPresenter#PART_ContentPresenter">
             <Setter Property="Background" Value="{DynamicResource AccentSoftBrush}" />
             <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+            <Setter Property="Foreground" Value="{DynamicResource AccentTextBrush}" />
         </Style>
         <Style Selector="ToggleButton:checked">
-            <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
+            <Setter Property="Foreground" Value="{DynamicResource AccentTextBrush}" />
         </Style>
         <Style Selector="ToggleButton:disabled /template/ ContentPresenter#PART_ContentPresenter">
             <Setter Property="Opacity" Value="0.4" />
@@ -656,7 +701,7 @@
             <Setter Property="HorizontalAlignment" Value="Stretch" />
             <Setter Property="HorizontalContentAlignment" Value="Center" />
             <Setter Property="Padding" Value="8,5" />
-            <Setter Property="MinHeight" Value="28" />
+            <Setter Property="MinHeight" Value="{DynamicResource ControlMinHeight}" />
         </Style>
         <Style Selector="ToggleButton.icon:checked /template/ ContentPresenter#PART_ContentPresenter">
             <Setter Property="Background" Value="{DynamicResource AccentSoftBrush}" />
@@ -713,12 +758,12 @@
         <Style Selector="NumericUpDown">
             <Setter Property="Background" Value="{DynamicResource GrooveBrush}" />
             <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
-            <Setter Property="BorderBrush" Value="{DynamicResource BorderSoftBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush2}" />
             <Setter Property="BorderThickness" Value="1" />
-            <Setter Property="CornerRadius" Value="{DynamicResource RadiusSm}" />
+            <Setter Property="CornerRadius" Value="{DynamicResource RadiusMd}" />
             <Setter Property="FontFamily" Value="JetBrains Mono, Consolas, monospace" />
             <Setter Property="FontSize" Value="{DynamicResource FontXs}" />
-            <Setter Property="MinHeight" Value="28" />
+            <Setter Property="MinHeight" Value="{DynamicResource ControlMinHeight}" />
         </Style>
         <Style Selector="NumericUpDown /template/ TextBox">
             <Setter Property="Background" Value="Transparent" />
@@ -727,17 +772,17 @@
         <Style Selector="TextBox">
             <Setter Property="Background" Value="{DynamicResource ElevatedBrush}" />
             <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
-            <Setter Property="BorderBrush" Value="{DynamicResource BorderSoftBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush2}" />
             <Setter Property="CornerRadius" Value="{DynamicResource RadiusMd}" />
-            <Setter Property="MinHeight" Value="28" />
+            <Setter Property="MinHeight" Value="{DynamicResource ControlMinHeight}" />
             <Setter Property="FontSize" Value="{DynamicResource FontSm}" />
         </Style>
         <Style Selector="ComboBox">
             <Setter Property="Background" Value="{DynamicResource ElevatedBrush}" />
             <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
-            <Setter Property="BorderBrush" Value="{DynamicResource BorderSoftBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush2}" />
             <Setter Property="CornerRadius" Value="{DynamicResource RadiusMd}" />
-            <Setter Property="MinHeight" Value="28" />
+            <Setter Property="MinHeight" Value="{DynamicResource ControlMinHeight}" />
             <Setter Property="FontSize" Value="{DynamicResource FontSm}" />
         </Style>
         <Style Selector="CheckBox">
@@ -834,14 +879,14 @@
         </Style>
         <Style Selector="ComboBoxItem">
             <Setter Property="FontSize" Value="{DynamicResource FontSm}" />
-            <Setter Property="MinHeight" Value="28" />
+            <Setter Property="MinHeight" Value="{DynamicResource ControlMinHeight}" />
             <Setter Property="Padding" Value="10,4" />
             <Setter Property="CornerRadius" Value="{DynamicResource RadiusSm}" />
         </Style>
 
         <!-- Menu rows, at the panel's rhythm rather than Fluent's 32 px. -->
         <Style Selector="MenuFlyoutPresenter > MenuItem, ContextMenu > MenuItem">
-            <Setter Property="MinHeight" Value="28" />
+            <Setter Property="MinHeight" Value="{DynamicResource ControlMinHeight}" />
         </Style>
 
         <!-- The tab strip's selected marker. Fluent draws a short rounded pipe inset
@@ -914,14 +959,15 @@
             <Setter Property="Margin" Value="0,0,0,6" />
         </Style>
         <Style Selector="Border.smartFeedback">
-            <Setter Property="Background" Value="{DynamicResource Panel2Brush}" />
+            <Setter Property="Background" Value="{DynamicResource AccentSoftBrush}" />
             <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
-            <Setter Property="BorderThickness" Value="3,0,0,0" />
+            <Setter Property="BorderThickness" Value="1" />
             <Setter Property="CornerRadius" Value="4" />
             <Setter Property="Padding" Value="9,7" />
             <Setter Property="Margin" Value="0,7,0,5" />
         </Style>
         <Style Selector="Border.smartFeedback.warning">
+            <Setter Property="Background" Value="{DynamicResource WarnSoftBrush}" />
             <Setter Property="BorderBrush" Value="{DynamicResource WarnBrush}" />
         </Style>
         <!-- A measured value, wherever one is printed outside a NumericUpDown: the

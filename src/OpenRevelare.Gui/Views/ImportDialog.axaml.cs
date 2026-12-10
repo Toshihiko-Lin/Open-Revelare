@@ -47,6 +47,7 @@ public partial class ImportDialog : Window
     public ObservableCollection<string> Files { get; } = new();
     public ImportConfig? Result { get; private set; }
     public bool AddToCurrent => CurrentRollChoice.IsChecked == true;
+    private bool UsesRgbLight => LightSourceChoice.SelectedIndex == 1;
 
     private bool _calValid;
     private bool _calChecking;
@@ -65,28 +66,40 @@ public partial class ImportDialog : Window
         AutoInvertChk.IsChecked = Settings.Current.AutoInvertOnImport;
         SplitChk.IsChecked = Settings.Current.SplitStripsOnImport;
         UpdateFilmTypeUi();
-        Files.CollectionChanged += (_, _) =>
-        {
-            CountLbl.Text = Loc.F($"{Files.Count} 张");
-            UpdateReadyUi();
-        };
+        Files.CollectionChanged += (_, _) => UpdateFilesUi();
+        FileList.SelectionChanged += (_, _) => UpdateFileActions();
         DestinationRow.IsVisible = canAddToCurrent;
         DragDrop.SetAllowDrop(this, true);
         AddHandler(DragDrop.DragOverEvent, (_, e) =>
         {
             e.DragEffects = e.Data.Contains(DataFormats.Files) ? DragDropEffects.Copy : DragDropEffects.None;
-            FileList.Opacity = e.DragEffects == DragDropEffects.Copy ? 0.65 : 1;
+            DropZone.Classes.Set("dragOver", e.DragEffects == DragDropEffects.Copy);
             e.Handled = true;
         });
-        AddHandler(DragDrop.DragLeaveEvent, (_, _) => FileList.Opacity = 1);
+        AddHandler(DragDrop.DragLeaveEvent, (_, _) => DropZone.Classes.Remove("dragOver"));
         AddHandler(DragDrop.DropEvent, async (_, e) =>
         {
             e.Handled = true;
-            FileList.Opacity = 1;
+            DropZone.Classes.Remove("dragOver");
             var paths = e.Data.GetFiles()?.Select(f => f.TryGetLocalPath()).OfType<string>().ToArray() ?? Array.Empty<string>();
             await AddPathsAsync(paths);
         });
         foreach (string path in initialPaths) Files.Add(path);
+        UpdateFilesUi();
+    }
+
+    private void UpdateFilesUi()
+    {
+        CountLbl.Text = Files.Count == 1 ? Loc.T("1 张") : Loc.F($"{Files.Count} 张");
+        EmptyDropHint.IsVisible = Files.Count == 0;
+        UpdateFileActions();
+        UpdateReadyUi();
+    }
+
+    private void UpdateFileActions()
+    {
+        ClearBtn.IsEnabled = Files.Count > 0;
+        RemoveBtn.IsEnabled = Files.Count > 0 && FileList.SelectedIndex >= 0;
     }
 
     private void OnFilmTypeChanged(object? sender, SelectionChangedEventArgs e) => UpdateFilmTypeUi();
@@ -158,17 +171,18 @@ public partial class ImportDialog : Window
     private void UpdateReadyUi()
     {
         if (OkBtn is null || ReadyHint is null) return;
-        string issue = !AddToCurrent && SrcA.IsChecked == true && !_calValid
+        string issue = !AddToCurrent && UsesRgbLight && !_calValid
             ? _calChecking ? Loc.T("正在查找 RGB 校正图…") : Loc.T("请选择包含 RGB 校正图的文件夹。")
             : "";
         OkBtn.IsEnabled = Files.Count > 0 && issue.Length == 0;
         ReadyHint.Text = issue;
+        ReadyHint.IsVisible = issue.Length > 0;
     }
 
-    private void OnSourceChanged(object? sender, RoutedEventArgs e)
+    private void OnLightSourceChanged(object? sender, SelectionChangedEventArgs e)
     {
         if (CalRow is null) return;
-        CalRow.IsVisible = SrcA.IsChecked == true;
+        CalRow.IsVisible = UsesRgbLight;
         UpdateReadyUi();
     }
 
@@ -178,6 +192,7 @@ public partial class ImportDialog : Window
         if (dirs.FirstOrDefault()?.TryGetLocalPath() is not { } dir) return;
         CalEdit.Text = dir;
         CalDetect.Text = Loc.T("识别中 …");
+        CalDetect.IsVisible = true;
         _calValid = false;
         _calChecking = true;
         UpdateReadyUi();
@@ -225,8 +240,8 @@ public partial class ImportDialog : Window
         if (!lensDetection.Current) return;
         var cfg = new ImportConfig
         {
-            PathA = SrcA.IsChecked == true,
-            CalDir = SrcA.IsChecked == true ? CalEdit.Text : null,
+            PathA = UsesRgbLight,
+            CalDir = UsesRgbLight ? CalEdit.Text : null,
             IsPositiveFilm = FilmTypeChoice.SelectedIndex is 1 or 3,
             Monochrome = FilmTypeChoice.SelectedIndex is 2 or 3,
             Lensfun = lensDetection.Calibration,

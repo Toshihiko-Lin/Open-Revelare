@@ -30,14 +30,14 @@
             <Setter Property="HorizontalContentAlignment" Value="Stretch" />
             <Setter Property="VerticalContentAlignment" Value="Center" />
             <Setter Property="Background" Value="{DynamicResource PanelBrush}" />
-            <Setter Property="BorderBrush" Value="{DynamicResource BorderSoftBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource SurfaceBorderBrush}" />
             <Setter Property="Padding" Value="12,10" />
             <Setter Property="MinHeight" Value="64" />
             <Setter Property="Template">
                 <ControlTemplate>
                     <Border Name="FormatCard" Background="{TemplateBinding Background}"
                             BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1"
-                            CornerRadius="{DynamicResource RadiusMd}" Padding="{TemplateBinding Padding}">
+                            CornerRadius="{DynamicResource RadiusLg}" Padding="{TemplateBinding Padding}">
                         <ContentPresenter Name="PART_ContentPresenter" Content="{TemplateBinding Content}"
                                           HorizontalContentAlignment="Stretch"
                                           VerticalContentAlignment="Center" />

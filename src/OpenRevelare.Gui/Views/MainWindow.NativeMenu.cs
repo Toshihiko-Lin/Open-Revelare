@@ -38,6 +38,7 @@ namespace OpenRevelare.Gui.Views;
 public partial class MainWindow
 {
     private bool _nativeMenuReady;
+    private readonly Dictionary<string, NativeMenuItem> _nativeLanguageItems = new();
 
     /// <summary>
     /// 装上原生菜单栏。非 macOS 平台直接返回——窗口内那条 <c>Menu</c> 继续用，
@@ -88,13 +89,31 @@ public partial class MainWindow
             Item(Loc.T("关于 OpenRevelare"), OnAboutClick),
             new NativeMenuItemSeparator(),
             Item(Loc.T("偏好设置…"), OnPreferencesClick, gesture: "OemComma"),
+            Sub("界面语言 / Language", LanguageNativeMenu()),
             Item(Loc.T("设备校准…"), OnDeviceCalibrationClick),
         },
     };
 
+    private NativeMenu LanguageNativeMenu()
+    {
+        var menu = new NativeMenu();
+        _nativeLanguageItems.Clear();
+
+        foreach ((string tag, string label) in new[] { ("auto", Loc.T("跟随系统")), ("zh", "中文"), ("en", "English") })
+        {
+            var item = new NativeMenuItem { Header = label, ToggleType = NativeMenuItemToggleType.Radio };
+            item.Click += (_, _) => ApplyQuickLanguage(tag);
+            _nativeLanguageItems.Add(tag, item);
+            menu.Items.Add(item);
+        }
+
+        SyncQuickPreferenceControls();
+        return menu;
+    }
+
     // ── 窗口菜单（文件 / 编辑 / 视图 / 帮助）─────────────────────────────────────
     //
-    // 设置 那一栏在 mac 上没了：偏好设置已经按 mac 约定搬进应用菜单；资源位置放在
+    // macOS 把偏好设置和界面语言放在应用菜单中。资源位置放在
     // Help 的明确子组中，避免为单个文件夹命令另造一栏。
     // 其余四栏与窗口内菜单逐条对齐，顺序也一样——文档里"文件 → 导出印样…"那类指路
     // 两个平台都还成立。
@@ -157,17 +176,18 @@ public partial class MainWindow
             },
         };
 
+        // OnKeyDown handles editing and bare viewer shortcuts so focused text fields receive them.
         var edit = new NativeMenu
         {
             Items =
             {
-                Bind(Item(Loc.T("撤销"), OnUndoClick, gesture: "Z"), nameof(Vm.CanUndo)),
-                Bind(Item(Loc.T("重做"), OnRedoClick, gesture: "Y"), nameof(Vm.CanRedo)),
+                Bind(Item(Loc.T("撤销"), OnUndoClick), nameof(Vm.CanUndoActiveEdit)),
+                Bind(Item(Loc.T("重做"), OnRedoClick), nameof(Vm.CanRedoActiveEdit)),
                 new NativeMenuItemSeparator(),
                 Bind(Item(Loc.T("重置本帧成片调整"), OnResetClick), nameof(Vm.HasImage)),
                 new NativeMenuItemSeparator(),
-                Bind(Item(Loc.T("复制（按当前面板）"), OnCopyActiveClick, gesture: "C"), nameof(Vm.HasImage)),
-                Bind(Item(Loc.T("粘贴到本帧（按当前面板）"), OnPasteActiveClick, gesture: "V"), nameof(Vm.HasImage)),
+                Bind(Item(Loc.T("复制（按当前面板）"), OnCopyActiveClick), nameof(Vm.HasImage)),
+                Bind(Item(Loc.T("粘贴到本帧（按当前面板）"), OnPasteActiveClick), nameof(Vm.HasImage)),
                 new NativeMenuItemSeparator(),
                 Bind(Sub(Loc.T("底片校准"), cal), nameof(Vm.HasImage)),
                 Bind(Sub(Loc.T("成片调整"), scene), nameof(Vm.HasImage)),
@@ -181,12 +201,12 @@ public partial class MainWindow
         {
             Items =
             {
-                Item(Loc.T("图库（卷墙）"), OnLibraryModeClick, gesture: "G", bare: true),
-                Bind(Item(Loc.T("修片"), OnDevelopModeClick, gesture: "D", bare: true), nameof(Vm.HasImage)),
+                Item(Loc.T("图库（卷墙）"), OnLibraryModeClick),
+                Bind(Item(Loc.T("修片"), OnDevelopModeClick), nameof(Vm.HasImage)),
                 new NativeMenuItemSeparator(),
-                Bind(Item(Loc.T("查看负片"), OnMenuViewNegClick, gesture: "N", bare: true), nameof(Vm.HasImage)),
+                Bind(Item(Loc.T("查看负片"), OnMenuViewNegClick), nameof(Vm.HasImage)),
                 new NativeMenuItemSeparator(),
-                Bind(Item(Loc.T("适合窗口"), OnFitClick, gesture: "F", bare: true), nameof(Vm.HasImage)),
+                Bind(Item(Loc.T("适合窗口"), OnFitClick), nameof(Vm.HasImage)),
                 Bind(Item(Loc.T("实际像素 100%"), OnActualSizeClick, gesture: "D1"), nameof(Vm.HasImage)),
                 new NativeMenuItemSeparator(),
                 SprocketNativeItem(),
@@ -340,15 +360,15 @@ public partial class MainWindow
     // ── 小工具 ──────────────────────────────────────────────────────────────────
 
     /// <summary>一条普通菜单项。<paramref name="gesture"/> 给键名（<c>"N"</c>、<c>"Shift+T"</c>），
-    /// 默认加 ⌘；<paramref name="bare"/> 为真表示这是个无修饰键的单键手势（G / D / F / K / N）。</summary>
+    /// 带快捷键的原生菜单项使用 ⌘。</summary>
     private static NativeMenuItem Item(
-        string header, EventHandler click, string? gesture = null, bool bare = false)
+        string header, EventHandler click, string? gesture = null)
     {
         var item = new NativeMenuItem
         {
             Header = header,
             Gesture = gesture is null ? null
-                : KeyGesture.Parse(bare ? gesture : $"{Markup.AccelExtension.ModifierName}+{gesture}"),
+                : KeyGesture.Parse($"{Markup.AccelExtension.ModifierName}+{gesture}"),
         };
         item.Click += click;
         return item;
@@ -363,8 +383,8 @@ public partial class MainWindow
     /// 它们要么无参调用 VM，要么读 <c>sender</c>。
     /// </summary>
     private static NativeMenuItem Item(
-        string header, EventHandler<RoutedEventArgs> click, string? gesture = null, bool bare = false)
-        => Item(header, (EventHandler)((s, _) => click(s, new RoutedEventArgs())), gesture, bare);
+        string header, EventHandler<RoutedEventArgs> click, string? gesture = null)
+        => Item(header, (EventHandler)((s, _) => click(s, new RoutedEventArgs())), gesture);
 
     /// <summary>带子菜单的一项。</summary>
     private static NativeMenuItem Sub(string header, NativeMenu menu)

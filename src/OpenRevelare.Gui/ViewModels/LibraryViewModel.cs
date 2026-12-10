@@ -16,15 +16,9 @@ namespace OpenRevelare.Gui.ViewModels;
 /// </summary>
 public sealed partial class RollCard : ObservableObject
 {
-    /// <summary>Null on the 新建卷 tile — the one card that is a button, not a roll.</summary>
-    public Catalog.Roll? Roll { get; }
+    public Catalog.Roll Roll { get; }
 
-    /// <summary>This is the leading 「+ 新建卷」 tile. It rides in the same collection as the
-    /// rolls so it flows with them in the wrap: an entry outside the items panel would sit in its
-    /// own row and stop being the first cell.</summary>
-    public bool IsNewTile => Roll is null;
-
-    public RollCard(Catalog.Roll? roll) => Roll = roll;
+    public RollCard(Catalog.Roll roll) => Roll = roll;
 
     [ObservableProperty] private Bitmap? _cover;
 
@@ -36,12 +30,11 @@ public sealed partial class RollCard : ObservableObject
 
     partial void OnCoverChanged(Bitmap? value) => OnPropertyChanged(nameof(HasNoCover));
 
-    public string Title => Roll?.Title ?? "";
-    public string Subtitle => Roll?.Subtitle ?? "";
-    public bool Missing => Roll?.Missing ?? false;
+    public string Title => Roll.Title;
+    public string Subtitle => Roll.Subtitle;
+    public bool Missing => Roll.Missing;
 
-    public string Detail => Roll is null ? ""
-        : Missing ? Loc.T("文件缺失")
+    public string Detail => Missing ? Loc.T("文件缺失")
         : Loc.F($"{Roll.FrameCount} 帧 · {Roll.ModifiedAt:yyyy-MM-dd HH:mm}");
 
     /// <summary>Re-read the title/detail after a rename or a save.</summary>
@@ -275,11 +268,9 @@ public sealed partial class LibraryViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(RollCountText))]
     private bool _isEmpty = true;
 
-    /// <summary>Header count. Excludes the 新建 tile, which is furniture, not a roll. Shows the
-    /// filtered count against the total when a filter is on, so a short wall is never mistaken for
-    /// a lost catalog.</summary>
+    /// <summary>Header count, with the number of matches alongside the total during filtering.</summary>
     public string RollCountText => IsEmpty ? Loc.T("还没有卷")
-        : HasActiveFilter ? Loc.F($"{Rolls.Count - 1} / {_all.Count} 卷")
+        : HasActiveFilter ? Loc.F($"{Rolls.Count} / {_all.Count} 卷")
         : Loc.F($"{_all.Count} 卷");
 
     /// <summary>
@@ -287,9 +278,7 @@ public sealed partial class LibraryViewModel : ObservableObject
     /// <see cref="ApplyFilter"/>, so that changing it never comes back through here.
     ///
     /// The default is still import time, newest first — the one order in which a roll never moves,
-    /// so the wall can be navigated from memory and the roll you just made is the one next to the
-    /// 新建 tile. Last-opened, by contrast, reshuffles every time you look at an old roll; it is
-    /// offered but it is not what a wall starts as.
+    /// so the wall can be navigated from memory and the roll you just made appears first.
     /// </summary>
     public async Task RefreshAsync()
     {
@@ -374,11 +363,10 @@ public sealed partial class LibraryViewModel : ObservableObject
 
         RollCard? previous = Selected;
         Rolls.Clear();
-        Rolls.Add(new RollCard(null));   // the 新建卷 tile always leads, filter or sort aside
         RollSortKey key = SelectedSort?.Key ?? RollSortKey.ImportedAt;
         IEnumerable<RollCard> shown = _all
             .Where(Matches)
-            .OrderBy(c => c.Roll!, Comparer<Catalog.Roll>.Create(
+            .OrderBy(c => c.Roll, Comparer<Catalog.Roll>.Create(
                 (a, b) => RollOrder.Compare(a, b, key, SortDescending)));
         foreach (RollCard card in shown) Rolls.Add(card);
 
@@ -391,12 +379,12 @@ public sealed partial class LibraryViewModel : ObservableObject
         // wall is never left pointing at a card it is no longer showing.
         Selected = previous is not null && Rolls.Contains(previous)
             ? previous
-            : Rolls.Skip(1).FirstOrDefault();
+            : Rolls.FirstOrDefault();
     }
 
     private bool Matches(RollCard card)
     {
-        if (card.Roll is not { } roll) return true;
+        Catalog.Roll roll = card.Roll;
 
         foreach (FilterFacet facet in Facets)
         {
@@ -433,7 +421,6 @@ public sealed partial class LibraryViewModel : ObservableObject
     /// <summary>(Re)read one card's cover off disk, decoding straight to card width.</summary>
     public async Task RefreshCoverAsync(RollCard card)
     {
-        if (card.Roll is null) return;
         string path = SheetStore.PathFor(card.Roll.Id);
         if (!File.Exists(path)) return;
         try
@@ -443,6 +430,11 @@ public sealed partial class LibraryViewModel : ObservableObject
                 using FileStream fs = File.OpenRead(path);
                 return Bitmap.DecodeToWidth(fs, CoverWidth);
             });
+            if (!_all.Contains(card))
+            {
+                bmp.Dispose();
+                return;
+            }
             card.Cover?.Dispose();
             card.Cover = bmp;
         }
@@ -460,7 +452,7 @@ public sealed partial class LibraryViewModel : ObservableObject
     /// of its project file.</summary>
     public RollNotes? LoadNotes(RollCard card)
     {
-        if (card.Roll is not { } roll) return null;
+        Catalog.Roll roll = card.Roll;
         if (LiveNotesFor?.Invoke(roll.Id) is { } live) return live;
         try
         {
@@ -479,7 +471,7 @@ public sealed partial class LibraryViewModel : ObservableObject
     /// <summary>Write a roll's annotation back, and refresh what the wall shows of it.</summary>
     public string? SaveNotes(RollCard card, RollNotes edited)
     {
-        if (card.Roll is not { } roll) return null;
+        Catalog.Roll roll = card.Roll;
         try
         {
             if (LiveNotesFor?.Invoke(roll.Id) is { } live)
@@ -515,7 +507,7 @@ public sealed partial class LibraryViewModel : ObservableObject
             // Editing 卷信息 changes what the sidebar can offer, so the facets are recounted here —
             // otherwise a film stock just typed does not exist as a filter until the library is
             // reopened, which reads as the filter being broken.
-            RebuildFacets(_all.Select(c => c.Roll).OfType<Catalog.Roll>().ToList());
+            RebuildFacets(_all.Select(c => c.Roll).ToList());
             ApplyFilter();
             return null;
         }
@@ -527,7 +519,7 @@ public sealed partial class LibraryViewModel : ObservableObject
     /// contact sheet and means something to the user.</summary>
     public string? Rename(RollCard card, string newTitle)
     {
-        if (card.Roll is not { } roll) return null;
+        Catalog.Roll roll = card.Roll;
         string clean = Catalog.Sanitize(newTitle).Trim();
         if (clean.Length == 0) return Loc.T("卷名不能为空");
         if (clean == roll.Title) return null;
@@ -545,15 +537,18 @@ public sealed partial class LibraryViewModel : ObservableObject
     /// the edit itself — which is why the caller confirms it separately.</summary>
     public void Remove(RollCard card, bool deleteProject)
     {
-        if (card.Roll is not { } roll) return;
+        Catalog.Roll roll = card.Roll;
         if (deleteProject)
         {
             try { File.Delete(roll.ProjectPath); } catch { /* already gone */ }
         }
         SheetStore.Delete(roll.Id);
         Catalog.Remove(roll.Id);
+        _all.Remove(card);
+        IsEmpty = _all.Count == 0;
+        RebuildFacets(_all.Select(c => c.Roll).ToList());
+        ApplyFilter();
         card.Cover?.Dispose();
-        Rolls.Remove(card);
-        IsEmpty = Rolls.Count <= 1;   // the 新建 tile does not count as content
+        card.Cover = null;
     }
 }

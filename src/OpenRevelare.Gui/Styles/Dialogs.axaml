@@ -2,22 +2,22 @@
     <!-- Shared with the editing workbench. Native window chrome remains platform owned. -->
     <Style Selector="Window.dialog">
         <Setter Property="Background" Value="{DynamicResource PanelBrush}" />
-        <Setter Property="FontSize" Value="13" />
+        <Setter Property="FontSize" Value="{DynamicResource FontSm}" />
     </Style>
     <Style Selector="Window.dialog Button, Window.dialog ToggleButton">
-        <Setter Property="MinHeight" Value="32" />
-        <Setter Property="CornerRadius" Value="4" />
+        <Setter Property="MinHeight" Value="{DynamicResource DialogControlMinHeight}" />
+        <Setter Property="CornerRadius" Value="{DynamicResource RadiusMd}" />
         <Setter Property="Padding" Value="12,5" />
     </Style>
-    <Style Selector="Window.dialog TextBox, Window.dialog ComboBox, Window.dialog AutoCompleteBox">
-        <Setter Property="MinHeight" Value="32" />
-        <Setter Property="CornerRadius" Value="4" />
+    <Style Selector="Window.dialog TextBox, Window.dialog ComboBox, Window.dialog AutoCompleteBox, Window.dialog NumericUpDown">
+        <Setter Property="MinHeight" Value="{DynamicResource DialogControlMinHeight}" />
+        <Setter Property="CornerRadius" Value="{DynamicResource RadiusMd}" />
         <Setter Property="Background" Value="{DynamicResource Panel2Brush}" />
-        <Setter Property="FontSize" Value="13" />
+        <Setter Property="FontSize" Value="{DynamicResource FontSm}" />
     </Style>
     <Style Selector="Window.dialog CheckBox, Window.dialog RadioButton">
-        <Setter Property="FontSize" Value="13" />
-        <Setter Property="MinHeight" Value="28" />
+        <Setter Property="FontSize" Value="{DynamicResource FontSm}" />
+        <Setter Property="MinHeight" Value="{DynamicResource ControlMinHeight}" />
     </Style>
     <Style Selector="Window.dialog TextBlock.dialogTitle">
         <Setter Property="FontSize" Value="18" />
@@ -25,12 +25,12 @@
         <Setter Property="Margin" Value="0,0,0,16" />
     </Style>
     <Style Selector="Window.dialog TextBlock.dialogNote">
-        <Setter Property="FontSize" Value="12" />
+        <Setter Property="FontSize" Value="{DynamicResource FontXs}" />
         <Setter Property="Foreground" Value="{DynamicResource TextDimBrush}" />
         <Setter Property="TextWrapping" Value="Wrap" />
     </Style>
     <Style Selector="Window.dialog TextBlock.sectionHead">
-        <Setter Property="FontSize" Value="13" />
+        <Setter Property="FontSize" Value="{DynamicResource FontSm}" />
         <Setter Property="FontWeight" Value="SemiBold" />
     </Style>
     <Style Selector="Window.dialog TextBlock.preferenceCategoryTitle">
@@ -45,19 +45,19 @@
         <Setter Property="MinHeight" Value="40" />
         <Setter Property="Padding" Value="12,9" />
         <Setter Property="Margin" Value="0,0,0,4" />
-        <Setter Property="CornerRadius" Value="6" />
+        <Setter Property="CornerRadius" Value="{DynamicResource RadiusMd}" />
         <Setter Property="HorizontalContentAlignment" Value="Stretch" />
     </Style>
     <Style Selector="Window.dialog ListBox.preferencesNav ListBoxItem:selected">
         <Setter Property="Background" Value="{DynamicResource AccentSoftBrush}" />
-        <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
+        <Setter Property="Foreground" Value="{DynamicResource AccentTextBrush}" />
         <Setter Property="FontWeight" Value="SemiBold" />
     </Style>
     <Style Selector="Window.dialog Border.preferenceCard">
         <Setter Property="Background" Value="{DynamicResource Panel2Brush}" />
-        <Setter Property="BorderBrush" Value="{DynamicResource BorderSoftBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource DialogBorderBrush}" />
         <Setter Property="BorderThickness" Value="1" />
-        <Setter Property="CornerRadius" Value="8" />
+        <Setter Property="CornerRadius" Value="{DynamicResource RadiusLg}" />
         <Setter Property="Padding" Value="14" />
         <Setter Property="Margin" Value="0,4,0,0" />
     </Style>

@@ -4,6 +4,7 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Platform.Storage;
+using Avalonia.VisualTree;
 using OpenRevelare.Gui.Services;
 using OpenRevelare.Gui.ViewModels;
 
@@ -40,7 +41,7 @@ public partial class LibraryView : UserControl
     /// <summary>The user picked a roll to edit.</summary>
     public event Func<RollCard, Task>? OpenRequested;
 
-    /// <summary>The user clicked the leading 「+ 新建卷」 tile.</summary>
+    /// <summary>The user chose to import the first roll from the empty library.</summary>
     public event Func<Task>? NewRollRequested;
 
     private LibraryViewModel? Vm => DataContext as LibraryViewModel;
@@ -51,6 +52,14 @@ public partial class LibraryView : UserControl
     private void OnSortDirectionClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
         => Vm?.ToggleSortDirection();
 
+    private void OnToggleFilterSidebar(object? sender, RoutedEventArgs e)
+    {
+        bool expand = !FilterSidebar.IsVisible;
+        FilterSidebar.IsVisible = expand;
+        FilterSidebarExpandStrip.IsVisible = !expand;
+        (expand ? FilterSidebarCollapseBtn : FilterSidebarExpandBtn).Focus();
+    }
+
     /// <summary>The card a menu item or gesture came from — every handler needs it, and the
     /// context menu's DataContext is the card itself.</summary>
     private static RollCard? CardOf(object? sender) => sender switch
@@ -59,23 +68,25 @@ public partial class LibraryView : UserControl
         _ => null,
     };
 
-    private async void OnNewTileTapped(object? sender, TappedEventArgs e)
-    {
-        if (NewRollRequested is { } handler) await handler();
-    }
-
     private async void OnNewRollClick(object? sender, RoutedEventArgs e)
     {
         if (NewRollRequested is { } handler) await handler();
     }
 
-    private void OnCardPressed(object? sender, PointerPressedEventArgs e)
+    private void OnCardPressed(object? sender, PointerPressedEventArgs e) => SelectCard(sender);
+
+    private void OnCardMoreClick(object? sender, RoutedEventArgs e) => SelectCard(sender);
+
+    private void SelectCard(object? sender)
     {
         if (CardOf(sender) is { } card && Vm is { } vm) vm.Selected = card;
     }
 
     private async void OnCardDoubleTapped(object? sender, TappedEventArgs e)
     {
+        if (e.Source is Visual source && source.GetSelfAndVisualAncestors()
+                .OfType<Button>().Any(button => button.Classes.Contains("cardMore")))
+            return;
         if (CardOf(sender) is { } card) await Open(card);
     }
 

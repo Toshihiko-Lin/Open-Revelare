@@ -16,14 +16,21 @@ internal sealed class PureNegInfoDialog : Window
 
     public PureNegInfoDialog(bool download = false)
     {
+        Classes.Add("dialog");
         Title = Loc.T(download ? "安装可选 PURENeg 除尘组件" : "PURE Neg · 来源与许可");
         Width = 600; MinWidth = 380; Height = 660; MinHeight = 380;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         var body = new StackPanel { Spacing = 12 };
         using var imageStream = AssetLoader.Open(new Uri("avares://OpenRevelare/Assets/pureneg/lockup.png"));
-        var icon = new Bitmap(imageStream);
-        body.Children.Add(new Image { Source = icon, Width = 261, Height = 68, Stretch = Stretch.Uniform,
-            HorizontalAlignment = HorizontalAlignment.Left });
+        var lockup = new Bitmap(imageStream);
+        body.Children.Add(new Border
+        {
+            Background = new SolidColorBrush(Color.FromRgb(0x1B, 0x1D, 0x20)),
+            CornerRadius = new CornerRadius(4),
+            Padding = new Thickness(10, 6),
+            HorizontalAlignment = HorizontalAlignment.Left,
+            Child = new Image { Source = lockup, Width = 261, Height = 68, Stretch = Stretch.Uniform },
+        });
         body.Children.Add(new TextBlock { Text = Title, Classes = { "dialogTitle" }, Margin = new Thickness(0) });
         body.Children.Add(Text(Loc.T("除尘功能来自 PURE Neg 开源除尘软件，由 easonzhangbin 与 PURE Neg 贡献者维护；底层 film-dust 引擎由 Magnus Holmes 开发。感谢原作者开放这项工作。")));
         body.Children.Add(Text(Loc.T("PURE Neg 也提供独立客户端软件。本软件内置的 PURE Neg 插件仅保留基本除尘功能；欢迎访问原项目，了解并支持独立客户端。")));
@@ -54,7 +61,7 @@ internal sealed class PureNegInfoDialog : Window
         }
         else actions = DialogLayout.Actions(close);
         Content = DialogLayout.Compose(body, actions);
-        Closed += (_, _) => icon.Dispose();
+        Closed += (_, _) => lockup.Dispose();
     }
 
     private static SelectableTextBlock Text(string text) => new() { Text = text, TextWrapping = TextWrapping.Wrap };

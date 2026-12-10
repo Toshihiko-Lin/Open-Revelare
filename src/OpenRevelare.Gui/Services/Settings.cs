@@ -25,11 +25,8 @@ public static class Settings
         public string Theme { get; set; } = "dark";     // "dark" | "light"
 
         /// <summary>UI language: "auto" (follow the OS), "zh" or "en". See <see cref="Loc"/>.
-        ///
-        /// Defaults to "zh": the primary audience is Chinese-speaking users, and an English-first
-        /// default would require them to find the setting in a language they may not read.
-        /// Non-Chinese systems can switch to auto or en via Preferences.</summary>
-        public string Language { get; set; } = "zh";
+        /// Defaults to "auto" so the interface follows the operating system UI language.</summary>
+        public string Language { get; set; } = "auto";
 
         // ── Disk cache for Adobe-converted linear DNGs ──────────────────────────
         // Session-scoped, so it never accumulates across runs. Location follows the SOURCE file

@@ -119,8 +119,8 @@ public partial class MainWindow
         // zero height, so moving the strip into the viewer's cell hands that height back to the
         // preview without any conditional markup. ZIndex is required there because a Grid paints
         // in child order and the viewer Border is declared after the strip.
-        // Dust tools use the viewer's left edge, which a floating notice would cover.
-        bool dockNotices = ActivePreview?.IsPresenterAvailable == true || DustToolbar.IsVisible;
+        // Only an active native surface can obscure floating notices.
+        bool dockNotices = ActivePreview?.IsPresenterAvailable == true;
 
         Grid.SetRow(NoticeStrip, dockNotices ? 1 : 2);
         NoticeStrip.ZIndex = dockNotices ? 0 : 1;

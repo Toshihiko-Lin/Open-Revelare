@@ -251,7 +251,7 @@ public partial class SliderRow : UserControl
     }
 
     /// <summary>Thumb diameter in the app's Slider theme (App.axaml); the marks assume it.</summary>
-    private const double ThumbSize = 14;
+    private const double ThumbSize = 12;
 
     private void OnLabelDoubleTapped(object? sender, TappedEventArgs e) => Value = DefaultValue;
 }

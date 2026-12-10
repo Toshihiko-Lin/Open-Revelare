@@ -22,6 +22,7 @@
 
     <!-- ── Viewing ─────────────────────────────────────────────────────────── -->
     <StreamGeometry x:Key="IcoFilm">M2.5 4H13.5V12H2.5ZM5 4V12M11 4V12M2.5 6H5M2.5 8H5M2.5 10H5M11 6H13.5M11 8H13.5M11 10H13.5</StreamGeometry>
+    <StreamGeometry x:Key="IcoFilmRail">M2.5 3H13.5V13H2.5ZM7 3V13M2.5 6.33H7M2.5 9.67H7</StreamGeometry>
     <StreamGeometry x:Key="IcoCompare">M2.5 3.5H13.5V12.5H2.5ZM8 2.5V13.5M4 8H6.3M5.2 6.9L4 8L5.2 9.1M12 8H9.7M10.8 6.9L12 8L10.8 9.1</StreamGeometry>
     <StreamGeometry x:Key="IcoFit">M6 2.5H3.5A1 1 0 0 0 2.5 3.5V6M10 2.5H12.5A1 1 0 0 1 13.5 3.5V6M6 13.5H3.5A1 1 0 0 1 2.5 12.5V10M10 13.5H12.5A1 1 0 0 0 13.5 12.5V10</StreamGeometry>
     <StreamGeometry x:Key="IcoActual">M2.5 2.5H13.5V13.5H2.5ZM6 6H10V10H6Z</StreamGeometry>
@@ -52,6 +53,7 @@
 
     <!-- ── Roll management / clipboard ─────────────────────────────────────── -->
     <StreamGeometry x:Key="IcoPlus">M8 3.5V12.5M3.5 8H12.5</StreamGeometry>
+    <StreamGeometry x:Key="IcoMore">M3.95 8H4.05M7.95 8H8.05M11.95 8H12.05</StreamGeometry>
     <StreamGeometry x:Key="IcoFolder">M2 5V12.5A1 1 0 0 0 3 13.5H13A1 1 0 0 0 14 12.5V5.5H7L5.5 3.5H3A1 1 0 0 0 2 4.5Z</StreamGeometry>
     <StreamGeometry x:Key="IcoMinus">M3.5 8H12.5</StreamGeometry>
     <StreamGeometry x:Key="IcoCopy">M6 6H13V13H6ZM10 6V3H3V10H6</StreamGeometry>
@@ -72,6 +74,7 @@
 
     <!-- ── Structural ──────────────────────────────────────────────────────── -->
     <StreamGeometry x:Key="IcoChevron">M6 3.5L10.5 8L6 12.5</StreamGeometry>
+    <StreamGeometry x:Key="IcoChevronLeft">M10 3.5L5.5 8L10 12.5</StreamGeometry>
     <StreamGeometry x:Key="IcoClose">M4.5 4.5L11.5 11.5M11.5 4.5L4.5 11.5</StreamGeometry>
 
     <!-- ══ The Icon control template ═══════════════════════════════════════════ -->

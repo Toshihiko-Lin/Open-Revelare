@@ -256,7 +256,6 @@ public partial class MainViewModel
         OnPropertyChanged(nameof(AutoDMaxBtnText));
         OnPropertyChanged(nameof(AutoDMaxToolTip));
         OnPropertyChanged(nameof(AutoRollBtnText));
-        OnPropertyChanged(nameof(AutoFrameBtnText));
         OnPropertyChanged(nameof(CastCardHeader));
         OnPropertyChanged(nameof(CastCardHint));
         OnPropertyChanged(nameof(GreyCardSpan));
@@ -270,7 +269,7 @@ public partial class MainViewModel
     public bool CanUseDeepWb => !_monochrome && !_isPositiveFilm;
 
     public bool CanEditNegativeChannels => IsNegativeFilm && IsColourRoll;
-    public string CalibrationTabTitle => IsPositiveFilm ? Loc.T("翻拍校准") : Loc.T("底片校准");
+    public string CalibrationTabTitle => IsPositiveFilm ? Loc.T("翻拍校准（标签）") : Loc.T("底片校准（标签）");
     public string FinishingTabTitle => IsPositiveFilm ? Loc.T("调色") : Loc.T("成片调整");
     public string OriginalViewLabel => IsPositiveFilm ? Loc.T("原图") : Loc.T("负片");
     public string OriginalViewHint => IsPositiveFilm
@@ -324,8 +323,6 @@ public partial class MainViewModel
         : Loc.T("自动找到画面最亮点，把它当作纯白来解出亮端三个密度");
 
     public string AutoRollBtnText => _isPositiveFilm ? Loc.T("自动整卷（正片）") : Loc.T("自动（整卷）");
-
-    public string AutoFrameBtnText => _isPositiveFilm ? Loc.T("自动单张（正片）") : Loc.T("自动（单张）");
 
     /// <summary>What the card is FOR, which is not the same thing on the different kinds of film.</summary>
     public string CastCardHeader => _monochrome ? Loc.T("灰卡锚点") : Loc.T("色偏修正");
@@ -846,9 +843,11 @@ public partial class MainViewModel
         get => Math.Max(0, Array.IndexOf(LutOutputs, _printLutOutput));
         set
         {
-            int v = Math.Clamp(value, 0, LutOutputs.Length - 1);
-            if (_printLutOutput == LutOutputs[v]) return;
-            _printLutOutput = LutOutputs[v];
+            // The selector can report -1 while its selection is being reset.
+            if (value < 0 || value >= LutOutputs.Length) return;
+            var output = LutOutputs[value];
+            if (output == _printLutOutput) return;
+            _printLutOutput = output;
             WritePrintLutContract();
         }
     }

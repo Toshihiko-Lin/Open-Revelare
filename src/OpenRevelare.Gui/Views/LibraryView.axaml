@@ -14,16 +14,13 @@
              and here it would set a wall of photographs in motion under the cursor. -->
         <Style Selector="Border.tile">
             <Setter Property="Background" Value="{DynamicResource PanelBrush}" />
-            <Setter Property="BorderBrush" Value="Transparent" />
+            <Setter Property="BorderBrush" Value="{DynamicResource SurfaceBorderBrush}" />
             <Setter Property="Transitions">
                 <Transitions>
                     <BrushTransition Property="BorderBrush" Duration="0:0:0.12" />
                     <BrushTransition Property="Background" Duration="0:0:0.12" />
                 </Transitions>
             </Setter>
-        </Style>
-        <Style Selector="Border.tile.newTile">
-            <Setter Property="Background" Value="{DynamicResource Panel2Brush}" />
         </Style>
         <Style Selector="Border.tile:pointerover">
             <Setter Property="BorderBrush" Value="{DynamicResource AccentSoftBrush}" />
@@ -37,6 +34,17 @@
         <Style Selector="Border.tile.selected:pointerover">
             <Setter Property="BorderBrush" Value="{DynamicResource AccentHoverBrush}" />
         </Style>
+        <Style Selector="Button.cardMore">
+            <Setter Property="Opacity" Value="0" />
+            <Setter Property="Transitions">
+                <Transitions>
+                    <DoubleTransition Property="Opacity" Duration="0:0:0.12" />
+                </Transitions>
+            </Setter>
+        </Style>
+        <Style Selector="Border.tile:pointerover Button.cardMore, Border.tile:focus-within Button.cardMore, Button.cardMore:flyout-open">
+            <Setter Property="Opacity" Value="1" />
+        </Style>
     </UserControl.Styles>
 
     <!-- The 图库 module: one card per roll, the card's picture is that roll's contact sheet.
@@ -49,81 +57,96 @@
              entirely on an empty catalog: an empty sidebar next to an empty wall is just two
              ways of saying the same nothing.
              ═══════════════════════════════════════════════════════════════════ -->
-        <Border Grid.Column="0" Width="232" Padding="16" Margin="12,12,8,12" Classes="surface"
-                IsVisible="{Binding !IsEmpty}"
-                BorderThickness="0">
-            <DockPanel>
-                <StackPanel DockPanel.Dock="Top" Spacing="6">
-                    <Grid ColumnDefinitions="*,Auto">
-                        <TextBlock Text="{i18n:T '图库'}" FontSize="{DynamicResource FontLg}" FontWeight="SemiBold" VerticalAlignment="Center" />
-                        <Border Grid.Column="1" Background="{DynamicResource ElevatedBrush}" CornerRadius="12"
-                                Padding="10,3" VerticalAlignment="Center">
-                            <TextBlock Text="{Binding RollCountText}" Classes="readout" Foreground="{DynamicResource TextDimBrush}" />
-                        </Border>
-                    </Grid>
-                    <TextBlock Text="{i18n:T '收藏每一卷，让底片重新发光。'}" Foreground="{DynamicResource TextDimBrush}"
-                               FontSize="13" TextWrapping="Wrap" Margin="0,0,0,12" />
-                    <TextBlock Text="{i18n:T '筛选与排序'}" FontWeight="SemiBold" Margin="0,0,0,4" />
-                    <TextBox Text="{Binding SearchText}" Watermark="{i18n:T '搜索卷名 / 卷号 / 胶卷 / 相机'}" />
-                    <!-- 排序: the key picker and its direction. Here rather than in the header
-                         because this sidebar is already the "how am I looking at this wall"
-                         column; the header is the wall's name and its count. -->
-                    <Grid ColumnDefinitions="*,Auto">
-                        <ComboBox Grid.Column="0" HorizontalAlignment="Stretch"
-                                  ItemsSource="{Binding SortOptions}"
-                                  SelectedItem="{Binding SelectedSort}"
-                                  ToolTip.Tip="{i18n:T '卷墙的排列顺序。该项为空的卷排在最后'}">
-                            <ComboBox.ItemTemplate>
-                                <DataTemplate x:DataType="vm:SortOption">
-                                    <TextBlock Text="{Binding Name}" />
-                                </DataTemplate>
-                            </ComboBox.ItemTemplate>
-                        </ComboBox>
-                        <Button Grid.Column="1" Classes="icon" Margin="4,0,0,0"
-                                Click="OnSortDirectionClick"
-                                AutomationProperties.Name="{i18n:T '排序方向'}"
-                                ToolTip.Tip="{Binding SortDirectionTip}">
-                            <!-- Two glyphs, one visible: a converter for a two-state icon is a
-                                 class to find and a binding to read, where this is the state
-                                 itself. -->
-                            <Panel>
-                                <ctl:Icon Data="{StaticResource IcoSortDesc}" IsVisible="{Binding SortDescending}" />
-                                <ctl:Icon Data="{StaticResource IcoSort}" IsVisible="{Binding !SortDescending}" />
-                            </Panel>
-                        </Button>
-                    </Grid>
-                    <Grid ColumnDefinitions="*,Auto">
-                        <TextBlock Grid.Column="0" Text="{Binding FilterSummary}" FontSize="{DynamicResource FontXs}"
-                                   VerticalAlignment="Center"
-                                   Foreground="{DynamicResource TextMuteBrush}" />
-                        <Button Grid.Column="1" Content="{i18n:T '清除'}" FontSize="{DynamicResource FontXs}" Padding="8,1"
-                                IsVisible="{Binding HasActiveFilter}" Click="OnClearFiltersClick" />
-                    </Grid>
-                </StackPanel>
+        <Grid Grid.Column="0" IsVisible="{Binding !IsEmpty}">
+            <Border Name="FilterSidebar" Width="232" Padding="16" Margin="0" CornerRadius="0"
+                    Background="{DynamicResource PanelBrush}" BorderBrush="{DynamicResource BorderSoftBrush}"
+                    BorderThickness="0,0,1,0">
+                <DockPanel>
+                    <StackPanel DockPanel.Dock="Top" Spacing="6">
+                        <Grid ColumnDefinitions="*,Auto,Auto">
+                            <TextBlock Text="{i18n:T '图库'}" FontSize="{DynamicResource FontLg}" FontWeight="SemiBold"
+                                       TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                            <Border Grid.Column="1" Background="{DynamicResource ElevatedBrush}" CornerRadius="{DynamicResource RadiusMd}"
+                                    Padding="8,3" VerticalAlignment="Center">
+                                <TextBlock Text="{Binding RollCountText}" Classes="readout" Foreground="{DynamicResource TextDimBrush}" />
+                            </Border>
+                            <Button Name="FilterSidebarCollapseBtn" Grid.Column="2" Classes="icon"
+                                    Margin="4,0,0,0" Click="OnToggleFilterSidebar"
+                                    ToolTip.Tip="{i18n:T '折叠筛选栏'}" AutomationProperties.Name="{i18n:T '折叠筛选栏'}">
+                                <ctl:Icon Data="{StaticResource IcoChevronLeft}" />
+                            </Button>
+                        </Grid>
+                        <TextBlock Text="{i18n:T '筛选与排序'}" FontWeight="SemiBold" Margin="0,4,0,4" />
+                        <TextBox Text="{Binding SearchText}" Watermark="{i18n:T '搜索卷名 / 卷号 / 胶卷 / 相机'}" />
+                        <!-- 排序: the key picker and its direction. Here rather than in the header
+                             because this sidebar is already the "how am I looking at this wall"
+                             column; the header is the wall's name and its count. -->
+                        <Grid ColumnDefinitions="*,Auto">
+                            <ComboBox Grid.Column="0" HorizontalAlignment="Stretch"
+                                      ItemsSource="{Binding SortOptions}"
+                                      SelectedItem="{Binding SelectedSort}"
+                                      ToolTip.Tip="{i18n:T '卷墙的排列顺序。该项为空的卷排在最后'}">
+                                <ComboBox.ItemTemplate>
+                                    <DataTemplate x:DataType="vm:SortOption">
+                                        <TextBlock Text="{Binding Name}" />
+                                    </DataTemplate>
+                                </ComboBox.ItemTemplate>
+                            </ComboBox>
+                            <Button Grid.Column="1" Classes="icon" Margin="4,0,0,0"
+                                    Click="OnSortDirectionClick"
+                                    AutomationProperties.Name="{i18n:T '排序方向'}"
+                                    ToolTip.Tip="{Binding SortDirectionTip}">
+                                <!-- Two glyphs, one visible: a converter for a two-state icon is a
+                                     class to find and a binding to read, where this is the state
+                                     itself. -->
+                                <Panel>
+                                    <ctl:Icon Data="{StaticResource IcoSortDesc}" IsVisible="{Binding SortDescending}" />
+                                    <ctl:Icon Data="{StaticResource IcoSort}" IsVisible="{Binding !SortDescending}" />
+                                </Panel>
+                            </Button>
+                        </Grid>
+                        <Grid ColumnDefinitions="*,Auto">
+                            <TextBlock Grid.Column="0" Text="{Binding FilterSummary}" FontSize="{DynamicResource FontXs}"
+                                       VerticalAlignment="Center"
+                                       Foreground="{DynamicResource TextMuteBrush}" />
+                            <Button Grid.Column="1" Content="{i18n:T '清除'}" FontSize="{DynamicResource FontXs}" Padding="8,1"
+                                    IsVisible="{Binding HasActiveFilter}" Click="OnClearFiltersClick" />
+                        </Grid>
+                    </StackPanel>
 
-                <ScrollViewer HorizontalScrollBarVisibility="Disabled" Margin="0,10,0,0">
-                    <ItemsControl ItemsSource="{Binding Facets}">
-                        <ItemsControl.ItemTemplate>
-                            <DataTemplate x:DataType="vm:FilterFacet">
-                                <StackPanel Margin="0,0,0,14" Spacing="3">
-                                    <TextBlock Text="{Binding Name}" FontSize="{DynamicResource FontXs}" FontWeight="SemiBold"
-                                               Foreground="{DynamicResource TextDimBrush}" />
-                                    <ItemsControl ItemsSource="{Binding Options}">
-                                        <ItemsControl.ItemTemplate>
-                                            <DataTemplate x:DataType="vm:FilterOption">
-                                                <CheckBox IsChecked="{Binding IsChecked}"
-                                                          Content="{Binding Label}" FontSize="{DynamicResource FontSm}"
-                                                          MinHeight="0" Padding="7,1,0,1" />
-                                            </DataTemplate>
-                                        </ItemsControl.ItemTemplate>
-                                    </ItemsControl>
-                                </StackPanel>
-                            </DataTemplate>
-                        </ItemsControl.ItemTemplate>
-                    </ItemsControl>
-                </ScrollViewer>
-            </DockPanel>
-        </Border>
+                    <ScrollViewer HorizontalScrollBarVisibility="Disabled" Margin="0,10,0,0">
+                        <ItemsControl ItemsSource="{Binding Facets}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="vm:FilterFacet">
+                                    <StackPanel Margin="0,0,0,14" Spacing="3">
+                                        <TextBlock Text="{Binding Name}" FontSize="{DynamicResource FontXs}" FontWeight="SemiBold"
+                                                   Foreground="{DynamicResource TextDimBrush}" />
+                                        <ItemsControl ItemsSource="{Binding Options}">
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate x:DataType="vm:FilterOption">
+                                                    <CheckBox IsChecked="{Binding IsChecked}"
+                                                              Content="{Binding Label}" FontSize="{DynamicResource FontSm}"
+                                                              MinHeight="0" Padding="7,1,0,1" />
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                    </StackPanel>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </ScrollViewer>
+                </DockPanel>
+            </Border>
+            <Border Name="FilterSidebarExpandStrip" Width="32" IsVisible="False"
+                    Background="{DynamicResource PanelBrush}" BorderBrush="{DynamicResource BorderSoftBrush}"
+                    BorderThickness="0,0,1,0">
+                <Button Name="FilterSidebarExpandBtn" Classes="icon" Click="OnToggleFilterSidebar"
+                        Margin="0,16,0,0" HorizontalAlignment="Center" VerticalAlignment="Top"
+                        ToolTip.Tip="{i18n:T '展开筛选栏'}" AutomationProperties.Name="{i18n:T '展开筛选栏'}">
+                    <ctl:Icon Data="{StaticResource IcoChevron}" />
+                </Button>
+            </Border>
+        </Grid>
 
         <!-- The wall starts directly below navigation; its full height belongs to scrolling previews. -->
         <ScrollViewer Name="RollWallScroll" Grid.Column="1" Padding="3,7,12,12"
@@ -136,39 +159,9 @@
                 </ItemsControl.ItemsPanel>
                 <ItemsControl.ItemTemplate>
                     <DataTemplate x:DataType="vm:RollCard">
-                      <Panel>
-
-                        <!-- 新建卷 tile: same footprint as a roll card so the wall stays a grid,
-                             and it leads the row it is in. One click, not two — it is a button. -->
-                        <Border Classes="tile newTile" IsVisible="{Binding IsNewTile}" Margin="5" Width="{Binding $parent[views:LibraryView].RollCardWidth}" Height="240"
-                                BorderThickness="1" CornerRadius="10" Padding="10"
-                                Cursor="Hand" Tapped="OnNewTileTapped">
-                            <StackPanel Spacing="9">
-                                <!-- Empty, not filled: this cell is a slot waiting for a roll, and
-                                     drawing it as a filled frame with a big ＋ made it compete with
-                                     the photographs beside it for the eye. -->
-                                <Border Height="150" CornerRadius="8" Background="{DynamicResource GrooveBrush}">
-                                    <Border Width="44" Height="44" CornerRadius="22" Background="{DynamicResource ElevatedBrush}"
-                                            HorizontalAlignment="Center" VerticalAlignment="Center">
-                                        <ctl:Icon Data="{StaticResource IcoPlus}" Foreground="{DynamicResource TextDimBrush}"
-                                                  HorizontalAlignment="Center" VerticalAlignment="Center" />
-                                    </Border>
-                                </Border>
-                                <StackPanel Spacing="2">
-                                    <TextBlock Text="{i18n:T '新建卷…'}" FontSize="{DynamicResource FontMd}" FontWeight="SemiBold"
-                                               Foreground="{DynamicResource TextBrush}" />
-                                    <TextBlock Text="{i18n:T '选择一张或多张负片（多选 = 整卷）'}" FontSize="{DynamicResource FontXs}"
-                                               TextTrimming="CharacterEllipsis"
-                                               Foreground="{DynamicResource TextMuteBrush}" />
-                                    <TextBlock Text=" " FontSize="{DynamicResource FontXs}" />
-                                </StackPanel>
-                            </StackPanel>
-                        </Border>
-
                         <Border Name="Card" Classes="tile" Classes.selected="{Binding IsSelected}"
                                 Margin="5" Width="{Binding $parent[views:LibraryView].RollCardWidth}" Height="240" Cursor="Hand"
-                                IsVisible="{Binding !IsNewTile}"
-                                BorderThickness="1" CornerRadius="10" Padding="10"
+                                BorderThickness="1" CornerRadius="{DynamicResource RadiusLg}" Padding="10"
                                 DoubleTapped="OnCardDoubleTapped"
                                 PointerPressed="OnCardPressed">
                             <Border.ContextMenu>
@@ -194,7 +187,7 @@
                                      panel grey: a contact sheet is a print, and the darker the
                                      mount the less the chrome argues with what is on it. -->
                                 <Border Height="150" Background="{DynamicResource GrooveBrush}"
-                                        CornerRadius="8" ClipToBounds="True">
+                                        CornerRadius="{DynamicResource RadiusMd}" ClipToBounds="True">
                                     <Panel>
                                         <TextBlock Text="{i18n:T '（暂无印样）'}" FontSize="{DynamicResource FontXs}"
                                                    IsVisible="{Binding HasNoCover}"
@@ -205,9 +198,33 @@
                                 </Border>
 
                                 <StackPanel Spacing="2">
-                                    <TextBlock Text="{Binding Title}" FontSize="{DynamicResource FontMd}" FontWeight="SemiBold"
-                                               TextTrimming="CharacterEllipsis"
-                                               Foreground="{DynamicResource TextBrush}" />
+                                    <Grid ColumnDefinitions="*,Auto">
+                                        <TextBlock Text="{Binding Title}" FontSize="{DynamicResource FontMd}" FontWeight="SemiBold"
+                                                   TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
+                                                   Foreground="{DynamicResource TextBrush}" />
+                                        <Button Grid.Column="1" Classes="icon cardMore" Width="24" Height="24" MinHeight="24"
+                                                Click="OnCardMoreClick" Margin="4,0,0,0"
+                                                ToolTip.Tip="{i18n:T '卷操作'}" AutomationProperties.Name="{i18n:T '卷操作'}">
+                                            <ctl:Icon Data="{StaticResource IcoMore}" />
+                                            <Button.Flyout>
+                                                <MenuFlyout Placement="BottomEdgeAlignedRight">
+                                                    <MenuItem Header="{i18n:T '打开这一卷'}" Click="OnOpenClick" />
+                                                    <MenuItem Header="{i18n:T '重命名…'}" Click="OnRenameClick" />
+                                                    <MenuItem Header="{i18n:T '卷信息…'}" Click="OnInfoClick"
+                                                              ToolTip.Tip="{i18n:T '相机 / 胶卷 / 卷号 / 冲洗 …，会烧在印样标识条上'}" />
+                                                    <MenuItem Header="{i18n:T '保存封面印样副本…'}" Click="OnExportSheetClick"
+                                                              ToolTip.Tip="{i18n:T '另存这一卷的印样封面（不需要重新解码整卷）'}" />
+                                                    <MenuItem Header="{i18n:T '重新定位工程…'}" Click="OnRelocateClick"
+                                                              ToolTip.Tip="{i18n:T '工程文件被移动过时，指向它的新位置'}" />
+                                                    <Separator />
+                                                    <MenuItem Header="{i18n:T '在资源管理器中显示'}" Click="OnRevealClick" />
+                                                    <Separator />
+                                                    <MenuItem Header="{i18n:T '从目录移除（保留工程文件）'}" Click="OnForgetClick" />
+                                                    <MenuItem Header="{i18n:T '删除工程文件…'}" Click="OnDeleteClick" />
+                                                </MenuFlyout>
+                                            </Button.Flyout>
+                                        </Button>
+                                    </Grid>
                                     <TextBlock Text="{Binding Subtitle}" FontSize="{DynamicResource FontXs}"
                                                TextTrimming="CharacterEllipsis"
                                                IsVisible="{Binding Subtitle, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
@@ -220,7 +237,6 @@
                             </StackPanel>
                         </Border>
 
-                      </Panel>
                     </DataTemplate>
                 </ItemsControl.ItemTemplate>
             </ItemsControl>
@@ -228,7 +244,7 @@
         <Border Grid.ColumnSpan="2" IsVisible="{Binding IsEmpty}" Margin="12"
                 Classes="surface">
             <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="16" MaxWidth="460" Margin="24">
-                <Border Width="56" Height="56" CornerRadius="18" Background="{DynamicResource AccentSoftBrush}" HorizontalAlignment="Center">
+                <Border Width="56" Height="56" CornerRadius="{DynamicResource RadiusLg}" Background="{DynamicResource AccentSoftBrush}" HorizontalAlignment="Center">
                     <Viewbox Width="32" Height="32" HorizontalAlignment="Center" VerticalAlignment="Center">
                         <ctl:Icon Data="{StaticResource IcoFilm}" Foreground="{DynamicResource AccentBrush}" />
                     </Viewbox>
@@ -242,12 +258,12 @@
                         <TextBlock Grid.Column="1" TextWrapping="Wrap" Text="{i18n:T '导入第一卷'}" />
                     </Grid>
                 </Button>
-                <StackPanel Orientation="Horizontal" Spacing="16" HorizontalAlignment="Center" Margin="0,12,0,0">
-                    <TextBlock Text="{i18n:T '01 导入'}" Classes="eyebrow" />
-                    <ctl:Icon Data="{StaticResource IcoChevron}" Foreground="{DynamicResource TextMuteBrush}" />
-                    <TextBlock Text="{i18n:T '02 校准'}" Classes="eyebrow" />
-                    <ctl:Icon Data="{StaticResource IcoChevron}" Foreground="{DynamicResource TextMuteBrush}" />
-                    <TextBlock Text="{i18n:T '03 成片'}" Classes="eyebrow" />
+                <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Center" Margin="0,12,0,0">
+                    <TextBlock Text="{i18n:T '导入'}" Foreground="{DynamicResource TextMuteBrush}" />
+                    <ctl:Icon Data="{StaticResource IcoChevron}" Width="12" Height="12" Foreground="{DynamicResource TextMuteBrush}" />
+                    <TextBlock Text="{i18n:T '校准'}" Foreground="{DynamicResource TextMuteBrush}" />
+                    <ctl:Icon Data="{StaticResource IcoChevron}" Width="12" Height="12" Foreground="{DynamicResource TextMuteBrush}" />
+                    <TextBlock Text="{i18n:T '成片'}" Foreground="{DynamicResource TextMuteBrush}" />
                 </StackPanel>
             </StackPanel>
         </Border>

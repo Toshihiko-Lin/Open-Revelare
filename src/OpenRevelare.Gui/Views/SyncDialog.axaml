@@ -10,7 +10,7 @@
     <DockPanel Margin="20">
         <TextBlock DockPanel.Dock="Top" Classes="dialogNote" Margin="0,0,0,16"
                    Text="{i18n:T '色彩同步项 · 更改即时生效'}"
-                   ToolTip.Tip="{i18n:T '这里只同步色彩参数。齿孔遮罩在齿孔设置中同步；旋转、翻转和拉直在预览顶部同步；裁切在裁切面板中同步。'}" />
+                   ToolTip.Tip="{i18n:T '在「构图光学」底部同步方向、裁切和齿孔遮罩。'}" />
         <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" HorizontalAlignment="Right"
                     Spacing="8" Margin="0,10,0,0">
             <Button Content="{i18n:T '关闭'}" IsCancel="True" Click="OnCloseClick" />

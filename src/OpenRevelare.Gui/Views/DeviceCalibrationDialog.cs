@@ -1,5 +1,6 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Templates;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
@@ -16,102 +17,57 @@ internal sealed partial class DeviceCalibrationDialog : Window
     private bool _refreshingProfiles;
     private readonly List<CalibrationReference> _references = [];
     private readonly ComboBox _saved = new() { HorizontalAlignment = HorizontalAlignment.Stretch };
-    private readonly ComboBox _kind = new() { SelectedIndex = 0 };
-    private readonly ComboBox _role = new() { SelectedIndex = 0 };
-    private readonly ComboBox _measurement = new() { SelectedIndex = 0 };
-    private readonly ComboBox _inputState = new() { SelectedIndex = 0 };
+    private readonly ComboBox _kind = new(), _role = new(), _measurement = new(), _inputState = new();
     private readonly TextBox _definition = new(), _light = new(), _decode = new(), _applied = new();
     private readonly TextBox _lens = new(), _aperture = new(), _iso = new(), _exposure = new(), _geometry = new();
     private readonly TextBox _scanSoftware = new(), _scanVersion = new(), _resolution = new(), _scanExposure = new(), _scanExport = new();
-    private readonly ComboBox _scanMode = new() { SelectedIndex = 0 }, _scanBlack = new() { SelectedIndex = 0 }, _scanSpatial = new() { SelectedIndex = 0 };
-    private readonly ComboBox _scanWorkflow = new() { SelectedIndex = 0 };
-    private readonly StackPanel _cameraFields = new() { Spacing = 8 }, _scannerFields = new() { Spacing = 8 };
-    private readonly StackPanel _cameraWorkflow = new() { Spacing = 8 }, _scannerWorkflow = new() { Spacing = 8 };
-    private readonly StackPanel _details = new() { Spacing = 8 };
-    private readonly Expander _detailsExpander;
-    private readonly TextBlock _darkFile = new() { TextWrapping = TextWrapping.Wrap };
-    private readonly TextBlock _openFile = new() { TextWrapping = TextWrapping.Wrap };
-    private readonly TextBlock _measurementNote = new() { TextWrapping = TextWrapping.Wrap };
+    private readonly ComboBox _scanMode = new(), _scanBlack = new(), _scanSpatial = new(), _scanWorkflow = new();
+    private readonly ListBox _category;
+    private readonly Control[] _pages;
+    private readonly Border _cameraFields, _scannerFields, _cameraWorkflow, _scannerWorkflow;
+    private readonly TextBlock _darkFile = Note(), _openFile = Note(), _measurementNote = Note();
     private readonly TextBox _name = new(), _model = new(), _serial = new(), _conditions = new(), _target = new(), _notes = new();
-    private readonly TextBlock _status = new() { TextWrapping = TextWrapping.Wrap };
+    private readonly TextBlock _status = Note();
     private readonly Expander _scannerFileDetails = new();
-    private readonly TextBlock _scannerFileSummary = new() { TextWrapping = TextWrapping.Wrap };
+    private readonly TextBlock _scannerFileSummary = Note();
     private readonly ListBox _files = new() { MinHeight = 90, MaxHeight = 160 };
-    private readonly StackPanel _body = new() { Spacing = 10 };
+    private readonly Grid _body = new() { ColumnDefinitions = new ColumnDefinitions("148,1,*") };
     private readonly StackPanel _footer = new() { Spacing = 8 };
 
     public DeviceCalibrationDialog()
     {
         Title = Loc.T("设备校准"); Classes.Add("dialog");
-        Width = 780; Height = 780; MinWidth = 480; MinHeight = 420;
+        Width = 820; Height = 680; MinWidth = 660; MinHeight = 500;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
-        _kind.ItemsSource = new[] { Loc.T("相机翻拍"), Loc.T("扫描仪") };
-        _role.ItemsSource = new[] { Loc.T("暗场"), Loc.T("无片场"), Loc.T("平场"), Loc.T("色靶图像"), Loc.T("色靶参考数据"), Loc.T("输入 ICC（来源资料）"), Loc.T("光源光谱资料"), Loc.T("相机响应资料"), Loc.T("独立验证扫描") };
-        _measurement.ItemsSource = new[] { Loc.T("设备通道相对透射率"), Loc.T("指定光谱响应的透射率"), Loc.T("指定标准的密度") };
-        _inputState.ItemsSource = new[] { Loc.T("输入处理未知"), Loc.T("传感器原始采样"), Loc.T("线性设备通道"), Loc.T("已做颜色转换的像素") };
-        _scanMode.ItemsSource = new[] { Loc.T("扫描模式未知"), Loc.T("透射扫描"), Loc.T("反射扫描") };
-        _scanBlack.ItemsSource = new[] { Loc.T("上游处理未知"), Loc.T("上游未执行"), Loc.T("上游已执行") };
-        _scanSpatial.ItemsSource = new[] { Loc.T("上游处理未知"), Loc.T("上游未执行"), Loc.T("上游已执行") };
-        _scanWorkflow.ItemsSource = new[] { Loc.T("选择已有校准流程"), "SilverFast IT8", "VueScan IT8", "ArgyllCMS", Loc.T("厂家维护校准"), Loc.T("高级：实测密度响应") };
+        SetOptions(_kind, Loc.T("相机翻拍"), Loc.T("扫描仪"));
+        SetOptions(_role, Loc.T("暗场"), Loc.T("无片场"), Loc.T("平场"), Loc.T("色靶图像"), Loc.T("色靶参考数据"),
+            Loc.T("输入 ICC（来源资料）"), Loc.T("光源光谱资料"), Loc.T("相机响应资料"), Loc.T("独立验证扫描"));
+        SetOptions(_measurement, Loc.T("设备通道相对透射率"), Loc.T("指定光谱响应的透射率"), Loc.T("指定标准的密度"));
+        SetOptions(_inputState, Loc.T("输入处理未知"), Loc.T("传感器原始采样"), Loc.T("线性设备通道"), Loc.T("已做颜色转换的像素"));
+        SetOptions(_scanMode, Loc.T("扫描模式未知"), Loc.T("透射扫描"), Loc.T("反射扫描"));
+        SetOptions(_scanBlack, Loc.T("上游处理未知"), Loc.T("上游未执行"), Loc.T("上游已执行"));
+        SetOptions(_scanSpatial, Loc.T("上游处理未知"), Loc.T("上游未执行"), Loc.T("上游已执行"));
+        SetOptions(_scanWorkflow, Loc.T("选择已有校准流程"), "SilverFast IT8", "VueScan IT8", "ArgyllCMS",
+            Loc.T("厂家维护校准"), Loc.T("高级：实测密度响应"));
         _saved.PlaceholderText = Loc.T("选择已保存的配置");
-        _body.Children.Add(new TextBlock { Text = Loc.T("设备配置"), Classes = { "dialogTitle" } });
+        _name.Watermark = Loc.T("默认使用设备型号");
+
         var profileActions = DialogLayout.Actions(Action("新建", New), Action("导入配置…", Import));
         DockPanel.SetDock(profileActions, Dock.Right);
-        _body.Children.Add(new DockPanel { Children = { profileActions, _saved } });
-        Field("采集方式", _kind);
-        Field("设备型号", _model);
-        Field("配置名称（默认使用设备型号）", _name);
-        _body.Children.Add(new TextBlock { Text = Loc.T("校准素材"), Classes = { "dialogTitle" } });
-        _body.Children.Add(Action("素材采集引导…", () => new CalibrationCollectionGuide(_kind.SelectedIndex == 0).ShowDialog(this)));
-        _cameraWorkflow.Children.Add(new TextBlock { Text = Loc.T("选择同一曝光条件下的暗场和无片场 RAW，再选一张内容 RAW 试算。"), TextWrapping = TextWrapping.Wrap });
-        AddCameraReferenceRow("选择暗场 RAW…", CalibrationReferenceRole.Dark, _darkFile);
-        AddCameraReferenceRow("选择无片场 RAW…", CalibrationReferenceRole.OpenGate, _openFile);
-        _cameraWorkflow.Children.Add(Action("测量相机样本…", MeasureCameraSample));
-        _scannerWorkflow.Children.Add(new TextBlock { Text = Loc.T("可登记已有的输入 ICC、色靶参考数据或测量表。"), TextWrapping = TextWrapping.Wrap });
-        _scannerWorkflow.Children.Add(Action("导入标准扫描校准文件…", ImportScannerStandardAsset));
+        var device = CategoryPage(CategoryTitle("设备配置"),
+            PreferenceCard("已保存配置", new DockPanel { Children = { profileActions, _saved } }),
+            PreferenceCard("基本信息", Row("采集方式", _kind), Row("设备型号", _model),
+                Row("配置名称", _name), Row("设备序列号（可选）", _serial)));
+
+        _cameraWorkflow = PreferenceCard("相机翻拍",
+            Note("选择同一曝光条件下的暗场和无片场 RAW，再选一张内容 RAW 试算。"),
+            CameraReferenceRow("选择暗场 RAW…", CalibrationReferenceRole.Dark, _darkFile),
+            CameraReferenceRow("选择无片场 RAW…", CalibrationReferenceRole.OpenGate, _openFile),
+            Action("测量相机样本…", MeasureCameraSample));
         _scannerFileDetails.Header = Loc.T("扫描校准文件识别结果");
         _scannerFileDetails.Content = _scannerFileSummary;
         _scannerFileDetails.IsVisible = false;
-        _scannerWorkflow.Children.Add(_scannerFileDetails);
-        _body.Children.Add(_cameraWorkflow);
-        _body.Children.Add(_scannerWorkflow);
-
-        _detailsExpander = new Expander
-        {
-            Header = Loc.T("采集设置与参考文件"),
-            Content = _details,
-            HorizontalAlignment = HorizontalAlignment.Stretch,
-        };
-        _body.Children.Add(_detailsExpander);
-        Field("设备序列号（可选）", _serial, _details);
-        Field("镜头", _lens, _cameraFields); Field("光圈", _aperture, _cameraFields);
-        Field("ISO", _iso, _cameraFields); Field("曝光时间", _exposure, _cameraFields);
-        Field("倍率／片架／位置", _geometry, _cameraFields);
-        Field("扫描软件", _scanSoftware, _scannerFields); Field("软件版本", _scanVersion, _scannerFields);
-        Field("校准流程／产物来源", _scanWorkflow, _scannerFields);
-        Field("扫描模式", _scanMode, _scannerFields); Field("扫描分辨率", _resolution, _scannerFields);
-        Field("曝光／模拟增益", _scanExposure, _scannerFields); Field("驱动扣黑", _scanBlack, _scannerFields);
-        Field("驱动空间／白校正", _scanSpatial, _scannerFields); Field("导出位深／曲线／颜色设置", _scanExport, _scannerFields);
-        _details.Children.Add(_cameraFields); _details.Children.Add(_scannerFields);
-        Field("物理测量目标", _measurement, _details); Field("输入数据状态", _inputState, _details);
-        _details.Children.Add(_measurementNote);
-        Field("参考量定义与来源（可选）", _definition, _details);
-        Field("光源与工作模式（可选）", _light, _details);
-        Field("解码／扫描软件与设置（可选）", _decode, _details);
-        Field("输入已执行的校正（可选）", _applied, _details);
-        Field("采集条件", _conditions, _details);
-        Field("色靶批次／序列号（可选）", _target, _details);
-        Field("备注（可选）", _notes, _details);
-        _scannerFields.Children.Add(DialogLayout.Actions(
-            Resource("SilverFast 参考数据", "https://www.silverfast.com/it8calibration/en.html"),
-            Resource("Wolf Faust 色靶与数据", "https://www.colorreference.de/targets/index.html"),
-            Resource("VueScan 校准说明", "https://www.hamrick.com/vuescan/html/vuesc17.htm")));
-        _scannerFields.Children.Add(DialogLayout.Actions(Resource("透射阶梯与校准参考", "https://www.stouffer.net/TransPage.htm")));
-        Field("参考类型", _role, _details); _details.Children.Add(_files);
-        var add = Action("添加参考…", AddReference);
-        var remove = Action("移除选中参考", () => { if (_files.SelectedIndex is int i && i >= 0) { _references.RemoveAt(i); RefreshFiles(); } return Task.CompletedTask; });
-        _details.Children.Add(DialogLayout.Actions(add, remove, Action("核验参考", Check)));
-        _scannerWorkflow.Children.Add(new Expander
+        var advancedScanner = new Expander
         {
             Header = Loc.T("高级：自定义实测密度响应"),
             Content = new StackPanel
@@ -119,15 +75,95 @@ internal sealed partial class DeviceCalibrationDialog : Window
                 Spacing = 8,
                 Children =
                 {
-                    new TextBlock { Text = Loc.T("在采集设置中记录扫描状态，并登记训练图、独立验证扫描和实测密度参考。"), TextWrapping = TextWrapping.Wrap },
+                    Note("在采集参数中记录扫描状态，在参考与记录中登记训练图、独立验证扫描和实测密度参考。"),
                     DialogLayout.Actions(Action("导出扫描参考模板…", ExportScannerTemplate), Action("拟合扫描仪响应…", FitScannerResponse)),
                 },
             },
-        });
+        };
+        _scannerWorkflow = PreferenceCard("扫描仪",
+            Note("可登记已有的输入 ICC、色靶参考数据或测量表。"),
+            Action("导入标准扫描校准文件…", ImportScannerStandardAsset), _scannerFileDetails, advancedScanner);
+        var guide = Action("素材采集引导…", () => new CalibrationCollectionGuide(_kind.SelectedIndex == 0).ShowDialog(this));
+        DockPanel.SetDock(guide, Dock.Right);
+        var assetTitle = CategoryTitle("校准素材");
+        assetTitle.VerticalAlignment = VerticalAlignment.Center;
+        var assets = CategoryPage(new DockPanel { Children = { guide, assetTitle } }, _cameraWorkflow, _scannerWorkflow);
+
+        _cameraFields = PreferenceCard("相机参数",
+            Row("镜头", _lens), Row("光圈", _aperture), Row("ISO", _iso), Row("曝光时间", _exposure),
+            Row("倍率／片架／位置", _geometry));
+        var scannerLinks = DialogLayout.Actions(
+            Resource("SilverFast 参考数据", "https://www.silverfast.com/it8calibration/en.html"),
+            Resource("Wolf Faust 色靶与数据", "https://www.colorreference.de/targets/index.html"),
+            Resource("VueScan 校准说明", "https://www.hamrick.com/vuescan/html/vuesc17.htm"),
+            Resource("透射阶梯与校准参考", "https://www.stouffer.net/TransPage.htm"));
+        _scannerFields = PreferenceCard("扫描参数",
+            Row("扫描软件", _scanSoftware), Row("软件版本", _scanVersion), Row("校准流程／产物来源", _scanWorkflow),
+            Row("扫描模式", _scanMode), Row("扫描分辨率", _resolution), Row("曝光／模拟增益", _scanExposure),
+            Row("驱动扣黑", _scanBlack), Row("驱动空间／白校正", _scanSpatial),
+            Row("导出位深／曲线／颜色设置", _scanExport), scannerLinks);
+        var capture = CategoryPage(CategoryTitle("采集参数"), _cameraFields, _scannerFields,
+            PreferenceCard("测量模型", Row("物理测量目标", _measurement), Row("输入数据状态", _inputState), _measurementNote));
+
+        var remove = Action("移除选中参考", () => { if (_files.SelectedIndex is int i && i >= 0) { _references.RemoveAt(i); RefreshFiles(); } return Task.CompletedTask; });
+        var references = CategoryPage(CategoryTitle("参考与记录"),
+            PreferenceCard("参考文件", Row("参考类型", _role), _files,
+                DialogLayout.Actions(Action("添加参考…", AddReference), remove, Action("核验参考", Check))),
+            PreferenceCard("采集记录",
+                Row("参考量定义与来源（可选）", _definition), Row("光源与工作模式（可选）", _light),
+                Row("解码／扫描软件与设置（可选）", _decode), Row("输入已执行的校正（可选）", _applied),
+                Row("采集条件", _conditions), Row("色靶批次／序列号（可选）", _target), Row("备注（可选）", _notes)));
+
+        _pages = [device, assets, capture, references];
+        var pageHost = new Grid();
+        foreach (Control page in _pages) pageHost.Children.Add(page);
+        var pageScroll = new ScrollViewer
+        {
+            Content = pageHost,
+            Margin = new Thickness(20, 0, 0, 0),
+            HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled,
+        };
+        _category = new ListBox
+        {
+            ItemsSource = new[] { Loc.T("设备配置"), Loc.T("校准素材"), Loc.T("采集参数"), Loc.T("参考与记录") },
+            ItemTemplate = new FuncDataTemplate<string>((label, _) => new TextBlock
+            {
+                Text = label, TextWrapping = TextWrapping.Wrap,
+            }),
+            Classes = { "preferencesNav" },
+        };
+        _category.SelectionChanged += (_, _) =>
+        {
+            ShowCategory();
+            pageScroll.Offset = default;
+        };
+        SelectCategory(0);
+        _body.Children.Add(_category);
+        var divider = new Border { Background = App.Current?.FindResource("BorderSoftBrush") as IBrush };
+        Grid.SetColumn(divider, 1);
+        _body.Children.Add(divider);
+        Grid.SetColumn(pageScroll, 2);
+        _body.Children.Add(pageScroll);
+
+        var heading = new StackPanel
+        {
+            Spacing = 2,
+            Margin = new Thickness(0, 0, 0, 16),
+            Children =
+            {
+                new TextBlock { Text = Title, Classes = { "dialogTitle" }, Margin = new Thickness(0) },
+                Note("建立相机翻拍或扫描仪的物理参考配置；保存后可在需要时核验与复用。"),
+            },
+        };
         var close = new Button { Content = Loc.T("关闭"), IsCancel = true }; close.Click += (_, _) => Close();
-        _footer.Children.Add(new ScrollViewer { Content = _status, MaxHeight = 96 });
-        _footer.Children.Add(DialogLayout.Actions(Action("导出配置…", Export), Action("保存配置", Save), close));
-        Content = DialogLayout.Compose(_body, _footer);
+        var save = Action("保存配置", Save);
+        save.Classes.Add("primary");
+        _footer.Children.Add(new ScrollViewer { Content = _status, MaxHeight = 64 });
+        _footer.Children.Add(DialogLayout.Actions(Action("导出配置…", Export), close, save));
+        _footer.Margin = new Thickness(0, 16, 0, 0);
+        DockPanel.SetDock(heading, Dock.Top);
+        DockPanel.SetDock(_footer, Dock.Bottom);
+        Content = new DockPanel { Margin = new Thickness(20), Children = { heading, _footer, _body } };
         _kind.SelectionChanged += (_, _) => UpdateWorkflow();
         _measurement.SelectionChanged += (_, _) => UpdateMeasurementNote();
         _inputState.SelectionChanged += (_, _) => UpdateMeasurementNote();
@@ -142,20 +178,71 @@ internal sealed partial class DeviceCalibrationDialog : Window
         UpdateMeasurementNote();
     }
 
-    private void Field(string label, Control control, StackPanel? section = null)
+    private void SelectCategory(int index)
     {
-        var parent = section ?? _body;
-        parent.Children.Add(new TextBlock { Text = Loc.T(label) });
-        control.HorizontalAlignment = HorizontalAlignment.Stretch; parent.Children.Add(control);
+        _category.SelectedIndex = index;
+        ShowCategory();
     }
 
-    private void AddCameraReferenceRow(string label, CalibrationReferenceRole role, TextBlock file)
+    private static void SetOptions(ComboBox choice, params string[] options)
+    {
+        choice.ItemsSource = options;
+        choice.SelectedIndex = 0;
+    }
+
+    private void ShowCategory()
+    {
+        for (int i = 0; i < _pages.Length; i++)
+            _pages[i].IsVisible = i == _category.SelectedIndex;
+    }
+
+    private static TextBlock Note(string? text = null) => new()
+    {
+        Text = text is null ? null : Loc.T(text),
+        Classes = { "dialogNote" },
+    };
+
+    private static TextBlock CategoryTitle(string title) => new()
+    {
+        Text = Loc.T(title), Classes = { "preferenceCategoryTitle" },
+    };
+
+    private static StackPanel CategoryPage(Control title, params Control[] content)
+    {
+        var page = new StackPanel { Spacing = 10 };
+        page.Children.Add(title);
+        foreach (Control item in content) page.Children.Add(item);
+        return page;
+    }
+
+    private static Border PreferenceCard(string title, params Control[] content)
+    {
+        var panel = new StackPanel { Spacing = 8 };
+        panel.Children.Add(new TextBlock { Text = Loc.T(title), Classes = { "sectionHead" } });
+        foreach (Control item in content) panel.Children.Add(item);
+        return new Border { Child = panel, Classes = { "preferenceCard" } };
+    }
+
+    private static Grid Row(string label, Control control)
+    {
+        var text = new TextBlock
+        {
+            Text = Loc.T(label), TextWrapping = TextWrapping.Wrap,
+            VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0),
+        };
+        control.MinWidth = 0;
+        control.HorizontalAlignment = HorizontalAlignment.Stretch;
+        Grid.SetColumn(control, 1);
+        return new Grid { ColumnDefinitions = new ColumnDefinitions("140,*"), Children = { text, control } };
+    }
+
+    private DockPanel CameraReferenceRow(string label, CalibrationReferenceRole role, TextBlock file)
     {
         var button = Action(label, () => ChooseCameraReference(role));
         button.Margin = new Thickness(0, 0, 10, 0);
         DockPanel.SetDock(button, Dock.Left);
         file.VerticalAlignment = VerticalAlignment.Center;
-        _cameraWorkflow.Children.Add(new DockPanel { Children = { button, file } });
+        return new DockPanel { Children = { button, file } };
     }
 
     private Button Action(string label, Func<Task> work)
@@ -174,7 +261,10 @@ internal sealed partial class DeviceCalibrationDialog : Window
     {
         string model = _model.Text?.Trim() ?? "";
         if (model.Length == 0)
+        {
+            SelectCategory(0);
             throw new InvalidOperationException(Loc.T("请填写设备型号。"));
+        }
         var profile = new DeviceCalibrationProfile
         {
             Id = _id, Name = string.IsNullOrWhiteSpace(_name.Text) ? model : _name.Text.Trim(), DeviceModel = model,
@@ -275,7 +365,7 @@ internal sealed partial class DeviceCalibrationDialog : Window
     {
         _saved.SelectedIndex = -1;
         Load(new DeviceCalibrationProfile());
-        _detailsExpander.IsExpanded = false;
+        SelectCategory(0);
         _status.Text = null;
         return Task.CompletedTask;
     }
@@ -330,13 +420,16 @@ internal sealed partial class DeviceCalibrationDialog : Window
             || p.InputState is not (CaptureSignalState.Unknown or CaptureSignalState.RawSensorSamples)
             || p.MeasurementTarget != CaptureMeasurementTarget.DeviceRelativeTransmission)
         {
-            _detailsExpander.IsExpanded = true;
+            SelectCategory(2);
             throw new InvalidOperationException(Loc.T("本次测量仅支持相机原始 Bayer 采样与设备通道相对透射率目标。"));
         }
         var darks = p.References.Where(r => r.Role == CalibrationReferenceRole.Dark).ToArray();
         var opens = p.References.Where(r => r.Role == CalibrationReferenceRole.OpenGate).ToArray();
         if (darks.Length != 1 || opens.Length != 1)
+        {
+            SelectCategory(3);
             throw new InvalidOperationException(Loc.T("请登记一张暗场和一张无片场；多帧合成尚未支持。"));
+        }
         var files = await StorageProvider.OpenFilePickerAsync(new() { Title = Loc.T("选择同条件相机 RAW 样本"), AllowMultiple = false });
         if (files.Count == 0) return;
         string path = files[0].TryGetLocalPath() ?? throw new IOException(Loc.T("请选择本地文件。"));

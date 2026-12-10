@@ -10,25 +10,37 @@ public partial class MainViewModel
     public string CurrentFramePosition => CurrentFrame is { } frame ? $"{Frames.IndexOf(frame) + 1:00} / {Frames.Count:00}" : "";
     public int SelectedFrameCount => Frames.Count(f => f.IsSelected);
     public bool HasFrameSelection => SelectedFrameCount > 0;
-    public string SelectionContext => HasFrameSelection ? Loc.F($"勾选 {SelectedFrameCount} 帧") : "";
-    public string FrameSelectionSummary => HasFrameSelection
-        ? Loc.F($"已选 {SelectedFrameCount} / {Frames.Count} 帧")
-        : Loc.F($"共 {Frames.Count} 帧");
+    public string SelectionContext => HasFrameSelection ? Loc.F($"已选 {SelectedFrameCount} 帧") : "";
+    public string FrameCountText => Frames.Count == 1 ? Loc.T("共 1 帧") : Loc.F($"共 {Frames.Count} 帧");
     public bool HasOtherFrames => CurrentFrame is not null && Frames.Count > 1;
     public bool CanApplySceneToRoll => HasOtherFrames && HasSceneSyncGroups;
     public int ContextTargetCount => FrameScope.OtherFrames(Frames, CurrentFrame, HasFrameSelection).Count;
     public bool CanApplyContextTargets => ContextTargetCount > 0;
+    public string? ContextTargetsUnavailableHint => CanApplyContextTargets ? null
+        : HasOtherFrames ? Loc.T("请勾选至少一张其他帧，或清除勾选以同步到其余帧。")
+        : Loc.T("卷中至少需要两帧才能同步。");
     public string BroadcastSourceText => CurrentFrame is { } source ? Loc.F($"来源：{source.FileName}") : "";
     public string BroadcastTargetText => HasFrameSelection
         ? Loc.F($"目标：勾选 {ContextTargetCount} 帧")
         : Loc.F($"目标：其余 {ContextTargetCount} 帧");
-    public string CalibrationApplyLabel => IsPositiveFilm
-        ? Loc.F($"应用翻拍校准到 {ContextTargetCount} 帧")
-        : Loc.F($"应用底片校准到 {ContextTargetCount} 帧");
-    public string SceneApplyLabel => Loc.F($"应用成片调整到 {ContextTargetCount} 帧");
-    public string CompositionTargetLabel => Frames.Any(f => f.IsSelected)
-        ? Loc.F($"勾选 {FrameScope.OtherFrames(Frames, CurrentFrame, true).Count} 帧")
-        : Loc.F($"其余 {FrameScope.OtherFrames(Frames, CurrentFrame, false).Count} 帧");
+    public string CalibrationApplyLabel => (IsPositiveFilm, ContextTargetCount) switch
+    {
+        (true, 0) => Loc.T("应用翻拍校准"),
+        (false, 0) => Loc.T("应用底片校准"),
+        (true, var count) => Loc.F($"应用翻拍校准到 {count} 帧"),
+        (false, var count) => Loc.F($"应用底片校准到 {count} 帧"),
+    };
+    public string SceneApplyLabel => ContextTargetCount switch
+    {
+        0 => Loc.T("应用成片调整"),
+        var count => Loc.F($"应用成片调整到 {count} 帧"),
+    };
+    public string CompositionTargetLabel => HasFrameSelection
+        ? Loc.F($"勾选 {ContextTargetCount} 帧")
+        : Loc.F($"其余 {ContextTargetCount} 帧");
+    public string CompositionSyncButtonLabel => CanApplyContextTargets
+        ? Loc.F($"同步构图到 {CompositionTargetLabel} ▾")
+        : Loc.T("同步构图 ▾");
     public string CropSyncLabel => Loc.F($"同步本帧裁切到{CompositionTargetLabel}");
     public bool CanSyncReferenceCrop => HasImage && !IsBusy && CurrentCrop is not null
         && FrameScope.OtherFrames(Frames,CurrentFrame,Frames.Any(f=>f.IsSelected)).Count > 0;

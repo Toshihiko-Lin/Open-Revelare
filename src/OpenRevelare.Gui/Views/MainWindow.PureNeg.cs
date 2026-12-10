@@ -169,18 +169,14 @@ public partial class MainWindow
 
     private void CloseDustToolbar()
     {
-        if (!DustToolbar.IsVisible) return;
-        if (IsDustMode) ExitMode();
-        ResetDustReview();
-        DustOptionsBtn.Flyout?.Hide();
-        DustRadiusButton.Flyout?.Hide();
-        DustToolBtn.IsChecked = false;
-        DustToolbar.IsVisible = false;
-        UpdateDustToolbar();
+        if (DustToolbar.IsVisible) ResetDustReview();
     }
 
     private void ResetDustReview(bool refresh = true)
     {
+        DustOptionsBtn.Flyout?.Hide();
+        DustToolBtn.IsChecked = false;
+        DustToolbar.IsVisible = false;
         EndDustComparison(refresh: false);
         EndOverlayGesture();
         if (IsDustMode) ExitMode();
@@ -203,20 +199,22 @@ public partial class MainWindow
 
     private void UpdateDustToolbar()
     {
-        InfraredDustButton.IsEnabled = !HasDustReview &&
-            Vm is { HasImage: true, IsBusy: false, HasLongTask: false } && CurrentHasSupportedInfrared();
         bool reviewing = _dustReviewDraft is not null;
         bool idle = _dustReviewOperation is null;
         bool installed = PureNegComponent.IsInstalled;
         bool open = DustToolbar.IsVisible;
-        UpdateNoticeStripPlacement();
-        ViewNegBtn.IsVisible = PreviewOrientationTools.IsVisible = !open;
-        DustToolRail.IsVisible = open;
-        RenderSummaryButton.IsVisible = ExportButton.IsVisible = ExportMoreButton.IsVisible = !open;
+        InfraredDustButton.IsVisible = open;
+        InfraredDustButton.IsEnabled = !HasDustReview && Vm is { HasImage: true, IsBusy: false, HasLongTask: false } && CurrentHasSupportedInfrared();
+        PreviewNormalTools.IsVisible = !open;
+        RenderSummaryButton.IsVisible = !open;
+        DevelopExportGroup.IsEnabled = !open;
+        InspectorWorkspace.IsEnabled = !open;
+        InspectorWorkspace.Opacity = open ? 0.55 : 1.0;
+        if (Vm is { } vm)
+            vm.DustHistory = !idle ? (false, false) : _dustReviewDraft is { } draft
+                ? (draft.Editor.CanUndo, draft.Editor.CanRedo) : null;
         DustAddBtn.IsEnabled = DustEraseBtn.IsEnabled = idle;
-        DustUndoBtn.IsEnabled = idle && (reviewing ? _dustReviewDraft!.Editor.CanUndo : Vm?.CanUndo == true);
-        DustRedoBtn.IsEnabled = idle && (reviewing ? _dustReviewDraft!.Editor.CanRedo : Vm?.CanRedo == true);
-        DustRadiusButton.IsEnabled = idle;
+        DustRadiusControl.IsEnabled = idle;
         DustOptionsBtn.IsEnabled = idle;
         bool hasTrainingSamples = _dustReviewDraft?.Sample is not null || _dustTrainingSamples.Count > 0;
         DustTrainingExportButton.IsEnabled = idle && Vm?.HasLongTask != true && hasTrainingSamples;
@@ -230,9 +228,9 @@ public partial class MainWindow
         PureNegDownloadButton.IsVisible = !installed;
         ToolTip.SetTip(DustDetectBtn, !PureNegComponent.IsSupported
             ? Loc.T("当前平台没有可用的自动除尘组件。")
-            : !installed ? Loc.T("点击下载当前平台的除尘组件和模型。GitHub 不可用时自动尝试 Gitee 国内镜像。")
-            : reviewing ? Loc.T("重新检测灰尘，完成后预览修复效果。")
-            : Loc.T("自动检测灰尘，完成后预览修复效果。"));
+            : !installed ? Loc.T("下载 PURE Neg 自动除尘组件和模型。GitHub 不可用时自动尝试 Gitee 国内镜像。")
+            : reviewing ? Loc.T("使用 PURE Neg 重新检测灰尘并预览修复效果。")
+            : Loc.T("使用 PURE Neg 自动检测灰尘并预览修复效果。"));
         DustViewSelector.IsEnabled = idle;
         DustMaskViewBtn.IsChecked = !IsDustComparing && _dustView == DustView.Mask;
         DustCompareLabel.Text = Loc.T(IsDustComparing ? "除尘前" : "对比");
@@ -554,8 +552,7 @@ public partial class MainWindow
     {
         if (_dustReviewDraft is not { } draft || Vm?.CurrentDustReviewGeometry() == draft.Geometry) return;
         ResetDustReview();
-        DustReviewStatus.Text = Loc.T("画面构图已更改，请重新检测。");
-        UpdateDustToolbar();
+        if (Vm is { } vm) vm.StatusText = Loc.T("画面构图已更改，请重新检测。");
     }
 
     private void OnApplyDustReviewClick(object? sender, RoutedEventArgs e)
@@ -583,7 +580,7 @@ public partial class MainWindow
             }
             ResetDustReview(refresh: false);
             if (_dustTrainingSamples.Count > 0)
-                DustReviewStatus.Text = Loc.T("已应用修复。可在「除尘设置」导出 PURE Neg 训练数据包，帮助原项目改进识别。");
+                vm.StatusText = Loc.T("已应用修复。可在「除尘设置」导出 PURE Neg 训练数据包，帮助原项目改进识别。");
         }
         catch (Exception ex)
         {

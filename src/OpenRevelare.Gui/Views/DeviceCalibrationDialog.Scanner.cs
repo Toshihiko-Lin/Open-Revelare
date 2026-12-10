@@ -54,13 +54,13 @@ internal sealed partial class DeviceCalibrationDialog
         if (p.Kind != CalibrationDeviceKind.Scanner || p.Scanner.Mode != ScannerAcquisitionMode.Transmission
             || p.InputState != CaptureSignalState.LinearDeviceChannels || p.MeasurementTarget != CaptureMeasurementTarget.StandardDensity)
         {
-            _detailsExpander.IsExpanded = true;
+            SelectCategory(2);
             throw new InvalidOperationException(Loc.T("扫描拟合仅支持透射扫描、线性设备通道和指定参考密度目标。"));
         }
         if (string.IsNullOrWhiteSpace(p.Scanner.Software) || string.IsNullOrWhiteSpace(p.Scanner.ExportSettings)
             || p.Scanner.BlackCorrection == UpstreamCorrectionState.Unknown || p.Scanner.SpatialCorrection == UpstreamCorrectionState.Unknown)
         {
-            _detailsExpander.IsExpanded = true;
+            SelectCategory(2);
             throw new InvalidOperationException(Loc.T("请先记录扫描软件、导出设置以及驱动扣黑和白校准状态。"));
         }
         CalibrationReference One(CalibrationReferenceRole role)
@@ -68,7 +68,7 @@ internal sealed partial class DeviceCalibrationDialog
             var matches = p.References.Where(r => r.Role == role).ToArray();
             if (matches.Length != 1)
             {
-                _detailsExpander.IsExpanded = true;
+                SelectCategory(3);
                 throw new InvalidOperationException(Loc.T("请分别登记一张色靶图像、一张独立验证扫描和一份色靶参考数据。"));
             }
             return matches[0];

@@ -27,7 +27,7 @@ public partial class MainViewModel
             ? Loc.F($"来自 {source.FileName} → 勾选 {ContextTargetCount} 帧 · 可撤销")
             : Loc.F($"来自 {source.FileName} → 其余 {ContextTargetCount} 帧 · 可撤销")
         : "";
-    public string CalibrationBroadcastHint => RollBroadcastHint.Length == 0 ? "" :
+    public string CalibrationBroadcastHint => ContextTargetsUnavailableHint ??
         RollBroadcastHint + "\n" + Loc.T("同步：") + string.Join("、", new[]
         {
             Sync.CalFilmBase ? Loc.T("片基与端点") : "",
@@ -35,7 +35,7 @@ public partial class MainViewModel
             Sync.CalLens ? Loc.T("镜头与平场") : "",
             Loc.T("整卷输出意图"),
         }.Where(s => s.Length > 0));
-    public string SceneBroadcastHint => RollBroadcastHint.Length == 0 ? "" :
+    public string SceneBroadcastHint => ContextTargetsUnavailableHint ??
         RollBroadcastHint + "\n" + Loc.T("同步：") + (string.Join("、", new[]
         {
             Sync.SceneWb ? Loc.T("白平衡") : "",
@@ -49,10 +49,10 @@ public partial class MainViewModel
         OnPropertyChanged(nameof(CalibrationBroadcastHint));
         OnPropertyChanged(nameof(SceneBroadcastHint));
         foreach (string property in new[] { nameof(CurrentFrameIdentity), nameof(CurrentFramePosition),
-            nameof(SelectedFrameCount), nameof(HasFrameSelection), nameof(SelectionContext), nameof(FrameSelectionSummary),
+            nameof(SelectedFrameCount), nameof(HasFrameSelection), nameof(SelectionContext), nameof(FrameCountText),
             nameof(HasOtherFrames), nameof(CanApplySceneToRoll), nameof(ContextTargetCount),
-            nameof(CanApplyContextTargets), nameof(BroadcastSourceText), nameof(BroadcastTargetText),
-            nameof(CalibrationApplyLabel), nameof(SceneApplyLabel), nameof(CompositionTargetLabel),
+            nameof(CanApplyContextTargets), nameof(ContextTargetsUnavailableHint), nameof(BroadcastSourceText), nameof(BroadcastTargetText),
+            nameof(CalibrationApplyLabel), nameof(SceneApplyLabel), nameof(CompositionTargetLabel), nameof(CompositionSyncButtonLabel),
             nameof(CropBatchDetectionLabel), nameof(CanSyncReferenceCrop), nameof(CropSyncLabel), nameof(GeometrySyncLabel), nameof(SprocketSyncLabel) }) OnPropertyChanged(property);
     }
     private bool HasSceneSyncGroups => Sync.SceneWb || Sync.SceneExposure || Sync.SceneTone || Sync.SceneCurves;

@@ -71,6 +71,9 @@ public sealed class PrintLutPickerTests
         Assert.Equal("DciP3", vm.RenderParamsForTest().PrintLutOutput);
         Assert.Contains("DCI-P3", vm.PrintLutContractText, StringComparison.Ordinal);
 
+        vm.PrintLutOutputIndex = -1;                         // ComboBox selection cleared
+        Assert.Equal("DciP3", vm.RenderParamsForTest().PrintLutOutput);
+
         vm.PrintLutIndex = 0;
         Assert.Equal("", vm.RenderParamsForTest().PrintLutOutput);
         Assert.Equal("", vm.RenderParamsForTest().PrintLut);
