@@ -34,7 +34,7 @@ namespace OpenRevelare.Gui.Services;
 /// for everybody — so it cannot tell a Linux user where their AppImage is. Leave it to the old
 /// app; releases from 1.0.0 on are found through the release APIs above.
 /// </summary>
-public static class Updater
+public static partial class Updater
 {
     public const string Repo = "Toshihiko-Lin/Open-Revelare";
     public const string LatestReleaseUrl = $"https://api.github.com/repos/{Repo}/releases/latest";
@@ -58,7 +58,11 @@ public static class Updater
     /// </summary>
     public sealed record UpdateInfo(
         string Version, string ReleaseDate, string DownloadUrl, string Changelog,
-        string MirrorDownloadUrl = "");
+        string MirrorDownloadUrl = "", UpdateSource? PrimarySource = null, UpdateSource? MirrorSource = null)
+    {
+        public bool CanAutoUpdate => PrimarySource?.CanAutoUpdate == true || MirrorSource?.CanAutoUpdate == true;
+        public bool HasMirrorAutoUpdate => PrimarySource?.CanAutoUpdate == true && MirrorSource?.CanAutoUpdate == true;
+    }
 
     /// <summary>
     /// Opens a URL in the user's browser — the C# stand-in for Python's <c>webbrowser.open</c>,
@@ -76,6 +80,9 @@ public static class Updater
         catch { }
     }
 
+    private static bool IsHttpUrl([System.Diagnostics.CodeAnalysis.NotNullWhen(true)] string? url) =>
+        Uri.TryCreate(url, UriKind.Absolute, out var uri) && uri.Scheme is "https" or "http";
+
     /// <summary>
     /// Asks both mirrors and returns a release only when it is newer than <paramref
     /// name="currentVersion"/>. 6 s for the background check at startup; the manual 检查更新…
@@ -88,9 +95,18 @@ public static class Updater
     /// </summary>
     public static async Task<UpdateInfo?> CheckAsync(string currentVersion, int timeoutSec = 6)
     {
+        using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(timeoutSec) };
+        // GitHub rejects requests without a User-Agent outright; Gitee does not mind one.
+        http.DefaultRequestHeaders.UserAgent.ParseAdd($"OpenRevelare/{currentVersion}");
+        http.DefaultRequestHeaders.Accept.ParseAdd("application/json");
+        return await CheckAsync(currentVersion, http).ConfigureAwait(false);
+    }
+
+    internal static async Task<UpdateInfo?> CheckAsync(string currentVersion, HttpClient http)
+    {
         UpdateInfo?[] found = await Task.WhenAll(
-            FromApiAsync(LatestReleaseUrl, ReleasesPageUrl, currentVersion, timeoutSec),
-            FromApiAsync(GiteeLatestReleaseUrl, GiteeReleasesPageUrl, currentVersion, timeoutSec));
+            FromApiAsync(http, "GitHub", LatestReleaseUrl, ReleasesPageUrl, currentVersion),
+            FromApiAsync(http, "Gitee", GiteeLatestReleaseUrl, GiteeReleasesPageUrl, currentVersion)).ConfigureAwait(false);
         UpdateInfo? github = found[0], gitee = found[1];
 
         // Neither mirror advertised anything newer — or neither answered. Same silence either way.
@@ -105,7 +121,9 @@ public static class Updater
         // Both answered. They are the same build unless the hand-copy to Gitee has not happened
         // yet, in which case Gitee still advertises the previous release — offering that as a
         // download for the version named in the notice would hand the user the wrong installer.
-        return github with { MirrorDownloadUrl = gitee.Version == github.Version ? gitee.DownloadUrl : "" };
+        return gitee.Version == github.Version
+            ? github with { MirrorDownloadUrl = gitee.DownloadUrl, MirrorSource = gitee.PrimarySource }
+            : github;
     }
 
     /// <summary>
@@ -114,15 +132,11 @@ public static class Updater
     /// also what a source-only release should hand back.
     /// </summary>
     private static async Task<UpdateInfo?> FromApiAsync(
-        string apiUrl, string pageUrl, string currentVersion, int timeoutSec)
+        HttpClient http, string sourceName, string apiUrl, string pageUrl, string currentVersion)
     {
         try
         {
-            using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(timeoutSec) };
-            // GitHub rejects requests without a User-Agent outright; Gitee does not mind one.
-            http.DefaultRequestHeaders.UserAgent.ParseAdd($"OpenRevelare/{currentVersion}");
-            http.DefaultRequestHeaders.Accept.ParseAdd("application/json");
-            string json = await http.GetStringAsync(apiUrl);
+            string json = await http.GetStringAsync(apiUrl).ConfigureAwait(false);
             if (JsonNode.Parse(json) is not JsonObject d) return null;
 
             // GitHub tags are "v1.2.3", Gitee's are "1.2.3"; the comparison wants bare numbers.
@@ -134,8 +148,15 @@ public static class Updater
                           ?? d["created_at"]?.GetValue<string>() ?? "";
             if (date.Length >= 10) date = date[..10];        // 2026-08-06T…Z → 2026-08-06
 
-            return new UpdateInfo(remote, date, PlatformAssetUrl(d, pageUrl),
-                                  MarkdownToText(d["body"]?.GetValue<string>() ?? ""));
+            // Gitee's response has no html_url, hence the caller-supplied page.
+            string? htmlUrl = d["html_url"]?.GetValue<string>();
+            if (IsHttpUrl(htmlUrl)) pageUrl = htmlUrl;
+            string arch = System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture
+                          == System.Runtime.InteropServices.Architecture.Arm64 ? "arm64" : "x86_64";
+            var source = ReadSource(d["assets"] as JsonArray, sourceName, pageUrl,
+                OperatingSystem.IsMacOS() ? ".dmg" : OperatingSystem.IsLinux() ? ".appimage" : ".exe", arch);
+            return new UpdateInfo(remote, date, source.AssetUrl.Length > 0 ? source.AssetUrl : source.PageUrl,
+                MarkdownToText(d["body"]?.GetValue<string>() ?? ""), PrimarySource: source);
         }
         catch { return null; }
     }
@@ -146,27 +167,30 @@ public static class Updater
     /// the same names. Gitee additionally lists the source archives it generates for every tag
     /// (1.0.0.zip, 1.0.0.tar.gz); neither matches an extension below, so they are skipped.
     /// </summary>
-    private static string PlatformAssetUrl(JsonObject d, string pageUrl)
+    internal static UpdateSource ReadSource(JsonArray? assets, string sourceName, string pageUrl,
+        string extension, string arch)
     {
-        if (d["assets"] is JsonArray assets)
+        string assetUrl = "", assetName = "", checksumUrl = "";
+        long? assetSize = null;
+        if (assets is not null)
         {
-            // macOS ships two dmgs, so the arch has to pick between them.
-            string arch = System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture
-                          == System.Runtime.InteropServices.Architecture.Arm64 ? "arm64" : "x86_64";
-            foreach (JsonNode? a in assets)
+            foreach (var asset in assets.OfType<JsonObject>())
             {
-                string name = (a?["name"]?.GetValue<string>() ?? "").ToLowerInvariant();
-                string? url = a?["browser_download_url"]?.GetValue<string>();
-                if (string.IsNullOrEmpty(url)) continue;
+                string name = asset["name"]?.GetValue<string>() ?? "";
+                string? url = asset["browser_download_url"]?.GetValue<string>();
+                if (!IsHttpUrl(url)) continue;
 
-                bool hit = OperatingSystem.IsMacOS() ? name.EndsWith(".dmg") && name.Contains(arch)
-                         : OperatingSystem.IsLinux() ? name.EndsWith(".appimage")
-                         : name.EndsWith(".exe");
-                if (hit) return url;
+                if (name.Equals("SHA256SUMS.txt", StringComparison.OrdinalIgnoreCase)) checksumUrl = url;
+                if (assetUrl.Length == 0 && name.EndsWith(extension, StringComparison.OrdinalIgnoreCase)
+                    && (extension != ".dmg" || name.Contains(arch, StringComparison.OrdinalIgnoreCase)))
+                {
+                    assetName = name;
+                    assetUrl = url;
+                    if (asset["size"] is JsonValue size && size.TryGetValue(out long bytes)) assetSize = bytes;
+                }
             }
         }
-        // Gitee's response has no html_url, hence the caller-supplied page.
-        return d["html_url"]?.GetValue<string>() ?? pageUrl;
+        return new(sourceName, assetUrl, assetName, assetSize, checksumUrl, pageUrl);
     }
 
     /// <summary>

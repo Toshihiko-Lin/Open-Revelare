@@ -8,6 +8,7 @@
 - **新增更多色彩分析视图。** 在直方图和波形之外新增 RGB 分量图与矢量示波器（支持 2× 放大与肤色参考线），波形图补充了亮度刻度与参考线，便于判断偏色与曝光分布。[#16](https://github.com/Toshihiko-Lin/Open-Revelare/pull/16)
 - **新增「逐帧独立自动校准」。** 可按每张照片各自的裁切与遮罩逐张完成自动校准，适合同卷光比或曝光差异较大的情况，支持随时取消与一键撤销。[#16](https://github.com/Toshihiko-Lin/Open-Revelare/pull/16)
 - **支持悬停滑条用方向键微调。** 鼠标停在参数滑条上即可用左右方向键精细调节数值，输入文字或框选时会自动让出按键。[#17](https://github.com/Toshihiko-Lin/Open-Revelare/pull/17)
+- **支持软件内自动更新。** 检测到新版本后可在弹窗内直接下载安装并校验完整性，支持 GitHub / Gitee 镜像切换与失败回退，并保留浏览器手动下载。
 
 **界面优化**
 
@@ -27,6 +28,7 @@
 - **More color analysis views.** Added RGB Parade and Vectorscope (with 2× zoom and a skin-tone reference line) alongside Histogram and Waveform, plus brightness ticks and reference guides on the waveform. [#16](https://github.com/Toshihiko-Lin/Open-Revelare/pull/16)
 - **Per-frame roll auto-calibration.** Auto-calibrate every frame in a roll independently based on its own crop and mask—handy for rolls with mixed lighting—with cancel support and single-step undo. [#16](https://github.com/Toshihiko-Lin/Open-Revelare/pull/16)
 - **Arrow-key slider fine-tuning.** Hover over any slider and press Left or Right arrow keys for fine adjustments without interfering with typing or selection tools. [#17](https://github.com/Toshihiko-Lin/Open-Revelare/pull/17)
+- **In-app automatic updates.** Download, verify, and install new releases directly from the update dialog with GitHub/Gitee mirror fallback, while keeping manual browser download available.
 
 **UI improvements**
 

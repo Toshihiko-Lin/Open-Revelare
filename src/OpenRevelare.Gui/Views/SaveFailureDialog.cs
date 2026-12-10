@@ -9,7 +9,7 @@ public enum SaveFailureChoice { Cancel, Retry, Recovery, Discard }
 
 internal sealed class SaveFailureDialog : Window
 {
-    public SaveFailureDialog(string detail)
+    public SaveFailureDialog(string detail, bool allowDiscard = true)
     {
         Title = Loc.T("工程尚未保存");
         Width = 580; MinWidth = 360; MinHeight = 220; MaxHeight = 520;
@@ -24,6 +24,7 @@ internal sealed class SaveFailureDialog : Window
             (Loc.T("重试保存"), SaveFailureChoice.Retry),
         })
         {
+            if (choice == SaveFailureChoice.Discard && !allowDiscard) continue;
             var button = new Button { Content = label, Margin = new Thickness(0, 8, 8, 0) };
             button.IsCancel = choice == SaveFailureChoice.Cancel;
             button.IsDefault = choice == SaveFailureChoice.Retry;

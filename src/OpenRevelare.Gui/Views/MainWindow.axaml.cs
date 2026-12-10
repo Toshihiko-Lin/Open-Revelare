@@ -1411,37 +1411,9 @@ public partial class MainWindow : Window
         _closePending = true;
         try
         {
-            while (true)
-            {
-                bool saved;
-                IsEnabled = false;
-                try { await _dustTrainingLoadTask; await _dustTrainingSaveTask; saved = await vm.PrepareCloseAsync(); }
-                finally { IsEnabled = true; }
-                if (saved) { CloseApproved = true; break; }
-                var choice = await new SaveFailureDialog(vm.SaveStatusDetail).ShowDialog<SaveFailureChoice>(this);
-                if (choice == SaveFailureChoice.Retry) continue;
-                if (choice == SaveFailureChoice.Discard) { CloseApproved = true; break; }
-                if (choice == SaveFailureChoice.Recovery)
-                {
-                    var file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
-                    {
-                        Title = Loc.T("另存恢复副本"), DefaultExtension = "ncproj",
-                        SuggestedFileName = (vm.CurrentRoll?.Title ?? "project") + "-recovery",
-                        FileTypeChoices = new[] { NcProjType },
-                    });
-                    if (file?.TryGetLocalPath() is { } path)
-                    {
-                        IsEnabled = false;
-                        try { CloseApproved = await vm.SaveProjectAsync(path); }
-                        finally { IsEnabled = true; }
-                        if (CloseApproved) break;
-                    }
-                    continue;
-                }
-                return;
-            }
+            CloseApproved = await PrepareAndSaveForExitAsync();
             // Never re-enter Close from the initial synchronous Closing callback.
-            Dispatcher.UIThread.Post(Close);
+            if (CloseApproved) Dispatcher.UIThread.Post(Close);
         }
         catch (Exception ex)
         {
@@ -1452,6 +1424,38 @@ public partial class MainWindow : Window
         {
             _closePending = false;
             if (!CloseApproved) vm.ResumeAfterCancelledClose();
+        }
+    }
+
+    private async Task<bool> PrepareAndSaveForExitAsync(Window? dialogOwner = null)
+    {
+        if (Vm is not { } vm) return true;
+        var owner = dialogOwner ?? this;
+        bool allowDiscard = dialogOwner is null;
+        while (true)
+        {
+            bool saved;
+            bool wasEnabled = IsEnabled;
+            IsEnabled = false;
+            try { await _dustTrainingLoadTask; await _dustTrainingSaveTask; saved = await vm.PrepareCloseAsync(); }
+            finally { IsEnabled = wasEnabled; }
+            if (saved) return true;
+
+            var choice = await new SaveFailureDialog(vm.SaveStatusDetail, allowDiscard).ShowDialog<SaveFailureChoice>(owner);
+            if (choice == SaveFailureChoice.Retry) continue;
+            if (choice == SaveFailureChoice.Discard) return allowDiscard;
+            if (choice != SaveFailureChoice.Recovery) return false;
+
+            using var file = await owner.StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+            {
+                Title = Loc.T("另存恢复副本"), DefaultExtension = "ncproj",
+                SuggestedFileName = (vm.CurrentRoll?.Title ?? "project") + "-recovery",
+                FileTypeChoices = new[] { NcProjType },
+            });
+            if (file?.TryGetLocalPath() is not { } path) continue;
+            IsEnabled = false;
+            try { if (await vm.SaveProjectAsync(path)) return true; }
+            finally { IsEnabled = wasEnabled; }
         }
     }
 
@@ -3293,6 +3297,11 @@ public partial class MainWindow : Window
     }
 
     private static string AppVersion => Services.AppInfo.Version;
+    private bool _updateDialogOpen;
+    private bool _manualUpdateCheckPending;
+
+    private bool CanShowUpdateDialog() => IsVisible && IsEnabled && !_closePending && !CloseApproved &&
+        !_updateDialogOpen && !OwnedWindows.Any(window => window.IsVisible);
 
     /// <summary>
     /// Background update check, 3 s after the window appears — the same shape as the Python
@@ -3301,62 +3310,54 @@ public partial class MainWindow : Window
     /// </summary>
     private async void StartBackgroundUpdateCheck()
     {
+        _ = Task.Run(() => Updater.CleanupOldDownloads(AppVersion));
         await Task.Delay(3000);
-        Services.Updater.UpdateInfo? info = await Services.Updater.CheckAsync(AppVersion);
-        if (info is null) return;
-        // A modal dialog needs a window that is still there — the user may have quit in the
-        // meantime, or be mid-export in another modal.
-        if (!IsVisible) return;
-        await ShowUpdateDialogAsync(info);
+        if (!IsVisible || _closePending || CloseApproved || _manualUpdateCheckPending || _updateDialogOpen) return;
+        var info = await Updater.CheckAsync(AppVersion);
+        if (info is not null && !_manualUpdateCheckPending) await ShowUpdateDialogAsync(info);
     }
 
     private async void OnCheckUpdateClick(object? sender, RoutedEventArgs e)
     {
+        if (_manualUpdateCheckPending || !CanShowUpdateDialog()) return;
+        _manualUpdateCheckPending = true;
         if (Vm is not null) Vm.StatusText = Loc.T("正在检查更新 …");
-        // Manual check uses Python's longer 8 s timeout: the user is watching, so waiting is
-        // preferable to a false "已是最新版本".
-        Services.Updater.UpdateInfo? info = await Services.Updater.CheckAsync(AppVersion, 8);
-        if (Vm is not null) Vm.StatusText = "";
-        if (info is null)
+        try
         {
-            await new InfoDialog(Loc.T("检查更新"), Loc.F($"当前已是最新版本（{AppVersion}）。")).ShowDialog(this);
-            return;
+            var info = await Updater.CheckAsync(AppVersion, 8);
+            if (Vm is { } vm && vm.StatusText == Loc.T("正在检查更新 …")) vm.StatusText = "";
+            if (!CanShowUpdateDialog()) return;
+            if (info is null)
+                await new InfoDialog(Loc.T("检查更新"), Loc.F($"当前已是最新版本（{AppVersion}）。")).ShowDialog(this);
+            else await ShowUpdateDialogAsync(info);
         }
-        await ShowUpdateDialogAsync(info);
+        finally { _manualUpdateCheckPending = false; }
     }
 
-    /// <summary>
-    /// The 发现新版本 notice — 前往下载 opens the download URL, 稍后再说 dismisses. When Gitee also
-    /// carries the release a 国内镜像下载 button sits beside them: which host a user can actually
-    /// reach is not something the check can tell (a proxied GitHub answers the API and still fails
-    /// on the asset), so both are offered rather than guessed at. See Services.Updater.
-    /// </summary>
-    private async Task ShowUpdateDialogAsync(Services.Updater.UpdateInfo info)
+    private async Task ShowUpdateDialogAsync(Updater.UpdateInfo info)
     {
-        // Already plain text whichever channel it came from — Updater flattens the manifest's
-        // HTML and GitHub's Markdown, because only it knows which one it just read.
-        string changelog = info.Changelog;
-        string body = Loc.F($"OpenRevelare {info.Version} 已发布") +
-            (string.IsNullOrEmpty(info.ReleaseDate) ? "" : $"（{info.ReleaseDate}）") +
-            Loc.F($"，当前 {AppVersion}。\n\n") +
-            (string.IsNullOrEmpty(changelog) ? "" : Loc.F($"更新说明：\n{changelog}\n\n")) +
-            (string.IsNullOrEmpty(info.DownloadUrl) ? "" : Loc.F($"下载地址：\n{info.DownloadUrl}\n\n")) +
-            (string.IsNullOrEmpty(info.MirrorDownloadUrl)
-                ? "" : Loc.F($"国内镜像：\n{info.MirrorDownloadUrl}\n\n")) +
-            // 三个平台的「怎么装」完全不同，别只写 Windows 的。链接本身也是按平台挑的，
-            // 见 Updater.PlatformDownloadUrl。
-            (OperatingSystem.IsMacOS()
-                ? Loc.T("下载后打开 dmg，把 OpenRevelare 拖进「应用程序」覆盖旧版即可。首次打开若提示「已损坏」，在终端执行 xattr -dr com.apple.quarantine /Applications/OpenRevelare.app。")
-                : OperatingSystem.IsLinux()
-                ? Loc.T("下载后给新的 AppImage 加上可执行权限（chmod +x）替换旧文件即可。")
-                : Loc.T("安装包会直接覆盖当前版本，无需先卸载。"))
-            + Loc.T("偏好设置与卷目录都保留在原处。");
-        var dlg = new InfoDialog(Loc.T("发现新版本"), body);
-        if (!string.IsNullOrEmpty(info.DownloadUrl))
-            dlg.WithAction(Loc.T("前往下载"), Loc.T("稍后再说"), () => Services.Updater.OpenUrl(info.DownloadUrl));
-        if (!string.IsNullOrEmpty(info.MirrorDownloadUrl))
-            dlg.WithSecondaryAction(Loc.T("国内镜像下载"),
-                                    () => Services.Updater.OpenUrl(info.MirrorDownloadUrl));
-        await dlg.ShowDialog(this);
+        if (!CanShowUpdateDialog()) return;
+        _updateDialogOpen = true;
+        try { await new UpdateDialog(info, AppVersion, InstallUpdateAsync).ShowDialog(this); }
+        finally { _updateDialogOpen = false; }
+        if (CloseApproved) Dispatcher.UIThread.Post(Close);
+    }
+
+    private async Task<UpdateInstallResult?> InstallUpdateAsync(UpdateDialog dialog, string verifiedPackagePath)
+    {
+        if (_closePending || CloseApproved) return null;
+        _closePending = true;
+        try
+        {
+            if (!await PrepareAndSaveForExitAsync(dialog)) return null;
+            var result = await Task.Run(() => UpdateInstaller.Launch(verifiedPackagePath));
+            CloseApproved = result.Outcome == UpdateInstallOutcome.LaunchedAndShouldExit;
+            return result;
+        }
+        finally
+        {
+            _closePending = false;
+            if (!CloseApproved) Vm?.ResumeAfterCancelledClose();
+        }
     }
 }

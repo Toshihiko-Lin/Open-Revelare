@@ -98,9 +98,39 @@ Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: de
 
 [Run]
 Filename: "{app}\{#MyAppExeName}"; Description: "立即运行 {#MyAppName}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\{#MyAppExeName}"; Flags: nowait postinstall; Check: ShouldAutoRelaunch
 
 [UninstallDelete]
 ; 只清程序目录。%APPDATA%\OpenRevelare（settings.json / catalog.json）和
 ; %LOCALAPPDATA%\OpenRevelare（印样封面缓存 / onboarded 标记）**故意保留**：
 ; 卸载重装后卷目录和偏好设置原样都在。
 Type: filesandordirs; Name: "{app}\models"
+
+[Code]
+function ShouldAutoRelaunch: Boolean;
+begin
+  Result := WizardSilent and (ExpandConstant('{param:AUTOUPDATE|0}') = '1');
+end;
+
+function InitializeSetup: Boolean;
+var
+  Gate: String;
+  I: Integer;
+begin
+  Result := True;
+  if not ShouldAutoRelaunch then Exit;
+  Gate := ExpandConstant('{param:AUTOUPDATEGATE|}');
+  if Gate = '' then Exit;
+
+  { Inno has already requested elevation. Let the app exit before touching its files. }
+  Result := False;
+  if not CheckForMutexes(Gate) then Exit;
+  CreateMutex(Gate + '.Ready');
+  for I := 1 to 300 do begin
+    if not CheckForMutexes(Gate) then begin
+      Result := True;
+      Exit;
+    end;
+    Sleep(100);
+  end;
+end;

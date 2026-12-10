@@ -1,0 +1,30 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:i18n="using:OpenRevelare.Gui.Markup"
+        x:Class="OpenRevelare.Gui.Views.UpdateDialog"
+        Width="500" MinWidth="380" MaxHeight="560" SizeToContent="Height"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
+        Title="{i18n:T '发现新版本'}">
+    <DockPanel Margin="20">
+        <StackPanel DockPanel.Dock="Top" Spacing="6" Margin="0,0,0,12">
+            <TextBlock Text="{i18n:T '发现新版本'}" FontSize="18" FontWeight="Bold" />
+            <TextBlock Name="VersionText" TextWrapping="Wrap" />
+        </StackPanel>
+        <WrapPanel DockPanel.Dock="Bottom" HorizontalAlignment="Right" Margin="0,12,0,0">
+            <Button Name="CloseButton" IsCancel="True" Click="OnCloseClick" Margin="6,4,0,0" />
+            <Button Name="BrowserButton" Content="{i18n:T '浏览器下载'}" Click="OnBrowserClick" Margin="6,4,0,0" />
+            <Button Name="MirrorButton" Click="OnMirrorClick" Margin="6,4,0,0" />
+            <Button Name="PrimaryButton" Classes="primary" Click="OnPrimaryClick" Margin="6,4,0,0" />
+            <Button Name="CancelButton" Content="{i18n:T '取消下载'}" Click="OnCancelClick" Margin="6,4,0,0" />
+            <Button Name="FolderButton" Content="{i18n:T '打开所在文件夹'}" Click="OnFolderClick" Margin="6,4,0,0" />
+        </WrapPanel>
+        <StackPanel Name="StatusPanel" DockPanel.Dock="Bottom" IsVisible="False" Margin="0,12,0,0" Spacing="8">
+            <TextBlock Name="StatusText" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+            <SelectableTextBlock Name="PackagePathText" IsVisible="False" TextWrapping="Wrap" />
+            <ProgressBar Name="DownloadProgress" Minimum="0" Maximum="100" Height="4" />
+        </StackPanel>
+        <ScrollViewer Name="ChangelogScroll" MaxHeight="325" HorizontalScrollBarVisibility="Disabled">
+            <SelectableTextBlock Name="ChangelogText" TextWrapping="Wrap" LineHeight="20" />
+        </ScrollViewer>
+    </DockPanel>
+</Window>

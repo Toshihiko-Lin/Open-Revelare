@@ -271,6 +271,17 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           path: dist
+      - name: 生成 SHA-256 校验文件
+        shell: bash
+        run: |
+          (
+            cd dist
+            find . -type f ! -name 'SHA256SUMS.txt' -printf '%f\t%p\n' | LC_ALL=C sort | while IFS=$'\t' read -r name rel; do
+              sha256sum "$rel" | awk -v name="$name" '{print $1 "  " name}'
+            done
+          ) > dist/SHA256SUMS.txt
+          test -s dist/SHA256SUMS.txt || { echo "::error::SHA256SUMS.txt 生成失败"; exit 1; }
+          cat dist/SHA256SUMS.txt
       - name: 创建或更新 draft release
         env:
           GH_TOKEN: ${{ github.token }}

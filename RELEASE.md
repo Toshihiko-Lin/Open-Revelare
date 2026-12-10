@@ -10,9 +10,9 @@
 | `version.json` | **官网**（版号 + 8 个下载按钮）<br>+ 旧版 Python 0.8.0 构建 | **人工**推 Gitee `Toshihiko-Lin/revelare-release` |
 
 新版客户端 (≥1.0.0) 两条 Release API 并发查、**两条都等**，见 [`Updater`](src/OpenRevelare.Gui/Services/Updater.cs)。
-两边都有这一版时，弹窗同时给「前往下载」（GitHub）和「国内镜像下载」（Gitee），由用户自己选——
-能不能连上哪一边，检测这边判断不了（走代理的 GitHub 查得动 API，照样拉不动包）。
-只有一边应答时就只给那一边。版号以 GitHub 为准，Gitee 版号对不上（还没搬）时不给镜像按钮。
+用户点击「立即更新」或「国内镜像更新」后，客户端才下载对应平台的安装包，并用同一来源的
+`SHA256SUMS.txt` 校验。首选源下载或校验失败时，会尝试同版本的另一来源。缺少校验文件或平台包时，
+弹窗提供浏览器手动下载。版号以 GitHub 为准，Gitee 同版本发布后才会加入镜像选项。
 旧版 (0.8.0) 仍走 `version.json`。
 
 > **`version.json` 不是只给 0.8.0 的。** `revelare.netlify.app` 的首页和 `/download` 页
@@ -54,8 +54,8 @@ git tag v1.0.0 && git push origin v1.0.0        # tag 必须是 v + csproj 的 <
 ## 三、发布 draft + 搬 Gitee
 
 - [ ] 补网盘 / Gitee 镜像链接，写正文。
-- [ ] **正文就是更新弹窗的内容。** release 的 `body` 会被客户端原样取走，摊平成纯文本填进
-      「发现新版本」弹窗的「更新说明：」一段（见 `Updater.MarkdownToText`）。
+- [ ] **正文就是更新弹窗的内容。** 客户端读取 release 的 `body`，摊平成纯文本后填进
+      「发现新版本」弹窗的滚动区域（见 `Updater.MarkdownToText`）。
       所以别只写「见 CHANGELOG.md」——那样用户在弹窗里读到的就是这七个字。
       把这一版的要点直接写进正文。两个镜像的正文都要写，各自的弹窗读各自的。
       正文是**原样透传、不做翻译**的，英文界面的用户看到的也是你写的中文；
@@ -65,12 +65,13 @@ git tag v1.0.0 && git push origin v1.0.0        # tag 必须是 v + csproj 的 <
 - [ ] **手动把这个 release 搬到 Gitee。** 在 `https://gitee.com/Toshihiko-Lin/revelare-release/releases`
       新建一个标签和 release，标签名与 GitHub 一致（例如 `v1.1.0`，带 v，与仓库现有的保持一致；
       客户端两种都认，`tag_name` 读进来会 `TrimStart('v')`），正文与 GitHub 一致，
-      把 GitHub release 的四个包（setup.exe / AppImage / `-arm64.dmg` / `-x86_64.dmg`）上传为附件，
+      把 GitHub release 的四个包（setup.exe / AppImage / `-arm64.dmg` / `-x86_64.dmg`）和
+      CI 生成的 `SHA256SUMS.txt` 一起上传为附件。软件内自动更新需要它来校验安装包，缺失时会退回浏览器下载。
       **两个 dmg 都要**——Intel 用户的客户端只认 `x86_64` 那个，缺了它「前往下载」就退回 release 页面。
       新版客户端 (≥1.0.0) 会同时查询两个 API 并等齐两边——搬到 Gitee 之后大陆用户才能收到通知，
-      也才会在弹窗里看到「国内镜像下载」这个按钮（两边版号一致才给，见上表下方说明）。
+      也才会在弹窗里看到同版本的国内镜像选项（见上表下方说明）。
 - [ ] 附件名保持 CI 产出的原名。客户端按**扩展名 + 架构**挑包
-      （`.exe` / `.appimage` / `.dmg` 且匹配 `arm64`|`x86_64`，见 `Updater.PlatformAssetUrl`），
+      （`.exe` / `.appimage` / `.dmg` 且匹配 `arm64`|`x86_64`，见 `Updater.ReadSource`），
       不匹配产品名——Gitee 为每个 tag 自动生成的 `v1.1.0.zip` / `.tar.gz` 源码包因此会被跳过。
       一个平台都匹配不上时，「前往下载」会退回到 release 页面，不会是死按钮。
 
@@ -133,11 +134,13 @@ Gitee 仓库 `Toshihiko-Lin/revelare-release` 的 `version.json`（`main` 分支
 curl -s https://api.github.com/repos/Toshihiko-Lin/Open-Revelare/releases/latest | grep '"tag_name"'
 
 # Gitee：注意仓库是 revelare-release。顺便核对附件齐不齐——
-# 四个包都在（dmg 要有 arm64 和 x86_64 两个），国内用户的「前往下载」才不会退回 release 页面
+# 核对四个包（包括 arm64 和 x86_64 的 dmg）及 SHA256SUMS.txt
 curl -s https://gitee.com/api/v5/repos/Toshihiko-Lin/revelare-release/releases/latest \
   | python3 -c "import json,sys; d=json.load(sys.stdin); print(d['tag_name']); [print(' -',a['name']) for a in d['assets']]"
 ```
 
+- [ ] **校验两个来源的安装包。** 将每个来源的四个包和 `SHA256SUMS.txt` 下载到同一个目录，在目录内运行
+      `sha256sum -c SHA256SUMS.txt`，确认四项都通过。缺少 `SHA256SUMS.txt` 的发布只能通过浏览器手动下载。
 - [ ] **官网 + 旧版 (0.8.0) 通道**——同一个 manifest，一起验：
 
 ```bash
@@ -157,4 +160,4 @@ for k in ('downloads','downloads_github'):
 - [ ] 拿上一个版本的安装包装一台干净机器，等 3 秒看有没有弹「发现新版本」。
       **两条 Release API 任何一条通就会弹**——在能连 GitHub 的机器上这一步必过，
       它证明不了 Gitee 那条通了。国内通道只能靠上面的 curl 或断网/墙内环境验。
-- [ ] 弹窗里「更新说明：」显示的是这一版的要点，不是「见 CHANGELOG.md」。
+- [ ] 弹窗显示这一版的要点。
