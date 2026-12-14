@@ -729,8 +729,14 @@
                                                             <StackPanel Spacing="6">
                                                                 <TextBlock Classes="groupHint" TextWrapping="Wrap"
                                                                     Text="{i18n:T '自愿分享除尘与修正样本，帮助 PURE Neg 改进识别；不会自动上传。'}" />
+                                                                <CheckBox Name="DustTrainingRetentionCheck" Click="OnDustTrainingRetentionChanged"
+                                                                    ToolTip.Tip="{i18n:T '在本机保存全分辨率副本，供后续导出。可在偏好设置 → 存储更改位置和上限。'}">
+                                                                    <TextBlock Text="{i18n:T '应用修复后保留训练样本'}" TextWrapping="Wrap" />
+                                                                </CheckBox>
+                                                                <Button Classes="quiet" Content="{i18n:T '存储设置…'}" Click="OnDustTrainingStorageClick" />
                                                                 <Grid ColumnDefinitions="*,8,*">
                                                                     <Button Name="DustTrainingExportButton" HorizontalAlignment="Stretch" Click="OnExportDustTrainingClick"
+                                                                        ToolTip.ShowOnDisabled="True"
                                                                         ToolTip.Tip="{i18n:T '先运行 PURE Neg 检测并检查修复结果，即可选择训练样本。'}">
                                                                         <TextBlock Text="{i18n:T '导出训练包…'}" TextWrapping="Wrap" />
                                                                     </Button>

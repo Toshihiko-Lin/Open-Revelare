@@ -1195,9 +1195,10 @@ public partial class MainViewModel
         _filmBaseSampled = true;
         SyncEndpointViews();            // 亮度/色温/色调/黑场 读数跟上刚载入的六个端点
         _suppressRender = false;
+        SyncPreviewFrameRect();
 
         FrameParamsLoaded?.Invoke(p);   // view syncs the curve editor
-        ScheduleRender();
+        if (!_paramsLoaded || !ResyncSplitPreview()) ScheduleRender();
     }
 
 }

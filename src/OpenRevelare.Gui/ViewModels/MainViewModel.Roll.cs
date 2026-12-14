@@ -1706,8 +1706,9 @@ public partial class MainViewModel
     /// </summary>
     private static FrameParams ForBox(FrameParams p, (double X, double Y, double W, double H) box)
     {
-        if (p.CropRect is null && p.AutomaticDustMask is null) return p;
+        if (p.CropRect is null && p.AutomaticDustMask is null && p.DustSpots.Count == 0) return p;
         p = p.Clone();
+        p.DustSpots = DustSpotsRelativeTo(p.DustSpots, box);
         p.AutomaticDustMask = p.AutomaticDustMask?.RelativeTo(box);
         if (p.CropRect is { } rect)
             p.CropRect = OrientRect(Relative(UnorientRect(rect, p)!.Value, box), p);

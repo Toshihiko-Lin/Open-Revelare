@@ -77,6 +77,11 @@ public static class Settings
         /// <summary>Ceiling in GB; least-recently-written sheets are dropped past it.</summary>
         public int SheetCacheBudgetGb { get; set; } = 1;
 
+        // PURE Neg samples contain full-resolution source images and require opt-in.
+        public bool DustTrainingRetentionEnabled { get; set; } = false;
+        public string DustTrainingDirectory { get; set; } = "";
+        public int DustTrainingBudgetGb { get; set; } = 2;
+
         // ── 图库 wall ───────────────────────────────────────────────────────────
         // Both persisted, because how a wall is arranged is a standing preference: a user who
         // works by roll number re-picks it on every launch otherwise.

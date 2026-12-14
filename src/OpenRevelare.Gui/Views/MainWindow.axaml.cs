@@ -937,8 +937,7 @@ public partial class MainWindow : Window
     {
         if (_cropDraft is { } c && Vm is not null && c.W > 0.005 && c.H > 0.005)
         {
-            Vm.CropEditing = false;      // before SetCrop, so the render that follows is cropped
-            Vm.SetCrop(c);
+            Vm.CommitCrop(c);
             // Back to fit, for the same reason a FRAME SWITCH resets it: the zoom and pan describe
             // a picture that no longer exists. _zoom multiplies the fit scale and _pan is in
             // absolute viewport pixels, so a crop committed while zoomed in leaves the (now much
@@ -3246,11 +3245,15 @@ public partial class MainWindow : Window
     private async void OnDeviceCalibrationClick(object? sender, RoutedEventArgs e)
         => await new DeviceCalibrationDialog().ShowDialog(this);
 
-    private async void OnPreferencesClick(object? sender, RoutedEventArgs e)
+    private async void OnPreferencesClick(object? sender, RoutedEventArgs e) => await ShowPreferencesAsync();
+
+    private async Task ShowPreferencesAsync(int initialCategory = 0)
     {
-        await new PreferencesDialog().ShowDialog(this);
+        if (_syncingDustTrainingPreferences) return;
+        await new PreferencesDialog(initialCategory, ClearDustTrainingCacheAsync).ShowDialog(this);
         SyncQuickPreferenceControls();
         Vm?.RefreshViewingPreferences();
+        await SyncDustTrainingPreferencesAsync();
     }
 
     private async void OnDocsClick(object? sender, RoutedEventArgs e)

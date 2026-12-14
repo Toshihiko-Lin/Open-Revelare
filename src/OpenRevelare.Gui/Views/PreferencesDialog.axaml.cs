@@ -23,6 +23,8 @@ namespace OpenRevelare.Gui.Views;
 /// the user's in-progress, not-yet-saved choices across the rebuild.</summary>
 public sealed class PreferencesDialog : Window
 {
+    internal const int StorageCategory = 2;
+    private readonly Func<string, Task> _clearDustTrainingAsync;
     private bool _accepted;
     private ComboBox _backend = new();
     private ComboBox _fbdd = new();
@@ -44,6 +46,11 @@ public sealed class PreferencesDialog : Window
     private TextBox _sheetDir = new();
     private ComboBox _sheetBudget = new();
     private TextBlock _sheetNote = new();
+    private CheckBox _dustTrainingOn = new();
+    private TextBox _dustTrainingDir = new();
+    private ComboBox _dustTrainingBudget = new();
+    private TextBlock _dustTrainingNote = new();
+    private TextBlock _dustTrainingFeedback = new();
 
     /// <summary>Index 0 is 自动; index N is a manual limit of N. Mirrors ImageIo's HardCap.</summary>
     private const int MaxConcurrency = 8;
@@ -51,11 +58,19 @@ public sealed class PreferencesDialog : Window
     /// <summary>Everything the user can have changed but not yet saved.</summary>
     private sealed record State(int Backend, int Fbdd, int Theme, int Language, int Concurrency,
                                 bool CacheOn, bool CachePersist, string CacheDir, int CacheBudget,
-                                string SheetDir, int SheetBudget, bool AutoInvert, int Gpu, bool CameraColor,
+                                string SheetDir, int SheetBudget, bool DustTrainingOn, string DustTrainingDir,
+                                int DustTrainingBudget, bool AutoInvert, int Gpu, bool CameraColor,
                                 int Category, bool SequentialExport);
 
-    public PreferencesDialog()
+    public PreferencesDialog(Func<Task>? clearDustTrainingAsync = null, int initialCategory = 0)
+        : this(initialCategory, directory => clearDustTrainingAsync is not null && DustTrainingStore.SameDirectory(directory, DustTrainingStore.CurrentDir)
+            ? clearDustTrainingAsync() : Task.Run(() => new DustTrainingStore(directory).Clear()))
     {
+    }
+
+    internal PreferencesDialog(int initialCategory, Func<string, Task> clearDustTrainingAsync)
+    {
+        _clearDustTrainingAsync = clearDustTrainingAsync;
         Classes.Add("dialog");
         Width = 760; MinWidth = 640; MinHeight = 480;
         Height = 680;
@@ -66,6 +81,7 @@ public sealed class PreferencesDialog : Window
         Settings.Model s = Settings.Current;
         int cb = Array.IndexOf(CacheBudgets, s.CacheBudgetGb);
         int sb = Array.IndexOf(SheetBudgets, s.SheetCacheBudgetGb);
+        int db = Array.IndexOf(DustTrainingBudgets, s.DustTrainingBudgetGb);
         Build(new State(
             Backend: (int)s.DecodeBackend,
             Fbdd: (int)s.FbddMode,
@@ -78,10 +94,13 @@ public sealed class PreferencesDialog : Window
             CacheBudget: cb >= 0 ? cb : Array.IndexOf(CacheBudgets, 5),
             SheetDir: s.SheetCacheDirectory,
             SheetBudget: sb >= 0 ? sb : Array.IndexOf(SheetBudgets, 1),
+            DustTrainingOn: s.DustTrainingRetentionEnabled,
+            DustTrainingDir: s.DustTrainingDirectory,
+            DustTrainingBudget: db >= 0 ? db : Array.IndexOf(DustTrainingBudgets, 2),
             AutoInvert: s.AutoInvertOnImport,
             Gpu: s.GpuMode == GpuAccelerationMode.Off ? 1 : 0,
             CameraColor: s.CharacterizeRawNegativeView,
-            Category: 0,
+            Category: initialCategory,
             SequentialExport: s.SequentialPhotoExport));
     }
 
@@ -97,6 +116,9 @@ public sealed class PreferencesDialog : Window
         CacheBudget: Math.Max(0, _cacheBudget.SelectedIndex),
         SheetDir: _sheetDir.Text ?? "",
         SheetBudget: Math.Max(0, _sheetBudget.SelectedIndex),
+        DustTrainingOn: _dustTrainingOn.IsChecked == true,
+        DustTrainingDir: _dustTrainingDir.Text ?? "",
+        DustTrainingBudget: Math.Max(0, _dustTrainingBudget.SelectedIndex),
         AutoInvert: _autoInvert.IsChecked ?? true,
         Gpu: Math.Max(0, _gpu.SelectedIndex),
         CameraColor: _cameraColor.IsChecked ?? false,
@@ -211,7 +233,7 @@ public sealed class PreferencesDialog : Window
 
         Control storage = CategoryPage(
             Loc.T("存储"),
-            Loc.T("集中管理转换缓存、图库缩略图的位置与空间上限。"),
+            Loc.T("管理转换缓存、图库缩略图和除尘训练样本的位置与空间上限。"),
             PreferenceCard(Loc.T("DNG 转换缓存"),
                 _cacheOn,
                 _cachePersist,
@@ -221,7 +243,8 @@ public sealed class PreferencesDialog : Window
             PreferenceCard(Loc.T("图库缩略图（印样）"),
                 sheetRow,
                 Row(Loc.T("存放上限"), _sheetBudget),
-                Details(Loc.T("印样缓存详情"), _sheetNote)));
+                Details(Loc.T("印样缓存详情"), _sheetNote)),
+            BuildDustTrainingCard(v));
 
         Control[] pages = { general, imaging, storage };
         var pageHost = new Grid();
@@ -243,7 +266,13 @@ public sealed class PreferencesDialog : Window
 
         var save = new Button { Content = Loc.T("保存"), IsDefault = true, Classes = { "primary" } };
         var cancel = new Button { Content = Loc.T("取消"), IsCancel = true };
-        save.Click += (_, _) => { Persist(); _accepted = true; Close(); };
+        save.Click += (_, _) =>
+        {
+            if (!TryDustTrainingDirectory(out _)) { _category.SelectedIndex = StorageCategory; return; }
+            Persist();
+            _accepted = true;
+            Close();
+        };
         // Cancel puts the previewed theme AND language back to what is on disk — otherwise
         // "取消" would leave the app in the state the user just backed out of.
         cancel.Click += (_, _) => Close();
@@ -379,6 +408,7 @@ public sealed class PreferencesDialog : Window
     /// rather than let them discover it by pushing this to 6.0.
     /// </summary>
     private static readonly int[] SheetBudgets = { 1, 2, 5, 10 };
+    private static readonly int[] DustTrainingBudgets = { 1, 2, 5, 10, 20 };
 
     /// <summary>The catalog's own footprint, stated in rolls rather than bytes — one contact
     /// sheet per roll is a number the user can reason about; "MB" is not.</summary>
@@ -393,6 +423,90 @@ public sealed class PreferencesDialog : Window
             Loc.F($"每卷一张印样（2048 长边 JPEG），约 300 KB；上限 {gb} GB ≈ {gb * 1024 * 1024 / 300} 卷，超出按最早写入淘汰，被淘汰的卷下次打开自动重画。") + Environment.NewLine +
             Loc.F($"当前占用 {SheetStore.TotalBytes() / 1048576.0:F1} MB。可安全删除——只是封面，不含任何调整。");
     }
+
+    private Border BuildDustTrainingCard(State v)
+    {
+        _dustTrainingOn = new CheckBox
+        {
+            Content = new TextBlock
+            {
+                Text = Loc.T("自动保留 PURE Neg 除尘训练样本（供后续导出分享）"),
+                TextWrapping = TextWrapping.Wrap,
+            },
+            IsChecked = v.DustTrainingOn,
+        };
+        _dustTrainingDir = new TextBox { Watermark = Loc.F($"留空 = {DustTrainingStore.DefaultDir}"), Text = v.DustTrainingDir };
+        _dustTrainingBudget = Combo(DustTrainingBudgets.Select(g => Loc.F($"{g} GB")).ToArray(), v.DustTrainingBudget);
+        _dustTrainingNote = Note();
+        _dustTrainingFeedback = Note();
+
+        var browse = new Button { Content = Loc.T("浏览…"), Margin = new Thickness(6, 0, 0, 0) };
+        browse.Click += async (_, _) =>
+        {
+            var dirs = await StorageProvider.OpenFolderPickerAsync(
+                new FolderPickerOpenOptions { Title = Loc.T("选择训练样本存放目录"), AllowMultiple = false });
+            if (dirs.FirstOrDefault()?.TryGetLocalPath() is { } path) _dustTrainingDir.Text = path;
+        };
+        var reset = new Button { Content = Loc.T("恢复默认"), Margin = new Thickness(6, 0, 0, 0) };
+        reset.Click += (_, _) => _dustTrainingDir.Text = "";
+        var clear = new Button { Content = Loc.T("清除已保留样本") };
+        clear.Click += async (_, _) =>
+        {
+            if (!TryDustTrainingDirectory(out string directory)) return;
+            clear.IsEnabled = false;
+            try
+            {
+                await _clearDustTrainingAsync(directory);
+                _dustTrainingFeedback.Text = Loc.T("已清除所选目录中的保留样本。");
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+            { _dustTrainingFeedback.Text = Loc.F($"无法清除已保留样本：{ex.Message}"); }
+            finally
+            {
+                clear.IsEnabled = true;
+                UpdateDustTrainingNote();
+            }
+        };
+
+        _dustTrainingOn.IsCheckedChanged += (_, _) => UpdateDustTrainingNote();
+        _dustTrainingDir.TextChanged += (_, _) => { _dustTrainingFeedback.Text = null; UpdateDustTrainingNote(); };
+        _dustTrainingBudget.SelectionChanged += (_, _) => UpdateDustTrainingNote();
+        var details = Details(Loc.T("训练样本位置与占用"), _dustTrainingNote);
+        details.Expanded += (_, _) => UpdateDustTrainingNote();
+        UpdateDustTrainingNote();
+
+        return PreferenceCard(Loc.T("PURE Neg 除尘训练样本"),
+            _dustTrainingOn, DirectoryRow(_dustTrainingDir, browse, reset),
+            Row(Loc.T("存放上限"), _dustTrainingBudget), details, clear, _dustTrainingFeedback);
+    }
+
+    private bool TryDustTrainingDirectory(out string directory)
+    {
+        directory = DustTrainingStore.ResolveDir(_dustTrainingDir.Text);
+        try { directory = Path.GetFullPath(directory); return true; }
+        catch (Exception ex) when (ex is ArgumentException or IOException or NotSupportedException)
+        {
+            _dustTrainingFeedback.Text = Loc.T("请输入有效的训练样本存放目录。");
+            return false;
+        }
+    }
+
+    private void UpdateDustTrainingNote()
+    {
+        string status = _dustTrainingOn.IsChecked == true
+            ? Loc.T("已开启自动保留。应用修复时会在本机保存全分辨率副本，供后续导出。")
+            : Loc.T("已关闭自动保留。应用修复时不会保存额外副本，已有样本仍可导出或清除。");
+        if (!TryDustTrainingDirectory(out string where)) { _dustTrainingNote.Text = status; return; }
+
+        double mb = DustTrainingStore.TotalBytes(where) / (double)(1L << 20);
+        string usage = mb < 1024 ? Loc.F($"{mb:F1} MB") : Loc.F($"{mb / 1024:F1} GB");
+        _dustTrainingNote.Text = string.Join(Environment.NewLine, status, Loc.F($"位置：{where}"),
+            Loc.F($"上限 {SelectedDustTrainingBudget} GB。超出时优先移除最早保存的样本。正在使用的样本和最新样本会保留。"),
+            Loc.F($"当前占用 {usage}。"));
+    }
+
+    private int SelectedDustTrainingBudget =>
+        DustTrainingBudgets[Math.Clamp(_dustTrainingBudget.SelectedIndex, 0, DustTrainingBudgets.Length - 1)];
 
     private static Control Row(string label, Control control)
     {
@@ -430,6 +544,9 @@ public sealed class PreferencesDialog : Window
         s.CacheBudgetGb = CacheBudgets[Math.Clamp(_cacheBudget.SelectedIndex, 0, CacheBudgets.Length - 1)];
         s.SheetCacheDirectory = (_sheetDir.Text ?? "").Trim();
         s.SheetCacheBudgetGb = SheetBudgets[Math.Clamp(_sheetBudget.SelectedIndex, 0, SheetBudgets.Length - 1)];
+        s.DustTrainingRetentionEnabled = _dustTrainingOn.IsChecked == true;
+        s.DustTrainingDirectory = (_dustTrainingDir.Text ?? "").Trim();
+        s.DustTrainingBudgetGb = SelectedDustTrainingBudget;
         Settings.Save();
         App.ApplyTheme(s.Theme);
         Loc.Apply(s.Language);

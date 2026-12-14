@@ -33,7 +33,7 @@ internal sealed class DustTrainingExportDialog : Window
         });
         body.Children.Add(new TextBlock
         {
-            Text = Loc.T("已应用的除尘样本自动保留在本机，重启后仍可导出。当前审核也可导出，取消的审核不保留；可用「清除已保留样本」删除本机样本，不影响照片修复。"),
+            Text = Loc.T("当前审核可直接导出。开启自动保留后，应用修复会在本机保存样本，重启后仍可导出。可在偏好设置 → 存储调整保留选项、目录和上限。清除保留样本不会影响照片修复。"),
             TextWrapping = TextWrapping.Wrap, Classes = { "dialogNote" },
         });
         var cards = new WrapPanel();

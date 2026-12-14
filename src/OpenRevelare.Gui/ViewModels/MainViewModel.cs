@@ -139,8 +139,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     /// Where the frame sits inside <see cref="_previewLinear"/>, normalised against that buffer, or
     /// null when the buffer is not a margin decode.
     ///
-    /// This is what the pipeline's crop stage must use in place of the stored rect: the stored rect
-    /// is normalised against the WHOLE scan, and the buffer on hand is a small window onto it.
+    /// Raw-space crop for preview sampling and a fallback for renders while the region reloads.
     /// </summary>
     private (double X, double Y, double W, double H)? _previewFrameRect;
 
@@ -169,6 +168,17 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         (double X, double Y, double W, double H) box)
         => ((inner.X - box.X) / box.W, (inner.Y - box.Y) / box.H, inner.W / box.W, inner.H / box.H);
 
+    private static (double X, double Y, double W, double H)? IntersectRelative(
+        (double X, double Y, double W, double H) rawRect,
+        (double X, double Y, double W, double H) box)
+    {
+        var rect = Relative(rawRect, box);
+        double x0 = Math.Clamp(rect.X, 0, 1), y0 = Math.Clamp(rect.Y, 0, 1);
+        double x1 = Math.Clamp(rect.X + rect.W, 0, 1), y1 = Math.Clamp(rect.Y + rect.H, 0, 1);
+        double w = x1 - x0, h = y1 - y0;
+        return w <= 1e-6 || h <= 1e-6 ? null : (x0, y0, w, h);
+    }
+
     /// <summary>The inverse of <see cref="Relative"/>: a rect of the margin buffer back to
     /// whole-file coordinates. This is how a crop drawn on screen becomes a storable rect.</summary>
     private static (double X, double Y, double W, double H) Absolute(
@@ -196,14 +206,22 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     private FrameParams ForPreview(FrameParams p)
     {
         SetSlideCameraWhiteBalance(p, CurrentFrame?.Path);
-        if (_previewMargin is null) return p;                  // plain whole-file preview
+        if (_previewMargin is not { } box) return p;           // plain whole-file preview
         p = p.Clone();
-        p.DustSpots = DustSpotsRelativeTo(p.DustSpots, _previewMargin.Value);
-        p.AutomaticDustMask = p.AutomaticDustMask?.RelativeTo(_previewMargin.Value);
+        p.DustSpots = DustSpotsRelativeTo(p.DustSpots, box);
+        p.AutomaticDustMask = p.AutomaticDustMask?.RelativeTo(box);
+        if (_cropEditing)
+        {
+            p.CropRect = null;
+            return p;
+        }
+        if (UnorientRect(p.CropRect, p) is { } raw && IntersectRelative(raw, box) is { } relative)
+        {
+            p.CropRect = OrientRect(relative, p);
+            return p;
+        }
         if (p.CropRect is null && _previewFrameRect is null) return p;
-        // Oriented to match the pixels: ApplyCrop runs AFTER orientation, and _previewFrameRect is
-        // measured in the raw file's axes.
-        p.CropRect = _cropEditing ? null : OrientRect(_previewFrameRect, p);
+        p.CropRect = OrientRect(_previewFrameRect, p);
         return p;
     }
 
@@ -351,21 +369,29 @@ public partial class MainViewModel : ViewModelBase, IDisposable
             : frame.Params);
     }
 
-    /// <summary>
-    /// The box to cut from the source before downsampling, or null to preview the whole file.
-    ///
-    /// This is the frame's rect plus <see cref="SplitMargin"/> on each side. The slack is decoded
-    /// unconditionally — including when the crop tool is closed — because it is what the tool needs
-    /// the moment it opens, and re-decoding on entry would put a visible stall in front of every
-    /// crop. At the 0.15 default it costs ~30% linear resolution against an exact cut, which is
-    /// still far sharper than this frame's share of a whole-strip preview.
-    ///
-    /// At a margin of 0 the box collapses onto the frame and the crop below becomes a whole-buffer
-    /// copy. That is the correct reading of "cut exactly, keep every pixel of resolution, and give
-    /// up expanding" — not a case to special-case away.
-    /// </summary>
+    private (double X, double Y, double W, double H)? SplitCellOf(RollFrame frame)
+    {
+        var cell = ReferenceEquals(frame, CurrentFrame) && _paramsLoaded ? _splitCell : frame.Params.SplitCell;
+        return cell is { W: > 0, H: > 0 } ? cell : null;
+    }
+
+    private static (double X, double Y, double W, double H) UnionRect(
+        (double X, double Y, double W, double H) a, (double X, double Y, double W, double H) b)
+    {
+        double x0 = Math.Min(a.X, b.X), y0 = Math.Min(a.Y, b.Y);
+        double x1 = Math.Max(a.X + a.W, b.X + b.W), y1 = Math.Max(a.Y + a.H, b.Y + b.H);
+        return (x0, y0, x1 - x0, y1 - y0);
+    }
+
+    /// <summary>The region to decode before downsampling. Keep the original cell and any
+    /// crop extending beyond it available in the crop tool, with optional slack on each side.
+    /// A null region decodes the whole file.</summary>
     private (double X, double Y, double W, double H)? SplitCropOf(RollFrame frame)
-        => SplitRectOf(frame) is { } rect ? WithMargin(rect) : null;
+    {
+        if (SplitRectOf(frame) is not { } rect) return null;
+        var region = SplitCellOf(frame) is { } cell ? UnionRect(rect, cell) : rect;
+        return region.W >= 0.999 && region.H >= 0.999 ? null : WithMargin(region);
+    }
 
     /// <summary>
     /// Sources that more than one frame draws on — the split scans.
@@ -396,7 +422,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
             // negative, which costs some of the shape on the next broadcast but still keeps every
             // frame on its own negative; guessing a wider cell would be inventing pixels.
             foreach (RollFrame f in group)
-                f.Params.SplitCell ??= f.Params.CropRect;
+                f.Params.SplitCell ??= UnorientRect(f.Params.CropRect, f.Params);
         }
     }
 
@@ -1788,6 +1814,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         _sprocketOverlayDirty = true;
         _quarterTurns = (_quarterTurns + (Mirrored ? 3 : 1)) & 3;
         if (_cropRect is { } c) _cropRect = RotateCropCw(c);
+        SyncPreviewFrameRect();
         StatusText = OrientationStatus(Loc.T("顺时针 90°"));
         ScheduleRender();
     }
@@ -1797,6 +1824,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         _sprocketOverlayDirty = true;
         _quarterTurns = (_quarterTurns + (Mirrored ? 1 : 3)) & 3;
         if (_cropRect is { } c) _cropRect = RotateCropCcw(c);
+        SyncPreviewFrameRect();
         StatusText = OrientationStatus(Loc.T("逆时针 90°"));
         ScheduleRender();
     }
@@ -1821,6 +1849,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         _sprocketOverlayDirty = true;
         if (horizontal) _flipH = !_flipH; else _flipV = !_flipV;
         if (_cropRect is { } c) _cropRect = Mirror(c);
+        SyncPreviewFrameRect();
         // Core stores mirrors BEFORE straightening. F R(angle) = R(-angle) F, so the
         // angle must change sign to mirror the already-rotated, cropped picture on screen.
         // Keep the angle binding notified, but render only after all geometry is ready.
@@ -1919,8 +1948,15 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         if (CurrentFrame is not { } f || !_splitPaths.Contains(f.Path)) return false;
         var pre = SplitCropOf(f);
         string want = PreviewKey(f.Path, pre);
-        if (want == _previewKey) return false;
-        _ = ReloadRegionAsync(f, pre, want);
+        if (want == _previewKey)
+        {
+            _regionReloadToken++; // The edit may have returned to the box already on screen.
+            return false;
+        }
+        // Record the edit before the decode so Undo can see it immediately and a reload
+        // started by Undo/Redo cannot create a new history entry when it completes.
+        if (!_restoring && !_suppressRender && _previewLinear is not null) MarkEdit();
+        _ = ReloadRegionAsync(f, pre, want, markEdit: false);
         return true;
     }
 
@@ -1928,6 +1964,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     /// tell whether the buffer on hand is already the right region.</summary>
     private string? _previewKey;
     private SourceStamp? _previewStamp;
+    private int _regionReloadToken;
 
     private bool EnsureCurrentPreviewSource()
     {
@@ -1935,7 +1972,8 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         if (CurrentFrame is { } frame)
         {
             StatusText = Loc.F($"原片已改变，正在重新载入：{frame.FileName}");
-            _ = ReloadRegionAsync(frame, SplitCropOf(frame), PreviewKey(frame.Path, SplitCropOf(frame)));
+            var pre = SplitCropOf(frame);
+            _ = ReloadRegionAsync(frame, pre, PreviewKey(frame.Path, pre), markEdit: true);
         }
         return false;
     }
@@ -1943,35 +1981,40 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     /// <summary>
     /// Point <see cref="_previewLinear"/> at a different region of the same file.
     ///
-    /// Guarded by the frame-switch token for the same reason <see cref="SwitchFrameAsync"/> is: the
-    /// decode is awaited, and a user who leaves the frame mid-decode must not have the outgoing
-    /// frame's pixels land on the incoming one.
+    /// A frame switch or a newer crop can supersede the decode while it is in flight.
     /// </summary>
     private async Task ReloadRegionAsync(RollFrame frame,
-                                         (double X, double Y, double W, double H)? pre, string key)
+        (double X, double Y, double W, double H)? pre, string key, bool markEdit)
     {
         int tok = _switchToken;
+        int reload = ++_regionReloadToken;
         try
         {
             PreviewCache.Entry entry = await PreviewAsync(frame.Path, pre);
-            if (tok != _switchToken) return;
+            if (tok != _switchToken || reload != _regionReloadToken) return;
             AdoptPreview(frame, entry, pre, key);
             ProtectNearbyPreviews(frame);
             _renderCts?.Cancel();            // a drag's downsample belongs to the old buffer
             _dragSmall = null;
             OnPropertyChanged(nameof(CropFrameSize));
-            ScheduleRender();
+            ScheduleRender(markEdit);
         }
-        catch (Exception ex) { if (tok == _switchToken) ReportRenderFailure(ex); }
+        catch (Exception ex) { if (tok == _switchToken && reload == _regionReloadToken) ReportRenderFailure(ex); }
     }
 
-    /// <summary>
-    /// Install a decoded preview as the current one, recording which region of the file it is.
-    ///
-    /// The frame's position INSIDE the margin box is computed here, once, rather than re-derived at
-    /// each render: the margin is clamped at the file edges, so the first and last frame of a strip
-    /// are not centred in their box and no fixed inset describes them.
-    /// </summary>
+    private void SyncPreviewFrameRect()
+    {
+        if (_previewMargin is not { } box || CurrentFrame is not { } frame)
+        {
+            _previewFrameRect = null;
+            return;
+        }
+        _previewFrameRect = SplitRectOf(frame) is { } rect
+            ? IntersectRelative(rect, box) ?? _previewFrameRect
+            : null;
+    }
+
+    /// <summary>Install a decoded preview and record its file-space region.</summary>
     private void AdoptPreview(RollFrame frame, PreviewCache.Entry entry,
                               (double X, double Y, double W, double H)? margin, string key)
     {
@@ -1982,9 +2025,8 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         _calibrationInfoFramePath = frame.Path;
         NotifyCalibrationInfo();
         _previewMargin = margin;
-        _previewFrameRect = margin is { } box && SplitRectOf(frame) is { } rect
-                                ? Relative(rect, box)
-                                : null;
+        _previewFrameRect = null;
+        SyncPreviewFrameRect();
         _previewKey = key;
     }
 
@@ -2049,22 +2091,32 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     /// whole scan, but the tool is drawing over the margin box.</summary>
     public (double X, double Y, double W, double H)? CurrentCrop => ToDisplay(_cropRect);
 
-    public void SetCrop((double X, double Y, double W, double H) rect)
+    public void SetCrop((double X, double Y, double W, double H) rect) => ApplyCrop(rect, finishEditing: false);
+
+    public void CommitCrop((double X, double Y, double W, double H) rect) => ApplyCrop(rect, finishEditing: true);
+
+    private void ApplyCrop((double X, double Y, double W, double H) rect, bool finishEditing)
     {
         _sprocketOverlayDirty = true;
         _cropRect = FromDisplay(rect);
+        SyncPreviewFrameRect();
+        if (finishEditing && _cropEditing)
+        {
+            _cropEditing = false;
+            OnPropertyChanged(nameof(CropFrameSize));
+        }
         ClearAutoCropReviewAfterManualEdit();
         OnPropertyChanged(nameof(CanSyncReferenceCrop));
         var s = _cropRect.Value;
         StatusText = Loc.F($"裁切 {s.X:F2},{s.Y:F2},{s.W:F2},{s.H:F2}");
-        // A split frame's new rect moves its margin box, so the region on hand is the wrong part of
-        // the strip; ResyncSplitPreview re-decodes and renders. No-op for everyone else.
+        // Expanding beyond the cell can require a larger decode. Edits within the cell reuse it.
         if (!ResyncSplitPreview()) ScheduleRender();
     }
     public void ClearCrop()
     {
         _sprocketOverlayDirty = true;
         _cropRect = null;
+        SyncPreviewFrameRect();
         ClearAutoCropReviewAfterManualEdit();
         OnPropertyChanged(nameof(CanSyncReferenceCrop));
         StatusText = Loc.T("已清除裁切");

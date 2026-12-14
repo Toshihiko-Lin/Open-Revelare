@@ -96,7 +96,7 @@ public partial class MainViewModel
         if (CurrentFrame is not { } frame || !HasImage || !CanExportProject())
             throw new InvalidOperationException(Loc.T("当前照片无法分析。"));
         string source = frame.Path;
-        var split = !RawDecode.IsRawExtension(source) ? SplitCropOf(frame) : null;
+        var split = !RawDecode.IsRawExtension(source) ? (_previewMargin ?? SplitCropOf(frame)) : null;
         var parameters = BuildParams();
         // Analyze an SDR positive on the original pixel grid. Preserve its grade while
         // leaving all spatial edits for the main pipeline after the mask has been applied.

@@ -261,9 +261,8 @@ public partial class MainViewModel
             && full.PipelineVersion == pipelineVersion
             && full.TiffInputAssumption == tiffInputAssumption
             && full.Working.Pixels.RawWhiteLevel == rawWhiteLevel
-            // Only when it really is THIS frame's grid. A split roll's full slot holds the whole
-            // scan while frameW/frameH are derived by scaling the region entry back up, and the
-            // two can land a pixel or two apart — enough to offset every patch on the frame.
+            // A split RAW preview may estimate the full-file grid from its region dimensions.
+            // Reuse the full slot only when its dimensions agree with the requested grid.
             && full.Working.Pixels.Width == frameW
             && full.Working.Pixels.Height == frameH)
         {
@@ -374,32 +373,40 @@ public partial class MainViewModel
         // background render — the patch must carry the same gain as the preview it lands on.
         double[]? negativeWb = negative ? CurrentNegativeWb() : null;
 
+        var previewMargin = _previewMargin;
         FrameParams p = WithDustReviewPreview(BuildParams());
+        if (previewMargin is not null) p = ForPreview(p).Clone();
         string srcPath = frame.Path;
         int rawWhiteLevel = _previewLinear?.RawWhiteLevel ?? 0;
-        int frameW, frameH;
+        int fullW, fullH;
 
-        // Budget FIRST, and off the source DIMENSIONS, which the preview cache already knows.
-        // Deciding after the decode would mean paying ~2 s of LibRaw for a patch we then refuse —
-        // and at shallow zoom, where most of the frame is visible, refusing is the common case.
-        // The FULL file's dimensions, deliberately, even for a split frame: everything below works
-        // at full resolution and applies p.CropRect itself, so the geometry it needs is the whole
-        // scan's. A split frame may have no path-keyed entry, though — the switch decodes it under
-        // a region key — and returning early there silently disabled the sharp patch on every split
-        // scan, so fall back to the region entry and scale the margin box back up to the file.
-        var splitPre = SplitCropOf(frame);
-        // PreviewKey, not the bare path. The cache key grew "|color-pipeline:N|tiff-input:N"
-        // when those became part of a decode's identity, and this lookup was left passing the
-        // path on its own — so it matched nothing, the whole-file branch always missed, and for
-        // an ordinary frame (no region key to fall back to) the method returned here before ever
-        // asking for a patch. The sharp patch had been dead on every unsplit roll since: zooming
-        // to 100% kept magnifying preview pixels, with no error to say why.
+        // Read dimensions before decoding so a wide ROI can be rejected cheaply. The TIFF
+        // header gives the full size when only the split region is in the preview cache.
         if (_previews.Get(PreviewKey(srcPath, null)) is { } full)
-            (frameW, frameH) = (full.SourceWidth, full.SourceHeight);
-        else if (splitPre is { } sp && _previews.Get(PreviewKey(srcPath, sp)) is { } part)
-            (frameW, frameH) = ((int)Math.Round(part.SourceWidth / Math.Max(sp.W, 1e-9)),
-                                (int)Math.Round(part.SourceHeight / Math.Max(sp.H, 1e-9)));
+            (fullW, fullH) = (full.SourceWidth, full.SourceHeight);
+        else if (previewMargin is not null && !RawDecode.IsRawExtension(srcPath))
+        {
+            try { (fullW, fullH) = RasterInput.ReadSize(srcPath); }
+            catch (Exception ex) { ReportRenderFailure(ex); return; }
+        }
+        else if ((previewMargin ?? SplitCropOf(frame)) is { } sp && _previews.Get(PreviewKey(srcPath, sp)) is { } part)
+            (fullW, fullH) = ((int)Math.Round(part.SourceWidth / Math.Max(sp.W, 1e-9)),
+                              (int)Math.Round(part.SourceHeight / Math.Max(sp.H, 1e-9)));
         else return;
+
+        // Match the split decoder's rounded edges. Geometry, including the straighten pivot,
+        // is local to this box and only the source read addresses the full-file grid.
+        int boxX0 = 0, boxY0 = 0, frameW = fullW, frameH = fullH;
+        if (previewMargin is { } margin)
+        {
+            boxX0 = Math.Max(0, (int)Math.Round(margin.X * fullW));
+            boxY0 = Math.Max(0, (int)Math.Round(margin.Y * fullH));
+            int boxX1 = Math.Min(fullW, (int)Math.Round((margin.X + margin.W) * fullW));
+            int boxY1 = Math.Min(fullH, (int)Math.Round((margin.Y + margin.H) * fullH));
+            frameW = boxX1 - boxX0;
+            frameH = boxY1 - boxY0;
+            if (frameW <= 0 || frameH <= 0) return;
+        }
         long cost = RegionRender.SourcePixelsFor(frameW, frameH, p, roi);
         if (cost > RegionRender.MaxSourcePixels)
         {
@@ -441,14 +448,16 @@ public partial class MainViewModel
                 // read the same rectangle of the same file. Kept as the named call because it
                 // states which view is being asked for, and because getting this wrong is silent:
                 // a region decode sized off the other view hands back a patch of somewhere else.
-                var need = negative
+                var needBox = negative
                     ? RegionRender.RequiredSourceBoundsNegative(frameW, frameH, p, roi)
                     : RegionRender.RequiredSourceBounds(frameW, frameH, p, roi);
+                var needFile = (X0: boxX0 + needBox.X0, Y0: boxY0 + needBox.Y0,
+                                X1: boxX0 + needBox.X1, Y1: boxY0 + needBox.Y1);
                 WorkingFrame? slice = RegionSliceFor(
                     srcPath,
-                    need,
-                    frameW,
-                    frameH,
+                    needFile,
+                    fullW,
+                    fullH,
                     pipelineVersion,
                     tiffInputAssumption,
                     rawWhiteLevel);
@@ -458,8 +467,8 @@ public partial class MainViewModel
                     RegionSlot s = _regionSlot!;
                     region = RegionRender.RenderFromSlice(
                         slice,
-                        s.X0,
-                        s.Y0,
+                        s.X0 - boxX0,
+                        s.Y0 - boxY0,
                         frameW,
                         frameH,
                         p,
@@ -479,14 +488,27 @@ public partial class MainViewModel
                         tiffInputAssumption);
                     cts.Token.ThrowIfCancellationRequested();
                     if (rawWhiteLevel > 0 && full.Pixels.RawWhiteLevel != rawWhiteLevel) return null;
-                    region = RegionRender.Render(
-                        full,
-                        p,
-                        roi,
-                        pipelineVersion,
-                        ColorManagement,
-                        negative,
-                        negativeWb);
+                    if (previewMargin is null)
+                    {
+                        region = RegionRender.Render(full, p, roi, pipelineVersion, ColorManagement,
+                            negative, negativeWb);
+                    }
+                    else
+                    {
+                        ImageBuffer pixels = full.Pixels;
+                        int x0 = Math.Clamp(needFile.X0, 0, pixels.Width);
+                        int y0 = Math.Clamp(needFile.Y0, 0, pixels.Height);
+                        int width = Math.Min(needFile.X1, pixels.Width) - x0;
+                        int height = Math.Min(needFile.Y1, pixels.Height) - y0;
+                        if (width <= 0 || height <= 0) return null;
+                        var cropped = new ImageBuffer(width, height).InheritSourceFrom(pixels);
+                        for (int y = 0; y < height; y++)
+                            Array.Copy(pixels.Data, ((y0 + y) * pixels.Width + x0) * 3,
+                                cropped.Data, y * width * 3, width * 3);
+                        region = RegionRender.RenderFromSlice(full.WithPixels(cropped),
+                            needBox.X0, needBox.Y0, frameW, frameH, p, roi,
+                            pipelineVersion, ColorManagement, negative, negativeWb);
+                    }
                 }
                 cts.Token.ThrowIfCancellationRequested();
                 PresentationScene scene = ConvertPreviewScene(region.Frame);

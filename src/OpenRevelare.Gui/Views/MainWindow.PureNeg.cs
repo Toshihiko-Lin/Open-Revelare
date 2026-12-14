@@ -94,10 +94,13 @@ public partial class MainWindow
         new(MaxStashedDustDrafts, ReleaseDustDraft);
     private DustReviewDraft? _dustReviewDraft;
     private readonly List<DustTrainingSample> _dustTrainingSamples = [];
-    private readonly DustTrainingStore _dustTrainingStore = new(Path.Combine(Settings.DataDir, "pureneg-training-samples"));
+    private readonly HashSet<DustTrainingSample> _pendingDustTrainingSamples = [];
+    private DustTrainingSample[]? _dustTrainingExportSamples;
+    private DustTrainingStore _dustTrainingStore = new(DustTrainingStore.CurrentDir);
     private Task _dustTrainingSaveTask = Task.CompletedTask;
     private Task _dustTrainingLoadTask = Task.CompletedTask;
     private bool _dustTrainingClosed;
+    private bool _syncingDustTrainingPreferences;
     private bool _exportingDustTraining;
     private bool _installingPureNeg;
     private CancellationTokenSource? _dustReviewOperation;
@@ -111,6 +114,7 @@ public partial class MainWindow
 
     private void InitializeDustToolbar()
     {
+        DustTrainingRetentionCheck.IsChecked = Settings.Current.DustTrainingRetentionEnabled;
         _dustTrainingLoadTask = RestoreDustTrainingSamplesAsync();
         Closed += (_, _) =>
         {
@@ -266,10 +270,13 @@ public partial class MainWindow
         DustRadiusControl.IsEnabled = idle;
         DustOptionsBtn.IsEnabled = idle;
         bool hasTrainingSamples = _dustReviewDraft?.Sample is not null || _dustTrainingSamples.Count > 0;
-        DustTrainingExportButton.IsEnabled = idle && Vm?.HasLongTask != true && hasTrainingSamples;
+        DustTrainingExportButton.IsEnabled = idle && !_syncingDustTrainingPreferences && _dustTrainingExportSamples is null &&
+            Vm?.HasLongTask != true && hasTrainingSamples;
         ToolTip.SetTip(DustTrainingExportButton, Loc.T(hasTrainingSamples
-            ? "已有保留的除尘样本可分享，重启后仍可导出；仅导出所选照片，不会自动上传。"
-            : "先运行 PURE Neg 检测并检查修复结果，即可选择训练样本。"));
+            ? "可选择当前审核或已保留的样本导出，供你自行分享。"
+            : Settings.Current.DustTrainingRetentionEnabled
+                ? "先运行 PURE Neg 检测并检查修复结果，即可选择训练样本。"
+                : "自动保留已关闭。可在检测审核期间导出，或勾选「应用修复后保留训练样本」。"));
         DustDetectionOptions.IsEnabled = idle && PureNegComponent.IsSupported;
         DustClearActions.IsVisible = !reviewing;
         DustDetectEntry.IsEnabled = idle && !_installingPureNeg && Vm?.HasLongTask != true && Vm?.IsBusy != true && PureNegComponent.IsSupported;
@@ -285,7 +292,7 @@ public partial class MainWindow
         DustCompareLabel.Text = Loc.T(IsDustComparing ? "除尘前" : "对比");
         DustCompareBtn.Classes.Set("comparing", IsDustComparing);
         DustApplyBtn.IsVisible = open;
-        DustApplyBtn.IsEnabled = idle;
+        DustApplyBtn.IsEnabled = idle && !_syncingDustTrainingPreferences;
         DustApplyBtn.Content = reviewing ? Loc.T("应用修复") : Loc.T("完成");
         DustCancelBtn.IsVisible = open && HasDustReview;
         DustCancelBtn.Content = idle ? Loc.T("取消") : _exportingDustTraining ? Loc.T("取消导出")
@@ -424,7 +431,7 @@ public partial class MainWindow
             var selected = new DustMask(input.Width, input.Height, input.Bounds,
                 runs.Where(run => projection.VisibleIds.Contains(run.RegionId)).Select(run => run.Run));
             ReleaseDustDraft(_dustReviewDraft);
-            var previousSample = _dustTrainingSamples.LastOrDefault(s => ReferenceEquals(s.FrameKey, frame));
+            var previousSample = _dustTrainingSamples.LastOrDefault(s => ReferenceEquals(s.FrameKey, frame) || s.Input.Stamp == input.Stamp);
             var sample = new DustTrainingSample(frame, frame.Label, workspace.FullName, input, review,
                 selected, geometry, projection.VisibleIds, identity: previousSample?.Identity);
             _stashedDustDrafts.Discard(frame);
@@ -618,14 +625,14 @@ public partial class MainWindow
         {
             if (IsDustMode) ExitMode();
             vm.ApplyPureNegMask(draft.Input, draft.Editor.Mask);
-            if (draft.Sample is { } sample)
+            if (Settings.Current.DustTrainingRetentionEnabled && draft.Sample is { } sample)
             {
                 sample.UpdateReview(draft.Editor.Mask, DustDraftHistory(draft));
                 var previous = _dustTrainingSamples.FirstOrDefault(s => s.Identity == sample.Identity);
                 if (previous is not null) { _dustTrainingSamples.Remove(previous); previous.Dispose(); }
                 _dustTrainingSamples.Add(sample);
                 _dustTrainingSaveTask = SaveDustTrainingSampleAsync(_dustTrainingSaveTask, sample);
-                // Transfer ownership to the session's thumbnail picker.
+                // Keep the detector workspace until its retained copy is ready.
                 _dustReviewDraft = draft with { Workspace = null, Sample = null };
             }
             ResetDustReview(refresh: false, stashDraft: false);
@@ -672,13 +679,102 @@ public partial class MainWindow
         UpdateDustToolbar();
     }
 
+    private IEnumerable<DustTrainingSample> DustTrainingWorkspaceUsers() => _pendingDustTrainingSamples
+        .Concat(_dustTrainingExportSamples ?? [])
+        .Concat(_dustReviewDraft?.Sample is { } sample ? [sample] : [])
+        .Concat(_stashedDustDrafts.Values.Select(draft => draft.Sample).OfType<DustTrainingSample>());
+
+    private Task ClearDustTrainingCacheAsync() => ClearDustTrainingCacheAsync(_dustTrainingStore.Root);
+
+    private async Task ClearDustTrainingCacheAsync(string directory)
+    {
+        await _dustTrainingLoadTask;
+        await _dustTrainingSaveTask;
+        bool active = DustTrainingStore.SameDirectory(directory, _dustTrainingStore.Root);
+        var store = active ? _dustTrainingStore : new DustTrainingStore(directory);
+        var leased = DustTrainingWorkspaceUsers().Distinct().ToArray();
+        try
+        {
+            store.Clear(leased.Select(sample => sample.Workspace));
+            if (active) ClearDustTrainingSamples();
+        }
+        finally
+        {
+            foreach (var sample in leased)
+                if (Path.GetDirectoryName(sample.Workspace) is { } parent && DustTrainingStore.SameDirectory(parent, store.Root) &&
+                    DustTrainingStore.IsRemoved(sample.Workspace)) sample.DeleteWhenReleased();
+            if (active) RemoveUnavailableDustTrainingSamples();
+        }
+    }
+
+    private void OnDustTrainingRetentionChanged(object? sender, RoutedEventArgs e)
+    {
+        Settings.Current.DustTrainingRetentionEnabled = DustTrainingRetentionCheck.IsChecked == true;
+        Settings.Save();
+        UpdateDustToolbar();
+    }
+
+    private async void OnDustTrainingStorageClick(object? sender, RoutedEventArgs e)
+    {
+        DustOptionsBtn.Flyout?.Hide();
+        await ShowPreferencesAsync(PreferencesDialog.StorageCategory);
+    }
+
+    internal async Task SyncDustTrainingPreferencesAsync()
+    {
+        DustTrainingRetentionCheck.IsChecked = Settings.Current.DustTrainingRetentionEnabled;
+        _syncingDustTrainingPreferences = true;
+        UpdateDustToolbar();
+        try
+        {
+            string directory = DustTrainingStore.CurrentDir;
+            await _dustTrainingLoadTask;
+            await _dustTrainingSaveTask;
+            if (_dustTrainingClosed) return;
+            if (!DustTrainingStore.SameDirectory(_dustTrainingStore.Root, directory))
+            {
+                _dustTrainingStore = new(directory);
+                ClearDustTrainingSamples();
+                _dustTrainingLoadTask = RestoreDustTrainingSamplesAsync();
+                await _dustTrainingLoadTask;
+            }
+            if (!_dustTrainingClosed && Settings.Current.DustTrainingRetentionEnabled) TrimDustTrainingSamples();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        { if (Vm is { } vm) vm.StatusText = Loc.T("无法读取已保留除尘样本：") + ex.Message; }
+        finally
+        {
+            _syncingDustTrainingPreferences = false;
+            if (!_dustTrainingClosed) UpdateDustToolbar();
+        }
+    }
+
+    private void TrimDustTrainingSamples()
+    {
+        long budgetBytes = Math.Max(1, Settings.Current.DustTrainingBudgetGb) * (1L << 30);
+        _dustTrainingStore.Trim(budgetBytes, DustTrainingWorkspaceUsers().Select(sample => sample.Workspace));
+        RemoveUnavailableDustTrainingSamples();
+    }
+
+    private void RemoveUnavailableDustTrainingSamples()
+    {
+        _dustTrainingSamples.RemoveAll(sample =>
+        {
+            if (DustTrainingStore.IsAvailable(sample)) return false;
+            sample.Dispose();
+            return true;
+        });
+        UpdateDustToolbar();
+    }
+
     private async Task RestoreDustTrainingSamplesAsync()
     {
+        var store = _dustTrainingStore;
         try
         {
             var result = await Task.Run(() =>
             {
-                var samples = _dustTrainingStore.Load(out int unavailable);
+                var samples = store.Load(out int unavailable);
                 return (Samples: samples, Unavailable: unavailable);
             });
             foreach (var sample in result.Samples)
@@ -696,23 +792,57 @@ public partial class MainWindow
 
     private async Task SaveDustTrainingSampleAsync(Task previous, DustTrainingSample sample)
     {
-        using var lease = sample.Acquire();
-        await previous;
-        try { await Task.Run(() => _dustTrainingStore.Save(sample)); }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        _pendingDustTrainingSamples.Add(sample);
+        var store = _dustTrainingStore;
+        try
+        {
+            string published;
+            using (sample.Acquire())
+            {
+                await previous;
+                await _dustTrainingLoadTask;
+                var leased = DustTrainingWorkspaceUsers().Concat(_dustTrainingSamples).Select(s => s.Workspace).ToArray();
+                published = await Task.Run(() =>
+                {
+                    store.Save(sample, out string folder, leased);
+                    return folder;
+                });
+                if (_dustTrainingClosed) return;
+                int index = _dustTrainingSamples.IndexOf(sample);
+                if (index >= 0)
+                {
+                    _dustTrainingSamples[index] = DustTrainingStore.OpenPublishedSample(published, sample);
+                    sample.Dispose();
+                }
+            }
+            // Release the completed save's source before pruning and keep any review or export that still uses it.
+            _pendingDustTrainingSamples.Remove(sample);
+            if (Path.GetDirectoryName(sample.Workspace) is { } parent && DustTrainingStore.SameDirectory(parent, store.Root))
+                store.PruneSuperseded(sample.Identity, published, DustTrainingWorkspaceUsers().Select(s => s.Workspace));
+            TrimDustTrainingSamples();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or ArgumentException or NotSupportedException)
         {
             if (Vm is { } vm)
                 vm.StatusText = Loc.T("除尘修复已应用，但训练样本未能保留；请在退出前导出：") + ex.Message;
         }
+        finally { _pendingDustTrainingSamples.Remove(sample); }
     }
 
     private async void OnExportDustTrainingClick(object? sender, RoutedEventArgs e)
     {
-        if (_dustReviewOperation is not null || Vm is not { HasLongTask: false } vm) return;
+        if (_dustReviewOperation is not null || _syncingDustTrainingPreferences || _dustTrainingExportSamples is not null ||
+            Vm is not { HasLongTask: false } vm) return;
         DustOptionsBtn.Flyout?.Hide();
+        _dustTrainingExportSamples = [];
+        UpdateDustToolbar();
         try
         {
             await _dustTrainingLoadTask;
+            Task pending;
+            do { pending = _dustTrainingSaveTask; await pending; }
+            while (pending != _dustTrainingSaveTask);
+            if (_dustTrainingClosed || _syncingDustTrainingPreferences || _dustReviewOperation is not null || vm.HasLongTask) return;
             CheckDustReviewGeometry();
             var samples = _dustTrainingSamples.ToList();
             if (_dustReviewDraft is { Sample: { } current } draft)
@@ -730,19 +860,13 @@ public partial class MainWindow
             var choices = await dialog.ShowDialog<DustTrainingBatch.Choice[]?>(this);
             if (dialog.ClearCache)
             {
-                await _dustTrainingSaveTask;
-                var leasedSamples = _dustTrainingSamples
-                    .Concat(_dustReviewDraft?.Sample is { } draftSample ? [draftSample] : [])
-                    .Concat(_stashedDustDrafts.Values.Select(stashed => stashed.Sample).OfType<DustTrainingSample>())
-                    .ToArray();
-                _dustTrainingStore.Clear(leasedSamples.Select(s => s.Workspace));
-                foreach (var sample in leasedSamples) sample.DeleteWhenReleased();
-                ClearDustTrainingSamples();
+                await ClearDustTrainingCacheAsync();
                 return;
             }
             if (choices is not { Length: > 0 }) return;
             // Hold the selected source snapshots even if a frame change resets the review.
             using var batch = new DustTrainingBatch(choices);
+            _dustTrainingExportSamples = choices.Where(choice => choice.Selected).Select(choice => choice.Sample).ToArray();
             var folders = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
             {
                 Title = Loc.T("选择 PURE Neg 训练数据包存放位置"), AllowMultiple = false,
@@ -773,6 +897,11 @@ public partial class MainWindow
             if (savedPath is not null) await new PureNegTrainingFeedbackDialog(savedPath).ShowDialog(this);
         }
         catch (Exception ex) { vm.StatusText = DustReviewStatus.Text = Loc.T("训练数据包导出失败：") + ex.Message; }
+        finally
+        {
+            _dustTrainingExportSamples = null;
+            if (!_dustTrainingClosed) UpdateDustToolbar();
+        }
     }
 
     private async void OnPureNegFeedbackClick(object? sender, RoutedEventArgs e)
