@@ -1,5 +1,27 @@
 # OpenRevelare — 更新日志
 
+## v1.12.1（2026-12-14）
+
+**改进**
+
+- **智能除尘不再默认在系统盘保留样本副本。** 应用除尘修复后不再自动复制原图占用系统盘空间；如需保留样本用于导出分享，可在「偏好设置 → 存储」或「除尘设置 → 协助改进 PURE Neg」中开启，并自定义存放目录、容量上限与一键清理。
+
+**修复**
+
+- **修复自动分割条片裁切后无法完整恢复画面的问题。** 整条扫描自动分割后，先裁掉齿孔或片边再拉回最大裁切范围时，不再残留裁切或丢失画面边缘。
+- **修复自动分割条片在智能除尘蒙版模式下画笔偏离的问题。** 补画与恢复的落点现与画面实际位置准确对齐，放大查看时也不会错位。
+
+---
+
+**Improved**
+
+- **Dust training samples are now opt-in with storage controls.** Applying automatic dust repairs no longer saves full-size copies to the system drive by default. You can enable retention in **Preferences → Storage** (or **Dust Settings → Help improve PURE Neg**), choose a custom folder, set a size limit, and clear retained samples anytime.
+
+**Fixed**
+
+- **Restoring the full frame after cropping an auto-split strip.** After cropping out sprocket holes or borders on an auto-split strip, expanding the crop back to maximum now recovers the full frame cleanly.
+- **Dust brush and eraser offset on auto-split strips.** Painting and erasing in dust mask mode now align accurately with the image, including when zoomed in.
+
 ## v1.12.0（2026-12-10）
 
 **新增**
