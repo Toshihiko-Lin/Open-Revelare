@@ -86,24 +86,32 @@ internal static class DngCache
 
     public static long CurrentBytes() => CurrentBytes(Settings.Current.CacheDirectory, Settings.Current.CachePersistent);
 
-    public static long CurrentBytes(string? overrideDir, bool persistent)
+    public static long CurrentBytes(string? overrideDir, bool persistent) =>
+        CurrentBreakdown(overrideDir, persistent).Sum(entry => entry.Bytes);
+
+    internal static (string Path, long Bytes)[] CurrentBreakdown(string? overrideDir, bool persistent)
     {
-        long total = 0;
+        var entries = new List<(string Path, long Bytes)>();
         try
         {
             foreach (string root in SelectedRoots(overrideDir))
             {
+                string dir = Path.Combine(root, TagFor(persistent));
                 try
                 {
-                    string dir = Path.Combine(root, TagFor(persistent));
                     if (StoragePaths.IsDirectory(root) && StoragePaths.IsDirectory(dir))
-                        total += CacheFiles(dir).Sum(f => f.Length);
+                    {
+                        entries.Add((dir, CacheFiles(dir).Sum(f => f.Length)));
+                        continue;
+                    }
                 }
                 catch (Exception ex) when (StoragePaths.IsFileSystemError(ex)) { }
+                // Keep a configured drive visible even before its first conversion.
+                if (!string.IsNullOrWhiteSpace(overrideDir)) entries.Add((dir, 0));
             }
         }
         catch (Exception ex) when (StoragePaths.IsFileSystemError(ex)) { }
-        return total;
+        return entries.ToArray();
     }
 
     public static int Clear(string? overrideDir, bool persistent)
