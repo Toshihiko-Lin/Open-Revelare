@@ -900,8 +900,8 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         // own it lets the incoming roll's first frame be overwritten with the old roll's controls.
         if (_prevFrame is not null && HasImage && !_restoring && _paramsLoaded)
         {
-            CommitUndo();   // flush any pending edit on the outgoing frame
             CommitLiveParams(_prevFrame);
+            CommitUndo(_prevFrame);   // flush any pending edit on the outgoing frame
             RefreshThumbnail(_prevFrame);
         }
         _prevFrame = value;
@@ -932,14 +932,15 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     public bool CanUndoActiveEdit => DustHistory?.CanUndo ?? CanUndo;
     public bool CanRedoActiveEdit => DustHistory?.CanRedo ?? CanRedo;
 
-    /// <summary>Snapshot every frame's params (folding current UI into the current frame) + index.</summary>
-    private RollSnapshot CaptureSnapshot()
+    /// <summary>Snapshot every frame's params (folding current UI into the owning frame) + index.</summary>
+    private RollSnapshot CaptureSnapshot(RollFrame? liveOwner = null)
     {
-        CommitLiveParams(CurrentFrame);
+        RollFrame? owner = liveOwner ?? CurrentFrame;
+        CommitLiveParams(owner);
         var arr = new FrameParams[Frames.Count];
         for (int i = 0; i < Frames.Count; i++) arr[i] = Frames[i].Params.Clone();
         return new RollSnapshot(Frames.ToArray(), arr, Frames.Select(f => f.IsSelected).ToArray(),
-            CurrentFrame is null ? 0 : Frames.IndexOf(CurrentFrame), LccEnabled, _lccFlatField, _lccSourcePath);
+            owner is null ? 0 : Frames.IndexOf(owner), LccEnabled, _lccFlatField, _lccSourcePath);
     }
 
     /// <summary>Establish the current state as the undo baseline (no history entry).</summary>
@@ -962,7 +963,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     }
 
     /// <summary>Deposit the previous committed state as one undo step (if the roll changed).</summary>
-    private void CommitUndo()
+    private void CommitUndo(RollFrame? liveOwner = null)
     {
         if (_restoring) return;
         if (_committed is null) { SetUndoBaseline(); return; }
@@ -970,7 +971,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         _undo.Add(_committed);
         if (_undo.Count > UndoDepth) _undo.RemoveAt(0);
         _redo.Clear();
-        _committed = CaptureSnapshot();
+        _committed = CaptureSnapshot(liveOwner);
         _committedVersion = _editVersion;
         UpdateUndoState();
     }
@@ -5276,6 +5277,9 @@ public partial class MainViewModel : ViewModelBase, IDisposable
             RefreshSplitPaths();
             RefreshScopeSubscriptions();
             NotifyRollBroadcastHints();
+            OnPropertyChanged(nameof(CanAutoCropBatch));
+            OnPropertyChanged(nameof(ShowAutoCropSplitHint));
+            OnPropertyChanged(nameof(AutoCropSplitHintText));
         };
         // The existing scope subscriptions report both checkbox changes and frame list changes.
         PropertyChanged += (_, e) =>

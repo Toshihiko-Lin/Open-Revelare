@@ -93,7 +93,7 @@ public sealed class SplitCropAndDustAlignmentTests
         string single = Path.Combine(strip.DirectoryPath, "single.tif");
         await vm.ExportAsync(single, options);
         Assert.True(File.Exists(single), vm.StatusText);
-        var exported = TiffIO.LoadTiff(single, inputIsSrgb: false);
+        var exported = ReadEncodedTiff16(single);
         Assert.Equal((preview.Width, preview.Height), (exported.Width, exported.Height));
         Assert.InRange(preview.Data.Zip(exported.Data, (a, b) => Math.Abs(a - b)).Max(), 0, .0001f);
 
@@ -101,7 +101,24 @@ public sealed class SplitCropAndDustAlignmentTests
         Assert.NotNull(vm.LastBatchExportJob);
         var batch = vm.LastBatchExportJob.Items[^1];
         Assert.Equal(BatchExportState.Completed, batch.State);
-        Assert.Equal(exported.Data, TiffIO.LoadTiff(batch.OutputPath!, inputIsSrgb: false).Data);
+        Assert.Equal(exported.Data, ReadEncodedTiff16(batch.OutputPath!).Data);
+    }
+
+    private static ImageBuffer ReadEncodedTiff16(string path)
+    {
+        using Tiff tif = TiffIO.OpenInput(path) ?? throw new IOException($"Could not open {path}.");
+        int width = tif.GetField(TiffTag.IMAGEWIDTH)[0].ToInt();
+        int height = tif.GetField(TiffTag.IMAGELENGTH)[0].ToInt();
+        var buffer = new ImageBuffer(width, height);
+        byte[] row = new byte[tif.ScanlineSize()];
+        for (int y = 0; y < height; y++)
+        {
+            Assert.True(tif.ReadScanline(row, y));
+            int dst = y * width * 3;
+            for (int x = 0; x < width * 3; x++)
+                buffer.Data[dst + x] = BitConverter.ToUInt16(row, x * 2) / 65535f;
+        }
+        return buffer;
     }
 
     [Theory]
