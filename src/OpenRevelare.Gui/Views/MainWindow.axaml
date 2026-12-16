@@ -1704,7 +1704,7 @@
                                             <ComboBoxItem Content="{i18n:T '6×12 全景 (2:1)'}" />
                                         </ComboBox>
                                     </Grid>
-                                    <Grid ColumnDefinitions="*,Auto">
+                                    <Grid ColumnDefinitions="*,Auto,Auto">
                                         <ToggleButton Name="CropBtn" Grid.Column="0" Classes="sampling"
                                                       Click="OnCropClick" IsEnabled="{Binding HasImage}">
                                             <Grid ColumnDefinitions="Auto,*">
@@ -1714,11 +1714,16 @@
                                         </ToggleButton>
                                         <Button Grid.Column="1" Content="{i18n:T '清除'}" Click="OnClearCropClick"
                                                 Margin="6,0,0,0" IsEnabled="{Binding HasImage}" />
+                                        <Button Grid.Column="2" Content="{i18n:T '恢复分割格'}" Click="OnResetCropToSplitCellClick"
+                                                Margin="6,0,0,0" IsVisible="{Binding HasSplitCell}" IsEnabled="{Binding CanResetCropToSplitCell}"
+                                                ToolTip.Tip="{i18n:T '恢复自动分割时的原始画格。「清除」可显示整张扫描。'}" />
                                     </Grid>
                                     <Expander Name="AutoCrop135Expander" Header="{i18n:T '135 辅助识别'}"
                                               Theme="{StaticResource SubExpander}" IsExpanded="False" Margin="0,8,0,0">
                                         <StackPanel Spacing="6">
                                             <TextBlock Classes="groupHint" Text="{i18n:T '仅适用于 135 全幅；其它片幅请使用上方手动裁切。'}" TextWrapping="Wrap" />
+                                            <TextBlock Classes="groupHint" TextWrapping="Wrap"
+                                                       Text="{Binding AutoCropSplitHintText}" IsVisible="{Binding ShowAutoCropSplitHint}" />
                                             <Grid ColumnDefinitions="*,*">
                                                 <RadioButton Grid.Column="0" GroupName="AutoCropOutput" IsChecked="{Binding AutoCropContentMode}" IsEnabled="{Binding CanAutoCrop}">
                                                     <TextBlock TextWrapping="Wrap" Text="{i18n:T '仅画面 3:2'}" />
@@ -1729,9 +1734,9 @@
                                             </Grid>
                                             <Grid ColumnDefinitions="*,*">
                                                 <Button Grid.Column="0" Name="Find135BoundaryButton" Content="{i18n:T '识别本帧'}" Click="OnAutoCropCurrentClick"
-                                                        IsEnabled="{Binding CanAutoCrop}" HorizontalAlignment="Stretch" />
+                                                        IsEnabled="{Binding CanAutoCropCurrent}" HorizontalAlignment="Stretch" />
                                                 <Button Grid.Column="1" Content="{Binding CropBatchDetectionLabel}" Click="OnAutoCropRollClick" Margin="6,0,0,0"
-                                                        IsEnabled="{Binding CanAutoCrop}" HorizontalAlignment="Stretch"
+                                                        IsEnabled="{Binding CanAutoCropBatch}" HorizontalAlignment="Stretch"
                                                         ToolTip.Tip="{i18n:T '逐帧定位，可靠帧辅助校验尺寸；有勾选只处理勾选帧，否则处理整卷。'}" />
                                             </Grid>
                                             <TextBlock Classes="groupHint" TextWrapping="Wrap" Text="{Binding AutoCropOutputHint}" />

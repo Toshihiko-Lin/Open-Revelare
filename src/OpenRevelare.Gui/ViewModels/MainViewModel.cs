@@ -379,7 +379,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     /// </summary>
     private (double X, double Y, double W, double H)? SplitRectOf(RollFrame frame)
     {
-        if (!_splitPaths.Contains(frame.Path)) return null;
+        if (!IsFrameSplit(frame)) return null;
         // The current frame's crop lives in _cropRect and is only written back to Params when the
         // frame is left, so a crop the user just committed is not in Params yet — the resync that
         // follows SetCrop would re-bake the region the user just replaced. Read the live rect, but
@@ -401,8 +401,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
 
     private (double X, double Y, double W, double H)? SplitCellOf(RollFrame frame)
     {
-        var cell = ReferenceEquals(frame, CurrentFrame) && _paramsLoaded ? _splitCell : frame.Params.SplitCell;
-        return cell is { W: > 0, H: > 0 } ? cell : null;
+        return frame.Params.SplitCell is { W: > 0, H: > 0 } cell ? cell : null;
     }
 
     private static (double X, double Y, double W, double H) UnionRect(
@@ -423,37 +422,17 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         return region.W >= 0.999 && region.H >= 0.999 ? null : WithMargin(region);
     }
 
-    /// <summary>
-    /// Sources that more than one frame draws on — the split scans.
-    ///
-    /// Rebuilt from the frame list rather than remembered from the import, so a roll REOPENED
-    /// from its .ncproj gets the sharp region previews too. The project file stores each frame's
-    /// path and crop, which is all this needs; nothing extra had to be persisted.
-    /// </summary>
+    private static bool IsFrameSplit(RollFrame frame) => frame.Params.IsSplitFrame;
+
+    /// <summary>Sources with split cells. Whole-source crop evidence from these paths is
+    /// excluded from roll references, since a strip can contain more than one negative.</summary>
     private readonly HashSet<string> _splitPaths = new(StringComparer.OrdinalIgnoreCase);
 
-    /// <summary>Recompute <see cref="_splitPaths"/> from the current frames.</summary>
     private void RefreshSplitPaths()
     {
         _splitPaths.Clear();
-        foreach (var group in Frames.GroupBy(f => f.Path, StringComparer.OrdinalIgnoreCase))
-        {
-            if (group.Count() < 2) continue;
-            // Virtual copies of a WHOLE frame share every pixel and must keep sharing one cache
-            // entry; only frames carrying different crops are separate images.
-            var crops = group.Select(f => f.Params.CropRect).Distinct().ToList();
-            if (crops.Count <= 1) continue;
-            _splitPaths.Add(group.Key);
-            // Backfill the cells for a roll reopened from a project written before they were
-            // recorded — the same test identifies both, since a group with differing crops IS a
-            // split scan. The crop is all such a file has, and for a split frame not since
-            // re-cropped by hand it IS the cell, the equality the import starts from. A frame the
-            // user did crop comes back with its cell set to that crop rather than to the whole
-            // negative, which costs some of the shape on the next broadcast but still keeps every
-            // frame on its own negative; guessing a wider cell would be inventing pixels.
-            foreach (RollFrame f in group)
-                f.Params.SplitCell ??= UnorientRect(f.Params.CropRect, f.Params);
-        }
+        foreach (var frame in Frames)
+            if (IsFrameSplit(frame)) _splitPaths.Add(frame.Path);
     }
 
     /// <summary>
@@ -858,12 +837,14 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ShowProgress), nameof(HasTaskCenterContent), nameof(TaskCenterForegroundText), nameof(TaskCenterSummary))]
     [NotifyPropertyChangedFor(nameof(CanEditLensCorrection))]
-    [NotifyPropertyChangedFor(nameof(CanAutoCrop))]
+    [NotifyPropertyChangedFor(nameof(CanAutoCrop), nameof(CanAutoCropCurrent), nameof(CanAutoCropBatch))]
+    [NotifyPropertyChangedFor(nameof(CanResetCropToSplitCell))]
     [NotifyPropertyChangedFor(nameof(CanSyncReferenceCrop))]
     private bool _isBusy;
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CanEditLensCorrection))]
-    [NotifyPropertyChangedFor(nameof(CanAutoCrop))]
+    [NotifyPropertyChangedFor(nameof(CanAutoCrop), nameof(CanAutoCropCurrent), nameof(CanAutoCropBatch))]
+    [NotifyPropertyChangedFor(nameof(CanResetCropToSplitCell), nameof(ShowAutoCropSplitHint))]
     [NotifyPropertyChangedFor(nameof(CanSyncReferenceCrop))]
     private bool _hasImage;
     [ObservableProperty] private string _fileName = "";
@@ -874,7 +855,11 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     // ══ Roll (multi-frame) ══════════════════════════════════════════════════════
     public RollNotes Notes { get; } = new();
     public ObservableCollection<RollFrame> Frames { get; } = new();
-    [ObservableProperty] private RollFrame? _currentFrame;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasSplitCell), nameof(CanResetCropToSplitCell))]
+    [NotifyPropertyChangedFor(nameof(IsCurrentFrameSplit), nameof(CanAutoCropCurrent))]
+    [NotifyPropertyChangedFor(nameof(ShowAutoCropSplitHint), nameof(AutoCropSplitHintText))]
+    private RollFrame? _currentFrame;
     private RollFrame? _prevFrame;
     private int _switchToken;
     private bool _suppressRender;
@@ -1034,13 +1019,13 @@ public partial class MainViewModel : ViewModelBase, IDisposable
                 finally { _reordering = false; }
                 _prevFrame = null;
                 _paramsLoaded = false;
-                RefreshSplitPaths();
             }
             for (int i = 0; i < snap.Params.Length && i < Frames.Count; i++)
             {
                 Frames[i].Params = snap.Params[i].Clone();
                 Frames[i].IsSelected = snap.Selection[i];
             }
+            RefreshSplitPaths();
             int idx = Math.Clamp(snap.Index, 0, Math.Max(0, Frames.Count - 1));
             _lccFlatField = snap.LccField;
             _lccSourcePath = snap.LccPath;
@@ -1801,6 +1786,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     /// on the next commit, and the crop broadcast would be back to collapsing the copies for
     /// whichever frame the user had been looking at.</summary>
     private (double X, double Y, double W, double H)? _splitCell;
+    private bool _isSplitFrame;
 
     partial void OnRotationChanged(double value)
     {
@@ -1998,9 +1984,9 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     /// Comparing against the key the current buffer was loaded under makes it a no-op in every
     /// other case, so it is safe to call on any crop change.
     /// </summary>
-    private bool ResyncSplitPreview()
+    private bool ResyncSplitPreview(bool markEdit = true)
     {
-        if (CurrentFrame is not { } f || !_splitPaths.Contains(f.Path)) return false;
+        if (CurrentFrame is not { } f || !IsFrameSplit(f)) return false;
         var pre = SplitCropOf(f);
         string want = PreviewKey(f.Path, pre);
         if (want == _previewKey)
@@ -2010,7 +1996,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         }
         // Record the edit before the decode so Undo can see it immediately and a reload
         // started by Undo/Redo cannot create a new history entry when it completes.
-        if (!_restoring && !_suppressRender && _previewLinear is not null) MarkEdit();
+        if (markEdit && !_restoring && !_suppressRender && _previewLinear is not null) MarkEdit();
         _ = ReloadRegionAsync(f, pre, want, markEdit: false);
         return true;
     }
@@ -2147,6 +2133,34 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     /// whole scan, but the tool is drawing over the margin box.</summary>
     public (double X, double Y, double W, double H)? CurrentCrop => ToDisplay(_cropRect);
 
+    public bool HasSplitCell => CurrentFrame is { } frame && SplitCellOf(frame) is not null;
+    public bool CanResetCropToSplitCell => HasImage && HasSplitCell && !IsBusy;
+
+    public void ResetCropToSplitCell()
+    {
+        if (!CanResetCropToSplitCell || !_paramsLoaded || CurrentFrame is not { } frame
+            || SplitCellOf(frame) is not { } cell) return;
+
+        var oriented = OrientRect(cell, new FrameParams
+        {
+            QuarterTurns = _quarterTurns, FlipH = _flipH, FlipV = _flipV,
+        });
+        if (_cropRect != oriented || HasAutoCropReview)
+        {
+            CommitUndo();
+            _sprocketOverlayDirty = true;
+            _cropRect = oriented;
+            SyncPreviewFrameRect();
+            ClearAutoCropReviewAfterManualEdit();
+            OnPropertyChanged(nameof(CanSyncReferenceCrop));
+            OnPropertyChanged(nameof(CanResetCropToSplitCell));
+            MarkEdit();
+            if (!ResyncSplitPreview(markEdit: false)) ScheduleRender(markEdit: false);
+            CommitUndo();
+        }
+        StatusText = Loc.T("已恢复到原始分割画格");
+    }
+
     public void SetCrop((double X, double Y, double W, double H) rect) => ApplyCrop(rect, finishEditing: false);
 
     public void CommitCrop((double X, double Y, double W, double H) rect) => ApplyCrop(rect, finishEditing: true);
@@ -2163,6 +2177,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         }
         ClearAutoCropReviewAfterManualEdit();
         OnPropertyChanged(nameof(CanSyncReferenceCrop));
+        OnPropertyChanged(nameof(CanResetCropToSplitCell));
         var s = _cropRect.Value;
         StatusText = Loc.F($"裁切 {s.X:F2},{s.Y:F2},{s.W:F2},{s.H:F2}");
         // Expanding beyond the cell can require a larger decode. Edits within the cell reuse it.
@@ -2175,6 +2190,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         SyncPreviewFrameRect();
         ClearAutoCropReviewAfterManualEdit();
         OnPropertyChanged(nameof(CanSyncReferenceCrop));
+        OnPropertyChanged(nameof(CanResetCropToSplitCell));
         StatusText = Loc.T("已清除裁切");
         // Clearing a split frame's crop means it now owns the WHOLE scan — back to the strip.
         if (!ResyncSplitPreview()) ScheduleRender();
@@ -2500,6 +2516,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         // Not suppressed with the crop above: the cell is where this frame's negative sits in the
         // strip, which does not stop being true while the crop tool is open.
         SplitCell = _splitCell,
+        IsSplitFrame = _isSplitFrame,
     };
 
     // ── Sampling view: show the NEGATIVE while picking the film base ─────────────
@@ -5254,7 +5271,20 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         _tiles = new RollTileCache(tileBudget, _previewAvailableBytes);
         _preparedPreviews = new PreparedPreviewCache(availableBytes: _previewAvailableBytes);
         _filmPreviews = new FilmPreviewCache(_previewAvailableBytes);
-        Frames.CollectionChanged += (_, _) => { RefreshScopeSubscriptions(); NotifyRollBroadcastHints(); };
+        Frames.CollectionChanged += (_, _) =>
+        {
+            RefreshSplitPaths();
+            RefreshScopeSubscriptions();
+            NotifyRollBroadcastHints();
+        };
+        // The existing scope subscriptions report both checkbox changes and frame list changes.
+        PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName != nameof(SelectedFrameCount)) return;
+            OnPropertyChanged(nameof(CanAutoCropBatch));
+            OnPropertyChanged(nameof(ShowAutoCropSplitHint));
+            OnPropertyChanged(nameof(AutoCropSplitHintText));
+        };
         Sync.PropertyChanged += (_, _) => NotifyRollBroadcastHints();
         _presentationRevisions.Published += revision => PresentationRevision = revision;
         _autoSave = new RollAutoSave(AutoSaveAsync);
@@ -5309,6 +5339,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     private void RetranslateText()
     {
         OnPropertyChanged(nameof(AutoCropOutputHint));
+        OnPropertyChanged(nameof(AutoCropSplitHintText));
         OnPropertyChanged(nameof(CropBatchDetectionLabel));
         NotifyAutoCropFailure();
         NotifyLensfunInfo();

@@ -550,7 +550,20 @@ public sealed class FrameParams
     /// Null for ordinary frames, where the cell IS the file and the verbatim copy was always
     /// right. Also null for virtual copies of a whole frame — they genuinely share every pixel.
     /// </summary>
-    public (double X, double Y, double W, double H)? SplitCell { get; set; }
+    public (double X, double Y, double W, double H)? SplitCell
+    {
+        get => _splitCell;
+        set
+        {
+            _splitCell = value;
+            IsSplitFrame = value is { W: > 0, H: > 0 };
+        }
+    }
+    private (double X, double Y, double W, double H)? _splitCell;
+
+    /// <summary>Split provenance, independent of the current crop. A legacy split frame may
+    /// still have this flag when its original cell is unavailable.</summary>
+    public bool IsSplitFrame { get; set; }
     /// <summary>Straighten rotation in degrees (clockwise). 0 = none.</summary>
     public string AutoCropReviewReason { get; set; } = "";
     public AutoCropRecovery? AutoCropRecovery { get; set; }
@@ -624,6 +637,7 @@ public sealed class FrameParams
         AutoCropRecovery = AutoCropRecovery,
         CropRect = CropRect,
         SplitCell = SplitCell,
+        IsSplitFrame = IsSplitFrame,
         Rotation = Rotation,
         QuarterTurns = QuarterTurns,
         FlipH = FlipH,
