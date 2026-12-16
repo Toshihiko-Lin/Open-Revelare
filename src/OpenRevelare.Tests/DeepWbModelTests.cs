@@ -11,6 +11,26 @@ public sealed class DeepWbModelTests : IDisposable
     private string Destination => Path.Combine(_directory, "net_awb.onnx");
 
     [Fact]
+    public void UserUninstallPreservesBundledModelAndItsPathAliases()
+    {
+        string bundledDir = Directory.CreateDirectory(Path.Combine(_directory, "app", "models")).FullName;
+        string bundled = Path.Combine(bundledDir, "net_awb.onnx");
+        File.WriteAllText(bundled, "bundled model");
+        string alias = Path.Combine(bundledDir, "..", "models", "net_awb.onnx");
+        Assert.False(DeepWbModel.IsUserModel(alias, bundled));
+        Assert.False(DeepWbModel.Uninstall(alias, bundled));
+        Assert.False(DeepWbModel.IsUserModel(Destination, bundled));
+        Assert.Equal(13, DeepWbModel.InstalledBytes(Destination, bundled));
+
+        File.WriteAllText(Destination, "user model");
+        Assert.True(DeepWbModel.IsUserModel(Destination, bundled));
+        Assert.Equal(10, DeepWbModel.InstalledBytes(Destination, bundled));
+        Assert.True(DeepWbModel.Uninstall(Destination, bundled));
+        Assert.False(File.Exists(Destination));
+        Assert.Equal("bundled model", File.ReadAllText(bundled));
+    }
+
+    [Fact]
     public async Task FailedDownloadPreservesExistingModelAndRemovesTemporaryFile()
     {
         Directory.CreateDirectory(_directory);

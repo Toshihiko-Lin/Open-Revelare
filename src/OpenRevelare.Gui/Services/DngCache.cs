@@ -1,211 +1,258 @@
 using System.Diagnostics;
+using System.Globalization;
 
 namespace OpenRevelare.Gui.Services;
 
-/// <summary>
-/// Session-scoped disk cache for Adobe-converted linear DNGs.
-///
-/// The DNG-Converter backend costs two subprocess launches and ~3.5 s per frame, and it is paid
-/// again on every decode — a zoom patch, an export, a re-export. Keeping the converted linear
-/// DNG lets all of those read a file instead: measured 418 ms against 6.1 s, and it is what
-/// makes region decoding possible on this backend at all (a cropbox needs a file to crop).
-///
-/// WHERE: next to the source file, in <c>.revelare-cache/</c>, unless the user has set a
-/// directory in 偏好设置. Following the source is what keeps this off the system drive by
-/// default — the photos are on E:, so the cache is too. A linear DNG of a 60 MP frame is
-/// ~349 MB, so an unattended cache on C: would be a way to silently fill it.
-///
-/// LIFETIME: this session by default. The session owns a subdirectory named after its process
-/// id, so a previous run that crashed leaves an identifiable orphan rather than an anonymous
-/// pile — <see cref="SweepOrphans"/> removes those on first use, and <see cref="Cleanup"/>
-/// removes ours on exit. Both are best-effort: a cache that cannot be deleted must never be a
-/// cache that stops the app.
-///
-/// With <see cref="Settings.Model.CachePersistent"/> the entries live in one shared directory
-/// instead and survive the process, so a restart reads 418 ms files rather than re-paying 6.1 s
-/// a frame. The LRU and the GB budget are what make that safe to offer — they already bound the
-/// directory, which is the only reason session scope was ever load-bearing.
-/// </summary>
+/// <summary>Disk cache for Adobe-converted linear DNGs, beside the source or in a configured directory.</summary>
 internal static class DngCache
 {
     private const string RootName = ".revelare-cache";
-
-    /// <summary>Shared across runs, so it deliberately carries no process identity — and it does
-    /// not match the "s-*" pattern <see cref="SweepOrphans"/> reclaims, which is what stops one
-    /// session from deleting the persistent store out from under another.</summary>
     private const string SharedTag = "shared";
-
     private static readonly string ProcessTag =
         $"s-{Environment.ProcessId}-{Process.GetCurrentProcess().StartTime.Ticks:x}";
 
-    /// <summary>Read once per call rather than cached: toggling the preference mid-session should
-    /// take effect on the next decode, not on the next launch.</summary>
-    private static string SessionTag => Settings.Current.CachePersistent ? SharedTag : ProcessTag;
-
     private static readonly object Gate = new();
-    private static bool _swept;
+    private static readonly object RootsGate = new();
+    private static readonly HashSet<string> SweptRoots = new(StoragePaths.PathComparer);
+    private static readonly HashSet<string> Roots = new(StoragePaths.PathComparer);
+    private static readonly HashSet<string> SourceRoots = new(StoragePaths.PathComparer);
 
-    /// <summary>Cache root for a source file: the user's override if set, else beside the file.</summary>
-    private static string RootFor(string sourcePath)
-    {
-        string? overrideDir = Settings.Current.CacheDirectory;
-        if (!string.IsNullOrWhiteSpace(overrideDir)) return Path.Combine(overrideDir, RootName);
-        return Path.Combine(Path.GetDirectoryName(sourcePath) ?? Path.GetTempPath(), RootName);
-    }
+    private static string RootFor(string directory) => Path.Combine(Path.GetFullPath(directory), RootName);
+    private static string TagFor(bool persistent) => persistent ? SharedTag : ProcessTag;
 
-    /// <summary>
-    /// The cached linear DNG for <paramref name="sourcePath"/>, converting it if absent.
-    /// Returns null when caching is disabled or anything at all goes wrong — every caller must
-    /// be able to fall back to converting in a temp directory as before.
-    /// </summary>
-    /// <param name="convert">Given a destination path, produce the linear DNG there.</param>
+    internal static string ConfiguredDirectory(string directory, bool persistent) =>
+        Path.Combine(RootFor(directory.Trim()), TagFor(persistent));
+
+    /// <summary>Reuse a cached conversion, or return null so the caller can convert in a temporary workspace.</summary>
     public static string? GetOrConvert(string sourcePath, Action<string> convert)
     {
-        if (!Settings.Current.CacheEnabled) return null;
+        var settings = Settings.Current;
+        return settings.CacheEnabled
+            ? GetOrConvert(sourcePath, convert, settings.CacheDirectory, settings.CachePersistent, settings.CacheBudgetGb)
+            : null;
+    }
+
+    internal static string? GetOrConvert(string sourcePath, Action<string> convert, string? overrideDir,
+        bool persistent, int budgetGb = 5)
+    {
         try
         {
             lock (Gate)
             {
-                if (!_swept) { _swept = true; SweepOrphans(RootFor(sourcePath)); }
-
-                // Via DirectoryFor so the root is registered for Cleanup — a roll can span
-                // drives, and a root we never recorded is a root we never delete.
-                string dir = DirectoryFor(sourcePath);
+                string root = RememberRoot(sourcePath, overrideDir);
+                if (SweptRoots.Add(root)) SweepOrphans(root);
+                Directory.CreateDirectory(root);
+                if (!StoragePaths.IsDirectory(root)) return null;
+                string dir = Path.Combine(root, TagFor(persistent));
                 Directory.CreateDirectory(dir);
+                if (!StoragePaths.IsDirectory(dir)) return null;
+
                 SourceStamp stamp = SourceStamp.Capture(sourcePath);
                 string target = Path.Combine(dir, KeyFor(sourcePath, stamp) + ".dng");
-
                 if (File.Exists(target))
                 {
                     if (!stamp.IsCurrent) return null;
-                    File.SetLastAccessTimeUtc(target, DateTime.UtcNow);   // LRU stamp
+                    File.SetLastAccessTimeUtc(target, DateTime.UtcNow);
                     return target;
                 }
 
-                // Convert to a temp name first so a crash mid-write cannot leave a truncated
-                // DNG that later looks like a valid cache hit. The process id is in the name
-                // because a persistent cache is shared: two instances converting the same frame
-                // must not be writing the same staging file.
+                // A staged conversion never looks like a valid cache hit. The PID keeps
+                // persistent-cache writers from sharing a staging file.
                 string partial = $"{target}.{Environment.ProcessId}.part";
-                convert(partial);
-                if (!File.Exists(partial)) return null;
-                if (!stamp.IsCurrent) { File.Delete(partial); return null; }
-                File.Move(partial, target, overwrite: true);
-                Evict(dir);
-                return target;
+                try
+                {
+                    convert(partial);
+                    if (!File.Exists(partial) || !stamp.IsCurrent) return null;
+                    File.Move(partial, target, overwrite: true);
+                    Evict(dir, budgetGb);
+                    return File.Exists(target) ? target : null;
+                }
+                finally { TryDelete(partial); }
             }
         }
         catch
         {
-            return null;   // caching is an optimisation; never let it break a decode
+            return null; // Cache failures must never prevent a decode.
         }
     }
 
-    /// <summary>Identity of a source file: path + size + write time, so an edited or replaced
-    /// original is a different key rather than a stale hit.</summary>
     private static string KeyFor(string sourcePath, SourceStamp stamp)
     {
-        string raw = stamp.Key + "|adobe-linear-v2"; // Oversized conversions now use lossless compression.
+        string raw = stamp.Key + "|adobe-linear-v2"; // Oversized conversions use lossless compression.
         return Path.GetFileNameWithoutExtension(sourcePath) + "-" +
                Convert.ToHexString(System.Security.Cryptography.MD5.HashData(
                    System.Text.Encoding.UTF8.GetBytes(raw)))[..12];
     }
 
-    /// <summary>Bytes this session is holding across every root it has touched — a roll can span
-    /// drives, so one directory is not the whole answer. For the preferences readout.</summary>
-    public static long CurrentBytes()
+    public static long CurrentBytes() => CurrentBytes(Settings.Current.CacheDirectory, Settings.Current.CachePersistent);
+
+    public static long CurrentBytes(string? overrideDir, bool persistent)
     {
         long total = 0;
-        lock (Gate)
+        try
         {
-            foreach (string root in _roots)
+            foreach (string root in SelectedRoots(overrideDir))
             {
                 try
                 {
-                    var dir = new DirectoryInfo(Path.Combine(root, SessionTag));
-                    if (dir.Exists) total += dir.EnumerateFiles().Sum(f => f.Length);
+                    string dir = Path.Combine(root, TagFor(persistent));
+                    if (StoragePaths.IsDirectory(root) && StoragePaths.IsDirectory(dir))
+                        total += CacheFiles(dir).Sum(f => f.Length);
                 }
-                catch { }
+                catch (Exception ex) when (StoragePaths.IsFileSystemError(ex)) { }
             }
         }
+        catch (Exception ex) when (StoragePaths.IsFileSystemError(ex)) { }
         return total;
     }
 
-    /// <summary>Drop least-recently-used entries until the session fits its budget.</summary>
-    private static void Evict(string dir)
+    public static int Clear(string? overrideDir, bool persistent)
     {
-        long budget = (long)Settings.Current.CacheBudgetGb * 1024 * 1024 * 1024;
-        var files = new DirectoryInfo(dir).EnumerateFiles("*.dng")
-                                          .OrderBy(f => f.LastAccessTimeUtc).ToList();
-        long total = files.Sum(f => f.Length);
-        foreach (FileInfo f in files)
+        lock (Gate)
         {
-            if (total <= budget) break;
-            try { total -= f.Length; f.Delete(); } catch { /* in use — try again next time */ }
+            int removed = 0;
+            foreach (string root in SelectedRoots(overrideDir))
+            {
+                try
+                {
+                    if (StoragePaths.IsDirectory(root))
+                        removed += DeleteEntries(Path.Combine(root, TagFor(persistent)), includeDng: true);
+                }
+                catch (Exception ex) when (StoragePaths.IsFileSystemError(ex)) { }
+            }
+            return removed;
         }
     }
 
-    /// <summary>
-    /// Remove session directories belonging to processes that are gone. Without this a crash
-    /// leaves hundreds of megabytes behind with nothing that will ever clean it up — which is
-    /// exactly how a "session" cache turns into a permanent one.
-    /// </summary>
-    private static void SweepOrphans(string root)
+    private static string[] SelectedRoots(string? overrideDir)
     {
-        if (!Directory.Exists(root)) return;
-        foreach (string dir in Directory.EnumerateDirectories(root, "s-*"))
-        {
-            string name = Path.GetFileName(dir);
-            if (name == SessionTag) continue;
-            string[] parts = name.Split('-');
-            if (parts.Length < 3 || !int.TryParse(parts[1], out int pid)) continue;
-            bool alive;
-            try { using var p = Process.GetProcessById(pid); alive = !p.HasExited; }
-            catch { alive = false; }
-            if (alive) continue;   // another OpenRevelare is genuinely using it
-            try { Directory.Delete(dir, recursive: true); } catch { }
-        }
+        if (!string.IsNullOrWhiteSpace(overrideDir)) return [RootFor(overrideDir.Trim())];
+        lock (RootsGate) return SourceRoots.ToArray();
     }
 
-    /// <summary>
-    /// Delete this session's cache. Called on shutdown.
-    ///
-    /// Only ever this PROCESS's directory — never the shared one, which is the whole point of the
-    /// persistent mode and may be in use by another instance right now. The process directory is
-    /// removed regardless, so toggling persistence on mid-session still cleans up what was written
-    /// before the toggle.
-    /// </summary>
-    public static void Cleanup()
+    private static IEnumerable<FileInfo> CacheFiles(string dir) => new DirectoryInfo(dir).EnumerateFiles()
+        .Where(file => (file.Extension is ".dng" or ".part") && (file.Attributes & FileAttributes.ReparsePoint) == 0);
+
+    private static bool CanDeletePart(FileInfo file) =>
+        int.TryParse(Path.GetExtension(Path.GetFileNameWithoutExtension(file.Name)).TrimStart('.'), out int pid) && pid > 0
+            ? StoragePaths.IsProcessGone(pid) : file.LastWriteTimeUtc < DateTime.UtcNow.AddDays(-1);
+
+    private static int DeleteEntries(string dir, bool includeDng)
+    {
+        int removed = 0;
+        try
+        {
+            if (!StoragePaths.IsDirectory(dir)) return 0;
+            foreach (var file in CacheFiles(dir))
+            {
+                if (!(file.Extension == ".part" ? CanDeletePart(file) : includeDng)) continue;
+                if (TryDelete(file.FullName)) removed++;
+            }
+        }
+        catch (Exception ex) when (StoragePaths.IsFileSystemError(ex)) { }
+        return removed;
+    }
+
+    private static bool TryDelete(string path)
     {
         try
         {
-            lock (Gate)
-            {
-                foreach (string root in _roots)
-                {
-                    string dir = Path.Combine(root, ProcessTag);
-                    if (Directory.Exists(dir)) Directory.Delete(dir, recursive: true);
-                    // Remove the container too when we were the only tenant.
-                    try { if (Directory.Exists(root) && !Directory.EnumerateFileSystemEntries(root).Any())
-                              Directory.Delete(root); } catch { }
-                }
-            }
+            // Check for active I/O before deleting on platforms that allow unlinking open files.
+            using (File.Open(path, FileMode.Open, FileAccess.Read, FileShare.None)) { }
+            File.Delete(path);
+            return true;
         }
-        catch { }
+        catch (Exception ex) when (StoragePaths.IsFileSystemError(ex)) { return false; }
     }
 
-    // Every root touched this session, so Cleanup can find them all (a roll may span drives).
-    private static readonly System.Collections.Generic.HashSet<string> _roots =
-        new(StringComparer.OrdinalIgnoreCase);
-
-    private static void Remember(string root) { lock (Gate) _roots.Add(root); }
-
-    /// <summary>The directory the next cache write for this source would land in — for the
-    /// preferences readout, and so callers can show the user where their disk is going.</summary>
-    public static string DirectoryFor(string sourcePath)
+    private static void Evict(string dir, int budgetGb)
     {
-        string root = RootFor(sourcePath);
-        Remember(root);
-        return Path.Combine(root, SessionTag);
+        long budget = budgetGb * (1L << 30);
+        var files = CacheFiles(dir).Where(f => f.Extension == ".dng").OrderBy(f => f.LastAccessTimeUtc).ToList();
+        long total = files.Sum(f => f.Length);
+        foreach (FileInfo file in files)
+        {
+            if (total <= budget) break;
+            long bytes = file.Length;
+            if (TryDelete(file.FullName)) total -= bytes;
+        }
+    }
+
+    /// <summary>Reclaim abandoned sessions and incomplete conversions in both cache modes.</summary>
+    internal static void SweepOrphans(string root)
+    {
+        try
+        {
+            if (Path.GetFileName(root) != RootName || !StoragePaths.IsDirectory(root)) return;
+            DeleteEntries(Path.Combine(root, SharedTag), includeDng: false);
+            foreach (string dir in Directory.EnumerateDirectories(root, "s-*"))
+            {
+                string[] parts = Path.GetFileName(dir).Split('-');
+                if (parts.Length != 3 || parts[0] != "s" || !int.TryParse(parts[1], out int pid) ||
+                    !long.TryParse(parts[2], NumberStyles.HexNumber, CultureInfo.InvariantCulture, out _)) continue;
+                bool dead = StoragePaths.IsProcessGone(pid);
+                DeleteEntries(dir, includeDng: dead);
+                if (dead) RemoveEmptyDirectory(dir);
+            }
+        }
+        catch (Exception ex) when (StoragePaths.IsFileSystemError(ex)) { }
+    }
+
+    internal static void SweepConfiguredRoot()
+    {
+        string? directory = Settings.Current.CacheDirectory;
+        if (string.IsNullOrWhiteSpace(directory)) return;
+        try
+        {
+            string root = RootFor(directory.Trim());
+            lock (Gate)
+            {
+                if (SweptRoots.Add(root)) SweepOrphans(root);
+            }
+        }
+        catch (Exception ex) when (StoragePaths.IsFileSystemError(ex)) { }
+    }
+
+    private static void RemoveEmptyDirectory(string path)
+    {
+        try { if (StoragePaths.IsDirectory(path)) Directory.Delete(path, recursive: false); }
+        catch (Exception ex) when (StoragePaths.IsFileSystemError(ex)) { }
+    }
+
+    /// <summary>Remove this process's session caches, irrespective of the current persistence setting.</summary>
+    public static void Cleanup()
+    {
+        lock (Gate)
+        {
+            string[] roots;
+            lock (RootsGate) roots = Roots.ToArray();
+            foreach (string root in roots)
+            {
+                try
+                {
+                    if (!StoragePaths.IsDirectory(root)) continue;
+                    string dir = Path.Combine(root, ProcessTag);
+                    DeleteEntries(dir, includeDng: true);
+                    RemoveEmptyDirectory(dir);
+                    RemoveEmptyDirectory(root);
+                }
+                catch (Exception ex) when (StoragePaths.IsFileSystemError(ex)) { }
+            }
+        }
+    }
+
+    public static string DirectoryFor(string sourcePath) => Path.Combine(
+        RememberRoot(sourcePath, Settings.Current.CacheDirectory), TagFor(Settings.Current.CachePersistent));
+
+    private static string RememberRoot(string sourcePath, string? overrideDir)
+    {
+        bool followsSource = string.IsNullOrWhiteSpace(overrideDir);
+        string root = RootFor(followsSource ? Path.GetDirectoryName(Path.GetFullPath(sourcePath))! : overrideDir!.Trim());
+        lock (RootsGate)
+        {
+            Roots.Add(root);
+            if (followsSource) SourceRoots.Add(root);
+        }
+        return root;
     }
 }

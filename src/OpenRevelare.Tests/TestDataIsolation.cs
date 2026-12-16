@@ -52,6 +52,7 @@ public static class TestDataIsolation
 
         Environment.SetEnvironmentVariable("OPENREVELARE_CONFIG_DIR", config);
         Environment.SetEnvironmentVariable("OPENREVELARE_DATA_DIR", data);
+        AppTempStorage.Default = new AppTempStorage(Path.Combine(Root, "temp"));
     }
 }
 

@@ -16,10 +16,14 @@ internal static partial class PureNegComponent
     private static readonly HttpClient Client = new() { Timeout = TimeSpan.FromMinutes(3) };
     private static readonly Lazy<string?> BundledNative = new(ResolveBundledNative);
     private static readonly SemaphoreSlim InstallGate = new(1, 1);
+    private static int _activeOperations;
 
     private static string Root => Path.Combine(Path.GetFullPath(Settings.DataDir), "components",
         $"pureneg-{Revision[..12]}-{NodeVersion}-{RuntimeInformation.RuntimeIdentifier}-2");
     private static string NodeName => OperatingSystem.IsWindows() ? "node.exe" : "node";
+    public static string InstalledDirectory => Root;
+    public static string? BundledNativePath => BundledNative.Value;
+    public static bool IsInUse => Volatile.Read(ref _activeOperations) != 0 || InstallGate.CurrentCount == 0;
     public static bool IsInstalled => File.Exists(Path.Combine(Root, "installed"))
         && File.Exists(Path.Combine(Root, NodeName)) && File.Exists(Path.Combine(Root, "src", "cli.cjs"))
         && PureNegRuntimePackage.IsReady(Root);
@@ -69,12 +73,15 @@ internal static partial class PureNegComponent
         await InstallGate.WaitAsync(ct).ConfigureAwait(false);
         try { await InstallCoreAsync(progress, ct, preferMirror).ConfigureAwait(false); }
         finally { InstallGate.Release(); }
+        CleanupOldVersions();
     }
 
     private static async Task InstallCoreAsync(IProgress<int> progress, CancellationToken ct, bool preferMirror)
     {
         if (IsInstalled) return;
         if (!IsSupported) throw new PlatformNotSupportedException();
+        using var mutation = OpenVersionLease(Root, exclusive: true);
+        if (IsInstalled) return;
         var runtime = Runtime!.Value;
         string stage = Root + ".install-" + Guid.NewGuid().ToString("N");
         Directory.CreateDirectory(stage);
@@ -108,10 +115,11 @@ internal static partial class PureNegComponent
                 .ConfigureAwait(false);
             await File.WriteAllTextAsync(Path.Combine(stage, "installed"), Revision, ct).ConfigureAwait(false);
             ct.ThrowIfCancellationRequested();
-            PureNegModelSession.Shutdown();
             string? previous = null;
             if (Directory.Exists(Root))
             {
+                if (!CanRemoveVersion(Root, stopLocalSession: true))
+                    throw new IOException("The PURE Neg component is in use.");
                 previous = Root + ".previous-" + Guid.NewGuid().ToString("N");
                 Directory.Move(Root, previous);
             }
@@ -125,6 +133,103 @@ internal static partial class PureNegComponent
             progress.Report(100);
         }
         finally { DeleteTemporaryDirectory(stage); }
+    }
+
+    public static long InstalledBytes() => VersionDirectories(Path.GetDirectoryName(Root)!).Sum(StoragePaths.DirectoryBytes);
+
+    public static bool Uninstall()
+    {
+        if (Volatile.Read(ref _activeOperations) != 0 || !InstallGate.Wait(0)) return false;
+        try
+        {
+            if (Directory.Exists(Root))
+            {
+                using var mutation = OpenVersionLease(Root, exclusive: true);
+                if (!CanRemoveVersion(Root, stopLocalSession: true)) return false;
+                Directory.Delete(Root, recursive: true);
+            }
+            CleanupOldVersions();
+            return true;
+        }
+        catch (Exception ex) when (StoragePaths.IsFileSystemError(ex)) { return false; }
+        finally { InstallGate.Release(); }
+    }
+
+    public static void CleanupOldVersions(string? componentsDir = null, string? currentRootName = null)
+    {
+        componentsDir ??= Path.GetDirectoryName(Root)!;
+        currentRootName ??= Path.GetFileName(Root);
+        foreach (string directory in VersionDirectories(componentsDir))
+        {
+            string name = Path.GetFileName(directory);
+            if (StoragePaths.PathComparer.Equals(name, currentRootName)) continue;
+            try
+            {
+                int stage = name.IndexOf(".install-", StringComparison.Ordinal);
+                if (stage >= 0 && Directory.GetLastWriteTimeUtc(directory) > DateTime.UtcNow.AddHours(-1)) continue;
+                int previous = name.IndexOf(".previous-", StringComparison.Ordinal);
+                int suffix = stage >= 0 ? stage : previous;
+                string version = suffix >= 0 ? Path.Combine(componentsDir, name[..suffix]) : directory;
+                using var mutation = OpenVersionLease(version, exclusive: true);
+                if (CanRemoveVersion(directory, stopLocalSession: false)) Directory.Delete(directory, recursive: true);
+            }
+            catch (Exception ex) when (StoragePaths.IsFileSystemError(ex)) { }
+        }
+    }
+
+    private static string[] VersionDirectories(string directory)
+    {
+        try
+        {
+            return StoragePaths.IsDirectory(directory)
+                ? Directory.GetDirectories(directory, "pureneg-*") : [];
+        }
+        catch (Exception ex) when (StoragePaths.IsFileSystemError(ex)) { return []; }
+    }
+
+    private static bool CanRemoveVersion(string directory, bool stopLocalSession)
+    {
+        if (!StoragePaths.IsDirectory(directory)) return false;
+        // Older releases have no version lease. An idle native model host also lives
+        // beyond the duration of an operation and can be owned by a different instance.
+        bool WorkersHaveExited() => !StoragePaths.AnyWorker(AppTempStorage.IsPureNegWorker, directory);
+        if (stopLocalSession)
+        {
+            PureNegModelSession.Shutdown();
+            // The session requests termination without waiting for the process to exit.
+            if (!SpinWait.SpinUntil(WorkersHaveExited, TimeSpan.FromMilliseconds(500))) return false;
+        }
+        else if (!WorkersHaveExited()) return false;
+        return StoragePaths.CanDeleteTree(directory);
+    }
+
+    private static FileStream OpenVersionLease(string version, bool exclusive)
+    {
+        string directory = Path.GetDirectoryName(version)!;
+        Directory.CreateDirectory(directory);
+        if (!StoragePaths.IsDirectory(directory)) throw new IOException("The component directory is a link.");
+        string lease = Path.Combine(directory, "." + Path.GetFileName(version) + ".lock");
+        if (!File.Exists(lease))
+        {
+            using var create = new FileStream(lease, FileMode.OpenOrCreate, FileAccess.Write, FileShare.ReadWrite);
+        }
+        if ((File.GetAttributes(lease) & FileAttributes.ReparsePoint) != 0)
+            throw new IOException("The component lease is a link.");
+        return new FileStream(lease, FileMode.Open, exclusive ? FileAccess.ReadWrite : FileAccess.Read,
+            exclusive ? FileShare.None : FileShare.Read);
+    }
+
+    private sealed class ComponentOperation : IDisposable
+    {
+        private readonly FileStream _lease = OpenVersionLease(Root, exclusive: false);
+
+        public ComponentOperation() => Interlocked.Increment(ref _activeOperations);
+
+        public void Dispose()
+        {
+            _lease.Dispose();
+            Interlocked.Decrement(ref _activeOperations);
+        }
     }
 
     private sealed class InstallProgress(IProgress<int> target) : IProgress<int>
@@ -226,6 +331,8 @@ internal static partial class PureNegComponent
     public static async Task<ReviewImage> PrepareAsync(string workspace, string input,
         string polarity, string sensitivity, string categories, IProgress<DetectionProgress> progress, CancellationToken ct)
     {
+        using var operation = new ComponentOperation();
+        if (!IsInstalled) throw new IOException("The PURE Neg component is unavailable.");
         using var script = new StreamReader(typeof(PureNegComponent).Assembly.GetManifestResourceStream("PureNegAnalyze")
             ?? throw new InvalidOperationException("PURE Neg analysis adapter is missing."));
         string adapter = await script.ReadToEndAsync(ct).ConfigureAwait(false);
@@ -329,7 +436,11 @@ internal static partial class PureNegComponent
 
     internal static void DeleteTemporaryDirectory(string path)
     {
-        try { if (Directory.Exists(path)) Directory.Delete(path, recursive: true); }
+        try
+        {
+            if (!AppTempStorage.Default.TryReleaseWorkspace(path) && Directory.Exists(path))
+                Directory.Delete(path, recursive: true);
+        }
         catch (IOException) { }
         catch (UnauthorizedAccessException) { }
     }

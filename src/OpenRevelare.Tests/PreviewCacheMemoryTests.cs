@@ -74,6 +74,41 @@ public sealed class PreviewCacheMemoryTests
     }
 
     [Fact]
+    public void Roll_tiles_stop_spilling_at_the_disk_budget_and_keep_the_resident_hot_set()
+    {
+        var workspace = Directory.CreateTempSubdirectory("revelare-roll-tile-test-");
+        try
+        {
+            string path = Path.Combine(workspace.FullName, "source.tif");
+            File.WriteAllText(path, "source revision");
+            SourceStamp stamp = SourceStamp.Capture(path);
+            var temp = new AppTempStorage(Path.Combine(workspace.FullName, "app-temp"));
+            var first = Frame();
+            long tileBytes = first.Pixels.Data.LongLength * sizeof(float);
+            using var tiles = new RollTileCache(tileBytes, () => null, tileBytes, temp);
+            long generation = tiles.Generation;
+
+            tiles.Put("first", first, stamp, generation);
+            var hot = Frame();
+            hot.Pixels.Data[0] = 0.75f;
+            tiles.Put("hot", hot, stamp, generation);
+            Assert.Equal(tileBytes, tiles.DiskBytes);
+            string spool = Assert.Single(Directory.GetFiles(temp.Root, "tiles.tmp", SearchOption.AllDirectories));
+            Assert.Equal(tileBytes, new FileInfo(spool).Length);
+            Assert.Same(hot, tiles.Get("hot", generation));
+            Assert.NotNull(tiles.Get("first", generation, promote: false));
+
+            tiles.TrimResident();
+            Assert.Null(tiles.Get("hot", generation));
+            Assert.NotNull(tiles.Get("first", generation));
+            tiles.Clear();
+            Assert.Equal(0, tiles.DiskBytes);
+            Assert.Equal(0, temp.TotalBytes());
+        }
+        finally { workspace.Delete(recursive: true); }
+    }
+
+    [Fact]
     public void Roll_tiles_keep_exact_pixels_on_disk_after_memory_eviction()
     {
         string path = Path.Combine(TestDataIsolation.Root, $"tile-{Guid.NewGuid():N}.tif");
