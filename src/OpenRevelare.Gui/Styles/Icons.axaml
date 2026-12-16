@@ -25,6 +25,8 @@
     <StreamGeometry x:Key="IcoFilmRail">M2.5 3H13.5V13H2.5ZM7 3V13M2.5 6.33H7M2.5 9.67H7</StreamGeometry>
     <StreamGeometry x:Key="IcoCompare">M2.5 3.5H13.5V12.5H2.5ZM8 2.5V13.5M4 8H6.3M5.2 6.9L4 8L5.2 9.1M12 8H9.7M10.8 6.9L12 8L10.8 9.1</StreamGeometry>
     <StreamGeometry x:Key="IcoFit">M6 2.5H3.5A1 1 0 0 0 2.5 3.5V6M10 2.5H12.5A1 1 0 0 1 13.5 3.5V6M6 13.5H3.5A1 1 0 0 1 2.5 12.5V10M10 13.5H12.5A1 1 0 0 0 13.5 12.5V10</StreamGeometry>
+    <StreamGeometry x:Key="IcoScopeExpand">M9.5 2.5H13.5V6.5M13.5 2.5L9 7M6.5 13.5H2.5V9.5M2.5 13.5L7 9</StreamGeometry>
+    <StreamGeometry x:Key="IcoScopeRestore">M13.5 2.5L9.5 6.5M9.5 2.5V6.5H13.5M2.5 13.5L6.5 9.5M6.5 13.5V9.5H2.5</StreamGeometry>
     <StreamGeometry x:Key="IcoActual">M2.5 2.5H13.5V13.5H2.5ZM6 6H10V10H6Z</StreamGeometry>
     <StreamGeometry x:Key="IcoGrid">M2.5 2.5H7V7H2.5ZM9 2.5H13.5V7H9ZM2.5 9H7V13.5H2.5ZM9 9H13.5V13.5H9Z</StreamGeometry>
     <StreamGeometry x:Key="IcoSun">M8 5A3 3 0 1 0 8 11A3 3 0 1 0 8 5M8 1.5V3M8 13V14.5M1.5 8H3M13 8H14.5M3.4 3.4L4.5 4.5M11.5 11.5L12.6 12.6M12.6 3.4L11.5 4.5M4.5 11.5L3.4 12.6</StreamGeometry>

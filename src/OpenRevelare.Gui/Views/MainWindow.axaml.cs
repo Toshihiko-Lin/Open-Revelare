@@ -64,9 +64,92 @@ public partial class MainWindow : Window
         e.Handled = true;
     }
 
+    private (IPointer Pointer, double StartY, double StartHeight)? _scopeResizeDrag;
+    private double? _scopeDragHeight;
+    private double RequestedScopeHeight => _scopeDragHeight ?? ScopeSizing.Clamp(Settings.Current.ScopeHeight);
+
+    private void ApplyScopeHeight()
+    {
+        double height = RequestedScopeHeight;
+        ScopePlotHost.Height = ScopeSizing.Clamp(height, InspectorWorkspace.Bounds.Height);
+        ScopeExpandBtn.IsChecked = ScopeCollapseBtn.IsChecked == true && ScopeSizing.IsExpanded(height);
+    }
+
+    private void SaveScopeHeight(double height)
+    {
+        Settings.Current.ScopeHeight = height;
+        ApplyScopeHeight();
+        Settings.Save();
+    }
+
+    private void OnScopeExpandClick(object? sender, RoutedEventArgs e)
+    {
+        double height = ScopeCollapseBtn.IsChecked == true
+            ? ScopeSizing.Toggle(RequestedScopeHeight)
+            : ScopeSizing.ExpandedHeight;
+        ScopeCollapseBtn.IsChecked = true;
+        SaveScopeHeight(height);
+    }
+
+    private void OnScopeResizePressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (_scopeResizeDrag is not null || !e.GetCurrentPoint(ScopeResizeGrip).Properties.IsLeftButtonPressed)
+            return;
+
+        if (e.ClickCount >= 2)
+            SaveScopeHeight(ScopeSizing.DefaultHeight);
+        else
+        {
+            _scopeResizeDrag = (e.Pointer, e.GetPosition(this).Y, ScopePlotHost.Height);
+            e.Pointer.Capture(ScopeResizeGrip);
+        }
+        e.Handled = true;
+    }
+
+    private void OnScopeResizeMoved(object? sender, PointerEventArgs e)
+    {
+        if (_scopeResizeDrag is not { } drag || e.Pointer != drag.Pointer)
+            return;
+
+        double target = drag.StartHeight + e.GetPosition(this).Y - drag.StartY;
+        double height = ScopeSizing.Clamp(Math.Max(ScopeSizing.MinHeight, target), InspectorWorkspace.Bounds.Height);
+        _scopeDragHeight = height == drag.StartHeight ? null : height;
+        ApplyScopeHeight();
+        e.Handled = true;
+    }
+
+    private void OnScopeResizeReleased(object? sender, PointerReleasedEventArgs e)
+    {
+        if (e.InitialPressMouseButton != MouseButton.Left || !EndScopeResize(e.Pointer))
+            return;
+
+        e.Pointer.Capture(null);
+        e.Handled = true;
+    }
+
+    private void OnScopeResizeCaptureLost(object? sender, PointerCaptureLostEventArgs e)
+        => EndScopeResize(e.Pointer);
+
+    private bool EndScopeResize(IPointer pointer)
+    {
+        if (_scopeResizeDrag is not { } drag || pointer != drag.Pointer)
+            return false;
+
+        _scopeResizeDrag = null;
+        if (_scopeDragHeight is { } height)
+        {
+            _scopeDragHeight = null;
+            SaveScopeHeight(height);
+        }
+        return true;
+    }
+
     public MainWindow()
     {
         InitializeComponent();
+        ApplyScopeHeight();
+        InspectorWorkspace.SizeChanged += (_, _) => ApplyScopeHeight();
+        ScopeCollapseBtn.IsCheckedChanged += (_, _) => ApplyScopeHeight();
         SyncQuickPreferenceControls();
         SyncAutoCalibrationModeUi();
         Loc.Changed += SyncAutoCalibrationModeUi;

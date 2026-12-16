@@ -28,6 +28,8 @@ public static class Settings
         /// Defaults to "auto" so the interface follows the operating system UI language.</summary>
         public string Language { get; set; } = "auto";
 
+        public double ScopeHeight { get; set; } = ScopeSizing.DefaultHeight;
+
         // ── Disk cache for Adobe-converted linear DNGs ──────────────────────────
         // Session-scoped, so it never accumulates across runs. Location follows the SOURCE file
         // by default rather than %LOCALAPPDATA% — a 60 MP frame converts to ~349 MB, and a cache

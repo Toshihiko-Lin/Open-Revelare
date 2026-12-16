@@ -1156,8 +1156,25 @@
                 </Border>
                 <Border Grid.Row="1" Padding="12,8" Background="{DynamicResource PanelBrush}">
                     <StackPanel>
-                        <Grid ColumnDefinitions="*,Auto,Auto,Auto" Height="26">
-                            <Border Name="ScopeSwitcher" HorizontalAlignment="Left" Margin="0,0,8,0"
+                        <Grid ColumnDefinitions="*,Auto,Auto,Auto,Auto" Height="26">
+                            <Grid.Styles>
+                                <Style Selector="TabStrip.scopeTabs TabStripItem">
+                                    <Setter Property="Padding" Value="5,2" />
+                                </Style>
+                                <Style Selector="ToggleButton#ScopeExpandBtn">
+                                    <Setter Property="ToolTip.Tip" Value="{i18n:T '放大示波器区域'}" />
+                                </Style>
+                                <Style Selector="ToggleButton#ScopeExpandBtn:checked">
+                                    <Setter Property="ToolTip.Tip" Value="{i18n:T '还原示波器区域'}" />
+                                </Style>
+                                <Style Selector="ToggleButton#ScopeExpandBtn ctl|Icon">
+                                    <Setter Property="Data" Value="{StaticResource IcoScopeExpand}" />
+                                </Style>
+                                <Style Selector="ToggleButton#ScopeExpandBtn:checked ctl|Icon">
+                                    <Setter Property="Data" Value="{StaticResource IcoScopeRestore}" />
+                                </Style>
+                            </Grid.Styles>
+                            <Border Name="ScopeSwitcher" HorizontalAlignment="Left" Margin="0,0,4,0"
                                     Background="{DynamicResource GrooveBrush}" BorderBrush="{DynamicResource BorderSoftBrush}"
                                     BorderThickness="1" CornerRadius="4" Padding="2">
                                 <TabStrip Classes="inspectorTabs scopeTabs" SelectedIndex="{Binding AnalysisPlotIndex, Mode=TwoWay}"
@@ -1197,14 +1214,19 @@
                                     </Flyout>
                                 </Button.Flyout>
                             </Button>
-                            <ToggleButton Name="ScopeCollapseBtn" Grid.Column="3" Classes="icon scopeCollapse"
+                            <ToggleButton Name="ScopeExpandBtn" Grid.Column="3" Classes="icon"
+                                          Width="24" Height="24" MinHeight="24" Click="OnScopeExpandClick"
+                                          AutomationProperties.Name="{i18n:T '放大或还原示波器'}">
+                                <ctl:Icon />
+                            </ToggleButton>
+                            <ToggleButton Name="ScopeCollapseBtn" Grid.Column="4" Classes="icon scopeCollapse"
                                           Width="24" Height="24" MinHeight="24" IsChecked="True"
                                           AutomationProperties.Name="{i18n:T '展开或收起示波器'}" ToolTip.Tip="{i18n:T '展开或收起示波器'}">
                                 <ctl:Icon Data="{StaticResource IcoChevron}" />
                             </ToggleButton>
                         </Grid>
                         <Border Name="ScopeBezel" IsVisible="{Binding #ScopeCollapseBtn.IsChecked}">
-                            <Grid Name="ScopePlotHost" Height="132">
+                            <Grid Name="ScopePlotHost" Height="156">
                                 <ctl:HistogramView Data="{Binding Histogram}" IsVisible="{Binding ShowHistogram}"
                                                    DisplayHeadroom="{Binding DisplayHdrHeadroom}" ToolTip.Tip="{Binding HistogramTooltip}" />
                                 <ctl:WaveformView Data="{Binding Waveform}" IsVisible="{Binding ShowWaveform}"
@@ -1221,6 +1243,22 @@
                                                   ToolTip.Tip="{i18n:T '以中心为基准放大色度轨迹两倍，靶标保持原位。'}" />
                                 </Grid>
                             </Grid>
+                        </Border>
+                        <Border Name="ScopeResizeGrip" Height="8" Background="Transparent" Cursor="SizeNorthSouth"
+                                IsVisible="{Binding #ScopeCollapseBtn.IsChecked}"
+                                ToolTip.Tip="{i18n:T '上下拖动调整示波器高度，双击恢复默认'}"
+                                PointerPressed="OnScopeResizePressed" PointerMoved="OnScopeResizeMoved"
+                                PointerReleased="OnScopeResizeReleased" PointerCaptureLost="OnScopeResizeCaptureLost">
+                            <Border.Styles>
+                                <Style Selector="Border#ScopeResizeGrip > Border">
+                                    <Setter Property="Opacity" Value="0.65" />
+                                </Style>
+                                <Style Selector="Border#ScopeResizeGrip:pointerover > Border">
+                                    <Setter Property="Opacity" Value="1" />
+                                </Style>
+                            </Border.Styles>
+                            <Border Width="28" Height="2" CornerRadius="1" Background="{DynamicResource BorderBrush2}"
+                                    HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False" />
                         </Border>
                         <ctl:SliderRow Label="{i18n:T '观片亮度'}" IsVisible="{Binding IsPositiveFilm}" Margin="0,4,0,0"
                                        Minimum="-5" Maximum="5" Decimals="2" Increment="0.1" DefaultValue="0"
