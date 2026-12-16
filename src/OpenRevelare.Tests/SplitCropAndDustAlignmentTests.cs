@@ -2,7 +2,9 @@ using System.Reflection;
 using Avalonia;
 using Avalonia.Skia;
 using BitMiracle.LibTiff.Classic;
+using OpenRevelare.ColorManagement;
 using OpenRevelare.Core;
+using OpenRevelare.Gui.Models;
 using OpenRevelare.Gui.Services;
 using OpenRevelare.Gui.ViewModels;
 using Xunit;
@@ -21,6 +23,86 @@ public sealed class SplitCropAndDustAlignmentTests
     private const BindingFlags Instance = BindingFlags.Instance | BindingFlags.NonPublic;
     private static readonly Rect[] Cells = [(0, 0, .3125, 1), (.3125, 0, .375, 1), (.6875, 0, .3125, 1)];
     private static readonly Rect Full = (0, 0, 1, 1);
+
+    [Fact]
+    public void RawSplitRegion_trims_demosaic_padding_on_the_inset_cropped_Bayer_grid()
+    {
+        using var strip = new TestStrip(0);
+        string path = Path.Combine(strip.DirectoryPath, "bayer.dng");
+        LibRawRuntimeTests.WriteBayerDng(path, 384, 256, textured: true, blackLevel: 512);
+        using var engine = new LittleCmsEngine();
+        const ColorPipelineVersion version = ColorPipelineVersion.ManagedV2;
+        const TiffInputAssumption assumption = TiffInputAssumption.Linear;
+        Rect requested = (209.3 / 368, 44.4 / 244, 109.4 / 368, 130.4 / 244);
+        var preview = ImageIo.LoadWorkingPreviewRegion(path, requested, 512, version, engine, assumption);
+        var region = ImageIo.LoadWorkingRegionFull(path, requested, version, engine, assumption);
+        Assert.Equal((368, 244), (region.FullWidth, region.FullHeight));
+        Assert.Equal((209d / 368, 44d / 244, 110d / 368, 131d / 244), region.ActualBounds);
+        var pixels = region.Working.Pixels;
+        Assert.Equal((110, 131), (pixels.Width, pixels.Height));
+        Assert.Equal((pixels.Width, pixels.Height), (preview.SourceWidth, preview.SourceHeight));
+        var full = ImageIo.LoadWorking(path, version, engine, assumption).Pixels;
+        Assert.Equal(full.RawWhiteLevel, pixels.RawWhiteLevel);
+        Assert.Equal(full.SourceQuantisationStep, pixels.SourceQuantisationStep);
+        Assert.Equal(Geometry.ApplyCrop(full, requested).Data, pixels.Data);
+    }
+
+    [Fact]
+    public async Task RawSplitRegion_straightens_about_the_same_cell_in_preview_single_and_batch_and_writes_local_detector_input()
+    {
+        using var strip = new TestStrip(0);
+        string path = Path.Combine(strip.DirectoryPath, "strip.dng");
+        // A camera-matrix linear RAW has no Bayer reduction, so the preview and export
+        // can be compared at every pixel, including the rotated edges of the marker.
+        var image = new ImageBuffer(384, 256);
+        Array.Fill(image.Data, .45f);
+        for (int y = 87; y < 97; y++)
+        for (int x = 294; x < 304; x++)
+            image.Data[(y * image.Width + x) * 3] = .95f;
+        LinearDng.Write(image, ColorSpaces.Srgb, path);
+        Assert.True(RawDecode.IsRawExtension(path));
+        Rect box = (219.3 / 384, 47.3 / 256, 122.4 / 384, 144.4 / 256);
+        await strip.LoadSource(path, [(0, 0, .4, 1), box]);
+        var vm = strip.Vm;
+        vm.IsPositiveFilm = true;
+        vm.Rotation = 13;
+        await vm.ScheduledRenderTask.WaitAsync(TimeSpan.FromSeconds(10));
+        var preview = Field<RenderedFrame>(vm, "_previewRenderedFrame").Pixels;
+        Assert.Equal((123, 145), (preview.Width, preview.Height));
+        Assert.True(preview.Data.Max() - preview.Data.Min() > .15f);
+
+        string detector = Path.Combine(strip.DirectoryPath, "detector.tiff");
+        Rect expected = (219d / 384, 47d / 256, 123d / 384, 145d / 256);
+        async Task AssertDetectorInput()
+        {
+            var input = await vm.WritePureNegInputAsync(detector, CancellationToken.None);
+            Assert.Equal(expected, input.Bounds);
+            Assert.Equal((123, 145), (input.Width, input.Height));
+            Assert.Equal((123, 145), TiffIO.ReadTiffSize(detector));
+            var positive = TiffIO.LoadTiff(detector, inputIsSrgb: false);
+            int marker = ((87 - 47) * 123 + 294 - 219) * 3;
+            Assert.True(positive.Data[marker] > positive.Data[marker + 1] + .15f);
+        }
+        await AssertDetectorInput();
+        await AssertDetectorInput(); // region cache hit
+        Invoke<WorkingFrame>(vm, "LoadFullWorking", path, Field<ColorPipelineVersion>(vm, "_colorPipelineVersion"),
+            Field<TiffInputAssumption>(vm, "_tiffInputAssumption"), null);
+        await AssertDetectorInput(); // full-frame cache hit
+
+        var options = new ExportOptions { KeepSourceExif = false };
+        string single = Path.Combine(strip.DirectoryPath, "single.tif");
+        await vm.ExportAsync(single, options);
+        Assert.True(File.Exists(single), vm.StatusText);
+        var exported = TiffIO.LoadTiff(single, inputIsSrgb: false);
+        Assert.Equal((preview.Width, preview.Height), (exported.Width, exported.Height));
+        Assert.InRange(preview.Data.Zip(exported.Data, (a, b) => Math.Abs(a - b)).Max(), 0, .0001f);
+
+        await vm.ExportRollAsync(Path.Combine(strip.DirectoryPath, "batch"), options);
+        Assert.NotNull(vm.LastBatchExportJob);
+        var batch = vm.LastBatchExportJob.Items[^1];
+        Assert.Equal(BatchExportState.Completed, batch.State);
+        Assert.Equal(exported.Data, TiffIO.LoadTiff(batch.OutputPath!, inputIsSrgb: false).Data);
+    }
 
     [Theory]
     [InlineData(0)]
@@ -132,7 +214,7 @@ public sealed class SplitCropAndDustAlignmentTests
         Assert.NotEqual(box, DesiredBox(vm));
         var input = await vm.WritePureNegInputAsync(Path.Combine(strip.DirectoryPath, "detector.tif"),
             CancellationToken.None);
-        Assert.Equal(box, input.Bounds);
+        Assert.Equal(((double)boxX0 / StripWidth, 0d, (double)(StripWidth - boxX0) / StripWidth, 1d), input.Bounds);
         Assert.Equal((geometry.Width, geometry.Height), (input.Width, input.Height));
 
         var projection = new DustReviewProjection(geometry, input.Width, input.Height, input.Bounds, []);
@@ -385,7 +467,12 @@ public sealed class SplitCropAndDustAlignmentTests
             string path = Path.Combine(DirectoryPath, "strip.tif");
             if (image is null) WriteStrip(path);
             else TiffIO.ExportTiff16(image, path);
-            Vm.SetSplitPlans([(path, cells ?? Cells)]);
+            await LoadSource(path, cells ?? Cells);
+        }
+
+        public async Task LoadSource(string path, Rect[] cells)
+        {
+            Vm.SetSplitPlans([(path, cells)]);
             await Vm.LoadRollAsync([path]);
             await Until(() => Vm.IsDustReviewFrameReady && !Vm.IsBusy);
             Vm.CurrentFrame = Vm.Frames[^1];

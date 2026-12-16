@@ -698,9 +698,8 @@ public static class ImageIo
         // Taken from the file's own dimensions rather than back-computed from the returned
         // buffer: the box factor truncates, so that route loses up to a factor's worth of pixels.
         var (fullW, fullH) = TiffIO.ReadTiffSize(path);
-        int rw = Math.Max(1, (int)Math.Round(rect.W * fullW));
-        int rh = Math.Max(1, (int)Math.Round(rect.H * fullH));
-        return (region, rw, rh);
+        var window = SourceRegion.Resolve(rect, fullW, fullH).Pixels;
+        return (region, window.Width, window.Height);
     });
 
     /// <summary>
@@ -751,9 +750,8 @@ public static class ImageIo
             TransformPrecision.Preview);   // looked at and measured, never written — see above
         // The file's own dimensions rather than back-computed from the returned buffer: the box
         // factor truncates, so that route loses up to a factor's worth of pixels.
-        int sourceWidth = Math.Max(1, (int)Math.Round(rect.W * fullW));
-        int sourceHeight = Math.Max(1, (int)Math.Round(rect.H * fullH));
-        return (preview, sourceWidth, sourceHeight);
+        var window = SourceRegion.Resolve(rect, fullW, fullH).Pixels;
+        return (preview, window.Width, window.Height);
     });
 
     /// <summary>Several cells share RAW decoding or TIFF colour conversion. The memory gate
@@ -813,13 +811,13 @@ public static class ImageIo
         {
             var (width, height) = RasterInput.ReadSize(path);
             var requests = new TiffIO.RegionRequest[rects.Length];
+            var windows = new System.Drawing.Rectangle[rects.Length];
             long bytes = RasterInput.IsPhoto(path) ? checked((long)width * height * 24 + (64L << 20)) : 64L << 20;
             for (int i = 0; i < rects.Length; i++)
             {
                 var rect = rects[i] ?? (0, 0, 1, 1);
-                int w = Math.Min(width, (int)Math.Round((rect.X + rect.W) * width)) - Math.Max(0, (int)Math.Round(rect.X * width));
-                int h = Math.Min(height, (int)Math.Round((rect.Y + rect.H) * height)) - Math.Max(0, (int)Math.Round(rect.Y * height));
-                if (w <= 0 || h <= 0) throw new ArgumentException("A crop is empty.", nameof(rects));
+                windows[i] = SourceRegion.Resolve(rect, width, height).Pixels;
+                int w = windows[i].Width, h = windows[i].Height;
                 int factor = Resample.BoxFactor(w, h, maxEdge);
                 bytes = checked(bytes + (long)(w / factor) * (h / factor) * 12);
                 requests[i] = new TiffIO.RegionRequest(rect, maxEdge);
@@ -830,11 +828,7 @@ public static class ImageIo
                     pipelineVersion, colorManagement, TransformPrecision.Preview);
                 var result = new (WorkingFrame, int, int)[frames.Length];
                 for (int i = 0; i < frames.Length; i++)
-                {
-                    var rect = requests[i].Rect;
-                    result[i] = (frames[i], Math.Max(1, (int)Math.Round(rect.W * width)),
-                        Math.Max(1, (int)Math.Round(rect.H * height)));
-                }
+                    result[i] = (frames[i], windows[i].Width, windows[i].Height);
                 return result;
             });
         });
@@ -862,6 +856,35 @@ public static class ImageIo
             tiffInputAssumption,
             pipelineVersion,
             colorManagement));
+    }
+
+    /// <summary>Decode a split cell and report the exact file-space window occupied by its pixels.</summary>
+    public static (WorkingFrame Working, int FullWidth, int FullHeight,
+        (double X, double Y, double W, double H) ActualBounds) LoadWorkingRegionFull(
+        string path, (double X, double Y, double W, double H) rect, ColorPipelineVersion pipelineVersion,
+        IColorManagementEngine colorManagement, TiffInputAssumption tiffInputAssumption)
+    {
+        RequirePipelineVersion(pipelineVersion);
+        ArgumentNullException.ThrowIfNull(colorManagement);
+        if (!RawDecode.IsRawExtension(path))
+            return SourceStamp.ReadStable(path, () =>
+            {
+                var (width, height) = RasterInput.ReadSize(path);
+                var region = SourceRegion.Resolve(rect, width, height);
+                var working = LoadWorkingTiffRegionFull(path, rect, pipelineVersion, colorManagement, tiffInputAssumption)
+                    ?? throw new IOException("Source changed during region decode.");
+                return (working, width, height, region.Bounds);
+            });
+
+        return GatedFull(path, () =>
+        {
+            var backend = Settings.Current.DecodeBackend;
+            var fbdd = Settings.Current.FbddMode;
+            var (pixels, region) = RawDecode.DecodeRawRegionExact(path, backend, fbdd, rect, out bool fellBack);
+            var working = RawDecode.AdmitRawWorking(pixels, path,
+                fellBack ? $"{backend}->LibRaw fallback" : backend.ToString(), fbdd, "full-quality region decode");
+            return (working, region.FullWidth, region.FullHeight, region.Bounds);
+        });
     }
 
     private static void RequirePipelineVersion(ColorPipelineVersion version)

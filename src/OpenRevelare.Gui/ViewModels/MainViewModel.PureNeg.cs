@@ -91,12 +91,15 @@ public partial class MainViewModel
         return preview;
     }
 
+    internal (double X, double Y, double W, double H)? ActiveDustSourceRegion() =>
+        _previewMargin ?? (CurrentFrame is { } frame ? SplitCropOf(frame) : null);
+
     internal async Task<PureNegInput> WritePureNegInputAsync(string destination, CancellationToken ct)
     {
         if (CurrentFrame is not { } frame || !HasImage || !CanExportProject())
             throw new InvalidOperationException(Loc.T("当前照片无法分析。"));
         string source = frame.Path;
-        var split = !RawDecode.IsRawExtension(source) ? (_previewMargin ?? SplitCropOf(frame)) : null;
+        var split = ActiveDustSourceRegion();
         var parameters = BuildParams();
         // Analyze an SDR positive on the original pixel grid. Preserve its grade while
         // leaving all spatial edits for the main pipeline after the mask has been applied.
@@ -116,9 +119,8 @@ public partial class MainViewModel
             {
                 ct.ThrowIfCancellationRequested();
                 var stamp = SourceStamp.Capture(source);
-                var bounds = split ?? (X: 0d, Y: 0d, W: 1d, H: 1d);
-                WorkingFrame working = RenderTrace.Measure("dust.decode",
-                    () => LoadFullWorking(source, version, assumption, split));
+                var (working, bounds) = RenderTrace.Measure("dust.decode",
+                    () => LoadFullWorkingWithBounds(source, version, assumption, split));
                 ct.ThrowIfCancellationRequested();
                 stamp.RequireCurrent();
                 CalibrationSources.RequireCurrent(parameters);

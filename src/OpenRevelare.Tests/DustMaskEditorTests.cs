@@ -1,6 +1,7 @@
 using Avalonia;
 using OpenRevelare.Core;
 using OpenRevelare.Gui.Services;
+using OpenRevelare.Gui.Views;
 using Xunit;
 
 namespace OpenRevelare.Tests;
@@ -59,10 +60,39 @@ public sealed class DustMaskEditorTests
             0, false, false, 0, null);
         var projection = new DustReviewProjection(key, 50, 40, (.25, .25, .5, .5), []);
         var editor = new DustMaskEditor(new(50, 40, (.25, .25, .5, .5), []));
+        Assert.True(projection.HasUncoveredVisibleArea);
+        Assert.False(projection.IsInsideMaskBounds(new(.01, .01)));
+        Assert.True(projection.IsInsideMaskBounds(new(.5, .5)));
         Assert.False(editor.Paint([projection.MakeBrush(new(.01, .01), .01, .01)!.Value], restore: false));
+        Assert.Equal(Loc.T("当前笔触超出了上次检测范围，新扩裁区域请先重新检测。"),
+            MainWindow.UncoveredStrokeHint(projection, [new(.5, .5), new(.01, .01)]));
+        Assert.Null(MainWindow.UncoveredStrokeHint(projection, [new(.5, .5)]));
+        Assert.False(editor.CanUndo);
         Assert.True(editor.Paint([projection.MakeBrush(new(.5, .5), .02, .02)!.Value], restore: false));
         Assert.True(editor.Mask.PixelCount > 0);
         Assert.Equal((.25, .25, .5, .5), editor.Mask.Bounds);
+    }
+
+    [Fact]
+    public void Coverage_uses_only_visible_source_pixels_after_margin_orientation_and_crop()
+    {
+        var key = new DustReviewProjection.GeometryKey(100, 80, (.25, 0, .5, 1), null, null, 0,
+            1, false, false, 0, (0, .2, 1, .6));
+        DustReviewProjection Project(DustReviewProjection.GeometryKey geometry) =>
+            new(geometry, 60, 80, (.35, 0, .3, 1), []);
+        var tight = Project(key);
+        Assert.False(tight.HasUncoveredVisibleArea);
+        Assert.True(tight.IsInsideMaskBounds(new(.5, 0)));
+        Assert.True(tight.IsInsideMaskBounds(new(.5, 1)));
+        var expanded = Project(key with { Crop = (0, .19, 1, .61) });
+        Assert.True(expanded.HasUncoveredVisibleArea);
+        Assert.False(expanded.IsInsideMaskBounds(new(.5, 0)));
+        Assert.True(expanded.IsInsideMaskBounds(new(.5, 1)));
+
+        var rotated = Project(key with { Margin = (.35, 0, .3, 1), Crop = null, Rotation = 17 });
+        Assert.False(rotated.HasUncoveredVisibleArea);
+        Assert.False(rotated.IsInsideMaskBounds(new(0, 0))); // rotation fill
+        Assert.Null(MainWindow.UncoveredStrokeHint(rotated, [new(0, 0)]));
     }
 
     [Fact]

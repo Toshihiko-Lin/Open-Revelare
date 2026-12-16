@@ -1553,14 +1553,8 @@ public partial class MainViewModel
     /// <summary>
     /// The pixels an export renders from, and the params rewritten to match them.
     ///
-    /// A split TIFF frame decodes only its margin box — the same box its preview is rendered
-    /// from — at full resolution (<see cref="ImageIo.LoadWorkingTiffRegionFull"/>), and its crop
-    /// is re-expressed against that box exactly as <see cref="ForPreview"/> does for the editor.
-    /// The export therefore frames the picture the way the preview showed it, and holds one
-    /// cell of the strip rather than all of it: a whole Flextight strip is 1.5–2.3 GB as float,
-    /// and decoding it to export a third of it is what an 8 GB machine could not do. Anything
-    /// else — a whole-file frame, a RAW — takes a full decode. Both paths keep the
-    /// source pixels only for the duration of the frame's export.
+    /// Straightening rotates around the decoded buffer's centre. Both RAW and raster splits
+    /// must start on the preview's margin grid, with file-space edits relative to its pixels.
     /// </summary>
     private (WorkingFrame Working, FrameParams Params) LoadForExport(
         string sourcePath,
@@ -1572,13 +1566,12 @@ public partial class MainViewModel
         SetSlideCameraWhiteBalance(ep, sourcePath);
         using var decodeTrace = RenderTrace.Scope("export.decode");
         SourceStamp stamp = SourceStamp.Capture(sourcePath);
-        if (box is { } bx
-            && ImageIo.LoadWorkingTiffRegionFull(
-                sourcePath, bx, pipelineVersion, ColorManagement, tiffInputAssumption) is { } window)
+        if (box is { } bx)
         {
-            var size = ep.DustSpots.Count > 0 ? RasterInput.ReadSize(sourcePath) : default;
+            var (window, width, height, bounds) = ImageIo.LoadWorkingRegionFull(
+                sourcePath, bx, pipelineVersion, ColorManagement, tiffInputAssumption);
             stamp.RequireCurrent();
-            return (DecodedSources.Track(window, stamp), ForBox(ep, bx, size));
+            return (DecodedSources.Track(window, stamp), ForBox(ep, bounds, (width, height)));
         }
 
         WorkingFrame full = ImageIo.LoadWorking(sourcePath, pipelineVersion, ColorManagement, tiffInputAssumption);
@@ -2319,15 +2312,21 @@ public partial class MainViewModel
             RenderFingerprint.ComputeManaged(pixels, encoding, recipe));
     }
 
-    /// <summary>The current frame at full resolution, decoded on demand. Nothing else in the GUI
-    /// needs full-res, so this is the only place it is paid for; the single slot means an
-    /// export → tweak → re-export loop on the same frame decodes once, and switching frames
-    /// releases the buffer instead of accumulating hundreds of MB per visited frame.</summary>
+    /// <summary>Full-resolution pixels for the sharp patch fallback.</summary>
     private WorkingFrame LoadFullWorking(
         string sourcePath,
         ColorPipelineVersion pipelineVersion,
         TiffInputAssumption tiffInputAssumption,
         (double X, double Y, double W, double H)? box = null)
+        => LoadFullWorkingWithBounds(sourcePath, pipelineVersion, tiffInputAssumption, box).Working;
+
+    // FullSlot.Box is the requested cache key. Keep the snapped bounds alongside it under
+    // _fullSlotGate so a repeated detector request need not reopen the RAW for its geometry.
+    private (double X, double Y, double W, double H) _fullSlotBounds;
+
+    private (WorkingFrame Working, (double X, double Y, double W, double H) ActualBounds) LoadFullWorkingWithBounds(
+        string sourcePath, ColorPipelineVersion pipelineVersion, TiffInputAssumption tiffInputAssumption,
+        (double X, double Y, double W, double H)? box)
     {
         lock (_fullSlotGate)
         {
@@ -2340,25 +2339,31 @@ public partial class MainViewModel
             if (current is not null && current.Box == box)
             {
                 RenderTrace.Count("full.decode.hit");
-                return current.Working;
+                return (current.Working, _fullSlotBounds);
             }
             WorkingFrame full;
+            (double X, double Y, double W, double H) bounds = (0, 0, 1, 1);
             if (box is { } crop && current is { Box: null })
             {
                 RenderTrace.Count("full.decode.crop-hit");
-                full = current.Working.WithPixels(Geometry.ApplyCrop(current.Working.Pixels, crop));
+                var pixels = current.Working.Pixels;
+                bounds = SourceRegion.Resolve(crop, pixels.Width, pixels.Height).Bounds;
+                full = current.Working.WithPixels(Geometry.ApplyCrop(pixels, bounds));
             }
             else
             {
                 RenderTrace.Count("full.decode.miss");
-                full = box is { } rect
-                    ? ImageIo.LoadWorkingTiffRegionFull(sourcePath, rect, pipelineVersion, ColorManagement, tiffInputAssumption)!
-                    : ImageIo.LoadWorking(sourcePath, pipelineVersion, ColorManagement, tiffInputAssumption);
+                if (box is { } rect)
+                    (full, _, _, bounds) = ImageIo.LoadWorkingRegionFull(
+                        sourcePath, rect, pipelineVersion, ColorManagement, tiffInputAssumption);
+                else
+                    full = ImageIo.LoadWorking(sourcePath, pipelineVersion, ColorManagement, tiffInputAssumption);
             }
             stamp.RequireCurrent();
             DecodedSources.Track(full, stamp);
             _fullSlot = new FullSlot(sourcePath, pipelineVersion, tiffInputAssumption, full, stamp, box);
-            return full;
+            _fullSlotBounds = bounds;
+            return (full, bounds);
         }
     }
 
