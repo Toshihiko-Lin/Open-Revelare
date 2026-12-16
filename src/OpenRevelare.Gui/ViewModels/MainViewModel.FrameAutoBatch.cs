@@ -42,7 +42,8 @@ public partial class MainViewModel
                 {
                     FrameParams p = frame.Params.Clone();
                     var box = SplitCropOf(frame);
-                    var crop = box is { } b && SplitRectOf(frame) is { } rect ? Relative(rect, b) : p.CropRect;
+                    var crop = box is { } b && SplitRectOf(frame) is { } rect
+                        ? Relative(rect, b) : UnorientRect(p.CropRect, p);
                     var entry = await PreviewAsync(frame.Path, box, pipelineVersion, inputAssumption).WaitAsync(ct);
                     // Match the single-frame board measurement. The middle and last source
                     // references recur, so measure each of those only once for the batch.

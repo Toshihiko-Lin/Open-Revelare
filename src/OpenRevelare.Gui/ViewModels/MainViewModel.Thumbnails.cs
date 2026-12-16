@@ -86,7 +86,7 @@ public partial class MainViewModel
     {
         SourceStamp stamp = DecodedSources.For(preview) ?? SourceStamp.Capture(f.Path);
         stamp.RequireCurrent();
-        FrameParams p = ForRegion(f.Params.Clone(), f, margin);
+        FrameParams p = ForRegion(f.Params.Clone(), f, margin, preview.Pixels);
         ColorPipelineVersion pipelineVersion = _colorPipelineVersion;
         Bitmap bmp = await Task.Run(() =>
         {
@@ -107,7 +107,7 @@ public partial class MainViewModel
         if (_previewWorking is null) return;
         if (_previewStamp is { IsCurrent: false }) return;
         // _previewLinear may be a region decode — same rule as RenderPreviewAsync.
-        FrameParams p = ForRegion(frame.Params.Clone(), frame, _previewMargin);
+        FrameParams p = ForRegion(frame.Params.Clone(), frame, _previewMargin, _previewWorking.Pixels);
         WorkingFrame preview = _previewWorking.WithPixels(
             Resample.Box(_previewWorking.Pixels, ThumbMaxEdge));
         RenderedFrame rendered = Pipeline.RenderSdrRendition(

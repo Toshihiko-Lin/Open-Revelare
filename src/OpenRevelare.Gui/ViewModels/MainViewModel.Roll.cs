@@ -1576,8 +1576,9 @@ public partial class MainViewModel
             && ImageIo.LoadWorkingTiffRegionFull(
                 sourcePath, bx, pipelineVersion, ColorManagement, tiffInputAssumption) is { } window)
         {
+            var size = ep.DustSpots.Count > 0 ? RasterInput.ReadSize(sourcePath) : default;
             stamp.RequireCurrent();
-            return (DecodedSources.Track(window, stamp), ForBox(ep, bx));
+            return (DecodedSources.Track(window, stamp), ForBox(ep, bx, size));
         }
 
         WorkingFrame full = ImageIo.LoadWorking(sourcePath, pipelineVersion, ColorManagement, tiffInputAssumption);
@@ -1704,11 +1705,12 @@ public partial class MainViewModel
     /// whole file, re-expressed against <paramref name="box"/>, the file-space rect that was
     /// decoded. Down to file space, in against the box, back out to oriented space.
     /// </summary>
-    private static FrameParams ForBox(FrameParams p, (double X, double Y, double W, double H) box)
+    private static FrameParams ForBox(FrameParams p, (double X, double Y, double W, double H) box,
+                                      (double W, double H) fullSize)
     {
         if (p.CropRect is null && p.AutomaticDustMask is null && p.DustSpots.Count == 0) return p;
         p = p.Clone();
-        p.DustSpots = DustSpotsRelativeTo(p.DustSpots, box);
+        p.DustSpots = DustSpotsRelativeTo(p.DustSpots, box, fullSize);
         p.AutomaticDustMask = p.AutomaticDustMask?.RelativeTo(box);
         if (p.CropRect is { } rect)
             p.CropRect = OrientRect(Relative(UnorientRect(rect, p)!.Value, box), p);
@@ -2130,7 +2132,7 @@ public partial class MainViewModel
         {
             var frames = Frames.Select(f => {
                 var box = SplitCropOf(f);
-                return (f.Path, Box: box, Params: ForRegion(f.Params.Clone(), f, box));
+                return (f.Path, Box: box, Params: f.Params.Clone(), Frame: f);
             }).ToList();
             var sourcesSnapshot = new SourceSnapshot(frames.Select(f => f.Path));
             int done = 0, total = frames.Count;
@@ -2155,7 +2157,7 @@ public partial class MainViewModel
                         {
                             int i = batch[k];
                             sources[i] = entries[k].Working;
-                            cellParams[i] = frames[i].Params;
+                            cellParams[i] = ForRegion(frames[i].Params, frames[i].Frame, frames[i].Box, sources[i].Pixels);
                             ReportLongTask(Loc.F($"印样 {++done}/{total} …"));
                         }
                     }
@@ -2166,7 +2168,7 @@ public partial class MainViewModel
                         ct.ThrowIfCancellationRequested();
                         sources[i] = (await PreviewAsync(frames[i].Path, frames[i].Box,
                             pipelineVersion, tiffInputAssumption).WaitAsync(ct)).Working;
-                        cellParams[i] = frames[i].Params;
+                        cellParams[i] = ForRegion(frames[i].Params, frames[i].Frame, frames[i].Box, sources[i].Pixels);
                         ReportLongTask(Loc.F($"印样 {++done}/{total} …"));
                     }
             }
