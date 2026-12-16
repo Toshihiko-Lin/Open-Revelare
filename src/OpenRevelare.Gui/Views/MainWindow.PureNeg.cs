@@ -15,25 +15,26 @@ namespace OpenRevelare.Gui.Views;
 
 public partial class MainWindow
 {
-    private SourceStamp? _infraredSourceStamp;
-    private bool _hasSupportedInfrared;
+    private (SourceStamp Stamp, (double X, double Y, double W, double H)? Region)? _infraredKey;
+    private InfraredDust.Support _infraredSupport = InfraredDust.Support.UnsupportedSource;
 
-    private bool CurrentHasSupportedInfrared()
+    private InfraredDust.Support CurrentInfraredSupport()
     {
-        var stamp = Vm?.CurrentFrame is { } frame ? SourceStamp.TryCapture(frame.Path) : null;
-        if (stamp is null) return false;
-        if (stamp != _infraredSourceStamp)
+        if (Vm is not { CurrentFrame: { } frame } vm || SourceStamp.TryCapture(frame.Path) is not { } stamp)
+            return InfraredDust.Support.UnsupportedSource;
+        var region = vm.ActiveDustSourceRegion();
+        if (_infraredKey != (stamp, region))
         {
-            _hasSupportedInfrared = InfraredDust.HasSupportedInfrared(stamp.Path);
-            _infraredSourceStamp = stamp;
+            _infraredSupport = InfraredDust.InspectSupport(stamp.Path, region);
+            _infraredKey = (stamp, region);
         }
-        return _hasSupportedInfrared;
+        return _infraredSupport;
     }
 
     private async void OnInfraredDustClick(object? sender, RoutedEventArgs e)
     {
         if (Vm is not { HasImage: true } vm || vm.CurrentFrame is not { } frame ||
-            HasDustReview || vm.IsBusy || vm.HasLongTask || !CurrentHasSupportedInfrared()) return;
+            HasDustReview || vm.IsBusy || vm.HasLongTask || CurrentInfraredSupport() != InfraredDust.Support.Supported) return;
         using var owner = new CancellationTokenSource();
         _dustReviewOperation = owner;
         UpdateDustToolbar();
@@ -41,9 +42,11 @@ public partial class MainWindow
         try
         {
             var stamp = SourceStamp.Capture(frame.Path);
-            var mask = await Task.Run(() => InfraredDust.Detect(stamp.Path, owner.Token), owner.Token);
+            var region = vm.ActiveDustSourceRegion();
+            var mask = await Task.Run(() => InfraredDust.Detect(stamp.Path, region, owner.Token), owner.Token);
             owner.Token.ThrowIfCancellationRequested();
-            if (!ReferenceEquals(_dustReviewOperation, owner) || vm.CurrentFrame != frame) return;
+            if (!ReferenceEquals(_dustReviewOperation, owner) || vm.CurrentFrame != frame ||
+                vm.ActiveDustSourceRegion() != region) return;
             stamp.RequireCurrent();
             if (vm.CurrentDustReviewGeometry() is not { } geometry) return;
             var input = new MainViewModel.PureNegInput(stamp, mask.Width, mask.Height, mask.Bounds);
@@ -258,7 +261,16 @@ public partial class MainWindow
         bool installed = PureNegComponent.IsInstalled;
         bool open = DustToolbar.IsVisible;
         InfraredDustButton.IsVisible = open;
-        InfraredDustButton.IsEnabled = !HasDustReview && Vm is { HasImage: true, IsBusy: false, HasLongTask: false } && CurrentHasSupportedInfrared();
+        var support = CurrentInfraredSupport();
+        InfraredDustButton.IsEnabled = !HasDustReview && Vm is { HasImage: true, IsBusy: false, HasLongTask: false }
+            && support == InfraredDust.Support.Supported;
+        ToolTip.SetShowOnDisabled(InfraredDustButton, true);
+        ToolTip.SetTip(InfraredDustButton, support switch
+        {
+            InfraredDust.Support.Supported => Loc.T("使用 VueScan RGBI DNG 的红外通道检测灰尘；传统银盐黑白胶片不适用。"),
+            InfraredDust.Support.RegionTooLarge => Loc.T("当前图像或区域超过红外除尘的 1 亿像素上限。"),
+            _ => Loc.T("红外除尘需要带红外通道的 VueScan 16 位 RGBI DNG 文件。"),
+        });
         PreviewNormalTools.IsVisible = !open;
         RenderSummaryButton.IsVisible = !open;
         DevelopExportGroup.IsEnabled = !open;
@@ -483,6 +495,8 @@ public partial class MainWindow
             string summary = draft.Detected ? Loc.F($"{total} 处") : Loc.T("除尘");
             if (draft.Editor.IsModified) summary += " · " + Loc.T("已手动调整");
             DustReviewStatus.Text = summary + " · " + DustOperationHint();
+            if (draft.Projection.HasUncoveredVisibleArea)
+                DustReviewStatus.Text += " · " + Loc.T("当前裁切超出上次检测范围，边缘需重新检测");
         }
         else DustReviewStatus.Text = DustOperationHint();
         UpdateDustToolbar();
@@ -577,12 +591,18 @@ public partial class MainWindow
             Vm is not { } vm || LetterboxRect() is not { } box) return false;
         try
         {
-            var brushes = samples.Select(point =>
+            var pointList = samples as IReadOnlyList<Point> ?? samples.ToArray();
+            var brushes = pointList.Select(point =>
             {
                 double radius = vm.DustBrushRadiusOnDisplay(point.X, point.Y, box.Width, box.Height);
                 return draft.Projection.MakeBrush(point, radius / box.Width, radius / box.Height);
             }).Where(brush => brush.HasValue).Select(brush => brush!.Value);
-            if (!draft.Editor.Paint(brushes, restore)) return false;
+            if (!draft.Editor.Paint(brushes, restore))
+            {
+                if (UncoveredStrokeHint(draft.Projection, pointList) is { } hint)
+                    DustReviewStatus.Text = hint;
+                return false;
+            }
             UpdateDustReviewDisplay();
             return true;
         }
@@ -593,6 +613,10 @@ public partial class MainWindow
             return false;
         }
     }
+
+    internal static string? UncoveredStrokeHint(DustReviewProjection projection, IReadOnlyList<Point> points) =>
+        projection.HasUncoveredVisibleArea && points.Any(point => !projection.IsInsideMaskBounds(point))
+            ? Loc.T("当前笔触超出了上次检测范围，新扩裁区域请先重新检测。") : null;
 
     private void OnUndoDustMaskClick(object? sender, RoutedEventArgs e)
     {

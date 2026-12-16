@@ -18,6 +18,7 @@ internal sealed class DustReviewProjection
     private readonly (double X, double Y, double W, double H) _margin, _bounds;
     public int Width { get; }
     public int Height { get; }
+    public bool HasUncoveredVisibleArea { get; }
     public HashSet<int> VisibleIds { get; } = [];
 
     public DustReviewProjection(GeometryKey key, int sourceWidth, int sourceHeight,
@@ -79,6 +80,8 @@ internal sealed class DustReviewProjection
             if (valid < .5f) continue;
             double sx = Math.Clamp(coordinates.Data[pixel] / valid, 0, width - 1);
             double sy = Math.Clamp(coordinates.Data[pixel + 1] / valid, 0, height - 1);
+            if (!HasUncoveredVisibleArea && !Contains(ToMaskPoint(sx, sy)))
+                HasUncoveredVisibleArea = true;
             int id = SampleId(rawIds, width, height, sx, sy);
             if (id < 0) continue;
             _ids[i] = id;
@@ -119,6 +122,16 @@ internal sealed class DustReviewProjection
             (v1.X - v0.X) * radiusY / (bottom - top), (v1.Y - v0.Y) * radiusY / (bottom - top));
     }
 
+    public bool IsInsideMaskBounds(Point normal) => SourcePoint(normal) is { } point && Contains(point);
+
+    // Coordinates describe pixel centres. The outer edges are half a pixel beyond them.
+    private bool Contains(Point point) =>
+        point.X >= -.5 && point.X <= _sourceWidth - .5 && point.Y >= -.5 && point.Y <= _sourceHeight - .5;
+
+    private Point ToMaskPoint(double x, double y) =>
+        new(((_margin.X + (x + .5) / _rawWidth * _margin.W - _bounds.X) / _bounds.W) * _sourceWidth - .5,
+            ((_margin.Y + (y + .5) / _rawHeight * _margin.H - _bounds.Y) / _bounds.H) * _sourceHeight - .5);
+
     private Point? SourcePoint(Point normal)
     {
         if (normal.X is < 0 or > 1 || normal.Y is < 0 or > 1) return null;
@@ -136,8 +149,7 @@ internal sealed class DustReviewProjection
             valid += _coordinates.Data[index + 2] * weight;
         }
         if (valid < .5) return null;
-        return new(((_margin.X + (sx / valid + .5) / _rawWidth * _margin.W - _bounds.X) / _bounds.W) * _sourceWidth - .5,
-            ((_margin.Y + (sy / valid + .5) / _rawHeight * _margin.H - _bounds.Y) / _bounds.H) * _sourceHeight - .5);
+        return ToMaskPoint(sx / valid, sy / valid);
     }
 
     public byte[] MakeOverlay(DustMask mask)

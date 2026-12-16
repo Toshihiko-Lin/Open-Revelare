@@ -5,6 +5,26 @@ using System.Drawing;
 
 namespace OpenRevelare.Core;
 
+/// <summary>A half-open crop on the full, oriented source grid, before user edits.</summary>
+public readonly record struct SourceRegion(Rectangle Pixels, int FullWidth, int FullHeight)
+{
+    public (double X, double Y, double W, double H) Bounds =>
+        ((double)Pixels.X / FullWidth, (double)Pixels.Y / FullHeight,
+         (double)Pixels.Width / FullWidth, (double)Pixels.Height / FullHeight);
+
+    public static SourceRegion Resolve((double X, double Y, double W, double H) rect, int width, int height)
+    {
+        // Match Geometry.ApplyCrop and TiffIO.SampleWindow: round both edges independently.
+        int x0 = Math.Max(0, (int)Math.Round(rect.X * width));
+        int y0 = Math.Max(0, (int)Math.Round(rect.Y * height));
+        int x1 = Math.Min(width, (int)Math.Round((rect.X + rect.W) * width));
+        int y1 = Math.Min(height, (int)Math.Round((rect.Y + rect.H) * height));
+        if (x1 <= x0 || y1 <= y0)
+            throw new ArgumentException($"crop rect {rect} yields empty region for {width}×{height}");
+        return new(Rectangle.FromLTRB(x0, y0, x1, y1), width, height);
+    }
+}
+
 /// <summary>
 /// Camera RAW decoder via the application-owned LibRaw 0.22.3 binding. Port of the core
 /// <c>negative/raw_decode.py::_decode_rawpy</c> path.
@@ -1091,6 +1111,52 @@ public static class RawDecode
                        p => DecodeRegionLibRaw(p, fbdd, x, y, width, height, frameWidth, frameHeight, whiteLevel),
                        out _);
 
+    /// <summary>Full-quality split cell, excluding the native demosaic guard band.</summary>
+    public static (ImageBuffer Pixels, SourceRegion Region) DecodeRawRegionExact(
+        string path, RawBackend backend, FbddMode fbdd, (double X, double Y, double W, double H) rect,
+        out bool dngFellBack)
+        => WithBackend(path, backend, p =>
+        {
+            // A highlight outside the cell can change LibRaw's automatic white. Measure it
+            // on the same inset-cropped, oriented frame as preview, on the chosen backend.
+            SourceRegion region;
+            int white;
+            using (var session = OpenAndProcess(p, fbdd, halfSize: true))
+            {
+                if (!session.HalfSize)
+                {
+                    // Linear RAW and unsupported half-size geometries are already full quality.
+                    using var full = CopyDecoded(session);
+                    return CropNative(full);
+                }
+                region = SourceRegion.Resolve(rect, session.Frame.Width, session.Frame.Height);
+                white = session.Context.ColorMaximum;
+            }
+
+            var r = region.Pixels;
+            if (DecodeRegionLibRaw(p, fbdd, r.X, r.Y, r.Width, r.Height,
+                region.FullWidth, region.FullHeight, white) is { } decoded)
+            {
+                var slice = decoded.Slice;
+                var local = new SourceRegion(new Rectangle(r.X - decoded.X0, r.Y - decoded.Y0,
+                    r.Width, r.Height), slice.Width, slice.Height);
+                return (Geometry.ApplyCrop(slice, local.Bounds), region);
+            }
+
+            using var fallback = Process(p, fbdd, halfSize: false);
+            return CropNative(fallback);
+
+            (ImageBuffer, SourceRegion) CropNative(Decoded full)
+            {
+                var img = full.Image;
+                var window = SourceRegion.Resolve(rect, img.Width, img.Height);
+                var pixels = BoxFromRaw(img, img.Width, img.Height, img.Channels, 1,
+                    full.SourceQuantisationStep, window.Pixels);
+                pixels.RawWhiteLevel = full.WhiteLevel;
+                return (pixels, window);
+            }
+        }, out dngFellBack);
+
     private static (ImageBuffer Slice, int X0, int Y0)? DecodeRegionLibRaw(
         string path, FbddMode fbdd,
         int x, int y, int width, int height, int frameWidth, int frameHeight, int whiteLevel)
@@ -1211,20 +1277,9 @@ public static class RawDecode
     private static (ImageBuffer Preview, int SourceWidth, int SourceHeight) RegionPreview(
         Decoded decoded, (double X, double Y, double W, double H) rect, int maxEdge)
     {
-        // Same rounded, half-open bounds as Geometry.ApplyCrop, in each resolution's axes.
-        System.Drawing.Rectangle Bounds(int w, int h)
-        {
-            int x0 = Math.Max(0, (int)Math.Round(rect.X * w));
-            int y0 = Math.Max(0, (int)Math.Round(rect.Y * h));
-            int x1 = Math.Min(w, (int)Math.Round((rect.X + rect.W) * w));
-            int y1 = Math.Min(h, (int)Math.Round((rect.Y + rect.H) * h));
-            if (x1 <= x0 || y1 <= y0)
-                throw new ArgumentException($"crop rect {rect} yields empty region for {w}×{h}");
-            return new(x0, y0, x1 - x0, y1 - y0);
-        }
         ProcessedImage img = decoded.Image;
-        var region = Bounds(img.Width, img.Height);
-        var source = Bounds(decoded.FrameWidth, decoded.FrameHeight);
+        var region = SourceRegion.Resolve(rect, img.Width, img.Height).Pixels;
+        var source = SourceRegion.Resolve(rect, decoded.FrameWidth, decoded.FrameHeight).Pixels;
         var preview = BoxFromRaw(img, img.Width, img.Height, img.Channels,
             Resample.BoxFactor(region.Width, region.Height, maxEdge), decoded.SourceQuantisationStep, region);
         preview.RawWhiteLevel = decoded.WhiteLevel;
