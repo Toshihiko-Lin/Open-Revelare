@@ -43,14 +43,9 @@ public static class DustRemoval
         if (spots.Count == 0) return;
         fullWidth = fullWidth > 0 ? fullWidth : image.Width;
         fullHeight = fullHeight > 0 ? fullHeight : image.Height;
-        int minFull = Math.Min(fullWidth, fullHeight);
         var prepared = new List<PreparedSpot>(spots.Count);
-        // Exclude every marked defect, including strokes outside a regional decode.
-        RepairDisc[] discs = spots.Select(s => s.Clamped())
-            .Where(s => double.IsFinite(s.X) && double.IsFinite(s.Y) && double.IsFinite(s.Radius))
-            .Select(s => new RepairDisc(s.X * fullWidth - 0.5, s.Y * fullHeight - 0.5,
-                Math.Max(1.25, s.Radius * minFull)))
-            .Distinct().ToArray();
+        // Retain defects outside the slice so they cannot be selected as donors.
+        RepairDisc[] discs = RepairDiscs(spots, fullWidth, fullHeight).Distinct().ToArray();
 
         foreach (RepairDisc disc in discs)
         {
@@ -155,25 +150,37 @@ public static class DustRemoval
         public double Channel(int c) => c == 0 ? R : c == 1 ? G : B;
     }
 
+    // Clamped() is for stored whole-file coordinates. A box-relative centre can lie
+    // outside the image and its radius can exceed the storage limit of 0.08.
+    private static IEnumerable<RepairDisc> RepairDiscs(IReadOnlyList<DustSpot> spots, int width, int height)
+    {
+        int min = Math.Min(width, height);
+        foreach (DustSpot spot in spots)
+        {
+            double x = spot.X * width - 0.5, y = spot.Y * height - 0.5;
+            double radius = Math.Max(1.25, Math.Max(0.00025, spot.Radius) * min);
+            if (!double.IsFinite(x) || !double.IsFinite(y) || !double.IsFinite(radius) ||
+                spot.Radius <= 0 || radius > (int.MaxValue - 8) / 6.0) continue;
+            if (x + radius < 0 || y + radius < 0 || x - radius >= width || y - radius >= height) continue;
+            yield return new(x, y, radius);
+        }
+    }
+
     /// <summary>Maximum source-grid neighbourhood a regional decode must retain.</summary>
     public static int RequiredHalo(IReadOnlyList<DustSpot> spots, int width, int height)
     {
-        if (spots.Count == 0) return 0;
-        double max = spots.Max(s => s.Clamped().Radius) * Math.Min(width, height);
+        double max = RepairDiscs(spots, width, height).Select(d => d.Radius).DefaultIfEmpty().Max();
+        if (max == 0) return 0;
         // Target centre can be one radius outside the requested ROI. The farthest donor
         // is 3.5 r away and its clean boundary ring extends another 1.35 r.
-        return (int)Math.Ceiling(Math.Max(1.25, max) * 6.0 + 8.0);
+        return (int)Math.Ceiling(max * 6.0 + 8.0);
     }
 
     public static bool[] MakeMask(int width, int height, IReadOnlyList<DustSpot> spots)
     {
         var mask = new bool[checked(width * height)];
-        int min = Math.Min(width, height);
-        foreach (DustSpot raw in spots)
+        foreach (var (cx, cy, r) in RepairDiscs(spots, width, height))
         {
-            DustSpot s = raw.Clamped();
-            double cx = s.X * width - 0.5, cy = s.Y * height - 0.5;
-            double r = Math.Max(1.25, s.Radius * min);
             int x0 = Math.Max(0, (int)Math.Floor(cx - r)), x1 = Math.Min(width - 1, (int)Math.Ceiling(cx + r));
             int y0 = Math.Max(0, (int)Math.Floor(cy - r)), y1 = Math.Min(height - 1, (int)Math.Ceiling(cy + r));
             for (int y = y0; y <= y1; y++) for (int x = x0; x <= x1; x++)

@@ -180,6 +180,136 @@ public sealed class SplitCropAndDustAlignmentTests
         }
     }
 
+    [Theory]
+    [InlineData(false, .2)]
+    [InlineData(true, .2)]
+    [InlineData(false, .1)]
+    [InlineData(true, .1)]
+    public async Task Manual_brush_has_one_physical_footprint_across_split_renders(bool vertical, double fraction)
+    {
+        const int edge = 200;
+        int width = vertical ? edge : edge * 6, height = vertical ? edge * 6 : edge;
+        Rect box = vertical ? (0, .5, 1, fraction) : (.5, 0, fraction, 1);
+        Rect other = vertical ? (0, 0, 1, fraction) : (0, 0, fraction, 1);
+        int w = (int)Math.Round(width * box.W), h = (int)Math.Round(height * box.H);
+        var image = new ImageBuffer(width, height);
+        Array.Fill(image.Data, .5f);
+        int cx = (int)(width * box.X) + w / 2, cy = (int)(height * box.Y) + h / 2;
+        for (int y = cy - 4; y <= cy + 4; y++)
+        for (int x = cx - 4; x <= cx + 4; x++)
+            if ((x - cx) * (x - cx) + (y - cy) * (y - cy) < 25)
+                image.Data[(y * width + x) * 3] = .1f;
+
+        using var strip = new TestStrip(0);
+        await strip.Load(image, [other, box]);
+        var vm = strip.Vm;
+        vm.IsPositiveFilm = true;
+        typeof(MainViewModel).GetField("_dustBrushSize", Instance)!.SetValue(vm, .025);
+        double u = (w / 2 + .5) / w, v = (h / 2 + .5) / h;
+        bool Paint(double distance, bool erase) => vertical
+            ? vm.PaintDustAt(u, v + distance / h, erase)
+            : vm.PaintDustAt(u + distance / w, v, erase);
+        Assert.Equal(5, vm.DustBrushRadiusOnDisplay(u, v, w, h), 9);
+        Assert.True(Paint(0, false));
+        Assert.False(Paint(2, false));
+        Assert.True(Paint(3, false));
+        Assert.False(Paint(11, true));
+        Assert.True(Paint(10, true));
+        Assert.Equal(1, vm.DustSpotCount);
+        vm.CommitDustStroke(added: true);
+        await vm.ScheduledRenderTask.WaitAsync(TimeSpan.FromSeconds(10));
+
+        var stored = Invoke<FrameParams>(vm, "BuildParams");
+        var original = Assert.Single(stored.DustSpots);
+        Assert.Equal(cx + .5, original.X * width, 9);
+        Assert.Equal(cy + .5, original.Y * height, 9);
+        Assert.Equal(5, original.Radius * edge, 9);
+        var frame = vm.CurrentFrame!;
+        var preview = PreviewParams(vm);
+        var window = Field<WorkingFrame>(vm, "_previewWorking");
+        var thumbnail = Invoke<FrameParams>(vm, "ForRegion", stored.Clone(), frame, box, window.Pixels);
+        var version = Field<ColorPipelineVersion>(vm, "_colorPipelineVersion");
+        var input = Field<TiffInputAssumption>(vm, "_tiffInputAssumption");
+        var exported = Invoke<(WorkingFrame Working, FrameParams Params)>(vm, "LoadForExport",
+            frame.Path, box, stored.Clone(), version, input);
+        var full = Invoke<(WorkingFrame Working, FrameParams Params)>(vm, "LoadForExport",
+            frame.Path, null, stored.Clone(), version, input);
+        var expected = Pipeline.ProcessFrame(full.Working.Pixels, full.Params);
+        Assert.Equal((w, h), (expected.Width, expected.Height));
+        foreach (var local in new[] { preview, thumbnail, exported.Params })
+        {
+            var spot = Assert.Single(local.DustSpots);
+            Assert.Equal(u, spot.X, 10);
+            Assert.Equal(v, spot.Y, 10);
+            Assert.Equal(5, spot.Radius * Math.Min(w, h), 10);
+            var actual = Pipeline.ProcessFrame(exported.Working.Pixels, local);
+            Assert.Equal((expected.Width, expected.Height), (actual.Width, actual.Height));
+            Assert.True(expected.Data.Zip(actual.Data).All(pair => Math.Abs(pair.First - pair.Second) < 1e-5));
+        }
+
+        await vm.RequestSharpPatchAsync(new(.4, .4, .2, .2));
+        Assert.True(vm.Patch is not null, vm.StatusText);
+        var patch = vm.Patch!;
+        var shown = Field<RenderedFrame>(vm, "_previewRenderedFrame").Pixels;
+        int x0 = (int)Math.Round(patch.X * w), y0 = (int)Math.Round(patch.Y * h);
+        for (int y = h / 2 - 6; y <= h / 2 + 6; y++)
+        for (int x = w / 2 - 6; x <= w / 2 + 6; x++)
+        {
+            float sharp = patch.Frame.Pixels.Data[((y - y0) * patch.Frame.Pixels.Width + x - x0) * 3];
+            Assert.InRange(Math.Abs(sharp - shown.Data[(y * w + x) * 3]), 0, .005f);
+        }
+
+        var contact = await vm.BuildContactThumbsAsync();
+        Assert.True(contact is not null, vm.StatusText);
+        Assert.Equal(shown.Data, contact.Sdr[^1].Data);
+    }
+
+    [Fact]
+    public void Local_radius_can_exceed_the_project_limit_on_a_narrow_box()
+    {
+        Rect box = (.25, 0, .025, 1);
+        var stored = new FrameParams { DustSpots = [new(.2625, .5, .025)] };
+        var p = Invoke<FrameParams>(null, "ForBox", stored, box, (1200d, 200d));
+        var spot = Assert.Single(p.DustSpots);
+        Assert.Equal(5, spot.Radius * 30, 9);
+        Assert.InRange(DustRemoval.RequiredHalo(p.DustSpots, 30, 200), 38, 39);
+        var mask = DustRemoval.MakeMask(30, 200, p.DustSpots);
+        Assert.True(mask[100 * 30 + 19]);
+        Assert.False(mask[100 * 30 + 20]);
+        var image = new ImageBuffer(30, 200);
+        Array.Fill(image.Data, .5f);
+        image.Data[(100 * 30 + 18) * 3] = .1f;
+        DustRemoval.Apply(image, p.DustSpots);
+        Assert.True(image.Data[(100 * 30 + 18) * 3] > .4f);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Neighbour_spots_are_discarded_and_partial_discs_keep_their_true_centre(bool vertical)
+    {
+        Rect box = vertical ? (0, .5, 1, .2) : (.5, 0, .2, 1);
+        var size = vertical ? (200d, 1200d) : (1200d, 200d);
+        DustSpot At(double along) => vertical ? new(.5, along, .03) : new(along, .5, .03);
+        var p = new FrameParams { DustSpots = [At(.2), At(.9), At(.5 - 3d / 1200)] };
+        var local = Invoke<FrameParams>(null, "ForBox", p, box, size);
+        var spot = Assert.Single(local.DustSpots);
+        Assert.Equal(-3, (vertical ? spot.Y : spot.X) * 240, 9);
+        int w = vertical ? 200 : 240, h = vertical ? 240 : 200;
+        var mask = DustRemoval.MakeMask(w, h, local.DustSpots);
+        int Index(int along) => vertical ? along * w + 100 : 100 * w + along;
+        Assert.True(mask[Index(2)]);
+        Assert.False(mask[Index(3)]);
+        var pixels = new ImageBuffer(w, h);
+        Array.Fill(pixels.Data, .5f);
+        pixels.Data[Index(0) * 3] = pixels.Data[Index(4) * 3] = .1f;
+        DustRemoval.Apply(pixels, [At(-.3), At(2.5), At(double.NaN)]);
+        Assert.Equal(.1f, pixels.Data[Index(0) * 3]);
+        DustRemoval.Apply(pixels, local.DustSpots);
+        Assert.True(pixels.Data[Index(0) * 3] > .3f);
+        Assert.Equal(.1f, pixels.Data[Index(4) * 3]);
+    }
+
     [Fact]
     public void Export_box_remaps_manual_and_automatic_dust_and_crop()
     {
@@ -187,14 +317,14 @@ public sealed class SplitCropAndDustAlignmentTests
         var mask = new DustMask(100, 80, Full, [new(35, 60, 64)]);
         var spot = new DustSpot(.625, .375, .02, true, .75);
         var p = new FrameParams { CropRect = (.625, .375, .25, .25), AutomaticDustMask = mask, DustSpots = [spot] };
-        var boxed = Invoke<FrameParams>(null, "ForBox", p, box);
+        var boxed = Invoke<FrameParams>(null, "ForBox", p, box, (100d, 80d));
         AssertRect((.25, .25, .5, .5), boxed.CropRect);
         AssertRect((-1, -.5, 2, 2), boxed.AutomaticDustMask!.Bounds);
         Assert.Equal(new DustSpot(.25, .25, .04, true, .75), Assert.Single(boxed.DustSpots));
         Assert.Equal(spot, Assert.Single(p.DustSpots));
         Assert.Same(mask, p.AutomaticDustMask);
 
-        var manualOnly = Invoke<FrameParams>(null, "ForBox", new FrameParams { DustSpots = [spot] }, box);
+        var manualOnly = Invoke<FrameParams>(null, "ForBox", new FrameParams { DustSpots = [spot] }, box, (100d, 80d));
         Assert.Equal(Assert.Single(boxed.DustSpots), Assert.Single(manualOnly.DustSpots));
     }
 
@@ -250,11 +380,12 @@ public sealed class SplitCropAndDustAlignmentTests
             Vm = new MainViewModel { SplitMargin = margin };
         }
 
-        public async Task Load()
+        public async Task Load(ImageBuffer? image = null, Rect[]? cells = null)
         {
             string path = Path.Combine(DirectoryPath, "strip.tif");
-            WriteStrip(path);
-            Vm.SetSplitPlans([(path, Cells)]);
+            if (image is null) WriteStrip(path);
+            else TiffIO.ExportTiff16(image, path);
+            Vm.SetSplitPlans([(path, cells ?? Cells)]);
             await Vm.LoadRollAsync([path]);
             await Until(() => Vm.IsDustReviewFrameReady && !Vm.IsBusy);
             Vm.CurrentFrame = Vm.Frames[^1];

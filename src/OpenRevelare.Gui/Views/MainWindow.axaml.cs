@@ -2093,16 +2093,14 @@ public partial class MainWindow : Window
 
     private void OnRotateCwClick(object? sender, RoutedEventArgs e)
     {
-        Vm?.RotateCw();
-        ResyncCropDraft();
+        if (Vm is { } vm) _cropDraft = vm.RotateCw(_cropDraft);
         InvertCropAspect();
         RenderCropFrame();
     }
 
     private void OnRotateCcwClick(object? sender, RoutedEventArgs e)
     {
-        Vm?.RotateCcw();
-        ResyncCropDraft();
+        if (Vm is { } vm) _cropDraft = vm.RotateCcw(_cropDraft);
         InvertCropAspect();
         RenderCropFrame();
     }
@@ -2117,32 +2115,6 @@ public partial class MainWindow : Window
     {
         if (Vm is { } vm) _cropDraft = vm.FlipVertical(_cropDraft);
         RenderCropFrame();
-    }
-
-    /// <summary>
-    /// Re-read the draft from the model after an orientation change, instead of applying the same
-    /// turn/flip to the view's own copy.
-    ///
-    /// The two rects live in DIFFERENT spaces on a split frame — the model stores whole-file
-    /// coordinates, the draft is normalised against the margin box (see the coordinate-bridge note
-    /// on <see cref="MainViewModel.CurrentCrop"/>) — and a mirror is only self-inverse within the
-    /// space it is taken in. Applying <c>FlipCropH</c> to both mirrored the stored rect about the
-    /// whole scan and the draft about the box, so the frame on screen slid away from the picture
-    /// by twice the box's offset from the file's centre; on a strip's first or last frame, where
-    /// the margin box is clamped against the file edge and is therefore most off-centre, the drift
-    /// was large enough to throw the rect clean outside the box.
-    ///
-    /// <see cref="MainViewModel.CurrentCrop"/> already performs the conversion the view needs, and
-    /// the model has by this point applied the orientation to the stored rect — so re-projecting is
-    /// both correct in every space and the single source of truth. Ordinary frames are unaffected:
-    /// there the conversion is the identity and this reproduces the old result exactly.
-    ///
-    /// Only touches the draft when one is up; with the tool closed there is nothing to re-seed.
-    /// </summary>
-    private void ResyncCropDraft()
-    {
-        if (_cropDraft is null) return;
-        _cropDraft = Vm?.CurrentCrop ?? _cropDraft;
     }
 
     /// <summary>A quarter turn puts a 4:3 format on its side, so the lock becomes 3:4. Without

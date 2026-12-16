@@ -91,6 +91,41 @@ public sealed class CroppedFlipTests
         AssertRect(draft, restored!.Value);
     }
 
+    [Theory]
+    [InlineData(true, false, false)]
+    [InlineData(false, false, true)]
+    [InlineData(true, true, true)]
+    [InlineData(false, true, false)]
+    [InlineData(true, true, false)]
+    [InlineData(false, true, true)]
+    public void Quarter_turn_keeps_the_draft_independent_of_the_committed_crop(bool clockwise, bool split, bool committed)
+    {
+        var parameters = new FrameParams
+        {
+            QuarterTurns = 1, FlipH = split, Rotation = 7.5,
+            CropRect = committed ? (.22, .16, .37, .25) : null,
+        };
+        using var vm = new MainViewModel();
+        Load(vm, parameters);
+        if (split) typeof(MainViewModel).GetField("_previewMargin", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .SetValue(vm, (.05, .12, .44, .7));
+        vm.CropEditing = true;
+        var draft = (X: .13, Y: .24, W: .63, H: .31);
+        var result = clockwise ? vm.RotateCw(draft) : vm.RotateCcw(draft);
+        AssertRect(clockwise ? (.45, .13, .31, .63) : (.24, .24, .31, .63), result!.Value);
+        Assert.True(vm.CropEditing);
+        vm.CropEditing = false; // Cancel
+        var stored = Stored(vm);
+        Assert.Equal(7.5, stored.Rotation);
+        Assert.Equal(clockwise ^ split ? 2 : 0, stored.QuarterTurns);
+        if (parameters.CropRect is { } c)
+            AssertRect(clockwise ? MainViewModel.RotateCropCw(c) : MainViewModel.RotateCropCcw(c), stored.CropRect!.Value);
+        else
+            Assert.Null(stored.CropRect);
+        var restored = clockwise ? vm.RotateCcw(result) : vm.RotateCw(result);
+        AssertRect(draft, restored!.Value);
+    }
+
     private static void AssertRect((double X, double Y, double W, double H) expected,
         (double X, double Y, double W, double H) actual)
     {

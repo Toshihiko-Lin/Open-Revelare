@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Reflection;
 using OpenRevelare.Core;
 using OpenRevelare.Core.NativeRaw;
 using OpenRevelare.Gui.Services;
@@ -13,6 +14,124 @@ public sealed class FrameAutoBatchCollection { }
 [Collection("Frame auto batch")]
 public sealed class FrameAutoBatchTests
 {
+    private const BindingFlags Private = BindingFlags.Instance | BindingFlags.NonPublic;
+
+    [Fact]
+    public async Task RotatedCalibration_board_measurement_uses_the_same_crop_for_live_and_stored_frames()
+    {
+        var (project, frames) = CreateRoll([(false, null)], lastHasBoard: true);
+        frames[0].Params.FlipH = true;
+        frames[0].Params.CropRect = (.25, 0, .75, 1); // Board is on the left of the raw image.
+        Project.Save(project, new Project.Data { Meta = new() { InputType = "tiff", TiffIsLinear = true }, Frames = frames });
+        using var vm = new MainViewModel();
+        await vm.OpenProjectAsync(project);
+        await WaitForFrame(vm);
+        var source = (WorkingFrame)typeof(MainViewModel).GetField("_previewWorking", Private)!.GetValue(vm)!;
+        double expected = Sprocket.EstimateSprocketThreshold(Geometry.ApplyCrop(source.Pixels, (0, 0, .75, 1)));
+        Assert.True(expected < Sprocket.NoBoard);
+        foreach (bool live in new[] { true, false })
+        {
+            var measure = (Func<ImageBuffer?, double?>)typeof(MainViewModel)
+                .GetMethod("PrepareBoardCutMeasurement", Private)!.Invoke(vm, [vm.CurrentFrame, null, live])!;
+            Assert.Equal(expected, measure(source.Pixels));
+        }
+    }
+
+    [Fact]
+    public async Task RotatedCalibration_uses_the_same_raw_picture_for_single_batch_Deep_WB_and_AutoLevels()
+    {
+        // Independent file paths keep the frames on the whole-file decode path. Each
+        // oriented rectangle below covers x=24..143, y=16..79 of the same sensor grid.
+        (int Turns, bool H, bool V, (double X, double Y, double W, double H) Crop)[] cases =
+        [
+            (0, false, false, (.1, .1, .5, .4)),
+            (1, false, false, (.5, .1, .4, .5)),
+            (3, false, false, (.1, .4, .4, .5)),
+            (2, false, false, (.4, .5, .5, .4)),
+            (0, true,  false, (.4, .1, .5, .4)),
+            (0, false, true,  (.1, .5, .5, .4)),
+            (1, true,  false, (.1, .1, .4, .5)),
+        ];
+        var (project, frames) = CreateRoll(cases.Select(_ => (true, (string?)null)).ToArray());
+        var image = Negative(0, false);
+        for (int y = 16; y < 42; y++)
+        for (int x = 24; x < 56; x++)
+        {
+            int i = (y * image.Width + x) * 3;
+            float t = x < 38 ? .96f : .018f + (y - 16) * .001f;
+            image.Data[i] = image.Data[i + 1] = image.Data[i + 2] = t;
+        }
+        for (int i = 0; i < cases.Length; i++)
+        {
+            TiffIO.ExportTiff16(image, frames[i].SourcePath);
+            var p = frames[i].Params;
+            (p.QuarterTurns, p.FlipH, p.FlipV, p.CropRect) = cases[i];
+        }
+        Project.Save(project, new Project.Data { Meta = new() { InputType = "tiff", TiffIsLinear = true }, Frames = frames });
+        using var vm = new MainViewModel();
+        await vm.OpenProjectAsync(project);
+        await WaitForFrame(vm);
+        await vm.AutoInvertFramesInRollAsync();
+        var reference = vm.Frames[0].Params.Clone();
+        Assert.NotEqual(new[] { 2d, 2d, 2d }, reference.DMaxPerChannel);
+
+        T Invoke<T>(string name, params object[] args) =>
+            (T)typeof(MainViewModel).GetMethod(name, Private)!.Invoke(vm, args)!;
+        for (int i = 0; i < cases.Length; i++)
+        {
+            var frame = vm.Frames[i];
+            Assert.Equal(reference.DMinPerChannel, frame.Params.DMinPerChannel);
+            Assert.Equal(reference.DMaxPerChannel, frame.Params.DMaxPerChannel);
+            if (vm.CurrentFrame != frame)
+            {
+                vm.HasImage = false; // No bitmap backend for outgoing thumbnail refresh.
+                vm.CurrentFrame = frame;
+                await WaitForFrame(vm);
+            }
+            var source = (WorkingFrame)typeof(MainViewModel).GetField("_previewWorking", Private)!.GetValue(vm)!;
+            var expected = Geometry.ApplyCrop(source.Pixels, cases[0].Crop);
+            Assert.Equal(expected.Data, Invoke<ImageBuffer>("AutoRegion").Data);
+            Assert.Equal(expected.Data, Invoke<ImageBuffer>("AutoRegionStage1").Data);
+            var deep = Invoke<FrameParams>("BuildDeepWbRenderParams", reference.DMaxPerChannel);
+            var displayed = Geometry.ApplyOrientation(source.Pixels, deep.QuarterTurns, deep.FlipH, deep.FlipV);
+            Assert.Equal(Geometry.ApplyCrop(displayed, cases[i].Crop).Data,
+                Geometry.ApplyCrop(displayed, deep.CropRect!.Value).Data);
+
+            vm.DMaxPerChannel = [2, 2, 2];
+            vm.AutoDetectDMax();
+            Assert.Equal(reference.DMaxPerChannel, vm.DMaxPerChannel);
+            vm.DMaxPerChannel = [2, 2, 2];
+            vm.AutoWbHigh();
+            Assert.Equal(reference.DMaxPerChannel, vm.DMaxPerChannel);
+            vm.DMaxPerChannel = [2, 2, 2];
+            vm.AutoInvertCurrentFrame();
+            Assert.Equal(reference.DMaxPerChannel, vm.DMaxPerChannel);
+            Assert.Equal(reference.DMinPerChannel, vm.DMinPerChannel);
+
+            // Compare every mask index on the output grid, including an additional
+            // bilinear straighten and lens distortion on the combined orientation.
+            if (i == cases.Length - 1) { vm.Rotation = 7; vm.DistortionK1 = .12; }
+            var p = Invoke<FrameParams>("BuildParams");
+            var optical = LensCorrections.ApplyDistortion(source.Pixels, p.DistortionK1);
+            var oriented = Geometry.ApplyOrientation(optical, cases[i].Turns, cases[i].H, cases[i].V);
+            var raw = Geometry.ApplyCrop(Geometry.ApplyRotation(oriented, p.Rotation), cases[i].Crop);
+            var keep = FilmBase.HighDensityKeepMask(raw, .9);
+            Assert.Contains(false, keep);
+            Assert.Contains(true, keep);
+            Assert.Equal(keep, Invoke<bool[]>("AutoLevelsKeepMask", source.Pixels, p));
+            p.BlackPoint = 0;
+            p.WhitePoint = 1;
+            var pos = Pipeline.ProcessFrame(source.Pixels, p);
+            Assert.Equal((raw.Width, raw.Height), (pos.Width, pos.Height));
+            var levels = ((double Black, double White))typeof(MainViewModel)
+                .GetMethod("LevelsPercentiles", BindingFlags.NonPublic | BindingFlags.Static)!
+                .Invoke(null, [pos.Data, .001, .999, keep])!;
+            vm.AutoLevels();
+            Assert.Equal(WbMath.BlackPointToSlider(Math.Clamp(levels.Black, 0, .5)), vm.Black, 9);
+            Assert.Equal(WbMath.WhitePointToSlider(Math.Clamp(levels.White, .5, 1)), vm.White, 9);
+        }
+    }
+
     [Fact]
     public async Task Roll_batch_matches_each_frames_auto_and_undoes_together()
     {

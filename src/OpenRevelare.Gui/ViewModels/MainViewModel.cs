@@ -208,7 +208,8 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         SetSlideCameraWhiteBalance(p, CurrentFrame?.Path);
         if (_previewMargin is not { } box) return p;           // plain whole-file preview
         p = p.Clone();
-        p.DustSpots = DustSpotsRelativeTo(p.DustSpots, box);
+        if (p.DustSpots.Count > 0)
+            p.DustSpots = DustSpotsRelativeTo(p.DustSpots, box, CurrentPreviewFullSize);
         p.AutomaticDustMask = p.AutomaticDustMask?.RelativeTo(box);
         if (_cropEditing)
         {
@@ -251,31 +252,60 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     /// </summary>
     /// <param name="margin">The box that was decoded, in file coordinates, or null for a whole-file
     /// buffer (in which case the params are already right and come back untouched).</param>
-    private static FrameParams ForRegion(FrameParams p, RollFrame f,
-                                         (double X, double Y, double W, double H)? margin)
+    private FrameParams ForRegion(FrameParams p, RollFrame f,
+        (double X, double Y, double W, double H)? margin, ImageBuffer? pixels = null)
     {
         SetSlideCameraWhiteBalance(p, f.Path);
         if (margin is not { } box) return p;
-        p = p.Clone();
-        p.DustSpots = DustSpotsRelativeTo(p.DustSpots, box);
-        p.AutomaticDustMask = p.AutomaticDustMask?.RelativeTo(box);
-        if (f.Params.CropRect is not { } rect) return p;
-        // Down to file space, in against the box, back out to oriented space — the box itself is a
-        // file-space rect, so the middle step cannot happen in the oriented frame.
-        p.CropRect = OrientRect(Relative(UnorientRect(rect, f.Params)!.Value, box), p);
-        return p;
+        var size = p.DustSpots.Count == 0 ? default
+            : RegionFullSize(PreviewKey(f.Path, box), box, pixels);
+        return ForBox(p, box, size);
     }
 
-    private static List<DustSpot> DustSpotsRelativeTo(
-        IReadOnlyList<DustSpot> spots, (double X, double Y, double W, double H) box)
+    // Keep the source dimensions alongside split tiles even after the larger preview
+    // is evicted. A downsampled tile may have lost pixels on either axis to truncation.
+    private readonly Dictionary<string, (double W, double H)> _regionSizes = new();
+
+    private (double W, double H) RegionFullSize(string? key,
+        (double X, double Y, double W, double H) box, ImageBuffer? pixels)
     {
-        double scale = Math.Min(box.W, box.H);
-        return spots.Select(s => new DustSpot(
-            (s.X - box.X) / box.W,
-            (s.Y - box.Y) / box.H,
-            s.Radius / Math.Max(scale, 1e-9),
-            s.Automatic,
-            s.Confidence)).ToList();
+        if (key is not null)
+        {
+            lock (_tiles)
+                if (_regionSizes.TryGetValue(key, out var size)) return size;
+            if (_previews.Get(key, promote: false) is { } entry)
+                return (entry.SourceWidth / box.W, entry.SourceHeight / box.H);
+        }
+        return pixels is null ? default : (pixels.Width / box.W, pixels.Height / box.H);
+    }
+
+    private (double W, double H)? _previewStripSize;
+    private (double W, double H) CurrentPreviewFullSize =>
+        _previewMargin is { } box ? _previewStripSize ?? RegionFullSize(_previewKey, box, _previewLinear)
+        : _previewLinear is { } raw ? (raw.Width, raw.Height) : default;
+
+    private static List<DustSpot> DustSpotsRelativeTo(
+        IReadOnlyList<DustSpot> spots, (double X, double Y, double W, double H) box,
+        (double W, double H) fullSize)
+    {
+        double width = box.W * fullSize.W, height = box.H * fullSize.H;
+        if (spots.Count == 0 || width <= 0 || height <= 0) return [];
+        double fullMin = Math.Min(fullSize.W, fullSize.H);
+        double boxMin = Math.Min(width, height);
+        var local = new List<DustSpot>(spots.Count);
+        foreach (DustSpot s in spots)
+        {
+            double x = (s.X - box.X) / box.W, y = (s.Y - box.Y) / box.H;
+            // Test the distance to the nearest point in the box in source pixels.
+            // Retain the sampling halo, but never move the actual repair centre.
+            double dx = (x - Math.Clamp(x, 0, 1)) * width;
+            double dy = (y - Math.Clamp(y, 0, 1)) * height;
+            double radius = s.Radius * fullMin;
+            double halo = 2.5 * Math.Max(1.25, radius);
+            if (dx * dx + dy * dy <= halo * halo)
+                local.Add(s with { X = x, Y = y, Radius = radius / boxMin });
+        }
+        return local;
     }
 
     /// <summary>The inverse of <see cref="OrientRect"/>: an oriented-frame rect back into the raw
@@ -515,6 +545,9 @@ public partial class MainViewModel : ViewModelBase, IDisposable
                         pipelineVersion,
                         ColorManagement,
                         tiffInputAssumption);
+                if (preCrop is { } box)
+                    RememberRegionSize(key, box, srcW, srcH, generation,
+                        RawDecode.IsRawExtension(path) ? null : RasterInput.ReadSize(path));
                 stamp.RequireCurrent();
                 DecodedSources.Track(preview, stamp);
                 var e = new PreviewCache.Entry(preview, srcW, srcH) { Source = stamp };
@@ -580,11 +613,15 @@ public partial class MainViewModel : ViewModelBase, IDisposable
                         using var trace = RenderTrace.Scope("decode.preview.source-batch");
                         var decoded = ImageIo.LoadWorkingPreviewBatch(path, pending.Select(p => p.Rect).ToArray(),
                             PreviewMaxEdge, pipelineVersion, ColorManagement, inputAssumption);
+                        (int W, int H)? rasterSize = !RawDecode.IsRawExtension(path) && pending.Any(p => p.Rect.HasValue)
+                            ? RasterInput.ReadSize(path) : null;
                         stamp.RequireCurrent();
                         for (int i = 0; i < pending.Count; i++)
                         {
                             var item = pending[i];
                             var (working, width, height) = decoded[i];
+                            if (item.Rect is { } box)
+                                RememberRegionSize(item.Key, box, width, height, generation, rasterSize);
                             DecodedSources.Track(working, stamp);
                             var entry = new PreviewCache.Entry(working, width, height) { Source = stamp };
                             if (_previews.PutIfCurrent(item.Key, working, width, height, generation, stamp))
@@ -631,6 +668,17 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     private const int TileMaxEdge = 320;   // ≈ the cell width of a 2048 px sheet at 6 columns
     private readonly RollTileCache _tiles;
 
+    private void RememberRegionSize(string key, (double X, double Y, double W, double H) box,
+        int sourceWidth, int sourceHeight, long generation, (int W, int H)? rasterSize)
+    {
+        // Raster headers give the exact file size even when the box edges round to
+        // different pixels. RAW preview decodes report the full-resolution region.
+        (double W, double H) size = rasterSize is { } full
+            ? full : (sourceWidth / box.W, sourceHeight / box.H);
+        lock (_tiles)
+            if (generation == _previews.Generation) _regionSizes[key] = size;
+    }
+
     private void CaptureTile(string key, WorkingFrame preview, long generation, SourceStamp stamp)
     {
         // File attributes and resampling can take much longer than a dictionary lookup.
@@ -661,6 +709,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         {
             _previews.Clear();
             _tiles.Clear();
+            _regionSizes.Clear();
         }
     }
 
@@ -1293,8 +1342,8 @@ public partial class MainViewModel : ViewModelBase, IDisposable
 
     private double PhysicalSourceDistance((double X, double Y) a, (double X, double Y) b)
     {
-        if (_previewWorking is not { } working) return double.MaxValue;
-        int width = working.Pixels.Width, height = working.Pixels.Height;
+        if (_previewWorking is null) return double.MaxValue;
+        var (width, height) = CurrentPreviewFullSize;
         double min = Math.Max(1, Math.Min(width, height));
         double dx = (a.X - b.X) * width / min;
         double dy = (a.Y - b.Y) * height / min;
@@ -1809,24 +1858,30 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     /// on screen — see the note above.</summary>
     private bool Mirrored => _flipH ^ _flipV;
 
-    public void RotateCw()
-    {
-        _sprocketOverlayDirty = true;
-        _quarterTurns = (_quarterTurns + (Mirrored ? 3 : 1)) & 3;
-        if (_cropRect is { } c) _cropRect = RotateCropCw(c);
-        SyncPreviewFrameRect();
-        StatusText = OrientationStatus(Loc.T("顺时针 90°"));
-        ScheduleRender();
-    }
+    public void RotateCw() => RotateCw(null);
+    public void RotateCcw() => RotateCcw(null);
 
-    public void RotateCcw()
+    public (double X, double Y, double W, double H)? RotateCw(
+        (double X, double Y, double W, double H)? draft) => RotateDisplayedFrame(clockwise: true, draft);
+
+    public (double X, double Y, double W, double H)? RotateCcw(
+        (double X, double Y, double W, double H)? draft) => RotateDisplayedFrame(clockwise: false, draft);
+
+    private (double X, double Y, double W, double H)? RotateDisplayedFrame(bool clockwise,
+        (double X, double Y, double W, double H)? draft)
     {
+        var storedDraft = draft is { } d ? FromDisplay(d) : ((double X, double Y, double W, double H)?)null;
+        (double X, double Y, double W, double H) Turn((double X, double Y, double W, double H) r)
+            => clockwise ? RotateCropCw(r) : RotateCropCcw(r);
+
         _sprocketOverlayDirty = true;
-        _quarterTurns = (_quarterTurns + (Mirrored ? 1 : 3)) & 3;
-        if (_cropRect is { } c) _cropRect = RotateCropCcw(c);
+        _quarterTurns = (_quarterTurns + (clockwise ^ Mirrored ? 1 : 3)) & 3;
+        if (_cropRect is { } c) _cropRect = Turn(c);
         SyncPreviewFrameRect();
-        StatusText = OrientationStatus(Loc.T("逆时针 90°"));
+        var rotatedDraft = storedDraft is { } r ? ToDisplay(Turn(r)) : null;
+        StatusText = OrientationStatus(Loc.T(clockwise ? "顺时针 90°" : "逆时针 90°"));
         ScheduleRender();
+        return rotatedDraft;
     }
 
     public void FlipHorizontal() => FlipHorizontal(null);
@@ -2025,6 +2080,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         _calibrationInfoFramePath = frame.Path;
         NotifyCalibrationInfo();
         _previewMargin = margin;
+        _previewStripSize = margin is { } box ? RegionFullSize(key, box, entry.Preview) : null;
         _previewFrameRect = null;
         SyncPreviewFrameRect();
         _previewKey = key;
@@ -3356,7 +3412,8 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         (double X, double Y, double W, double H)? box = isCurrent ? _previewMargin : SplitCropOf(frame);
         (double X, double Y, double W, double H)? crop = isCurrent
             ? AutoCrop
-            : box is { } b && SplitRectOf(frame) is { } rect ? Relative(rect, b) : frame.Params.CropRect;
+            : box is { } b && SplitRectOf(frame) is { } rect
+                ? Relative(rect, b) : UnorientRect(frame.Params.CropRect, frame.Params);
 
         string path = frame.Path;
         ColorPipelineVersion pipelineVersion = _colorPipelineVersion;
@@ -4207,7 +4264,8 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     /// callers work in the raw sampling domain, before the geometry stage.
     /// </summary>
     private (double X, double Y, double W, double H)? AutoCrop
-        => _previewMargin is not null ? _previewFrameRect : _cropRect;
+        => _previewMargin is not null ? _previewFrameRect
+            : UnorientRect(_cropRect, new FrameParams { QuarterTurns = _quarterTurns, FlipH = _flipH, FlipV = _flipV });
 
     /// <summary>The RAW preview restricted to the current crop (else the whole frame) — auto-detections
     /// analyse only the kept picture so sprockets / film edges / borders don't skew D-max or WB.
@@ -5031,25 +5089,23 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     {
         if (IsPositiveFilm) return;
         if (_previewWorking is null) return;
-        FrameParams p = BuildParams();
+        FrameParams p = ForPreview(BuildParams());
         p.BlackPoint = 0.0; p.WhitePoint = 1.0;   // measure the positive WITHOUT the current levels
-        ImageBuffer pos = Pipeline.Render(
-            _previewWorking,
-            ForPreview(p),
-            _colorPipelineVersion,
-            ColorManagement).Pixels;
-        // The mask is built on the RAW frame (where the valleys are calibrated) but indexes the
-        // RENDERED positive, so the two must be the same size. ForPreview crops the render to the
-        // frame rect on a split frame, which is exactly what AutoRegion returns — see KeepMaskFor,
-        // which drops the mask rather than misapply it if they ever disagree.
-        bool[]? keep = AutoRegion() is { } raw && raw.PixelCount == pos.PixelCount
-            ? FilmBase.HighDensityKeepMask(raw, AutoBoardCut())
-            : null;
+        ImageBuffer pos = Pipeline.Render(_previewWorking, p, _colorPipelineVersion, ColorManagement).Pixels;
+        bool[] keep = AutoLevelsKeepMask(_previewWorking.Pixels, p);
         var (black, white) = LevelsPercentiles(pos.Data, 0.001, 0.999, keep);
         if (white - black < 1e-6) white = black + 1e-6;
         Black = WbMath.BlackPointToSlider(Math.Clamp(black, 0.0, 0.5));
         White = WbMath.WhitePointToSlider(Math.Clamp(white, 0.5, 1.0));
         StatusText = Loc.F($"自动色阶 → 黑场 {Black:F2} / 白场 {White:F2}");
+    }
+
+    private bool[] AutoLevelsKeepMask(ImageBuffer source, FrameParams p)
+    {
+        // Keep the raw luma domain, but resample it onto the positive's exact pixel grid
+        // before measuring the valleys. This also preserves crop-local threshold estimates.
+        ImageBuffer raw = GeometryForNegative(LensCorrections.ApplyGeometry(source, p), p);
+        return FilmBase.HighDensityKeepMask(raw, AutoBoardCut());
     }
 
     /// <summary>
