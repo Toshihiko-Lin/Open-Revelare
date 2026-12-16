@@ -2135,6 +2135,15 @@ public partial class MainWindow : Window
         ResetZoom();
     }
 
+    private void OnResetCropToSplitCellClick(object? sender, RoutedEventArgs e)
+    {
+        if (Vm is not { CanResetCropToSplitCell: true } vm) return;
+        if (_mode == SampleMode.Crop) ExitMode();
+        vm.ResetCropToSplitCell();
+        CropPresetCombo.SelectedIndex = 0;
+        ResetZoom();
+    }
+
     /// <summary>Pick an aspect preset: lock the crop drag ratio and drop a centred crop of that ratio.</summary>
     private void OnCropPresetChanged(object? sender, SelectionChangedEventArgs e)
     {

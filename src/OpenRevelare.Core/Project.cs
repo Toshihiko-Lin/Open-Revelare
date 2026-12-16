@@ -74,6 +74,8 @@ public static class Project
     {
         public string SourcePath = "";
         public bool IsVirtual;
+        // Only frames from files with neither split metadata key can use crop-based migration.
+        public bool AllowLegacySplitInference { get; init; }
         public bool? LccEnabled;
         public string? SourceFingerprint;
         public FrameParams Params = new();
@@ -561,6 +563,7 @@ public static class Project
             // The frame's cell of a split strip, which its crop overwrites and so cannot imply.
             // Reopening a roll has to restore it or a broadcast crop would collapse the copies.
             ["split_cell"] = p.SplitCell is { } sc ? new JsonArray(sc.X, sc.Y, sc.W, sc.H) : null,
+            ["is_split_frame"] = p.IsSplitFrame,
             ["split_rects"] = null,                          // legacy Python key; unused here
             ["rotation"] = p.Rotation,
             ["quarter_turns"] = p.QuarterTurns,
@@ -574,6 +577,13 @@ public static class Project
             ["source_fingerprint"] = e.SourceFingerprint,
         };
 
+        // Library metadata edits can round-trip an old project before the editor has
+        // inferred its split cells. Preserve the absent keys until the roll is opened.
+        if (e.AllowLegacySplitInference && !p.IsSplitFrame && p.SplitCell is null)
+        {
+            o.Remove("is_split_frame");
+            o.Remove("split_cell");
+        }
         return o;
     }
 
@@ -653,20 +663,21 @@ public static class Project
             AutoCropReviewReason = Str(d,"auto_crop_review",""),
             AutoCropRecovery = d["auto_crop_recovery"]?.Deserialize<AutoCropRecovery>(),
             CropRect = DesRect(d["crop_rect"]),
-            // Absent in projects written before the cell was recorded; those fall back to the
-            // frame's crop, which for an untouched split import is exactly the cell.
             SplitCell = DesRect(d["split_cell"]),
             Rotation = Dbl(d, "rotation", 0.0),
             QuarterTurns = (int)Dbl(d, "quarter_turns", 0),
             FlipH = Bool(d, "flip_h", false),
             FlipV = Bool(d, "flip_v", false),
         };
+        if (d.ContainsKey("is_split_frame"))
+            p.IsSplitFrame = Bool(d, "is_split_frame", false);
         RebaseToNeutral(d, p);
         // lcc_enabled is stored, but the flat-field object is roll-level and re-baked by the loader.
         string src = d["source_path"]?.GetValue<string>() ?? Str(d, "filename", "");
         return new Frame
         {
             SourcePath = src, IsVirtual = Bool(d, "is_virtual", false), Params = p,
+            AllowLegacySplitInference = !d.ContainsKey("is_split_frame") && !d.ContainsKey("split_cell"),
             LccEnabled = d["lcc_enabled"]?.GetValue<bool>(),
             SourceFingerprint = d["source_fingerprint"]?.GetValue<string>(),
         };

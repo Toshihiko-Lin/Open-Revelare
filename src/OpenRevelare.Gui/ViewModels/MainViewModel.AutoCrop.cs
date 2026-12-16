@@ -11,6 +11,30 @@ public partial class MainViewModel
 
     public bool IsAutoCropping => _autoCropCts is not null;
     public bool CanAutoCrop => HasImage && !IsBusy && !IsAutoCropping;
+    public bool IsCurrentFrameSplit => CurrentFrame is { } frame && IsFrameSplit(frame);
+    public bool CanAutoCropCurrent => CanAutoCrop && !IsCurrentFrameSplit;
+    public bool CanAutoCropBatch => CanAutoCrop && HasEligibleAutoCropBatchTarget;
+    public bool ShowAutoCropSplitHint => HasImage &&
+        (IsCurrentFrameSplit || (Frames.Count > 0 && !HasEligibleAutoCropBatchTarget));
+    public string AutoCropSplitHintText => IsCurrentFrameSplit
+        ? Loc.T("当前帧来自自动分割条片，不适用 135 自动裁切；请使用上方手动裁切或「恢复分割格」。")
+        : HasFrameSelection
+            ? Loc.T("勾选的帧均来自自动分割条片，不适用 135 自动裁切。")
+            : Loc.T("当前整卷均为自动分割条片，不适用 135 自动裁切。");
+
+    private IEnumerable<RollFrame> BatchAutoCropTargets() => HasFrameSelection
+        ? Frames.Where(f => f.IsSelected)
+        : Frames;
+
+    private bool HasEligibleAutoCropBatchTarget => BatchAutoCropTargets().Any(f => !IsFrameSplit(f));
+
+    private void NotifyAutoCroppingChanged()
+    {
+        OnPropertyChanged(nameof(IsAutoCropping));
+        OnPropertyChanged(nameof(CanAutoCrop));
+        OnPropertyChanged(nameof(CanAutoCropCurrent));
+        OnPropertyChanged(nameof(CanAutoCropBatch));
+    }
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(AutoCropContentMode))]
@@ -88,10 +112,18 @@ public partial class MainViewModel
     public async Task AutoCrop135Async(FilmCropMode mode, bool wholeRoll)
     {
         if (_disposed || !_paramsLoaded || CurrentFrame is null || !HasImage || IsBusy || _autoCropCts is not null) return;
+        var requested = wholeRoll ? BatchAutoCropTargets().ToArray() : new[] { CurrentFrame };
+        if (requested.Length == 0) return;
+        var targets = requested.Where(f => !IsFrameSplit(f)).ToArray();
+        int skippedSplitCount = requested.Length - targets.Length;
+        if (targets.Length == 0)
+        {
+            StatusText = Loc.T("自动分割条片不适用 135 自动裁切，已跳过。");
+            return;
+        }
+
         CommitLiveParams(CurrentFrame);
         CommitUndo();
-        bool selected = wholeRoll && Frames.Any(f => f.IsSelected);
-        var targets = wholeRoll ? Frames.Where(f => !selected || f.IsSelected).ToArray() : new[] { CurrentFrame };
         var snapshots = targets.Select(f => (Frame: f, Params: f.Params.Clone())).ToArray();
         var rollSnapshots = Frames.Select(f => (Frame: f, Params: f.Params.Clone())).ToArray();
         var roll = _roll;
@@ -101,8 +133,7 @@ public partial class MainViewModel
         long version = _editVersion;
         var cts = new CancellationTokenSource();
         _autoCropCts = cts;
-        OnPropertyChanged(nameof(IsAutoCropping));
-        OnPropertyChanged(nameof(CanAutoCrop));
+        NotifyAutoCroppingChanged();
         IsBusy = true;
         int failed = 0;
         bool allowSuggestions = AllowAutoCropSuggestions;
@@ -118,9 +149,6 @@ public partial class MainViewModel
                 cts.Token.ThrowIfCancellationRequested();
                 var (frame, p) = snapshots[i];
                 StatusText = Loc.F($"135 自动裁切：检测 {i + 1}/{targets.Length} …");
-                // A strip-split crop belongs to a scan, not a camera frame. Applying a single
-                // 135 rectangle to that whole scan could pick its neighbour instead.
-                if (_splitPaths.Contains(frame.Path)) continue;
                 try
                 {
                     var outcome = await MeasureCropAsync(frame, p, mode, allowSuggestions, stamps, cts.Token);
@@ -142,7 +170,8 @@ public partial class MainViewModel
                 foreach (var (frame, p) in rollSnapshots)
                 {
                     cts.Token.ThrowIfCancellationRequested();
-                    if (targetSet.Contains(frame) || frame.IsVirtual || _splitPaths.Contains(frame.Path)
+                    if (targetSet.Contains(frame) || frame.IsVirtual || IsFrameSplit(frame)
+                        || _splitPaths.Contains(frame.Path)
                         || !attemptedSources.Add(frame.Path)) continue;
                     if (++attempted > 6) break;
                     StatusText = Loc.F($"135 辅助识别：读取参考 {attempted}/6 …");
@@ -249,10 +278,14 @@ public partial class MainViewModel
             if (targets.Contains(CurrentFrame)) LoadParams(CurrentFrame!.Params);
             _sprocketOverlayDirty = true;
             MarkEdit();
-            ScheduleRender();
+            ScheduleRender(markEdit: false);
             CommitUndo();
             RestartThumbnails();
-            StatusText = Loc.F($"已裁切 {prepared.Length + guessed.Length} 帧，保留原框 {targets.Length-prepared.Length-guessed.Length} 帧。");
+            int appliedCount = prepared.Length + guessed.Length;
+            int keptCount = targets.Length - appliedCount;
+            StatusText = skippedSplitCount > 0
+                ? Loc.F($"已裁切 {appliedCount} 帧，保留原框 {keptCount} 帧，跳过自动分割 {skippedSplitCount} 帧。")
+                : Loc.F($"已裁切 {appliedCount} 帧，保留原框 {keptCount} 帧。");
             if (failed > 0) StatusText += " " + Loc.F($"读取失败 {failed} 帧。");
             if (guessed.Length > 0) StatusText += " " + Loc.F($"含推测 {guessed.Length} 帧，请检查。");
         }
@@ -261,8 +294,7 @@ public partial class MainViewModel
         finally
         {
             if (ReferenceEquals(_autoCropCts, cts)) _autoCropCts = null;
-            OnPropertyChanged(nameof(IsAutoCropping));
-            OnPropertyChanged(nameof(CanAutoCrop));
+            NotifyAutoCroppingChanged();
             cts.Dispose();
             if (ReferenceEquals(roll, _roll) && !_disposed) IsBusy = false;
         }

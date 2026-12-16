@@ -187,6 +187,34 @@ public sealed class SplitCropAndDustAlignmentTests
     }
 
     [Fact]
+    public async Task Reset_to_split_cell_preserves_orientation_and_undo_restores_the_tight_crop()
+    {
+        using var strip = new TestStrip(.15);
+        MainViewModel vm = strip.Vm;
+        await strip.Load();
+        vm.RotateCw();
+        vm.FlipHorizontal();
+        Rect cell = MainViewModel.FlipCropH(MainViewModel.RotateCropCw(Cells[^1]));
+        Rect display = vm.CurrentCrop!.Value;
+        Rect tight = (display.X + .1, display.Y, display.W - .2, display.H);
+        vm.SetCrop(tight);
+        var tightStored = Field<Rect?>(vm, "_cropRect")!.Value;
+        Assert.NotEqual(cell, tightStored);
+
+        vm.ResetCropToSplitCell();
+
+        AssertRect(cell, Field<Rect?>(vm, "_cropRect"));
+        AssertRect(display, vm.CurrentCrop);
+        Assert.True(vm.CanUndo);
+        vm.Undo();
+        AssertRect(tightStored, Field<Rect?>(vm, "_cropRect"));
+        AssertRect(tight, vm.CurrentCrop);
+        vm.Redo();
+        AssertRect(cell, Field<Rect?>(vm, "_cropRect"));
+        AssertRect(display, vm.CurrentCrop);
+    }
+
+    [Fact]
     public async Task Dust_brush_and_sharp_patch_follow_the_same_marker_on_a_rotated_split()
     {
         using var strip = new TestStrip(.15);
@@ -453,12 +481,7 @@ public sealed class SplitCropAndDustAlignmentTests
 
         public TestStrip(double margin)
         {
-            // Provide Skia bitmaps without starting the desktop application. Restore the
-            // locator afterward so the other headless tests keep their original environment.
-            _renderScope = (IDisposable)typeof(AvaloniaLocator)
-                .GetMethod("EnterScope", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static)!
-                .Invoke(null, null)!;
-            SkiaPlatform.Initialize();
+            _renderScope = TestSkiaScope.Enter();
             Vm = new MainViewModel { SplitMargin = margin };
         }
 
@@ -515,5 +538,19 @@ public sealed class SplitCropAndDustAlignmentTests
             }
             if (!tif.WriteScanline(row, y)) throw new IOException("Could not write the test strip.");
         }
+    }
+}
+
+internal static class TestSkiaScope
+{
+    public static IDisposable Enter()
+    {
+        // Provide Skia bitmaps without starting the desktop application. Restore the
+        // locator afterward so the other headless tests keep their original environment.
+        var scope = (IDisposable)typeof(AvaloniaLocator)
+            .GetMethod("EnterScope", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static)!
+            .Invoke(null, null)!;
+        SkiaPlatform.Initialize();
+        return scope;
     }
 }

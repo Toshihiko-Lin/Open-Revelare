@@ -292,6 +292,7 @@ public partial class MainViewModel
         try { (data, loadedRevision) = await Task.Run(() => Project.LoadWithRevision(path)); }
         catch (Exception ex) { StatusText = Loc.T("打开工程失败：") + ex.Message; IsBusy = false; return; }
         if (data.Frames.Count == 0) { StatusText = Loc.T("工程为空"); IsBusy = false; return; }
+        InferLegacySplitCells(data.Frames);
 
         // Keep every incoming colour/calibration value local until all potentially long-running
         // preparation is over. The roll currently on screen remains editable while the busy
@@ -454,13 +455,9 @@ public partial class MainViewModel
             UpdateHighlightConfidence(
                 data.Meta.HighlightCalibration, data.Meta.UsedFallbackHighlight);
         }
-        // Rebuild under the reorder guard, so the strip's binding cannot start a switch MID-build.
-        // Frames.Clear() pushes null through SelectedItem and the first Frames.Add makes the
-        // ListBox auto-select it and push it straight back — a switch that would decode frame 1
-        // while _splitPaths still describes the OUTGOING roll, i.e. without the region path, and
-        // that the deliberate assignment below could not supersede: CurrentFrame would already
-        // hold that very frame, so [ObservableProperty]'s equality check makes the write a no-op
-        // and OnCurrentFrameChanged never fires again. Frame 1 kept the whole scan, un-split.
+        // Rebuild under the reorder guard so the strip's SelectedItem binding cannot decode
+        // frame 1 before the new roll is installed. Reset the selection before explicitly
+        // switching to frame 1 in case the ListBox already selected it during the rebuild.
         _reordering = true;
         try
         {
@@ -481,7 +478,6 @@ public partial class MainViewModel
         }
         finally { _reordering = false; }
         LccEnabled = incomingLccEnabled;
-        RefreshSplitPaths();        // reopened split rolls get the sharp region previews too
         IsBusy = false;
         CurrentFrame = Frames[0];   // triggers SwitchFrameAsync → decode + LoadParams + render
 
@@ -968,7 +964,6 @@ public partial class MainViewModel
         // I5 forbids. OpenProjectAsync never comes through here: an existing roll keeps its own.
         double newRollPeak = DefaultHdrPeakNitsForNewRoll();
         foreach (RollFrame f in Frames) f.Params.HdrPeakNits = newRollPeak;
-        RefreshSplitPaths();        // before the first switch, which consults it
         LoadingImportedPreview = true;
         CurrentFrame = Frames[0];   // triggers SwitchFrameAsync (decode + render)
         RegisterRoll(paths);        // new roll → new catalog entry + project file
@@ -1013,6 +1008,24 @@ public partial class MainViewModel
     /// entry per path. Each carries its own crop, so they are independent photographs that merely
     /// happen to be stored together.
     /// </summary>
+    private static void InferLegacySplitCells(IEnumerable<Project.Frame> frames)
+    {
+        foreach (var group in frames.GroupBy(f => f.SourcePath, StringComparer.OrdinalIgnoreCase))
+        {
+            // Old split imports only recorded their crops. A source with any explicit split
+            // metadata already has a saved identity, including an explicit null cell.
+            if (!group.All(f => f.AllowLegacySplitInference)
+                || !group.Select(f => f.Params.CropRect).Distinct().Skip(1).Any()) continue;
+
+            foreach (var frame in group)
+            {
+                var p = frame.Params;
+                p.SplitCell = UnorientRect(p.CropRect, p);
+                p.IsSplitFrame = true;
+            }
+        }
+    }
+
     private void AddFramesForPath(string path)
     {
         // Scanner TIFF: the ICC matrix applied on load already corrects the inter-channel
@@ -1187,6 +1200,9 @@ public partial class MainViewModel
         _cropRect = p.CropRect;
         OnPropertyChanged(nameof(CanSyncReferenceCrop));
         _splitCell = p.SplitCell;
+        _isSplitFrame = p.IsSplitFrame;
+        OnPropertyChanged(nameof(HasSplitCell));
+        OnPropertyChanged(nameof(CanResetCropToSplitCell));
         if (!_calibrationDiagnosticsRollWide)
         {
             FilmBaseText = "";
