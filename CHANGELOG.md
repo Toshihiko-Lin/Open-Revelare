@@ -1,26 +1,32 @@
 # OpenRevelare — 更新日志
 
-## v1.12.1（2026-12-14）
+## v1.12.1（2026-12-17）
 
 **改进**
 
-- **智能除尘不再默认在系统盘保留样本副本。** 应用除尘修复后不再自动复制原图占用系统盘空间；如需保留样本用于导出分享，可在「偏好设置 → 存储」或「除尘设置 → 协助改进 PURE Neg」中开启，并自定义存放目录、容量上限与一键清理。
+- **更完善的存储、缓存与 AI 组件管理。** 智能除尘不再默认在系统盘保留样本副本，可在「偏好设置 → 存储」或「除尘设置」中按需开启并设置目录与上限；存储页同步新增 DNG 缓存、印样缓存及已下载 AI 组件（PURE Neg / Deep-WB）的占用统计与一键清理，并自动限制临时目录占用、在启动时清理异常退出遗留的临时文件与旧版组件。
+- **优化自动分割条片的裁切与除尘交互。** 裁切工具新增「恢复分割格」按钮，可一键还原自动分割画格；135 辅助识别针对自动分割条片提供明确提示与跳过计数；VueScan RGBI 红外除尘支持按当前分割画格检测并展示不可用原因；扩裁后超出上次自动除尘检测范围时会在状态栏明确提醒。
 
 **修复**
 
-- **修复自动分割条片裁切后无法完整恢复画面的问题。** 整条扫描自动分割后，先裁掉齿孔或片边再拉回最大裁切范围时，不再残留裁切或丢失画面边缘。
-- **修复自动分割条片在智能除尘蒙版模式下画笔偏离的问题。** 补画与恢复的落点现与画面实际位置准确对齐，放大查看时也不会错位。
+- **修复自定义图库印样目录超上限时可能误删目录内普通 JPEG 照片的问题。** 自定义印样缓存现隔离存放于专属子目录（`.revelare-sheets`），自动淘汰与清理不会触及原有照片。
+- **修复编辑后快速切换照片时旧画格参数可能覆盖下一张照片的问题。**
+- **修复自动分割条片的裁切恢复、除尘对齐与 RAW 导出偏差问题。** 裁掉齿孔后再拉回最大范围不再残留裁切；蒙版补画与手动除尘在长条扫描上位置与笔刷尺寸准确一致；RAW 分割帧的预览、单张/批量导出与智能除尘保持一致的拉直构图。
+- **修复旋转、翻转与虚拟副本相关问题。** 旋转或翻转并裁切后的照片现可准确进行自动校准、自动色阶与智能防偏色；拖框裁切时旋转 90° 会保留当前裁切框；普通照片创建虚拟副本并裁切后，重开工程不再被误判为自动分割条片。
 
 ---
 
 **Improved**
 
-- **Dust training samples are now opt-in with storage controls.** Applying automatic dust repairs no longer saves full-size copies to the system drive by default. You can enable retention in **Preferences → Storage** (or **Dust Settings → Help improve PURE Neg**), choose a custom folder, set a size limit, and clear retained samples anytime.
+- **Better storage, cache, and AI component controls.** Dust training sample retention is now opt-in with configurable folder, size limit, and one-click cleanup under **Preferences → Storage** (and **Dust Settings**). The Storage page now also displays usage and cleanup controls for DNG cache, contact-sheet cache, and downloaded AI components (PURE Neg / Deep-WB), caps temporary workspace growth, and automatically sweeps leftover temp files and outdated component versions on startup.
+- **Refined cropping and dust workflows for auto-split strips.** Added a **Reset split crop** button to restore a split frame's original cell, clear eligibility hints and skip counts for 135 auto-crop on split strips, per-cell VueScan RGBI infrared dust detection with clear unavailability tooltips, and explicit warnings when expanding a crop beyond the previous dust detection area.
 
 **Fixed**
 
-- **Restoring the full frame after cropping an auto-split strip.** After cropping out sprocket holes or borders on an auto-split strip, expanding the crop back to maximum now recovers the full frame cleanly.
-- **Dust brush and eraser offset on auto-split strips.** Painting and erasing in dust mask mode now align accurately with the image, including when zoomed in.
+- **Prevented custom contact-sheet cache trimming from deleting unrelated JPEG photos.** Custom sheet caches are now isolated inside a dedicated `.revelare-sheets` subfolder so trimming and clearing never touch user photos.
+- **Fixed rapid frame switching overwriting the next frame's edits with the previous frame's parameters.**
+- **Fixed crop restoration, dust brush alignment/sizing, and RAW export consistency on auto-split strips.** Expanding a tightened split crop back to maximum now recovers the full frame cleanly; mask review and manual dust brushes stay accurately aligned and sized across preview, zoom, and export; split RAW previews, single/batch exports, and dust detection share the same straightening grid.
+- **Fixed rotation, flip, and virtual-copy edge cases.** Auto-calibration, Auto Levels, and Smart Color Cast now sample the right area on rotated or flipped cropped frames; rotating 90° during crop editing preserves uncommitted crop drafts; cropping a virtual copy of an ordinary photo no longer misclassifies it as a split strip on reopen.
 
 ## v1.12.0（2026-12-10）
 
