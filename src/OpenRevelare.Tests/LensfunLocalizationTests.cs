@@ -8,7 +8,7 @@ namespace OpenRevelare.Tests;
 public sealed class LensfunLocalizationTests
 {
     [Fact]
-    public void English_covers_the_Chinese_table_and_preserves_lensfun_format_arguments()
+    public void Bundled_languages_have_identical_keys_and_lensfun_format_arguments()
     {
         Dictionary<string, string> Read(string language)
         {
@@ -18,9 +18,7 @@ public sealed class LensfunLocalizationTests
         }
         var english = Read("en");
         var chinese = Read("zh-CN");
-        // Chinese is the source language. C# strings can use it directly when there
-        // is no override in zh-CN.json, but every bundled Chinese key needs English.
-        Assert.Subset(english.Keys.ToHashSet(StringComparer.Ordinal), chinese.Keys.ToHashSet(StringComparer.Ordinal));
+        Assert.Equal(english.Keys.Order(), chinese.Keys.Order());
         foreach (var key in english.Keys.Where(k => k.Contains("Lensfun") || k.Contains("首张") || k.Contains("暗角")))
         {
             Assert.False(string.IsNullOrWhiteSpace(english[key]));
