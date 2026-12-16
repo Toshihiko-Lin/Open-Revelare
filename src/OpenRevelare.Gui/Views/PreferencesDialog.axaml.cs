@@ -3,7 +3,9 @@ using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
+using Avalonia.Threading;
 using OpenRevelare.Core;
+using OpenRevelare.DeepWb.Onnx;
 using OpenRevelare.Gui.Services;
 
 namespace OpenRevelare.Gui.Views;
@@ -25,6 +27,8 @@ public sealed class PreferencesDialog : Window
 {
     internal const int StorageCategory = 2;
     private readonly Func<string, Task> _clearDustTrainingAsync;
+    private readonly DispatcherTimer _storageTimer = new() { Interval = TimeSpan.FromSeconds(3) };
+    private Action? _refreshStorage;
     private bool _accepted;
     private ComboBox _backend = new();
     private ComboBox _fbdd = new();
@@ -43,13 +47,16 @@ public sealed class PreferencesDialog : Window
     private TextBox _cacheDir = new();
     private ComboBox _cacheBudget = new();
     private TextBlock _cacheNote = new();
+    private TextBlock _cacheMoveNote = new();
     private TextBox _sheetDir = new();
     private ComboBox _sheetBudget = new();
     private TextBlock _sheetNote = new();
+    private TextBlock _sheetMoveNote = new();
     private CheckBox _dustTrainingOn = new();
     private TextBox _dustTrainingDir = new();
     private ComboBox _dustTrainingBudget = new();
     private TextBlock _dustTrainingNote = new();
+    private TextBlock _dustTrainingMoveNote = new();
     private TextBlock _dustTrainingFeedback = new();
 
     /// <summary>Index 0 is 自动; index N is a manual limit of N. Mirrors ImageIo's HardCap.</summary>
@@ -76,7 +83,12 @@ public sealed class PreferencesDialog : Window
         Height = 680;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         // Title-bar close, Escape and Cancel all discard the same preview (D08).
-        Closed += (_, _) => { if (!_accepted) { App.ApplyTheme(); Loc.Apply(); } };
+        _storageTimer.Tick += (_, _) => _refreshStorage?.Invoke();
+        Closed += (_, _) =>
+        {
+            _storageTimer.Stop();
+            if (!_accepted) { App.ApplyTheme(); Loc.Apply(); }
+        };
 
         Settings.Model s = Settings.Current;
         int cb = Array.IndexOf(CacheBudgets, s.CacheBudgetGb);
@@ -152,7 +164,9 @@ public sealed class PreferencesDialog : Window
         _dngNote = Note();
         _concurrencyNote = Note();
         _cacheNote = Note();
+        _cacheMoveNote = Note();
         _sheetNote = Note();
+        _sheetMoveNote = Note();
 
         _autoInvert = new CheckBox { Content = Loc.T("导入后自动整卷分析去色罩"), IsChecked = v.AutoInvert };
         _cacheOn = new CheckBox { Content = Loc.T("启用 DNG 转换磁盘缓存"), IsChecked = v.CacheOn };
@@ -199,6 +213,38 @@ public sealed class PreferencesDialog : Window
         sheetClear.Click += (_, _) => { _sheetDir.Text = ""; UpdateSheetNote(); };
         var sheetRow = DirectoryRow(_sheetDir, sheetBrowse, sheetClear);
 
+        var cacheDetails = Details(Loc.T("缓存位置与占用"), _cacheNote);
+        cacheDetails.Expanded += (_, _) => UpdateCacheNote();
+        var sheetDetails = Details(Loc.T("印样缓存详情"), _sheetNote);
+        sheetDetails.Expanded += (_, _) => UpdateSheetNote();
+        var cacheActions = CacheClearControls(() =>
+        {
+            string? directory = _cacheDir.Text;
+            bool persistent = _cachePersist.IsChecked == true;
+            return () => DngCache.Clear(directory, persistent);
+        }, UpdateCacheNote);
+        var sheetActions = CacheClearControls(() =>
+        {
+            string? directory = _sheetDir.Text;
+            return () => SheetStore.Clear(directory);
+        }, UpdateSheetNote);
+        var models = BuildModelStorageCard(out var refreshModels);
+        var tempNote = Note();
+        bool measuring = false;
+        _refreshStorage = async () =>
+        {
+            if (measuring) return;
+            measuring = true;
+            try
+            {
+                var temp = AppTempStorage.Default;
+                long bytes = await Task.Run(temp.TotalBytes);
+                tempNote.Text = StorageReadout(temp.Root, bytes);
+                refreshModels();
+            }
+            finally { measuring = false; }
+        };
+
         // Preferences are grouped by the question the user is trying to answer, rather than by
         // implementation type. This keeps the common appearance/import choices away from RAW
         // internals and puts every directory/budget in one predictable place.
@@ -238,13 +284,17 @@ public sealed class PreferencesDialog : Window
                 _cacheOn,
                 _cachePersist,
                 dirRow,
+                _cacheMoveNote,
                 Row(Loc.T("缓存上限"), _cacheBudget),
-                Details(Loc.T("缓存位置与占用"), _cacheNote)),
+                cacheDetails, cacheActions),
             PreferenceCard(Loc.T("图库缩略图（印样）"),
                 sheetRow,
+                _sheetMoveNote,
                 Row(Loc.T("存放上限"), _sheetBudget),
-                Details(Loc.T("印样缓存详情"), _sheetNote)),
-            BuildDustTrainingCard(v));
+                sheetDetails, sheetActions),
+            BuildDustTrainingCard(v), models,
+            PreferenceCard(Loc.T("临时工作区"), tempNote,
+                Description(Loc.T("审阅草稿和转换临时文件会在使用结束、关闭应用或下次启动时自动清理。"))));
 
         Control[] pages = { general, imaging, storage };
         var pageHost = new Grid();
@@ -260,6 +310,14 @@ public sealed class PreferencesDialog : Window
         {
             int selected = Math.Clamp(_category.SelectedIndex, 0, pages.Length - 1);
             for (int i = 0; i < pages.Length; i++) pages[i].IsVisible = i == selected;
+            if (selected == StorageCategory)
+            {
+                UpdateCacheNote();
+                UpdateSheetNote();
+                _refreshStorage?.Invoke();
+                _storageTimer.Start();
+            }
+            else _storageTimer.Stop();
         }
         _category.SelectionChanged += (_, _) => ShowCategory();
         ShowCategory();
@@ -378,26 +436,28 @@ public sealed class PreferencesDialog : Window
     /// the size or location of is exactly how a system drive fills up unnoticed.</summary>
     private void UpdateCacheNote()
     {
-        if (_cacheOn.IsChecked != true)
-        {
-            _cacheNote.Text = Loc.T("已关闭：每次解码都会重跑 Adobe 转换（60MP 约 3.5 秒/次），"
-                                    + "放大查看时也无法只解码局部。");
-            return;
-        }
-        int gb = CacheBudgets[Math.Clamp(_cacheBudget.SelectedIndex, 0, CacheBudgets.Length - 1)];
-        string where = string.IsNullOrWhiteSpace(_cacheDir.Text)
-            ? Loc.T(@"跟随源文件：<素材目录>\.revelare-cache\（不会写系统盘）")
-            : _cacheDir.Text!.Trim() + @"\.revelare-cache\";
+        UpdateMoveNote(_cacheMoveNote, _cacheDir.Text, Settings.Current.CacheDirectory);
         bool persist = _cachePersist.IsChecked == true;
-        _cacheNote.Text =
-            Loc.F($"位置：{where}") + Environment.NewLine +
-            Loc.F($"每帧约 349 MB（60MP）；上限 {gb} GB ≈ {gb * 1024 / 349} 帧，超出按最近最少使用淘汰。") + Environment.NewLine +
-            Loc.F($"当前占用 {DngCache.CurrentBytes() / 1048576.0:F0} MB。") + Environment.NewLine +
-            (persist
-                ? Loc.T("跨会话保留：重开应用直接命中缓存（命中 418 毫秒 vs 未命中 6.1 秒/帧），"
-                        + "上限与淘汰照常生效，随时可关掉或手动删除 .revelare-cache 目录。")
-                : Loc.T("仅本次会话：退出时自动删除，异常退出留下的目录会在下次启动时清掉——"
-                        + "代价是每次重开应用、重开卷都要重付一遍 Adobe 转换。"));
+        bool followsSource = string.IsNullOrWhiteSpace(_cacheDir.Text);
+        string where;
+        try
+        {
+            where = followsSource ? Loc.T("跟随源文件") : DngCache.ConfiguredDirectory(_cacheDir.Text!, persist);
+        }
+        catch (Exception ex) when (StoragePaths.IsFileSystemError(ex))
+        { _cacheNote.Text = Loc.T("请输入有效的缓存目录。"); return; }
+
+        int gb = CacheBudgets[Math.Clamp(_cacheBudget.SelectedIndex, 0, CacheBudgets.Length - 1)];
+        var lines = new List<string>
+        {
+            StorageReadout(where, DngCache.CurrentBytes(_cacheDir.Text, persist)),
+            Loc.F($"每帧约 349 MB（60MP）；上限 {gb} GB ≈ {gb * 1024 / 349} 帧，超出按最近最少使用淘汰。"),
+            persist ? Loc.T("跨会话保留：重开应用可继续使用此缓存。")
+                : Loc.T("仅本次会话：退出时清理，异常退出后会在再次使用该缓存目录时清理。"),
+        };
+        if (followsSource) lines.Add(Loc.T("跟随源文件时，占用统计和清理仅涵盖本次会话使用过的源目录。"));
+        if (_cacheOn.IsChecked != true) lines.Add(Loc.T("缓存已关闭，已有文件仍可清理。"));
+        _cacheNote.Text = string.Join(Environment.NewLine, lines);
     }
 
     /// <summary>
@@ -414,14 +474,108 @@ public sealed class PreferencesDialog : Window
     /// sheet per roll is a number the user can reason about; "MB" is not.</summary>
     private void UpdateSheetNote()
     {
+        UpdateMoveNote(_sheetMoveNote, _sheetDir.Text, Settings.Current.SheetCacheDirectory);
         int gb = SheetBudgets[Math.Clamp(_sheetBudget.SelectedIndex, 0, SheetBudgets.Length - 1)];
-        string where = string.IsNullOrWhiteSpace(_sheetDir.Text)
-            ? @"%LOCALAPPDATA%\OpenRevelare\sheets\"
-            : _sheetDir.Text!.Trim();
+        string where;
+        try { where = SheetStore.ResolveDir(_sheetDir.Text); }
+        catch (Exception ex) when (StoragePaths.IsFileSystemError(ex))
+        { _sheetNote.Text = Loc.T("请输入有效的缓存目录。"); return; }
         _sheetNote.Text =
             Loc.F($"位置：{where}") + Environment.NewLine +
             Loc.F($"每卷一张印样（2048 长边 JPEG），约 300 KB；上限 {gb} GB ≈ {gb * 1024 * 1024 / 300} 卷，超出按最早写入淘汰，被淘汰的卷下次打开自动重画。") + Environment.NewLine +
-            Loc.F($"当前占用 {SheetStore.TotalBytes() / 1048576.0:F1} MB。可安全删除——只是封面，不含任何调整。");
+            Loc.F($"当前占用 {SheetStore.TotalBytes(_sheetDir.Text) / 1048576.0:F1} MB。可安全删除——只是封面，不含任何调整。");
+    }
+
+    private static string StorageReadout(string location, long bytes)
+    {
+        double mb = bytes / 1048576.0;
+        string usage = mb < 1024 ? Loc.F($"{mb:F1} MB") : Loc.F($"{mb / 1024:F1} GB");
+        return Loc.F($"位置：{location}") + Environment.NewLine + Loc.F($"当前占用 {usage}。");
+    }
+
+    private static void UpdateMoveNote(TextBlock note, string? current, string? saved)
+    {
+        note.IsVisible = !StoragePaths.PathComparer.Equals(current?.Trim() ?? "", saved?.Trim() ?? "");
+        note.Text = note.IsVisible ? Loc.T("旧目录中的文件不会自动迁移或删除。可切回旧目录清理，也可稍后手动删除。") : null;
+    }
+
+    private static Control CacheClearControls(Func<Func<int>> captureClear, Action update)
+    {
+        var clear = new Button { Content = Loc.T("清理缓存") };
+        var feedback = Note();
+        clear.Click += async (_, _) =>
+        {
+            clear.IsEnabled = false;
+            feedback.Text = null;
+            try
+            {
+                int count = await Task.Run(captureClear());
+                feedback.Text = Loc.F($"已清理 {count} 个文件。正在使用的文件会保留。");
+            }
+            catch (Exception ex) when (StoragePaths.IsFileSystemError(ex))
+            { feedback.Text = Loc.F($"无法清理缓存：{ex.Message}"); }
+            finally { clear.IsEnabled = true; update(); }
+        };
+        return new StackPanel { Spacing = 4, Children = { clear, feedback } };
+    }
+
+    private static Border BuildModelStorageCard(out Action refresh)
+    {
+        var pureNeg = Note();
+        var deepWb = Note();
+        var pureNegFeedback = Note();
+        var deepWbFeedback = Note();
+        var removePureNeg = new Button { Content = Loc.T("删除组件"), IsEnabled = false };
+        var removeDeepWb = new Button { Content = Loc.T("删除模型"), IsEnabled = false };
+        bool removingPureNeg = false, removingDeepWb = false;
+
+        void Refresh()
+        {
+            bool pureNegInstalled = PureNegComponent.IsInstalled;
+            bool pureNegInUse = PureNegComponent.IsInUse;
+            long pureNegBytes = PureNegComponent.InstalledBytes();
+            string pureNegStatus = pureNegInUse ? Loc.T("正在使用")
+                : pureNegInstalled ? Loc.T("已安装到用户目录") : Loc.T("未安装");
+            pureNeg.Text = $"PURE Neg · {pureNegStatus}" + Environment.NewLine +
+                StorageReadout(PureNegComponent.InstalledDirectory, pureNegBytes);
+            if (PureNegComponent.BundledNativePath is { } addon)
+                pureNeg.Text += Environment.NewLine + Loc.F($"随应用提供的加速库会保留：{addon}");
+            removePureNeg.IsEnabled = (pureNegInstalled || pureNegBytes > 0) && !pureNegInUse && !removingPureNeg;
+
+            bool userModel = DeepWbModel.IsUserInstalled;
+            string deepWbStatus = userModel ? Loc.T("已安装到用户目录")
+                : DeepWbModel.IsBundledOnly ? Loc.T("随应用提供，无法在此删除") : Loc.T("未安装");
+            deepWb.Text = $"Deep-WB · {deepWbStatus}" + Environment.NewLine +
+                StorageReadout(DeepWbModel.DefaultPath, DeepWbModel.InstalledBytes());
+            removeDeepWb.IsEnabled = userModel && !DeepWbModel.IsInstalling && !removingDeepWb;
+        }
+
+        removePureNeg.Click += async (_, _) =>
+        {
+            removingPureNeg = true;
+            removePureNeg.IsEnabled = false;
+            try
+            {
+                pureNegFeedback.Text = await Task.Run(PureNegComponent.Uninstall)
+                    ? Loc.T("已删除 PURE Neg 组件。正在使用的旧版本会保留。")
+                    : Loc.T("无法删除组件。请等待检测、修复或安装结束，并关闭其他应用实例后重试。");
+            }
+            finally { removingPureNeg = false; Refresh(); }
+        };
+        removeDeepWb.Click += async (_, _) =>
+        {
+            removingDeepWb = true;
+            removeDeepWb.IsEnabled = false;
+            try
+            {
+                deepWbFeedback.Text = await Task.Run(DeepWbModel.Uninstall) ? Loc.T("已删除用户安装的模型。")
+                    : Loc.T("无法删除模型。请等待下载结束或关闭正在使用该文件的应用后重试。");
+            }
+            finally { removingDeepWb = false; Refresh(); }
+        };
+        refresh = Refresh;
+        return PreferenceCard(Loc.T("AI 组件与模型"), pureNeg, removePureNeg, pureNegFeedback,
+            deepWb, removeDeepWb, deepWbFeedback);
     }
 
     private Border BuildDustTrainingCard(State v)
@@ -438,6 +592,7 @@ public sealed class PreferencesDialog : Window
         _dustTrainingDir = new TextBox { Watermark = Loc.F($"留空 = {DustTrainingStore.DefaultDir}"), Text = v.DustTrainingDir };
         _dustTrainingBudget = Combo(DustTrainingBudgets.Select(g => Loc.F($"{g} GB")).ToArray(), v.DustTrainingBudget);
         _dustTrainingNote = Note();
+        _dustTrainingMoveNote = Note();
         _dustTrainingFeedback = Note();
 
         var browse = new Button { Content = Loc.T("浏览…"), Margin = new Thickness(6, 0, 0, 0) };
@@ -476,7 +631,7 @@ public sealed class PreferencesDialog : Window
         UpdateDustTrainingNote();
 
         return PreferenceCard(Loc.T("PURE Neg 除尘训练样本"),
-            _dustTrainingOn, DirectoryRow(_dustTrainingDir, browse, reset),
+            _dustTrainingOn, DirectoryRow(_dustTrainingDir, browse, reset), _dustTrainingMoveNote,
             Row(Loc.T("存放上限"), _dustTrainingBudget), details, clear, _dustTrainingFeedback);
     }
 
@@ -493,6 +648,7 @@ public sealed class PreferencesDialog : Window
 
     private void UpdateDustTrainingNote()
     {
+        UpdateMoveNote(_dustTrainingMoveNote, _dustTrainingDir.Text, Settings.Current.DustTrainingDirectory);
         string status = _dustTrainingOn.IsChecked == true
             ? Loc.T("已开启自动保留。应用修复时会在本机保存全分辨率副本，供后续导出。")
             : Loc.T("已关闭自动保留。应用修复时不会保存额外副本，已有样本仍可导出或清除。");

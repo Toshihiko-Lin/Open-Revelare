@@ -10,6 +10,7 @@ public static class DeepWbModel
     public const string MirrorDownloadUrl = "https://gitee.com/Toshihiko-Lin/openrevelare-models/releases/download/deep-wb-v1/net_awb.onnx";
     public const long Size = 17480341;
     public const string Sha256 = "50503B7F6CFB0663EBA0D0D61CBC68E8E93E56581DB3143B203BAB163F7C9F54";
+    private static readonly SemaphoreSlim InstallGate = new(1, 1);
 
     public static string InstalledPath
     {
@@ -30,11 +31,62 @@ public static class DeepWbModel
         : File.Exists(BundledPath) ? BundledPath : InstalledPath;
     private static string BundledPath => Path.Combine(AppContext.BaseDirectory, "models", "net_awb.onnx");
     public static bool IsInstalled => File.Exists(DefaultPath);
+    public static bool IsUserInstalled => IsUserModel(InstalledPath, BundledPath);
+    public static bool IsBundledOnly => !IsUserInstalled && File.Exists(BundledPath);
+    public static bool IsInstalling => InstallGate.CurrentCount == 0;
+
+    public static long InstalledBytes() => InstalledBytes(InstalledPath, BundledPath);
+
+    internal static long InstalledBytes(string installed, string bundled)
+    {
+        try { return new FileInfo(File.Exists(installed) ? installed : bundled).Length; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return 0; }
+    }
+
+    internal static bool IsUserModel(string installed, string bundled)
+    {
+        if (!File.Exists(installed)) return false;
+        try
+        {
+            return !File.Exists(bundled) || !string.Equals(ResolvedPath(new FileInfo(installed)),
+                ResolvedPath(new FileInfo(bundled)), StringComparison.OrdinalIgnoreCase);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return false; }
+    }
+
+    private static string ResolvedPath(FileSystemInfo entry)
+    {
+        if ((entry.Attributes & FileAttributes.ReparsePoint) != 0 &&
+            entry.ResolveLinkTarget(returnFinalTarget: true) is { } target) entry = target;
+        var parent = entry is FileInfo file ? file.Directory : ((DirectoryInfo)entry).Parent;
+        return parent is null ? entry.FullName : Path.Combine(ResolvedPath(parent), entry.Name);
+    }
+
+    public static bool Uninstall() => Uninstall(InstalledPath, BundledPath);
+
+    internal static bool Uninstall(string installed, string bundled)
+    {
+        if (!InstallGate.Wait(0)) return false;
+        try
+        {
+            if (!IsUserModel(installed, bundled)) return false;
+            using (File.Open(installed, FileMode.Open, FileAccess.Read, FileShare.None)) { }
+            File.Delete(installed);
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return false; }
+        finally { InstallGate.Release(); }
+    }
 
     public static async Task InstallAsync(IProgress<int>? progress = null, CancellationToken cancellationToken = default, bool preferMirror = false)
     {
-        using var client = new HttpClient { Timeout = Timeout.InfiniteTimeSpan };
-        await InstallFromSourcesAsync(client, InstalledPath, progress, cancellationToken, preferMirror).ConfigureAwait(false);
+        await InstallGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            using var client = new HttpClient { Timeout = Timeout.InfiniteTimeSpan };
+            await InstallFromSourcesAsync(client, InstalledPath, progress, cancellationToken, preferMirror).ConfigureAwait(false);
+        }
+        finally { InstallGate.Release(); }
     }
 
     internal static async Task InstallFromSourcesAsync(HttpClient client, string destination,

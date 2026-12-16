@@ -55,6 +55,10 @@ public partial class App : Application
         // of once per decode, and a cached linear DNG is what makes region decoding possible on
         // that backend at all.
         OpenRevelare.Core.RawDecode.LinearDngCache = Services.DngCache.GetOrConvert;
+        _ = Task.Run(Services.DngCache.SweepConfiguredRoot);
+        OpenRevelare.Core.RawDecode.TempDirectoryFactory = prefix => Services.AppTempStorage.Default.CreateWorkspace(prefix);
+        _ = Task.Run(Services.AppTempStorage.Default.SweepOrphans);
+        _ = Task.Run(() => Services.PureNegComponent.CleanupOldVersions());
         Services.PureNegComponent.RegisterMaskRepair();
 
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)

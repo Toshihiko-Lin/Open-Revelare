@@ -20,6 +20,8 @@ internal static partial class PureNegComponent
 
     private static void RepairMask(ImageBuffer image, IReadOnlyCollection<int> targets, CancellationToken ct)
     {
+        using var operation = new ComponentOperation();
+        if (!IsInstalled) throw new IOException("The PURE Neg component is unavailable.");
         int left = image.Width, top = image.Height, right = 0, bottom = 0;
         foreach (int pixel in targets)
         {
@@ -50,7 +52,7 @@ internal static partial class PureNegComponent
             }
         }
 
-        var workspace = Directory.CreateTempSubdirectory("openrevelare-pureneg-repair-");
+        var workspace = AppTempStorage.Default.CreateWorkspace("pureneg-repair", Root);
         try
         {
             string input = Path.Combine(workspace.FullName, "rgb.u16");
@@ -97,7 +99,7 @@ internal static partial class PureNegComponent
         }
         finally
         {
-            DeleteTemporaryDirectory(workspace.FullName);
+            AppTempStorage.Default.ReleaseWorkspace(workspace.FullName);
         }
     }
 }

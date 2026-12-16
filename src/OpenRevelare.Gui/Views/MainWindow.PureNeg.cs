@@ -91,7 +91,8 @@ public partial class MainWindow
 
     private const int MaxStashedDustDrafts = 12;
     private readonly DustReviewDraftCache<object, DustReviewDraft> _stashedDustDrafts =
-        new(MaxStashedDustDrafts, ReleaseDustDraft);
+        new(MaxStashedDustDrafts, ReleaseDustDraft, maxTotalBytes: 1_536L << 20,
+            sizeOf: draft => draft.Workspace is { } path ? StoragePaths.DirectoryBytes(path) : 0);
     private DustReviewDraft? _dustReviewDraft;
     private readonly List<DustTrainingSample> _dustTrainingSamples = [];
     private readonly HashSet<DustTrainingSample> _pendingDustTrainingSamples = [];
@@ -391,7 +392,7 @@ public partial class MainWindow
         try
         {
             ct.ThrowIfCancellationRequested();
-            workspace = Directory.CreateTempSubdirectory("openrevelare-pureneg-");
+            workspace = AppTempStorage.Default.CreateWorkspace("pureneg", PureNegComponent.InstalledDirectory);
             string path = Path.Combine(workspace.FullName, "input.tiff");
             Status(Loc.T("正在渲染全分辨率照片"));
             var input = await vm.WritePureNegInputAsync(path, ct);
@@ -724,6 +725,7 @@ public partial class MainWindow
     {
         DustTrainingRetentionCheck.IsChecked = Settings.Current.DustTrainingRetentionEnabled;
         _syncingDustTrainingPreferences = true;
+        Vm?.RefreshDeepWbAvailability();
         UpdateDustToolbar();
         try
         {

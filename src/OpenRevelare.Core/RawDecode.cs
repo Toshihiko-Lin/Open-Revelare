@@ -1377,6 +1377,9 @@ public static class RawDecode
     /// </summary>
     public static Func<string, Action<string>, string?>? LinearDngCache { get; set; }
 
+    /// <summary>Optional host-owned workspace for Adobe DNG Converter intermediates.</summary>
+    public static Func<string, DirectoryInfo>? TempDirectoryFactory { get; set; }
+
     /// <summary>Two-pass Adobe conversion (RAW → mosaic DNG → linear DNG), landing the result at
     /// <paramref name="destPath"/>. The intermediate lives in a temp directory that is always
     /// removed; only the linear DNG survives, for the caller to keep or discard.</summary>
@@ -1404,8 +1407,7 @@ public static class RawDecode
         string compression = LinearDngCompressionFlag(sourceBytes,
             sourceBytes > BufferedReadMaxBytes ? 0 : EstimateDecodePixels(sourcePath));
         string stem = Path.GetFileNameWithoutExtension(sourcePath);
-        string tmpDir = Path.Combine(Path.GetTempPath(), "revelare_dng_" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(tmpDir);
+        string tmpDir = (TempDirectoryFactory?.Invoke("dng") ?? Directory.CreateTempSubdirectory("revelare_dng_")).FullName;
         try
         {
             string preDng = Path.Combine(tmpDir, stem + "_pre.dng");
