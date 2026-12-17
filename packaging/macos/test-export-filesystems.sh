@@ -11,17 +11,26 @@ cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 run_on_filesystem() (
     local label="$1" filesystem="$2" case_sensitive="$3"
     shift 3
-    local workspace mount image mounted=false actual_case_sensitive=yes
+    local workspace mount image dev="" mounted=false actual_case_sensitive=yes
     workspace="$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/revelare-export.XXXXXXXX")"
     mount="$workspace/Export Destination"
     image="$workspace/test.dmg"
-    trap 'if "$mounted"; then hdiutil detach "$mount" || exit 1; fi
+    trap 'if "$mounted"; then hdiutil detach "$mount" || exit 1; elif [[ -n "$dev" ]]; then hdiutil detach "$dev" || true; fi
           rm -f "$image"
           rmdir "$mount" "$workspace"' EXIT
     mkdir "$mount"
 
     echo "Testing exports on $label"
-    hdiutil create -size 256m -type UDIF -fs "$filesystem" -volname RevelareExportTest "$@" "$image"
+    if [[ "$filesystem" == "ExFAT" ]]; then
+        # macOS 15 runners reject `hdiutil create -fs ExFAT` with EPERM; format a raw UDIF image directly.
+        hdiutil create -size 256m -type UDIF -layout NONE "$@" "$image"
+        dev="$(hdiutil attach -readwrite -nobrowse -nomount "$image" | awk 'NR==1 {print $1}')"
+        /sbin/newfs_exfat -v RevelareExportTest "$dev"
+        hdiutil detach "$dev"
+        dev=""
+    else
+        hdiutil create -size 256m -type UDIF -fs "$filesystem" -volname RevelareExportTest "$@" "$image"
+    fi
     hdiutil attach -readwrite -nobrowse -noautoopen -mountpoint "$mount" "$image"
     mounted=true
 

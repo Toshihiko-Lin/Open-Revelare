@@ -204,8 +204,15 @@ jobs:
           dotnet-version: ${{ env.DOTNET_VERSION }}
       - name: 图标矢量渲染依赖
         # librsvg 只为把 app.svg 渲成 1024 母版；没有它脚本会拿 512 的 png 放大，
-        # @2x 那两档会糊一点。装它约 30 秒，值。
-        run: brew install librsvg
+        # @2x 那两档会糊一点。仅安装预编译 bottle，避免 Intel runner 从源码编译 Rust/Cairo 卡死。
+        timeout-minutes: 5
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: '1'
+          HOMEBREW_NO_INSTALL_CLEANUP: '1'
+        run: |
+          if ! command -v rsvg-convert >/dev/null 2>&1; then
+            brew install --force-bottle librsvg || echo "::warning::未找到 librsvg 预编译 bottle，将回退使用 512px PNG 母版"
+          fi
       # HDR/EDR 预览的原生半边。产物与 libraw 同路：native/osx-<arch>/*.dylib → publish →
       # Contents/MacOS。缺了它程序照跑，只是预览退回 Avalonia 的 SDR 位图，徽章报 emergency ——
       # 正是 2026-09-13 之前每个 mac 发布件的实际状态。运行时行为（D-012 / D-026 四项）
