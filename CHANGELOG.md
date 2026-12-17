@@ -4,7 +4,8 @@
 
 **改进**
 
-- **更完善的存储、缓存与 AI 组件管理。** 智能除尘不再默认在系统盘保留样本副本，可在「偏好设置 → 存储」或「除尘设置」中按需开启并设置目录与上限；存储页同步新增 DNG 缓存、印样缓存及已下载 AI 组件（PURE Neg / Deep-WB）的占用统计与一键清理，并自动限制临时目录占用、在启动时清理异常退出遗留的临时文件与旧版组件。
+- **更完善的存储、缓存与 AI 组件管理。** 智能除尘不再默认在系统盘保留样本副本，可在「偏好设置 → 存储」或「除尘设置」中按需开启并设置目录与上限；存储页顶部新增整盘容量与分类占用示意条，直观展示磁盘剩余空间及各项占用，并支持 DNG 缓存、印样缓存与已下载 AI 组件（PURE Neg / Deep-WB）的一键清理，同时限制临时目录空间占用、在启动时自动清理异常退出遗留的临时文件与旧版组件。
+- **直方图与示波器区域更大且支持缩放调高。** 增大了直方图、波形、RGB 分量图与矢量示波器的默认显示高度，标题栏新增一键放大/还原按键，并支持拖动底部手柄自由调节高度（双击恢复默认并自动记住偏好）。
 - **优化自动分割条片的裁切与除尘交互。** 裁切工具新增「恢复分割格」按钮，可一键还原自动分割画格；135 辅助识别针对自动分割条片提供明确提示与跳过计数；VueScan RGBI 红外除尘支持按当前分割画格检测并展示不可用原因；扩裁后超出上次自动除尘检测范围时会在状态栏明确提醒。
 
 **修复**
@@ -18,7 +19,8 @@
 
 **Improved**
 
-- **Better storage, cache, and AI component controls.** Dust training sample retention is now opt-in with configurable folder, size limit, and one-click cleanup under **Preferences → Storage** (and **Dust Settings**). The Storage page now also displays usage and cleanup controls for DNG cache, contact-sheet cache, and downloaded AI components (PURE Neg / Deep-WB), caps temporary workspace growth, and automatically sweeps leftover temp files and outdated component versions on startup.
+- **Better storage, cache, and AI component controls.** Dust training sample retention is now opt-in with configurable folder, size limit, and one-click cleanup under **Preferences → Storage** (and **Dust Settings**). The Storage page now opens with a whole-drive space bar showing remaining free space and color-coded category usage, adds cleanup controls for DNG cache, contact-sheet cache, and downloaded AI components (PURE Neg / Deep-WB), caps temporary workspace growth, and automatically sweeps leftover temp files and outdated component versions on startup.
+- **Larger, resizable histogram and scopes area.** Increased the default height of the Histogram, Waveform, RGB Parade, and Vectorscope panel, added a one-click expand/restore toggle in its header, and added a bottom drag handle for custom height adjustment (double-click to reset, persisted across restarts).
 - **Refined cropping and dust workflows for auto-split strips.** Added a **Reset split crop** button to restore a split frame's original cell, clear eligibility hints and skip counts for 135 auto-crop on split strips, per-cell VueScan RGBI infrared dust detection with clear unavailability tooltips, and explicit warnings when expanding a crop beyond the previous dust detection area.
 
 **Fixed**
