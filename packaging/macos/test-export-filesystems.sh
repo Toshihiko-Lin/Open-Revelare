@@ -22,10 +22,11 @@ run_on_filesystem() (
 
     echo "Testing exports on $label"
     if [[ "$filesystem" == "ExFAT" ]]; then
-        # macOS 15 runners reject `hdiutil create -fs ExFAT` with EPERM; format a raw UDIF image directly.
+        # macOS 15 runners reject `hdiutil create -fs ExFAT` with EPERM; format a raw UDIF image directly
+        # with an <=11-char ASCII volume label required by newfs_exfat.
         hdiutil create -size 256m -type UDIF -layout NONE "$@" "$image"
         dev="$(hdiutil attach -readwrite -nobrowse -nomount "$image" | awk 'NR==1 {print $1}')"
-        /sbin/newfs_exfat -v RevelareExportTest "$dev"
+        /sbin/newfs_exfat -v REVELARE "$dev"
         hdiutil detach "$dev"
         dev=""
     else
