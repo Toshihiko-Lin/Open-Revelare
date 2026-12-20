@@ -9,11 +9,11 @@
 
 ## 0. 快速续接指针（新对话必读）
 
-- **当前所处阶段**：`Phase 0`、`Phase 1`、`P2-1`~`P2-5` 与 `P3-1` 均已独立验收并分批提交（全量测试 **2,148 passed / 0 failed**）；正在推进 `Phase 2 / P2-6`（瘦身 `MainWindow` 代码后置，首批抽出 `ExitSaveWorkflow` 与 `UpdateWorkflow`）
+- **当前所处阶段**：`Phase 0`、`Phase 1`、`P2-1`~`P2-6A` 与 `P3-1` 均已独立验收并分批提交（全量测试 **2,174 passed / 0 failed**）；正在推进 `Phase 2 / P2-7A`（`OpenRevelare.Core` 103 个平铺文件按领域分物理子目录，保留 `namespace OpenRevelare.Core`）
 - **下一顺位任务**：
-  1. `P2-6A`（进行中）：抽出 `ExitSaveWorkflow` 与 `UpdateWorkflow`，把关闭保存重试/恢复副本与更新检查/安装流程从 `MainWindow.axaml.cs` 解耦为可单测状态机；
-  2. `P2-6B`：抽出 `ImportWorkflow` 与 `DustReviewController`；
-  3. `P2-7` ~ `P2-8`：目录按领域分物理子目录与测试程序集拆分、Core 巨型文件渐进拆分。
+  1. `P2-7A`（进行中）：将 `src/OpenRevelare.Core/` 103 个 `.cs` 文件按领域归入子目录（零逻辑改动、零命名空间变更、保留 Git 重命名历史）；
+  2. `P2-7B`：`src/OpenRevelare.Tests/` 目录按领域归类并规划 `Core.Tests`/`Application.Tests`/`Gui.Tests` 拆分；
+  3. `P2-6B`（从 `MainWindow` 抽出 `ImportWorkflow` 与 `DustReviewController`）与 `P2-8`（`TiffIO`/`Project`/`RawDecode`/`FilmBase` 渐进拆分）。
 - **核心架构铁律（严禁违背）**：
   1. 保留健康的底层依赖方向：`ColorManagement ← Core ← Application ← Cli / Gui`，以及 `Presentation ← Presentation.Win32 / Presentation.MacOS ← Gui`。
   2. **`Application` 层绝不引用 `Avalonia`、`SkiaSharp` 或 `OpenRevelare.Gui`**。
@@ -76,9 +76,10 @@
 - [x] **P2-3（已完成 — 提交 `ee9f311`、`9097e78`）**：在 `OpenRevelare.Application/Export/` 新增不可变 `PhotoExportRequest` + `PhotoExportService` 及 22 项单测；将 `MainViewModel.Roll.cs`（净减 110 行）与 `OpenRevelare.Cli` 的 TIFF/JPEG/HEIC/DNG/HDR 增益图导出路由统一收口，并补齐 CLI `Ctrl+C` 取消传递。
 - [x] **P2-4（已完成 — 提交 `221f5df`、`cd9ad13`）**：在 `OpenRevelare.Application/Projects/` 新增零 UI 依赖的 `IProjectStore`/`FileProjectStore`、`AutoSaveCoordinator`、`ProjectSession` + `ProjectSaveState` 及 12 项单测；将 `RollAutoSave` 瘦身为 46 行 `DispatcherTimer` 适配器，收拢 `MainViewModel` 6 项工程持久化可变状态（净减 101 行）。
 - [x] **P2-5（已完成 — 提交 `c969a67`、`b9ce80c`）**：在 `OpenRevelare.Application/Imaging/` 新增可实例化、使用 `AsyncLocal<ExportLease>` 的 `DecodeScheduler` 及 `CachePressureCoordinator` 与 29 项确定性单测；将 `ImageIo.cs`（净减 170 行）与 `MainViewModel` 多级缓存清理/导出内存压力裁剪统一委托至应用层。
-- [ ] **P2-6（进行中 — 已派发 Codex `p2-mainwindow-close-update-workflows`）：瘦身 `MainWindow` 代码后置（5,831 行 → 薄视图适配）**
-  - 分 3–4 个小 PR 抽出 `ImportWorkflow`、`CloseCoordinator`、`DustReviewController` / `DustTrainingSession`、`UpdateCoordinator`；逐步把核心用户操作收口到 ViewModel 命令。
-- [ ] **P2-7：平铺目录按领域整理 + 测试程序集拆分**
+- [ ] **P2-6（部分完成 — P2-6A 已提交 `be39f7b`、`e9e9ed2`）：瘦身 `MainWindow` 代码后置**
+  - [x] **P2-6A**：新增 `ExitSaveWorkflow` 与 `UpdateWorkflow<T>`（26 项单测），将关闭保存恢复与更新编排从 `MainWindow.axaml.cs` 解耦。
+  - [ ] **P2-6B**：抽出 `ImportWorkflow` 与 `DustReviewController` / `DustTrainingSession`。
+- [ ] **P2-7（进行中 — 已派发 Codex `p2-core-domain-folders`）：平铺目录按领域整理 + 测试程序集拆分**
   - `OpenRevelare.Core/`（103 文件）→ `Imaging/`、`Input/Raw/`、`Input/Tiff/`、`Calibration/`、`Film/`、`Color/`、`Rendering/`、`Lens/`、`Export/`、`Projects/`、`Runtime/`（首轮**保留 `namespace OpenRevelare.Core`**）。
   - `OpenRevelare.Tests/`（177 文件）先按目录归类，再拆分为 `OpenRevelare.Core.Tests`、`OpenRevelare.Application.Tests`、`OpenRevelare.Gui.Tests`（确保每个测试程序集都保留 `TestDataIsolation` `[ModuleInitializer]`、`InternalsVisibleTo`、`Golden` 与 `Fixtures` 路径）。
 - [ ] **P2-8：核心巨型文件渐进拆分（高风险，黄金像素守护）**
@@ -109,3 +110,4 @@
 | 2026-12-20 | P2-3 | 新增 `PhotoExportService` 与 22 项导出单测（`ee9f311`）；将 GUI（净减 110 行）与 CLI 导出路由统一委托至 `PhotoExportService`（`9097e78`） | 主方案与工具方案均 0 警告，全量 **2,107 passed / 0 failed / 10 skipped** |
 | 2026-12-20 | P2-4 | 新增 `ProjectSession`、`IProjectStore`、`AutoSaveCoordinator` 及 12 项单测（`221f5df`）；将 `RollAutoSave` 与 `MainViewModel` 持久化状态委托至应用层（`cd9ad13`，净减 101 行） | 主方案与工具方案均 0 警告，全量 **2,119 passed / 0 failed / 10 skipped** |
 | 2026-12-20 | P2-5 | 新增 `DecodeScheduler`、`CachePressureCoordinator` 及 29 项单测（`c969a67`）；将 `ImageIo` 解码门控与 `MainViewModel` 缓存压力裁剪委托至应用层（`b9ce80c`，净减 170 行） | 主方案与工具方案均 0 警告，全量 **2,148 passed / 0 failed / 10 skipped** |
+| 2026-12-20 | P2-6A | 新增 `ExitSaveWorkflow`、`UpdateWorkflow` 及 26 项单测（`be39f7b`）；将 `MainWindow` 关闭保存恢复与更新编排委托至应用层（`e9e9ed2`） | 主方案与工具方案均 0 警告，全量 **2,174 passed / 0 failed / 10 skipped** |
