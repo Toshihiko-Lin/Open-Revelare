@@ -9,11 +9,11 @@
 
 ## 0. 快速续接指针（新对话必读）
 
-- **当前所处阶段**：`Phase 0`、`Phase 1`（`P1-1`~`P1-4`）、`Phase 2`（`P2-1`~`P2-6` 全部、`P2-7A`）与 `Phase 3 / P3-1` 均已独立验收并分批提交，仓库干净、全量测试 **2,197 passed / 0 failed**（前序三平台 GitHub Actions CI 已全绿通过）。
+- **当前所处阶段**：`Phase 0`、`Phase 1`（`P1-1`~`P1-4`）、`Phase 2`（`P2-1`~`P2-7` 全部）与 `Phase 3 / P3-1` 均已独立验收并分批提交，仓库干净、五套测试程序集并行全量 **2,201 passed / 0 failed / 10 skipped**（其中 `Core.Tests` 与 `Application.Tests` 为纯无头测试程序集，零 Avalonia/SkiaSharp/GUI 依赖）。
 - **下一顺位任务（可直接续接或新开对话读取本文件继续）**：
-  1. `P2-7B`：将 `src/OpenRevelare.Tests/` 188 个平铺测试按领域分物理子目录，并在稳定后拆分为 `Core.Tests` / `Application.Tests` / `Gui.Tests`；
-  2. `P2-8`：按黄金像素守护顺序渐进拆解 `TiffIO.cs` → `Project.cs` → `RawDecode.cs` → `FilmBase.cs` → `Stage2.cs`；
-  3. `P3-2` ~ `P3-4`：复杂度水位统计、本地原片路径外置、大二进制资产基线。
+  1. `P2-8`：按黄金像素守护顺序渐进拆解 `TiffIO.cs` → `Project.cs` → `RawDecode.cs` → `FilmBase.cs` → `Stage2.cs`；
+  2. `P3-2` ~ `P3-4`：复杂度水位统计、本地原片路径外置、大二进制资产基线；
+  3. 推送 `P2-6B` + `P2-7B` 批次至 `origin/main` 验收三平台 GitHub Actions CI（含 macOS APFS/ExFAT 导出测试脚本）。
 - **核心架构铁律（严禁违背）**：
   1. 保留健康的底层依赖方向：`ColorManagement ← Core ← Application ← Cli / Gui`，以及 `Presentation ← Presentation.Win32 / Presentation.MacOS ← Gui`。
   2. **`Application` 层绝不引用 `Avalonia`、`SkiaSharp` 或 `OpenRevelare.Gui`**。
@@ -79,9 +79,11 @@
 - [x] **P2-6（已完成 — 提交 `be39f7b`、`e9e9ed2`、`3e217bb`、`6e462c1`）：瘦身 `MainWindow` 代码后置**
   - [x] **P2-6A**：新增 `ExitSaveWorkflow` 与 `UpdateWorkflow<T>`（26 项单测），将关闭保存恢复与更新编排从 `MainWindow.axaml.cs` 解耦。
   - [x] **P2-6B**：新增零 UI 依赖 `ImportWorkflow` 与无 Avalonia 依赖 `DustTrainingSession`（23 项单测），从 `MainWindow.Import.cs`/`MainWindow.axaml.cs`/`MainWindow.PureNeg.cs` 剥离拖放导入路由、导入管线与 9 项训练样本状态字段（`MainWindow.PureNeg.cs` 净减 155 行）。
-- [ ] **P2-7（部分完成 — P2-7A 已提交 `96f4f1b`、`f26bf8e`）：平铺目录按领域整理 + 测试程序集拆分**
+- [x] **P2-7（已完成 — 提交 `96f4f1b`、`f26bf8e`、`1b7e216`、`b4da8c8`）：平铺目录按领域整理 + 测试程序集拆分**
   - [x] **P2-7A**：`OpenRevelare.Core/` 103 个平铺 `.cs` 文件已按 11 个领域子目录（`Imaging/`、`Input/Raw/`、`Input/Tiff/`、`Calibration/`、`Film/`、`Color/`、`Rendering/`、`Lens/`、`Export/`、`Projects/`、`Runtime/`）完成 100% 纯物理重命名（零代码改动、保留 `namespace OpenRevelare.Core`），并同步更新 6 处活文档与校准脚本路径。
-  - [ ] **P2-7B**：`OpenRevelare.Tests/`（186 文件）先按领域分物理目录，再拆分为 `OpenRevelare.Core.Tests`、`OpenRevelare.Application.Tests`、`OpenRevelare.Gui.Tests`（确保每个测试程序集都保留 `TestDataIsolation` `[ModuleInitializer]`、`InternalsVisibleTo`、`Golden` 与 `Fixtures` 路径）。
+  - [x] **P2-7B**：
+    - 第一阶段（`1b7e216`）：`OpenRevelare.Tests/` 全部 188 个平铺 `.cs` 文件以 100% 纯 `git mv` 归入 `TestSupport/`、`Architecture/`、`Application/`、`Cli/`、`Presentation/`、`Core/*`、`Gui/*` 子目录（保留 `namespace OpenRevelare.Tests`，零代码修改）；
+    - 第二阶段（`b4da8c8` + `CfaDngFixture` 直调收尾）：拆分为 `OpenRevelare.Core.Tests`（Core + ColorManagement + Presentation + `Fixtures/` + `Golden/`，892 passed / 9 skipped）、`OpenRevelare.Application.Tests`（Application + CLI，166 passed）与 `OpenRevelare.Tests`（GUI + 架构守卫，1,078 passed / 1 skipped），各测试程序集拥有独立临时隔离根（`OpenRevelare-core-tests` / `OpenRevelare-application-tests` / `OpenRevelare-tests`）与零 GUI 依赖守卫测试，并同步更新 `OpenRevelare.sln`、`InternalsVisibleTo`、`packaging/macos/test-export-filesystems.sh` 与活文档。
 - [ ] **P2-8：核心巨型文件渐进拆分（高风险，黄金像素守护）**
   - 顺序：`TiffIO.cs`（2,033 行）→ `Project.cs`（829 行）→ `RawDecode.cs`（1,630 行，消除 `LinearDngCache` 静态可变委托注入）→ `FilmBase.cs`（3,020 行，保留 `FilmBase` 公共门面与全部算法注释）→ `Stage2.cs`（仅提取纯参数计算，保持三条路径独立执行顺序）。
 
@@ -114,3 +116,4 @@
 | 2026-12-20 | P2-7A | `OpenRevelare.Core/` 103 个 `.cs` 100% 纯重命名归入 11 个领域子目录（`96f4f1b`），同步更新 6 处活文档/脚本路径（`f26bf8e`） | 主方案与工具方案均 0 警告，全量 **2,174 passed / 0 failed**（硬件测试全开亦全绿） |
 | 2026-12-21 | CI | 推送 28 提交至 `origin/main` 触发三平台 GitHub Actions CI（run `50646938430`）与 `native-cache` | Linux / macOS / Windows 全部一次性全绿通过 |
 | 2026-12-21 | P2-6B | 新增 `ImportWorkflow` 及单测（`3e217bb`）；抽出 `DustTrainingSession` 并收口 `MainWindow` 导入与训练样本管理（`6e462c1`，`MainWindow.PureNeg.cs` 净减 155 行） | 主方案与工具方案均 0 警告，全量 **2,197 passed / 0 failed / 10 skipped** |
+| 2026-12-21 | P2-7B | 188 个测试文件 100% 纯重命名归入层级/领域子目录（`1b7e216`）；拆出无头 `OpenRevelare.Core.Tests` 与 `OpenRevelare.Application.Tests` 并补独立隔离根、零 GUI 守卫与 macOS 导出脚本路径（`b4da8c8`） | 主方案与工具方案均 0 警告，五程序集并行 **2,201 passed / 0 failed / 10 skipped** |
