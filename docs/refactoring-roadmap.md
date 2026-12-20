@@ -9,11 +9,11 @@
 
 ## 0. 快速续接指针（新对话必读）
 
-- **当前所处阶段**：`Phase 0` 首批清理与 `Phase 2 / P2-1` 已验收并分批提交（`945663f`、`d29cd73`、`0958d80`）
+- **当前所处阶段**：`Phase 0`（累计释放 ~54.93 GiB）、`Phase 1`（`P1-1`~`P1-4`）与 `Phase 2 / P2-1` 已全部验收并分批提交；即将启动 `Phase 2 / P2-2`（建立 `OpenRevelare.Application` 纯 C# 应用层 + `P3-1` 架构依赖守护测试）
 - **下一顺位任务**：
-  1. 根据用户对 `scratch/`、`artifacts/`、`publish/`、剩余 8 个本地分支/2 个 worktree 与 `.git gc` 的最终确认，收尾 `Phase 0`；
-  2. 进入 `Phase 1`（`P1-1` ~ `P1-4`：文档索引、工具 CI、过时注释修正、CI/Release 原生装配统一）；
-  3. 推进 `Phase 2 / P2-2`（建立 `OpenRevelare.Application` 纯 C# 应用层）。
+  1. `P2-2` + `P3-1`：新建 `OpenRevelare.Application`（零 Avalonia/SkiaSharp 依赖），试点迁入 6 个纯 C# 服务并加入自动化架构依赖测试；
+  2. `P2-3`：从 `MainViewModel.Roll/Export` 抽出 `PhotoExportService`，打通 GUI 与 CLI 导出编排；
+  3. `P2-4` ~ `P2-8`：按顺序抽取 `ProjectSession`、`DecodeScheduler`/`PreviewCoordinator`、瘦身 `MainWindow`、目录分域与测试拆分。
 - **核心架构铁律（严禁违背）**：
   1. 保留健康的底层依赖方向：`ColorManagement ← Core ← Application ← Cli / Gui`，以及 `Presentation ← Presentation.Win32 / Presentation.MacOS ← Gui`。
   2. **`Application` 层绝不引用 `Avalonia`、`SkiaSharp` 或 `OpenRevelare.Gui`**。
@@ -43,50 +43,21 @@
 - [x] **P0-4a**：安全删除 **31 个已合并入 `origin/main` 的本地分支**（含 `main.sync-conflict-*` 与重复的 `ready/pr-15..18`）。
 - [x] **P0-6**：更新 `.gitignore`，补充 `/.visual-check/`、`**/__pycache__/`、`*.py[cod]`。
 
-### 待用户拍板后执行（安全清单已核实）
+### 二批清理已完成（2026-12-20，累计释放 ~54.93 GiB）
 
-- [ ] **P0-3：`scratch/`（38.4 GiB）、`artifacts/`（23.5 GiB）与 `publish/`（298 MiB）分类清理**
-  - **⚠️ 必须保留/移至仓库外原片目录（勿直接删除）**：
-    - `scratch/olympus-import/`（10.77 GiB，167 个 RAW）
-    - `scratch/real-import/`（8.06 GiB，72 个 RAW）
-    - `scratch/import-perf-sources/`（2.25 GiB，37 个 RAW）
-    - `scratch/performance/`（465 MiB，含 1 个 RAW 与图片）
-    - `artifacts/v1.11.0-verification/`（1.04 GiB，含 5 个 RAW）
-    - `artifacts/progress-import-fixture/`（900 MiB，含 72 个 RAW）
-    - `artifacts/negpy-reference/`（2.23 GiB，参考代码库）、`artifacts/5219-cache/`、`artifacts/old01-cache/`（1.20 GiB 复现缓存）
-    - 其他含少量 RAW 的小目录（`scratch/` 另有约 126.5 MiB 零散 RAW）
-  - **✅ 纯一次性编译/测试产物（可放心清理，合计约 33+ GiB）**：
-    - `scratch/` 内 30+ 个一次性 `dotnet build -o` 输出目录（如 `pureneg-*-build`、`heic-test-artifacts`、`lama-tests`、`ui-preview-*` 等，合计 ~16+ GiB）
-    - `artifacts/` 内 30+ 个一次性 QA/编译输出目录（如 `revert-extra-ui`、`phase7-build`、`lens-panel-qa`、`ci-build-fix`、`tests-progress-*`、`gui-progress-*`、`pureneg-*` 等，合计 ~17+ GiB）
-    - `publish/crop-preview-fix` & `publish/crop-preview-fix-1.8.6.3`（合计 298 MiB，早期 v1.8.6.3 发布验证包）
-- [ ] **P0-4b：剩余 8 个本地分支与 2 个 Worktree 清理（已核实全部功能均已合入 `main`）**
-  - 已合并进 `main`（仅因曾跟踪旧远端分支被 `git branch -d` 拦截，可用 `-D` 清理）：`codex/pureneg-platform-models`、`feat/cosited-filmbase-and-atomic-export`、`feat/hdr-output-target`
-  - 已核实通过 squash merge 合入 `main` 的历史分支与 worktree：
-    - `codex/fix-pr-7`（关联外部 worktree `C:/Users/Junyan_Lin/.codex/worktrees/review-pr-7/open-revelare`，占 1.04 GiB）→ 已被 `67dda02` / `9030ed0` 替代合入
-    - `pr-7-verify`（关联 `.claude/worktrees/wizardly-solomon-ceabb4`，占 33 MiB）→ 已被 PR #9 (`3147ece`) 与 Lensfun 合入
-    - `codex/pr9-lens-correction` → 已 squash merge 为 `3147ece`
-    - `codex/pr10-polish-snapshot` → 已合入为 `ae30b70`
-    - `fix/test-data-isolation` → `git cherry` 确认补丁完全等价于 `main`
-- [ ] **P0-5：`.git/` 不可达松散对象回收（可回收约 1.30 GiB）**
-  - 已核实 2 个 2026-12-14 的不可达提交（`625c5e8` PURE Neg 训练样本控制、`5d68c42` 分割裁切与除尘坐标对齐）均已整合提交在 `main` 的 `5aa613b` 中。
-  - 待用户确认 P0-4b 后执行 `git gc --prune=now`（或常规 `git gc`），`.git/` 将从 1.36 GiB 降至 ~60 MiB。
+- [x] **P0-3**：严格跳过所有含相机原片（`.orf`/`.raf`/`.dng` 等）、大图 `.tif`、非测试夹具 `.ncproj` 及白名单复现缓存的目录，安全删除 `scratch/`、`artifacts/`、`publish/` 内 **122 个**纯一次性编译/测试输出目录，释放 **33.99 GiB**（`scratch/` 保留 22.50 GiB 原片与项目数据，`artifacts/` 保留 5.72 GiB 参考与复现数据，`publish/` 清空）。
+- [x] **P0-4b**：移除 2 个已合入的 PR #7 worktree（~1.07 GiB），删除剩余 8 个已核实合入 `main` 的历史本地分支（本地仅保留 `main`）。
+- [x] **P0-5**：确认 2 个 2026-12-14 不可达提交（`625c5e8`、`5d68c42`）已合入 `5aa613b` 后执行 `git gc --prune=now`，`.git/` 从 **1,392.06 MiB 降至 39.81 MiB**（回收 **1.35 GiB**）。
 
 ---
 
-## 2. Phase 1 — 文档索引、工具守护与构建管线收敛（低风险）
+## 2. Phase 1 — 文档索引、工具守护与构建管线收敛（核心项已完成）
 
-- [ ] **P1-1：文档分类与索引 (`docs/README.md`)**
-  - 区分「长期活文档」「研究笔记」「校准脚本（保留 `docs/calibration/gen_fallback_table.py`！）」「历史审计归档」。
-  - 将根目录过时的 `LENSFUN-INTEGRATION.md` 与 `docs/gui-audit/` 历史快照标注基线日期与 commit（`0e63838`）并归档至 `docs/archive/`。
-- [ ] **P1-2：7 个主方案外工具的 CI 编译守护**
-  - 为 `benchmarks/*`（6 个项目）与 `docs/gui-audit/preview/Preview.csproj` 建立独立工具解决方案（如 `OpenRevelare.Tools.sln`）或 CI 编译任务，并验证其反射依赖的 `MainViewModel` 入口（`EncodeCanonicalFallbackSrgb`、`_currentFrame`、`_previewWorking` 等）不发生无声破坏。
-- [ ] **P1-3：统一 CI / Release 原生资产装配与 `Directory.Build.targets` 能力开关**
-  - 抽离 `ci.yml` 与 `release.yml` 中重复的手工复制和哈希校验为统一脚本 `packaging/ci/stage-native`（按 RID + 能力清单装配）。
-  - 将 `Directory.Build.targets` 中名实不符的 `_NeedsRaw` 拆分为显式能力开关（Raw / Compute / HEIF），并统一 `ColorManagement.csproj`、`Presentation.Win32.csproj`、`Gui.csproj` 的跨 RID 资产策略。
-- [ ] **P1-4：清理过时注释与构建冗余**
-  - 更新 `MainViewModel.cs` 顶部已严重滞后的架构注释、`Project.cs` 版本号注释、`OpenRevelare.Tests.csproj` 的 GUI 引用注释、`packaging/lcms/build-unix.sh:119` 的 `README.en.md` 注释，以及 `Directory.Build.props` / `Core.csproj` 重复项。
-- [ ] **P1-5（可选，P1-2 稳定后）：将可执行工具移出 `docs/`**
-  - 将 `docs/gui-audit/preview` 与 `docs/gui-concept/stageshow` 迁至 `devtools/`（注意根 `.gitignore` 忽略了 `/tools/`，避免踩坑）。
+- [x] **P1-1（已完成 — 提交 `3f410df`）**：建立 `docs/README.md` 索引；将根目录过时的 `LENSFUN-INTEGRATION.md` 归档至 `docs/archive/LENSFUN-INTEGRATION.md` 并附现行实现指引；在 `docs/gui-audit/README.md` 标注 `2026-11-01 / 0e63838` 历史快照基线。
+- [x] **P1-2（已完成 — 提交 `57023be`、`01941a6`）**：新建 `OpenRevelare.Tools.sln` 覆盖 6 个 `benchmarks/*` 与 `Preview.csproj`，接入三平台 CI `-warnaserror` 编译守护，并新增 11 项工具反射契约测试（`ToolReflectionContractTests.cs`）；同步在 CI、README、CONTRIBUTING 和 PR 模板中显式指定 `OpenRevelare.sln`。
+- [x] **P1-3（已完成 — 提交 `01941a6`）**：新增跨平台 `packaging/ci/stage-native.py` 及 5 项单元测试（`test_stage_native.py`），统一 `ci.yml` 与 `release.yml` 的四 RID 原生资产装配与 SHA-256 校验；将 `Directory.Build.targets` 的 `_NeedsRaw` 拆为显式能力开关（`_NeedsRawAssets` / `_NeedsComputeAssets` / `_NeedsHeifAssets`）。
+- [x] **P1-4（已完成 — 提交 `7d8208c`）**：修正 `MainViewModel.cs`、`Project.cs`、`OpenRevelare.Tests.csproj`、`packaging/lcms/build-unix.sh` 过时注释，清理 `Directory.Build.props` 与 `OpenRevelare.Core.csproj` 重复项。
+- [ ] **P1-5（可选延后）**：待后续需要时将 `docs/gui-audit/preview` 与 `docs/gui-concept/stageshow` 移出 `docs/`（如 `devtools/`）。
 
 ---
 
@@ -136,3 +107,6 @@
 | 2026-12-20 | 审计 | 完成 Gemini + Codex (`gpt-6.3-astra·high`) 双视角只读审计，确立 P0–P3 路线图 | `git status` 干净 |
 | 2026-12-20 | P0-1/2/4a/6 | 清理 `bin/obj`/`node_modules`/空目录、15 个 `.git` 同步冲突文件、31 个已合并本地分支，更新 `.gitignore`（`945663f`） | 释放 **18.52 GiB** |
 | 2026-12-20 | P2-1 | 修复 `TiffIO`/`ScannerDng` 全局初始化并发竞态（`d29cd73`）与 CLI `--hdr-peak-nits`/`--heic-adaptive` 路由与重复配色（`0958d80`），新增 `TiffRuntimeTests` 与 `CliHeicAndExportTests` | `Release` 0 警告，全量测试 **2,069 passed / 0 failed / 10 skipped** |
+| 2026-12-20 | P0-3/4b/5 | 移除 2 个旧 worktree（~1.07 GiB）、删除剩余 8 个已合入分支、执行 `git gc --prune=now`（`.git` 1,392→39.8 MiB），清理 122 个纯构建临时目录（33.99 GiB） | Phase 0 累计释放 **~54.93 GiB**，本地仅剩 `main` |
+| 2026-12-20 | P1-1/4 | 新增 `docs/README.md`、归档 `LENSFUN-INTEGRATION.md`、标注 `docs/gui-audit` 基线（`3f410df`）；修正 4 处过时注释并清理 2 处 MSBuild 冗余（`7d8208c`） | `Release -warnaserror` 0 警告 0 错误 |
+| 2026-12-20 | P1-2/3 | 新增 `OpenRevelare.Tools.sln` + 11 项反射契约测试（`57023be`）；新增 `packaging/ci/stage-native.py` + 5 项单测，收敛 `ci.yml`/`release.yml` 并细分 `Directory.Build.targets` 开关（`01941a6`） | 主方案与工具方案均 0 警告，全量 **2,080 passed / 0 failed** + Python **5/5 OK** |
