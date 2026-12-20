@@ -14,7 +14,7 @@
 ## 校准与代码生成工具（不可误删）
 
 - [校准脚本目录](calibration/)与[实验说明](calibration/README.md)记录了各项实验的用途、依赖和结论。
-- **保留 [`gen_fallback_table.py`](calibration/gen_fallback_table.py)**。该脚本生成 Core 的 [`CameraMatrixFallback.cs`](../src/OpenRevelare.Core/CameraMatrixFallback.cs)。
+- **保留 [`gen_fallback_table.py`](calibration/gen_fallback_table.py)**。该脚本生成 Core 的 [`CameraMatrixFallback.cs`](../src/OpenRevelare.Core/Input/Raw/CameraMatrixFallback.cs)。
 
 ## 性能基线与诊断
 

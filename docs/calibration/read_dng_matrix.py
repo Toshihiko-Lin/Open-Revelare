@@ -96,7 +96,7 @@ def main(path):
     print(f"tag         : {which}" + (f"  (illuminant {illum})" if illum else ""))
     print(f"direction   : XYZ -> camera native RGB")
     print()
-    print("Paste into src/OpenRevelare.Core/CameraMatrixFallback.cs, inside ColorMatrix2:")
+    print("Paste into src/OpenRevelare.Core/Input/Raw/CameraMatrixFallback.cs, inside ColorMatrix2:")
     print()
     print(f'            // {make} {model} — {which}'
           + (f", illuminant {illum}" if illum else "")

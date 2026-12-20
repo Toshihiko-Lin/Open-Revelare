@@ -11,7 +11,7 @@ Usage:
     python3 gen_fallback_table.py [path/to/cameras.xml] > entries.txt
 
 Default path is darktable's system copy. Paste the output into the ColorMatrix2 initialiser in
-src/OpenRevelare.Core/CameraMatrixFallback.cs.
+src/OpenRevelare.Core/Input/Raw/CameraMatrixFallback.cs.
 
 THE KEY IS THE HARD PART. The lookup happens against LibRaw's OWN make/model strings, which are
 not always what rawspeed writes:

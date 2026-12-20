@@ -513,7 +513,7 @@ $$M_{9000\text{ED}} = \begin{bmatrix} 1.1683 & 0.0863 & -0.0253 \\ 0.1650 & 0.67
 Taking the chroma action ($P M P$, projecting out luminance), their direction cosine is +0.9918
 (an angle of 7.3°) and their strengths differ by a factor of 1.21 (1.272 against 1.533).
 
-[`C41Crosstalk`](../../../OpenRevelare.Core/C41Crosstalk.cs) records the same conclusion over a
+[`C41Crosstalk`](../../../OpenRevelare.Core/Calibration/C41Crosstalk.cs) records the same conclusion over a
 larger sample: across 18 matrices a single common direction explains 99.01% of the variance (worst
 individual agreement cosine 0.9798), with strength distributed over 0.99–1.89. That sample spans
 different scanners, different manufacturers' dye sets and different processes (5207 appears
