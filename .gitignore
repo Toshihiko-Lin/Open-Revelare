@@ -21,6 +21,9 @@ Library/
 /scratch/
 /artifacts/
 /.claude/worktrees/
+/.visual-check/
+**/__pycache__/
+*.py[cod]
 *.log
 
 # 发版产物：publish = dotnet publish 输出（含 .app / AppDir 装配现场），
