@@ -1,0 +1,294 @@
+using OpenRevelare.Application;
+using Xunit;
+
+namespace OpenRevelare.Tests;
+
+public sealed class DecodeSchedulerTests
+{
+    private static readonly TimeSpan TestTimeout = TimeSpan.FromSeconds(10);
+    private const long Slot = DecodeScheduler.PreviewSlotBytes;
+    private const long Reserve = DecodeScheduler.ReserveBytes;
+
+    [Fact]
+    public void First_decode_can_exceed_the_budget()
+    {
+        var scheduler = new DecodeScheduler(availableMemoryBytes: () => 256L << 20);
+
+        Assert.Equal(42, scheduler.RunDecode(DecodeScheduler.FullSlotBytes, () => 42));
+    }
+
+    [Theory]
+    [InlineData(2, 4)]
+    [InlineData(8, 2)]
+    public async Task Decode_admission_obeys_both_the_manual_limit_and_memory_budget(int manualLimit, int budgetSlots)
+    {
+        var scheduler = SchedulerWithBudget(manualLimit, budgetSlots);
+        var firstEntered = Signal();
+        var secondEntered = Signal();
+        var releaseFirst = Signal();
+        var releaseSecond = Signal();
+
+        Task first = StartWorker(() => HoldDecode(scheduler, firstEntered, releaseFirst));
+        try
+        {
+            await firstEntered.Task.WaitAsync(TestTimeout);
+            Task second = StartWorker(() => HoldDecode(scheduler, secondEntered, releaseSecond));
+            await secondEntered.Task.WaitAsync(TestTimeout);
+
+            Task<int> third = await StartWaiting(() => scheduler.RunDecode(Slot, () => 3));
+            releaseFirst.SetResult();
+            Assert.Equal(3, await third.WaitAsync(TestTimeout));
+            Assert.False(second.IsCompleted);
+
+            releaseSecond.SetResult();
+            await Task.WhenAll(first, second).WaitAsync(TestTimeout);
+        }
+        finally
+        {
+            releaseFirst.TrySetResult();
+            releaseSecond.TrySetResult();
+        }
+    }
+
+    [Fact]
+    public async Task Active_wave_cannot_grow_its_budget_until_all_decodes_finish()
+    {
+        long free = Reserve + Slot;
+        long time = 0;
+        var scheduler = new DecodeScheduler(() => 4, () => Interlocked.Read(ref free),
+            clockMs: () => Interlocked.Read(ref time));
+        var entered = Signal();
+        var release = Signal();
+        Task first = StartWorker(() => HoldDecode(scheduler, entered, release));
+        try
+        {
+            await entered.Task.WaitAsync(TestTimeout);
+            Interlocked.Exchange(ref free, Reserve + 3 * Slot);
+            Interlocked.Add(ref time, DecodeScheduler.LimitRefreshMs);
+            var secondEntered = Signal();
+            var releaseSecond = Signal();
+            Task<int> second = await StartWaiting(() => HoldDecode(scheduler, secondEntered, releaseSecond));
+            try
+            {
+                Assert.False(secondEntered.Task.IsCompleted);
+                release.SetResult();
+                await secondEntered.Task.WaitAsync(TestTimeout);
+                Task<int> third = StartWorker(() => scheduler.RunDecode(Slot, () => 3));
+                Assert.Equal(3, await third.WaitAsync(TestTimeout));
+            }
+            finally { releaseSecond.TrySetResult(); }
+
+            await Task.WhenAll(first, second).WaitAsync(TestTimeout);
+        }
+        finally { release.TrySetResult(); }
+    }
+
+    [Fact]
+    public async Task Export_drains_decodes_and_owns_nested_decodes_across_a_continuation()
+    {
+        var scheduler = SchedulerWithBudget(4, 4);
+        var otherScheduler = SchedulerWithBudget(4, 4);
+        var firstEntered = Signal();
+        var releaseFirst = Signal();
+        var exportEntered = Signal();
+        var releaseExport = Signal();
+
+        Task first = StartWorker(() => HoldDecode(scheduler, firstEntered, releaseFirst));
+        try
+        {
+            await firstEntered.Task.WaitAsync(TestTimeout);
+            Task<int> export = await StartWaiting(() => scheduler.RunExclusiveExport(default, () =>
+            {
+                Assert.True(scheduler.OwnsExport);
+                Assert.False(otherScheduler.OwnsExport);
+                Assert.Equal(1, scheduler.RunDecode(Slot, () => 1));
+                BlockUntil(DecodeAfterYield(scheduler));
+                exportEntered.SetResult();
+                BlockUntil(releaseExport.Task);
+                return 2;
+            }));
+            Assert.False(exportEntered.Task.IsCompleted);
+            Task<int> queued = await StartWaiting(() => scheduler.RunDecode(Slot, () => 3));
+
+            releaseFirst.SetResult();
+            await exportEntered.Task.WaitAsync(TestTimeout);
+            Assert.False(scheduler.OwnsExport);
+            Assert.False(queued.IsCompleted);
+            Assert.Equal(4, otherScheduler.RunExclusiveExport(default, () =>
+            {
+                Assert.True(otherScheduler.OwnsExport);
+                Assert.False(scheduler.OwnsExport);
+                return 4;
+            }));
+
+            releaseExport.SetResult();
+            Assert.Equal(2, await export.WaitAsync(TestTimeout));
+            Assert.Equal(3, await queued.WaitAsync(TestTimeout));
+            await first.WaitAsync(TestTimeout);
+        }
+        finally
+        {
+            releaseFirst.TrySetResult();
+            releaseExport.TrySetResult();
+        }
+    }
+
+    [Fact]
+    public async Task A_captured_context_loses_ownership_when_its_export_ends()
+    {
+        var scheduler = SchedulerWithBudget(4, 4);
+        var readOwnership = Signal();
+        Task<bool>? captured = null;
+
+        scheduler.RunExclusiveExport(default, () =>
+        {
+            captured = Task.Run(async () =>
+            {
+                await readOwnership.Task;
+                return scheduler.OwnsExport;
+            });
+            return 0;
+        });
+
+        readOwnership.SetResult();
+        Assert.False(await captured!.WaitAsync(TestTimeout));
+        Assert.False(scheduler.OwnsExport);
+    }
+
+    [Fact]
+    public async Task Cancelling_a_waiting_export_wakes_decodes_while_an_earlier_decode_is_still_running()
+    {
+        var scheduler = SchedulerWithBudget(4, 4, waitSliceMs: Timeout.Infinite);
+        using var cts = new CancellationTokenSource();
+        var entered = Signal();
+        var release = Signal();
+        Task first = StartWorker(() => HoldDecode(scheduler, entered, release));
+        try
+        {
+            await entered.Task.WaitAsync(TestTimeout);
+            Task<int> export = await StartWaiting(() => scheduler.RunExclusiveExport<int>(cts.Token,
+                () => throw new InvalidOperationException("Cancelled export ran.")));
+            Task<int> queued = await StartWaiting(() => scheduler.RunDecode(Slot, () => 42));
+
+            cts.Cancel();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => export.WaitAsync(TestTimeout));
+            Assert.Equal(42, await queued.WaitAsync(TestTimeout));
+            Assert.False(first.IsCompleted);
+        }
+        finally
+        {
+            cts.Cancel();
+            release.TrySetResult();
+            await first.WaitAsync(TestTimeout);
+        }
+    }
+
+    [Fact]
+    public async Task Cancelling_a_waiting_decode_preserves_the_occupied_count_and_bytes()
+    {
+        var scheduler = SchedulerWithBudget(2, 2);
+        using var cts = new CancellationTokenSource();
+        var entered = Signal();
+        var release = Signal();
+        Task first = StartWorker(() => HoldDecode(scheduler, entered, release));
+        try
+        {
+            await entered.Task.WaitAsync(TestTimeout);
+            Task<int> waiting = await StartWaiting(() => scheduler.RunDecode<int>(2 * Slot,
+                () => throw new InvalidOperationException("Cancelled decode ran."), cts.Token));
+
+            cts.Cancel();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => waiting.WaitAsync(TestTimeout));
+            Task<int> fitting = StartWorker(() => scheduler.RunDecode(Slot, () => 42));
+            Assert.Equal(42, await fitting.WaitAsync(TestTimeout));
+            Assert.False(first.IsCompleted);
+        }
+        finally
+        {
+            cts.Cancel();
+            release.TrySetResult();
+            await first.WaitAsync(TestTimeout);
+        }
+    }
+
+    [Fact]
+    public void Decode_rechecks_cancellation_before_charging_an_available_slot()
+    {
+        using var cts = new CancellationTokenSource();
+        var scheduler = new DecodeScheduler(availableMemoryBytes: () =>
+        {
+            cts.Cancel();
+            return Reserve + Slot;
+        });
+
+        Assert.Throws<OperationCanceledException>(() => scheduler.RunDecode(Slot, () => 1, cts.Token));
+        Assert.Equal(2, scheduler.RunDecode(Slot, () => 2));
+    }
+
+    [Fact]
+    public void Automatic_concurrency_reports_the_available_memory_sample_and_caps_workers()
+    {
+        long free = Reserve + 3 * DecodeScheduler.FullSlotBytes;
+        var scheduler = new DecodeScheduler(availableMemoryBytes: () => free, processorCount: 4);
+
+        Assert.Equal((4, 3, (long?)free), scheduler.AutoConcurrencyInfo());
+        Assert.Equal(2, scheduler.PreviewWorkers);
+    }
+
+    [Theory]
+    [InlineData(8, 8, 2, 1)]
+    [InlineData(12, 8, 4, 2)]
+    [InlineData(24, 8, 7, 3)]
+    [InlineData(32, 2, 2, 2)]
+    public void Automatic_concurrency_falls_back_to_total_memory(int totalGiB, int cores, int preview, int full)
+    {
+        var scheduler = new DecodeScheduler(() => 20, () => null,
+            () => (long)totalGiB << 30, processorCount: cores);
+
+        Assert.Equal((preview, full, (long?)null), scheduler.AutoConcurrencyInfo());
+        Assert.Equal(DecodeScheduler.HardCap, scheduler.PreviewWorkers);
+    }
+
+    private static DecodeScheduler SchedulerWithBudget(int manualLimit, int budgetSlots, int waitSliceMs = 250) =>
+        new(() => manualLimit, () => Reserve + budgetSlots * Slot, clockMs: () => 0,
+            processorCount: 8, waitSliceMs: waitSliceMs, exportWaitSliceMs: 20);
+
+    private static TaskCompletionSource Signal() => new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    private static Task<T> StartWorker<T>(Func<T> work) =>
+        Task.Factory.StartNew(work, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+
+    private static async Task<Task<T>> StartWaiting<T>(Func<T> work)
+    {
+        var started = new TaskCompletionSource<Thread>(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task<T> worker = StartWorker(() =>
+        {
+            started.SetResult(Thread.CurrentThread);
+            return work();
+        });
+        Thread thread = await started.Task.WaitAsync(TestTimeout);
+        // Observe a blocked worker before releasing another worker or cancelling.
+        // Callers with a blocking callback also check that the callback hasn't entered.
+        Assert.True(SpinWait.SpinUntil(() => worker.IsCompleted ||
+            (thread.ThreadState & ThreadState.WaitSleepJoin) != 0, TestTimeout));
+        Assert.False(worker.IsCompleted);
+        return worker;
+    }
+
+    private static int HoldDecode(DecodeScheduler scheduler, TaskCompletionSource entered, TaskCompletionSource release) =>
+        scheduler.RunDecode(Slot, () =>
+        {
+            entered.SetResult();
+            BlockUntil(release.Task);
+            return 1;
+        });
+
+    private static void BlockUntil(Task task) => task.WaitAsync(TestTimeout).GetAwaiter().GetResult();
+
+    private static async Task DecodeAfterYield(DecodeScheduler scheduler)
+    {
+        await Task.Yield();
+        Assert.True(scheduler.OwnsExport);
+        Assert.Equal(2, scheduler.RunDecode(Slot, () => 2));
+    }
+}
