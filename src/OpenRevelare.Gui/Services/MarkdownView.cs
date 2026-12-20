@@ -525,7 +525,7 @@ public static class MarkdownView
     /// <summary>A themed brush, falling back to a literal when the key is absent.</summary>
     private static IBrush Brush(string key, Color fallback)
     {
-        if (Application.Current?.TryFindResource(key, out object? found) == true && found is IBrush b)
+        if (Avalonia.Application.Current?.TryFindResource(key, out object? found) == true && found is IBrush b)
             return b;
         return new SolidColorBrush(fallback);
     }

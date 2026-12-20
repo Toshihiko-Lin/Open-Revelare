@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Reflection;
+using OpenRevelare.Application;
 using OpenRevelare.Core;
 using OpenRevelare.Core.NativeRaw;
 using OpenRevelare.Gui.Services;

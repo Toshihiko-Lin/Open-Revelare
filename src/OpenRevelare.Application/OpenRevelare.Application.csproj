@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\OpenRevelare.ColorManagement\OpenRevelare.ColorManagement.csproj" />
+    <ProjectReference Include="..\OpenRevelare.Core\OpenRevelare.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The GUI project currently emits OpenRevelare.dll. -->
+    <InternalsVisibleTo Include="OpenRevelare" />
+    <InternalsVisibleTo Include="OpenRevelare.Gui" />
+    <InternalsVisibleTo Include="OpenRevelare.Cli" />
+    <InternalsVisibleTo Include="OpenRevelare.Tests" />
+    <InternalsVisibleTo Include="OpenRevelare.Gui.Preview" />
+    <InternalsVisibleTo Include="OpenRevelare.PreviewBenchmark" />
+  </ItemGroup>
+
+</Project>

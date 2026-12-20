@@ -86,6 +86,7 @@
   </Target>
 
   <ItemGroup>
+    <ProjectReference Include="..\OpenRevelare.Application\OpenRevelare.Application.csproj" />
     <ProjectReference Include="..\OpenRevelare.Core\OpenRevelare.Core.csproj" />
     <ProjectReference Include="..\OpenRevelare.Presentation\OpenRevelare.Presentation.csproj" />
     <ProjectReference Include="..\OpenRevelare.Presentation.Win32\OpenRevelare.Presentation.Win32.csproj" />

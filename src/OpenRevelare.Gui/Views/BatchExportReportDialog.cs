@@ -4,6 +4,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.Templates;
 using Avalonia.Layout;
 using Avalonia.Media;
+using OpenRevelare.Application;
 using OpenRevelare.Gui.Services;
 
 namespace OpenRevelare.Gui.Views;

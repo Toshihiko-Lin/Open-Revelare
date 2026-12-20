@@ -1,5 +1,5 @@
+using OpenRevelare.Application;
 using OpenRevelare.Core;
-using OpenRevelare.Gui.Services;
 using Xunit;
 
 namespace OpenRevelare.Tests;

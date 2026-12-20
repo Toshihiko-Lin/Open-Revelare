@@ -15,6 +15,7 @@ obj/
 .DS_Store
 Thumbs.db
 Library/
+!/src/OpenRevelare.Application/Library/
 .local/
 
 # Local scratch

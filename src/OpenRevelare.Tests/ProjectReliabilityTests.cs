@@ -1,4 +1,5 @@
 using BitMiracle.LibTiff.Classic;
+using OpenRevelare.Application;
 using OpenRevelare.Core;
 using OpenRevelare.Gui.Models;
 using OpenRevelare.Gui.ViewModels;
@@ -285,16 +286,16 @@ public sealed class ProjectReliabilityTests
         Directory.CreateDirectory(output);
         var options = new ExportOptions { Format = ExportFormat.Tiff16, KeepSourceExif = false };
         await vm.ExportRollAsync(output, options);
-        var job = Assert.IsType<OpenRevelare.Gui.Services.BatchExportJob>(vm.LastBatchExportJob);
-        Assert.Equal(OpenRevelare.Gui.Services.BatchExportState.Completed, job.Items[0].State);
-        Assert.Equal(OpenRevelare.Gui.Services.BatchExportState.Failed, job.Items[1].State);
+        var job = Assert.IsType<BatchExportJob>(vm.LastBatchExportJob);
+        Assert.Equal(BatchExportState.Completed, job.Items[0].State);
+        Assert.Equal(BatchExportState.Failed, job.Items[1].State);
         byte[] original = File.ReadAllBytes(job.Items[0].OutputPath!);
         string retryPath = job.Items[1].OutputPath!;
         Image(dir, "b.tif");
         options.Format = ExportFormat.Jpeg; // caller changes must not mutate the queued task
         vm.Rotation = 8;
         await vm.RetryBatchExportAsync();
-        Assert.All(job.Items, item => Assert.Equal(OpenRevelare.Gui.Services.BatchExportState.Completed, item.State));
+        Assert.All(job.Items, item => Assert.Equal(BatchExportState.Completed, item.State));
         Assert.Equal(original, File.ReadAllBytes(job.Items[0].OutputPath!));
         Assert.Equal(retryPath, job.Items[1].OutputPath);
         Assert.Equal(".tiff", Path.GetExtension(retryPath));
@@ -519,11 +520,11 @@ public sealed class ProjectReliabilityTests
         await vm.ExportRollAsync(Path.Combine(dir, "output"), new ExportOptions { KeepSourceExif = false });
         var job = vm.LastBatchExportJob!;
         Assert.True(vm.CanShowBatchExportReport);
-        Assert.Equal(OpenRevelare.Gui.Services.BatchExportState.Completed, job.Items[0].State);
+        Assert.Equal(BatchExportState.Completed, job.Items[0].State);
         byte[] completed = File.ReadAllBytes(job.Items[0].OutputPath!);
         Image(dir, "b.tif"); File.AppendAllText(lut, "\n# new colour basis\n"); PrintLuts.Validate(lut);
         await vm.RetryBatchExportAsync();
-        Assert.Equal(OpenRevelare.Gui.Services.BatchExportState.Failed, job.Items[1].State);
+        Assert.Equal(BatchExportState.Failed, job.Items[1].State);
         Assert.Contains("重新创建批量导出任务", job.RecoveryBlockedReason);
         Assert.False(File.Exists(job.Items[1].OutputPath));
         Assert.Equal(completed, File.ReadAllBytes(job.Items[0].OutputPath!));
@@ -577,15 +578,15 @@ public sealed class ProjectReliabilityTests
         var job = vm.LastBatchExportJob!;
         Assert.False(vm.HasLongTask);
         Assert.Contains("可用内存不足", job.SystemError);
-        Assert.Equal(OpenRevelare.Gui.Services.BatchExportState.Failed, job.Items[0].State);
-        Assert.Equal(OpenRevelare.Gui.Services.BatchExportState.Pending, job.Items[1].State);
+        Assert.Equal(BatchExportState.Failed, job.Items[0].State);
+        Assert.Equal(BatchExportState.Pending, job.Items[1].State);
         Assert.All(job.Items, item => Assert.False(File.Exists(item.OutputPath)));
 
         Interlocked.Exchange(ref available, long.MaxValue);
         await vm.RetryBatchExportAsync();
         Assert.All(job.Items, item =>
         {
-            Assert.Equal(OpenRevelare.Gui.Services.BatchExportState.Completed, item.State);
+            Assert.Equal(BatchExportState.Completed, item.State);
             Assert.True(File.Exists(item.OutputPath));
         });
     }
@@ -604,8 +605,8 @@ public sealed class ProjectReliabilityTests
             await firstSession.OpenProjectAsync(project); await Settle(firstSession);
             await firstSession.ExportRollAsync(output, new ExportOptions { KeepSourceExif = false });
             var job = firstSession.LastBatchExportJob!;
-            Assert.Equal(OpenRevelare.Gui.Services.BatchExportState.Completed, job.Items[0].State);
-            Assert.Equal(OpenRevelare.Gui.Services.BatchExportState.Failed, job.Items[1].State);
+            Assert.Equal(BatchExportState.Completed, job.Items[0].State);
+            Assert.Equal(BatchExportState.Failed, job.Items[1].State);
             completedPath = job.Items[0].OutputPath!; failedPath = job.Items[1].OutputPath!;
             completedBytes = File.ReadAllBytes(completedPath);
         }
@@ -617,7 +618,7 @@ public sealed class ProjectReliabilityTests
         Assert.Equal(completedPath, recovered.Items[0].OutputPath);
         Assert.Equal(failedPath, recovered.Items[1].OutputPath);
         await resumed.RetryBatchExportAsync();
-        Assert.All(recovered.Items, i => Assert.Equal(OpenRevelare.Gui.Services.BatchExportState.Completed, i.State));
+        Assert.All(recovered.Items, i => Assert.Equal(BatchExportState.Completed, i.State));
         Assert.Equal(completedBytes, File.ReadAllBytes(completedPath));
         Assert.True(File.Exists(failedPath));
     }
@@ -664,7 +665,7 @@ public sealed class ProjectReliabilityTests
         {
             await firstSession.OpenProjectAsync(project); await Settle(firstSession);
             await firstSession.ExportRollAsync(Path.Combine(dir, "deliver"), new ExportOptions { KeepSourceExif = false });
-            Assert.Equal(OpenRevelare.Gui.Services.BatchExportState.Failed,
+            Assert.Equal(BatchExportState.Failed,
                 firstSession.LastBatchExportJob!.Items[1].State);
         }
         File.AppendAllText(flat, "changed");

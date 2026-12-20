@@ -15,7 +15,7 @@ namespace OpenRevelare.Gui.Views;
 /// 由 Avalonia.Native 后端翻译成真正的 NSMenu：
 ///
 /// <list type="bullet">
-///   <item>挂在 <c>Application.Current</c> 上的那棵 → 首个（粗体应用名）菜单。</item>
+///   <item>挂在 <c>Avalonia.Application.Current</c> 上的那棵 → 首个（粗体应用名）菜单。</item>
 ///   <item>挂在 <see cref="Window"/> 上的那棵 → 它右边的 文件 / 编辑 / 视图 / … 各栏。</item>
 /// </list>
 ///
@@ -74,7 +74,7 @@ public partial class MainWindow
     private void RebuildNativeMenu()
     {
         if (!OperatingSystem.IsMacOS()) return;
-        NativeMenu.SetMenu(Application.Current!, BuildAppMenu());
+        NativeMenu.SetMenu(Avalonia.Application.Current!, BuildAppMenu());
         NativeMenu.SetMenu(this, BuildWindowMenu());
     }
 

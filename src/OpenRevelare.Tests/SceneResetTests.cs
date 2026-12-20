@@ -1,4 +1,5 @@
 using System.Reflection;
+using OpenRevelare.Application;
 using OpenRevelare.Core;
 using OpenRevelare.Gui.Models;
 using OpenRevelare.Gui.Services;

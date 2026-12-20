@@ -3,6 +3,7 @@ using System.Diagnostics;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
+using OpenRevelare.Application;
 using OpenRevelare.Core;
 using OpenRevelare.Gui.Interop;
 using OpenRevelare.Gui.Models;

@@ -1,6 +1,6 @@
 using OpenRevelare.Core;
 
-namespace OpenRevelare.Gui.Services;
+namespace OpenRevelare.Application;
 
 /// <summary>
 /// The reading behind the white-balance eyedropper: the mean linear colour of a patch the user

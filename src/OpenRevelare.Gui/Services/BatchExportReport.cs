@@ -1,3 +1,5 @@
+using OpenRevelare.Application;
+
 namespace OpenRevelare.Gui.Services;
 
 internal enum BatchResultFilter { All, NeedsAttention, Failed, Pending, Completed, Skipped }

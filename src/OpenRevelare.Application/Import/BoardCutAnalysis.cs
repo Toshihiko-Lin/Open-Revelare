@@ -1,4 +1,4 @@
-namespace OpenRevelare.Gui.Services;
+namespace OpenRevelare.Application;
 
 /// <summary>Full-resolution measurements away from the UI thread, with bounded fan-out.
 /// Decode callbacks retain ImageIo's byte-weighted memory gate. Null means no board.</summary>

@@ -1,3 +1,4 @@
+using OpenRevelare.Application;
 using OpenRevelare.Gui.Services;
 using Xunit;
 

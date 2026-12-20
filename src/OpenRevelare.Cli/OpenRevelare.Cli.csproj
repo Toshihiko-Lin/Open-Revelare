@@ -2,6 +2,7 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="OpenRevelare.Tests" />
+    <ProjectReference Include="..\OpenRevelare.Application\OpenRevelare.Application.csproj" />
     <ProjectReference Include="..\OpenRevelare.ColorManagement\OpenRevelare.ColorManagement.csproj" />
     <ProjectReference Include="..\OpenRevelare.Core\OpenRevelare.Core.csproj" />
     <ProjectReference Include="..\OpenRevelare.DeepWb.Onnx\OpenRevelare.DeepWb.Onnx.csproj" />

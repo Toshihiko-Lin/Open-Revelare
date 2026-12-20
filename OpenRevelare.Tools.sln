@@ -39,6 +39,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "OpenRevelare.Presentation.M
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "OpenRevelare.Presentation.Win32", "src\OpenRevelare.Presentation.Win32\OpenRevelare.Presentation.Win32.csproj", "{9FF15477-C513-4193-A19D-F11380207AD9}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "OpenRevelare.Application", "src\OpenRevelare.Application\OpenRevelare.Application.csproj", "{B285835E-4A96-4D99-8DF4-EB4FFDC7B8B0}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -104,6 +106,10 @@ Global
 		{9FF15477-C513-4193-A19D-F11380207AD9}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{9FF15477-C513-4193-A19D-F11380207AD9}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{9FF15477-C513-4193-A19D-F11380207AD9}.Release|Any CPU.Build.0 = Release|Any CPU
+		{B285835E-4A96-4D99-8DF4-EB4FFDC7B8B0}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{B285835E-4A96-4D99-8DF4-EB4FFDC7B8B0}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{B285835E-4A96-4D99-8DF4-EB4FFDC7B8B0}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{B285835E-4A96-4D99-8DF4-EB4FFDC7B8B0}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(NestedProjects) = preSolution
 		{C3E35A88-EF7B-4268-923E-D1E38F8F5435} = {9DD0A8E1-8BEC-4DF1-AFAB-945E3E22B18E}
@@ -121,5 +127,6 @@ Global
 		{E41CAD4B-F2EF-41D5-B506-01C1C5B03FF2} = {EE463415-8A5D-4EC9-BFEF-BBD1CBA6664A}
 		{3DCA7D25-CF33-4D22-8F51-1B95F6DE8908} = {EE463415-8A5D-4EC9-BFEF-BBD1CBA6664A}
 		{9FF15477-C513-4193-A19D-F11380207AD9} = {EE463415-8A5D-4EC9-BFEF-BBD1CBA6664A}
+		{B285835E-4A96-4D99-8DF4-EB4FFDC7B8B0} = {EE463415-8A5D-4EC9-BFEF-BBD1CBA6664A}
 	EndGlobalSection
 EndGlobal

@@ -1,4 +1,4 @@
-namespace OpenRevelare.Gui.Services;
+namespace OpenRevelare.Application;
 
 /// <summary>
 /// Slider ↔ pipeline-parameter mappings, ported verbatim from Python

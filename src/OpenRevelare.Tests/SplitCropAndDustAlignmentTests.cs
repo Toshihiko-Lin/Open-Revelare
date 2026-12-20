@@ -2,6 +2,7 @@ using System.Reflection;
 using Avalonia;
 using Avalonia.Skia;
 using BitMiracle.LibTiff.Classic;
+using OpenRevelare.Application;
 using OpenRevelare.ColorManagement;
 using OpenRevelare.Core;
 using OpenRevelare.Gui.Models;

@@ -1,4 +1,4 @@
-namespace OpenRevelare.Gui.Services;
+namespace OpenRevelare.Application;
 
 public enum BatchExportState { Pending, Completed, Skipped, Failed }
 

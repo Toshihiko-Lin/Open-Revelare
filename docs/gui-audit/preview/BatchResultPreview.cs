@@ -6,6 +6,7 @@ using Avalonia.Media.Imaging;
 using Avalonia.Styling;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using OpenRevelare.Application;
 using OpenRevelare.Gui;
 using OpenRevelare.Gui.Services;
 using OpenRevelare.Gui.Views;

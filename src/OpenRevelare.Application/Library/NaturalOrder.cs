@@ -1,4 +1,4 @@
-namespace OpenRevelare.Gui.Services;
+namespace OpenRevelare.Application;
 
 /// <summary>
 /// File-name ordering the way a photographer reads a roll: DSC_9.ARW before DSC_10.ARW.

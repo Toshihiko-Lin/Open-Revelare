@@ -14,6 +14,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\OpenRevelare.Application\OpenRevelare.Application.csproj" />
     <ProjectReference Include="..\OpenRevelare.Cli\OpenRevelare.Cli.csproj" />
     <ProjectReference Include="..\OpenRevelare.ColorManagement\OpenRevelare.ColorManagement.csproj" />
     <ProjectReference Include="..\OpenRevelare.Core\OpenRevelare.Core.csproj" />

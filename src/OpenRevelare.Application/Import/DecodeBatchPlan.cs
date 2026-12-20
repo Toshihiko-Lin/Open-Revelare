@@ -1,4 +1,4 @@
-namespace OpenRevelare.Gui.Services;
+namespace OpenRevelare.Application;
 
 internal static class DecodeBatchPlan
 {
