@@ -1,3 +1,6 @@
+> [!NOTE]
+> 本文是 PR #7 实现前的设计提案，现作为历史资料归档。Lensfun 离线集成已在 OpenRevelare.Core 中实现，见 [校准](../../src/OpenRevelare.Core/LensfunCalibration.cs)、[校正](../../src/OpenRevelare.Core/LensfunCorrections.cs)、[识别](../../src/OpenRevelare.Core/LensfunIdentification.cs)与[内置镜头数据库](../../src/OpenRevelare.Core/Assets/Lensfun/database.zip)。现行行为见[镜头校正元数据](../lens-correction-metadata.md)。
+
 # Lensfun 集成设计 — 镜头库后备方案
 
 ## 动机

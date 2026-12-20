@@ -1,5 +1,8 @@
 # GUI 功能与交互审计：设计基线
 
+> [!NOTE]
+> 静态清单（[inventory.json](inventory.json) 与 [control-inventory.md](control-inventory.md)）记录 2026-11-01 的历史快照（提交 `0e63838`）。[Preview.csproj](preview/Preview.csproj) 仍用于无头界面视觉验证。
+
 日期：2026-11-01。对象：当前工作区的 OpenRevelare 桌面 GUI。目标：先完整理解产品，再建立可以指导 GUI 重构的功能、对象、作用范围、流程和状态框架。
 
 后续实施已开始：[本轮打磨与证据](05-polish-progress.md)、[实际界面总览](ui-review.html)、[可复现渲染工具](preview/README.md)。下文的“未修改 GUI”与 387 条计数是最初静态审计的历史基线；当前源码索引以重建后的 JSON 为准，实施完成度以进展文件为准。
