@@ -48,6 +48,7 @@ public static class TiffIO
 
     /// <summary>Value of the Software tag (305) on everything we write.</summary>
     public const string SoftwareTag = "OpenRevelare";
+    private static readonly object InitLock = new();
     private static Tiff.TiffExtendProc? _parentExtender;
     private static bool _extenderRegistered;
 
@@ -80,34 +81,50 @@ public static class TiffIO
     /// in place — swapping it around individual opens would race as soon as two decodes overlap,
     /// which they routinely do (see ImageIo's decode gate).
     /// </summary>
-    private static void SuppressLibTiffWarnings()
+    private static void EnsureWarningsSuppressed()
     {
-        if (_warningsSuppressed) return;
-        _warningsSuppressed = true;
-        Tiff.SetErrorHandler(new WarningSuppressor());
+        if (Volatile.Read(ref _warningsSuppressed)) return;
+        lock (InitLock)
+        {
+            if (_warningsSuppressed) return;
+            Tiff.SetErrorHandler(new WarningSuppressor());
+            Volatile.Write(ref _warningsSuppressed, true);
+        }
     }
 
-    private static void RegisterUserCommentTag()
+    private static void EnsureUserCommentTagRegistered()
     {
-        if (_extenderRegistered) return;
-        _extenderRegistered = true;
-        _parentExtender = Tiff.SetTagExtender(tif =>
+        if (Volatile.Read(ref _extenderRegistered)) return;
+        lock (InitLock)
         {
-            var info = new[]
+            if (_extenderRegistered) return;
+            var previous = Tiff.SetTagExtender(tif =>
             {
-                new TiffFieldInfo(ExifUserCommentTag, -1, -1, TiffType.UNDEFINED,
-                                  FieldBit.Custom, true, true, "EXIFUserComment"),
-            };
-            tif.MergeFieldInfo(info, info.Length);
-            _parentExtender?.Invoke(tif);
-        });
+                var info = new[]
+                {
+                    new TiffFieldInfo(ExifUserCommentTag, -1, -1, TiffType.UNDEFINED,
+                                      FieldBit.Custom, true, true, "EXIFUserComment"),
+                };
+                tif.MergeFieldInfo(info, info.Length);
+                Volatile.Read(ref _parentExtender)?.Invoke(tif);
+            });
+            Volatile.Write(ref _parentExtender, previous);
+            Volatile.Write(ref _extenderRegistered, true);
+        }
+    }
+
+    internal static Tiff? OpenRead(string path)
+    {
+        EnsureWarningsSuppressed();
+        // The exporter stores UserComment in the main IFD, where it is a custom field.
+        EnsureUserCommentTagRegistered();
+        return Tiff.Open(path, "r");
     }
 
     /// <summary>Open the actual scan image, including VueScan DNG SubIFDs.</summary>
     internal static Tiff? OpenInput(string path)
     {
-        SuppressLibTiffWarnings();
-        Tiff? tif = Tiff.Open(path, "r");
+        Tiff? tif = OpenRead(path);
         if (tif is null) return null;
         try { ScannerDng.SelectImage(tif); return tif; }
         catch { tif.Dispose(); throw; }
@@ -622,7 +639,6 @@ public static class TiffIO
     /// there is no request); every frame carries the same descriptor and admission.</summary>
     private static WorkingFrame[] LoadWorkingFrame(string path, bool inputIsSrgb, RegionRequest[]? region)
     {
-        SuppressLibTiffWarnings();
         string stableId = FrameSourceIds.ForPath(path);
         PixelEncoding original;
         WorkingAdmission admission;
@@ -847,7 +863,6 @@ public static class TiffIO
         RegionRequest[]? region,
         TransformPrecision precision)
     {
-        SuppressLibTiffWarnings();
         string stableId = FrameSourceIds.ForPath(path);
 
         byte[]? embedded = null;
@@ -1402,7 +1417,6 @@ public static class TiffIO
     /// <summary>Explicit scanner-measurement path. Copies device codes without CMM/TRC or inferred primaries.</summary>
     public static ImageBuffer LoadScannerMeasurementTiff(string path)
     {
-        SuppressLibTiffWarnings();
         using Tiff tif = OpenInput(path) ?? throw new IOException("Cannot open scanner measurement TIFF.");
         int w = tif.GetField(TiffTag.IMAGEWIDTH)[0].ToInt(), h = tif.GetField(TiffTag.IMAGELENGTH)[0].ToInt();
         int bps = tif.GetField(TiffTag.BITSPERSAMPLE)[0].ToInt();
@@ -1466,7 +1480,6 @@ public static class TiffIO
     /// </summary>
     private static ImageBuffer[] LoadTiff(string path, bool inputIsSrgb, RegionRequest[]? region)
     {
-        SuppressLibTiffWarnings();
         using Tiff tif = OpenInput(path)
             ?? throw new IOException($"could not open TIFF: {path}");
 
@@ -1520,7 +1533,6 @@ public static class TiffIO
     /// <summary>Pixel dimensions from the header alone — no image data is decoded.</summary>
     public static (int Width, int Height) ReadTiffSize(string path)
     {
-        SuppressLibTiffWarnings();
         using Tiff tif = OpenInput(path)
             ?? throw new IOException($"could not open TIFF: {path}");
         return (tif.GetField(TiffTag.IMAGEWIDTH)[0].ToInt(),
@@ -1546,7 +1558,6 @@ public static class TiffIO
     public static ImageBuffer LoadTiffRegion(string path, (double X, double Y, double W, double H) rect,
                                              bool inputIsSrgb, int maxEdge)
     {
-        SuppressLibTiffWarnings();
         using Tiff tif = OpenInput(path)
             ?? throw new IOException($"could not open TIFF: {path}");
 
@@ -1762,7 +1773,8 @@ public static class TiffIO
             _ => Compression.LZW,
         };
 
-        if (description is not null) RegisterUserCommentTag();
+        EnsureWarningsSuppressed();
+        EnsureUserCommentTagRegistered();
 
         int w = img.Width, h = img.Height;
         using Tiff tif = Tiff.Open(path, TiffOpenWriteMode(w, h, sizeof(ushort)))
@@ -1841,7 +1853,8 @@ public static class TiffIO
             _ => Compression.LZW,
         };
 
-        if (description is not null) RegisterUserCommentTag();
+        EnsureWarningsSuppressed();
+        EnsureUserCommentTagRegistered();
 
         int w = img.Width, h = img.Height;
         using Tiff tif = Tiff.Open(path, TiffOpenWriteMode(w, h, sizeof(float)))

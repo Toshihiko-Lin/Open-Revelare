@@ -15,7 +15,7 @@ public static class ScannerDng
         if (!Path.GetExtension(path).Equals(".dng", StringComparison.OrdinalIgnoreCase)) return false;
         try
         {
-            using Tiff? tif = Tiff.Open(path, "r");
+            using Tiff? tif = TiffIO.OpenRead(path);
             return tif is not null && IsScanner(tif);
         }
         catch (Exception ex) when (ex is not OutOfMemoryException) { return false; }
@@ -61,7 +61,7 @@ public static class ScannerDng
 
     internal static bool HasKnownInfrared(string path)
     {
-        using var tif = Tiff.Open(path, "r");
+        using var tif = TiffIO.OpenRead(path);
         // VueScan documents interleaved RGBI. Other writers may use alpha or a separate IR IFD.
         if (tif is null || !(tif.GetField(TiffTag.SOFTWARE)?[0].ToString() ?? "")
                 .Contains("VueScan", StringComparison.OrdinalIgnoreCase)) return false;
