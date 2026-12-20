@@ -9,11 +9,12 @@
 
 ## 0. 快速续接指针（新对话必读）
 
-- **当前所处阶段**：`Phase 0`、`Phase 1`、`P2-1`~`P2-6A` 与 `P3-1` 均已独立验收并分批提交（全量测试 **2,174 passed / 0 failed**）；正在推进 `Phase 2 / P2-7A`（`OpenRevelare.Core` 103 个平铺文件按领域分物理子目录，保留 `namespace OpenRevelare.Core`）
-- **下一顺位任务**：
-  1. `P2-7A`（进行中）：将 `src/OpenRevelare.Core/` 103 个 `.cs` 文件按领域归入子目录（零逻辑改动、零命名空间变更、保留 Git 重命名历史）；
-  2. `P2-7B`：`src/OpenRevelare.Tests/` 目录按领域归类并规划 `Core.Tests`/`Application.Tests`/`Gui.Tests` 拆分；
-  3. `P2-6B`（从 `MainWindow` 抽出 `ImportWorkflow` 与 `DustReviewController`）与 `P2-8`（`TiffIO`/`Project`/`RawDecode`/`FilmBase` 渐进拆分）。
+- **当前所处阶段**：`Phase 0`、`Phase 1`（`P1-1`~`P1-4`）、`Phase 2`（`P2-1`~`P2-6A`、`P2-7A`）与 `Phase 3 / P3-1` 均已独立验收并分批提交，仓库干净、全量测试 **2,174 passed / 0 failed**（开启 GPU+HEVC 硬件开关下 2,174/2,174 零跳过通过）。
+- **下一顺位任务（可直接续接或新开对话读取本文件继续）**：
+  1. `P2-6B`：从 `MainWindow.axaml.cs` / `MainWindow.PureNeg.cs` 抽出 `ImportWorkflow` 与 `DustReviewController` / `DustTrainingSession`；
+  2. `P2-7B`：将 `src/OpenRevelare.Tests/` 186 个平铺测试按领域分物理子目录，并在稳定后拆分为 `Core.Tests` / `Application.Tests` / `Gui.Tests`；
+  3. `P2-8`：按黄金像素守护顺序渐进拆解 `TiffIO.cs` → `Project.cs` → `RawDecode.cs` → `FilmBase.cs` → `Stage2.cs`；
+  4. `P3-2` ~ `P3-4`：复杂度水位统计、本地原片路径外置、大二进制资产基线。
 - **核心架构铁律（严禁违背）**：
   1. 保留健康的底层依赖方向：`ColorManagement ← Core ← Application ← Cli / Gui`，以及 `Presentation ← Presentation.Win32 / Presentation.MacOS ← Gui`。
   2. **`Application` 层绝不引用 `Avalonia`、`SkiaSharp` 或 `OpenRevelare.Gui`**。
@@ -79,9 +80,9 @@
 - [ ] **P2-6（部分完成 — P2-6A 已提交 `be39f7b`、`e9e9ed2`）：瘦身 `MainWindow` 代码后置**
   - [x] **P2-6A**：新增 `ExitSaveWorkflow` 与 `UpdateWorkflow<T>`（26 项单测），将关闭保存恢复与更新编排从 `MainWindow.axaml.cs` 解耦。
   - [ ] **P2-6B**：抽出 `ImportWorkflow` 与 `DustReviewController` / `DustTrainingSession`。
-- [ ] **P2-7（进行中 — 已派发 Codex `p2-core-domain-folders`）：平铺目录按领域整理 + 测试程序集拆分**
-  - `OpenRevelare.Core/`（103 文件）→ `Imaging/`、`Input/Raw/`、`Input/Tiff/`、`Calibration/`、`Film/`、`Color/`、`Rendering/`、`Lens/`、`Export/`、`Projects/`、`Runtime/`（首轮**保留 `namespace OpenRevelare.Core`**）。
-  - `OpenRevelare.Tests/`（177 文件）先按目录归类，再拆分为 `OpenRevelare.Core.Tests`、`OpenRevelare.Application.Tests`、`OpenRevelare.Gui.Tests`（确保每个测试程序集都保留 `TestDataIsolation` `[ModuleInitializer]`、`InternalsVisibleTo`、`Golden` 与 `Fixtures` 路径）。
+- [ ] **P2-7（部分完成 — P2-7A 已提交 `96f4f1b`、`f26bf8e`）：平铺目录按领域整理 + 测试程序集拆分**
+  - [x] **P2-7A**：`OpenRevelare.Core/` 103 个平铺 `.cs` 文件已按 11 个领域子目录（`Imaging/`、`Input/Raw/`、`Input/Tiff/`、`Calibration/`、`Film/`、`Color/`、`Rendering/`、`Lens/`、`Export/`、`Projects/`、`Runtime/`）完成 100% 纯物理重命名（零代码改动、保留 `namespace OpenRevelare.Core`），并同步更新 6 处活文档与校准脚本路径。
+  - [ ] **P2-7B**：`OpenRevelare.Tests/`（186 文件）先按领域分物理目录，再拆分为 `OpenRevelare.Core.Tests`、`OpenRevelare.Application.Tests`、`OpenRevelare.Gui.Tests`（确保每个测试程序集都保留 `TestDataIsolation` `[ModuleInitializer]`、`InternalsVisibleTo`、`Golden` 与 `Fixtures` 路径）。
 - [ ] **P2-8：核心巨型文件渐进拆分（高风险，黄金像素守护）**
   - 顺序：`TiffIO.cs`（2,033 行）→ `Project.cs`（829 行）→ `RawDecode.cs`（1,630 行，消除 `LinearDngCache` 静态可变委托注入）→ `FilmBase.cs`（3,020 行，保留 `FilmBase` 公共门面与全部算法注释）→ `Stage2.cs`（仅提取纯参数计算，保持三条路径独立执行顺序）。
 
@@ -111,3 +112,4 @@
 | 2026-12-20 | P2-4 | 新增 `ProjectSession`、`IProjectStore`、`AutoSaveCoordinator` 及 12 项单测（`221f5df`）；将 `RollAutoSave` 与 `MainViewModel` 持久化状态委托至应用层（`cd9ad13`，净减 101 行） | 主方案与工具方案均 0 警告，全量 **2,119 passed / 0 failed / 10 skipped** |
 | 2026-12-20 | P2-5 | 新增 `DecodeScheduler`、`CachePressureCoordinator` 及 29 项单测（`c969a67`）；将 `ImageIo` 解码门控与 `MainViewModel` 缓存压力裁剪委托至应用层（`b9ce80c`，净减 170 行） | 主方案与工具方案均 0 警告，全量 **2,148 passed / 0 failed / 10 skipped** |
 | 2026-12-20 | P2-6A | 新增 `ExitSaveWorkflow`、`UpdateWorkflow` 及 26 项单测（`be39f7b`）；将 `MainWindow` 关闭保存恢复与更新编排委托至应用层（`e9e9ed2`） | 主方案与工具方案均 0 警告，全量 **2,174 passed / 0 failed / 10 skipped** |
+| 2026-12-20 | P2-7A | `OpenRevelare.Core/` 103 个 `.cs` 100% 纯重命名归入 11 个领域子目录（`96f4f1b`），同步更新 6 处活文档/脚本路径（`f26bf8e`） | 主方案与工具方案均 0 警告，全量 **2,174 passed / 0 failed**（硬件测试全开亦全绿） |
