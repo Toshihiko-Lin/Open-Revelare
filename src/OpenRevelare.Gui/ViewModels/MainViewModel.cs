@@ -25,25 +25,12 @@ namespace OpenRevelare.Gui.ViewModels;
 /// presets with a d_max-linked pivot, and Stage-1 偏移 (scan_ev) is separate from
 /// Stage-2 曝光 (exposure_ev). Rendering is debounced and off the UI thread.
 ///
-/// ── 这个类分布在多个文件里 ──────────────────────────────────────────────────
+/// MainViewModel 分布在 22 个 partial 文件中（含本文件）。主要职责包括
+/// Roll、Project、Export、Render、ColorPresentation、AutoCrop、Sync、Thumbnails、
+/// PureNeg、LensCorrection、Tasks、Reliability、Scopes 和 Report。
 ///
-/// 一个 partial class，按职责切成：
-///
-///   MainViewModel.cs             取景、标定、采样、曲线、吸管、智能色偏修正
-///   MainViewModel.Project.cs     .ncproj 存取
-///   MainViewModel.Roll.cs        卷的结构：增删帧、虚拟副本
-///   MainViewModel.Export.cs      全分辨率导出
-///   MainViewModel.Render.cs      预览渲染（防抖 / 拖动低延迟）
-///   MainViewModel.Thumbnails.cs  片夹缩略图
-///   MainViewModel.Sync.cs        参数广播 / 复制粘贴
-///
-/// 切开的理由不是「文件太长」这种洁癖，是**改一处要读多少才敢下手**。这个类原本 5700 行、
-/// 92 个公开成员、81 个字段，而这些职责之间的耦合远小于它们挤在一起时看上去的样子——想修
-/// 一个裁切的 bug，本不该先读完智能色偏修正。切开之后 git blame 和合并冲突都变成局部的，
-/// 这对一个刚开源、要接外部 PR 的项目尤其要紧。
-///
-/// 字段仍然是全类共享的（partial 只是把源码分文件，不是分状态），所以**加字段之前先想清楚
-/// 它属于哪一块**；跨块共享的状态放在本文件里，别放进某一个分文件。
+/// <c>docs/refactoring-roadmap.md</c> 的 Phase 2 将工作流提取到应用服务，
+/// 作为后续拆分的方向。
 /// </summary>
 public partial class MainViewModel : ViewModelBase, IDisposable
 {

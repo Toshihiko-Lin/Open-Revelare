@@ -19,9 +19,9 @@
     <ProjectReference Include="..\OpenRevelare.Core\OpenRevelare.Core.csproj" />
     <ProjectReference Include="..\OpenRevelare.Presentation\OpenRevelare.Presentation.csproj" />
     <ProjectReference Include="..\OpenRevelare.Presentation.Win32\OpenRevelare.Presentation.Win32.csproj" />
-    <!-- For the pure view-model rules only (OpenRevelare.Gui.ViewModels.LiveParams). Nothing here
-         starts Avalonia; referencing the app assembly is what lets a rule that lives on the UI
-         side of the line still be pinned by a test. -->
+    <!-- OpenRevelare.Tests covers Core, ColorManagement, Presentation, CLI, and GUI view-model
+         and service tests. The Core.Tests, Application.Tests, and Gui.Tests split is tracked
+         in docs/refactoring-roadmap.md P2-7. -->
     <ProjectReference Include="..\OpenRevelare.Gui\OpenRevelare.Gui.csproj" />
   </ItemGroup>
 

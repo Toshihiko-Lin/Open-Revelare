@@ -19,7 +19,6 @@
        bundled native dependencies; all release RIDs therefore use the separate-file layout. -->
   <PropertyGroup Condition="'$(Configuration)' == 'Release'">
     <PublishSingleFile>false</PublishSingleFile>
-    <PublishSingleFile Condition="$(RuntimeIdentifier.StartsWith('osx'))">false</PublishSingleFile>
     <DebugSymbols>false</DebugSymbols>
     <DebugType>None</DebugType>
     <CopyOutputSymbolsToPublishDirectory>false</CopyOutputSymbolsToPublishDirectory>

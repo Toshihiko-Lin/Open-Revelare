@@ -116,7 +116,7 @@ fi
 #
 # 这条断言不替谁做决定，只把「产物到底要求多新的 glibc」从未知变成 CI 里的一个事实。
 # 真红了，三个方向都在 PR4-HANDOFF §8.4：钉镜像 / 调低使用面 / 改 README。
-GLIBC_FLOOR="2.35"      # 与 README.md 与 README.en.md 的支持矩阵同源，改一处必须改三处
+GLIBC_FLOOR="2.35"      # 与 README.md 与 README.zh-CN.md 的支持矩阵同源，改一处必须改三处
 if [ "$OS" = "Linux" ]; then
   echo "==> 校验 glibc 符号下限（承诺 ≤ ${GLIBC_FLOOR}）"
   # 能走到这里说明 autotools 刚刚成功链接过一次，binutils 必然在场，所以硬失败是安全的：

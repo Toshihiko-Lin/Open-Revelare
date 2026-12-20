@@ -6,8 +6,9 @@ using System.Text;
 namespace OpenRevelare.Core;
 
 /// <summary>
-/// <c>.ncproj</c> project-file serialisation (format version 2) — byte-schema-compatible
-/// with Python's <c>negative/project.py</c> so a roll edited in either build round-trips.
+/// <c>.ncproj</c> project-file serialisation supports format versions 2–5.
+/// Version 2 remains byte-schema-compatible with Python's <c>negative/project.py</c>
+/// so a v2 roll edited in either build round-trips.
 ///
 /// The file stores only calibration <em>source paths</em> (Path-A RGB cal files, LCC flat
 /// field); the decouple matrix and flat field are recomputed on load, exactly as Python does.
