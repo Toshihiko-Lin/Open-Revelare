@@ -9,11 +9,11 @@
 
 ## 0. 快速续接指针（新对话必读）
 
-- **当前所处阶段**：`Phase 0`（累计释放 ~54.93 GiB）、`Phase 1`（`P1-1`~`P1-4`）与 `Phase 2 / P2-1` 已全部验收并分批提交；即将启动 `Phase 2 / P2-2`（建立 `OpenRevelare.Application` 纯 C# 应用层 + `P3-1` 架构依赖守护测试）
+- **当前所处阶段**：`Phase 0`、`Phase 1`（`P1-1`~`P1-4`）、`P2-1`、`P2-2`（`OpenRevelare.Application` 建层与首批 6 服务迁移）及 `P3-1`（架构依赖守护测试）均已验收提交；正在推进 `Phase 2 / P2-3`（抽取 `PhotoExportService` 统一 GUI/CLI 导出编排）
 - **下一顺位任务**：
-  1. `P2-2` + `P3-1`：新建 `OpenRevelare.Application`（零 Avalonia/SkiaSharp 依赖），试点迁入 6 个纯 C# 服务并加入自动化架构依赖测试；
-  2. `P2-3`：从 `MainViewModel.Roll/Export` 抽出 `PhotoExportService`，打通 GUI 与 CLI 导出编排；
-  3. `P2-4` ~ `P2-8`：按顺序抽取 `ProjectSession`、`DecodeScheduler`/`PreviewCoordinator`、瘦身 `MainWindow`、目录分域与测试拆分。
+  1. `P2-3`：从 `MainViewModel.Roll.cs` 与 `OpenRevelare.Cli` 抽出 `PhotoExportService` + `PhotoExportRequest` 至 `OpenRevelare.Application/Export/`；
+  2. `P2-4`：抽取 `ProjectSession`（工程状态、修订冲突、脏追踪与目录同步）；
+  3. `P2-5` ~ `P2-8`：抽取 `DecodeScheduler`/`PreviewCoordinator`/缓存压力协调器、瘦身 `MainWindow`、目录分域与测试拆分。
 - **核心架构铁律（严禁违背）**：
   1. 保留健康的底层依赖方向：`ColorManagement ← Core ← Application ← Cli / Gui`，以及 `Presentation ← Presentation.Win32 / Presentation.MacOS ← Gui`。
   2. **`Application` 层绝不引用 `Avalonia`、`SkiaSharp` 或 `OpenRevelare.Gui`**。
@@ -72,9 +72,8 @@
      - 修正 `--heic-adaptive` 路由：仅在 `OutputIntent != OutputIntent.None && ResolvedOutputTarget.IsExtended` 时走增益图自适应 HDR HEIC；`--intent none` + `--heic-adaptive` 明确报错拒绝，不误将场景线性 ACEScg 送入增益图编码；
      - 复用 `Pipeline.RenderHdrWithSdrBase`，消除重复渲染与重复调用 `HdrGainMap.ColourMatchedSdrBase`；
      - 补充 CLI 参数与 HEIC 路由端到端测试。
-- [ ] **P2-2：创建 `src/OpenRevelare.Application/` 纯 C# 应用层（零 Avalonia/SkiaSharp 依赖）**
-  - 试点迁移：`DecodeBatchPlan.cs`、`BoardCutAnalysis.cs`、`BatchExportJob.cs`（随后逐步剥离 `SourceStamp`、`Catalog`、`BatchExportStore`、`BatchExportReport`、`ImportFiles`、`PureNegModelSession` 等 52 个非 UI 服务对 `Gui.Models`/`Settings.Current`/`Loc` 的直接依赖）。
-- [ ] **P2-3：抽取 `PhotoExportService`（打通 GUI 与 CLI 导出编排）**
+- [x] **P2-2（已完成 — 提交 `cc0c3d9`）**：新建 `src/OpenRevelare.Application/` 纯 C# 应用层（零 Avalonia/SkiaSharp/Gui 依赖），接入 `OpenRevelare.sln` 与 `OpenRevelare.Tools.sln`，保留 Git 重命名历史首批迁入 6 个零 UI 服务（`DecodeBatchPlan`、`BoardCutAnalysis`、`BatchExportJob`、`NaturalOrder`、`WbMath`、`NeutralPatch`）。
+- [ ] **P2-3（进行中 — 已派发 Codex `p2-photo-export-service`）：抽取 `PhotoExportService`（打通 GUI 与 CLI 导出编排）**
   - 从 `MainViewModel.Roll.cs`（L1582–1888）与 `MainViewModel.Export.cs` 抽出统一导出计划、格式分派（TIFF/JPEG/HEIC/DNG/HDR GainMap）、原子写出与进度/取消接口；让 `OpenRevelare.Cli` 与 `OpenRevelare.Gui` 共享同一导出管线。
 - [ ] **P2-4：抽取 `ProjectSession`（工程状态与持久化生命周期）**
   - 从 `MainViewModel.Project.cs`、`MainViewModel.cs` 抽出 `.ncproj` 读写、修订冲突检测、dirty 追踪、源指纹与目录同步；`RollAutoSave` 退回为薄 UI 定时适配器。
@@ -93,7 +92,7 @@
 
 ## 4. Phase 3 — 长期防回退护栏
 
-- [ ] **P3-1**：新增自动化架构依赖测试（验证 `Core`/`Application` 零引用 `Avalonia`/`SkiaSharp`/`Gui`）。
+- [x] **P3-1（已完成 — 提交 `5678664`）**：新增自动化架构依赖测试 `ArchitectureDependencyTests.cs`，在 CI 中永久守护 `ColorManagement`/`Core`/`Application`/`Presentation`/`Cli` 的单向依赖边界（含防止引用 GUI 实际程序集名 `OpenRevelare`）。
 - [ ] **P3-2**：CI 增量统计完整类型（合并 partial）行数与跨文件共享字段水位，防上帝类反弹。
 - [ ] **P3-3**：将本地真实 RAW 测试集与参考工程迁出仓库，通过环境变量（如 `OPENREVELARE_TEST_MEDIA_DIR`）引用。
 - [ ] **P3-4**：建立新增大二进制资产（模型、LUT、截图）审查基线与四平台 RID 发布资产清单校验。
@@ -110,3 +109,4 @@
 | 2026-12-20 | P0-3/4b/5 | 移除 2 个旧 worktree（~1.07 GiB）、删除剩余 8 个已合入分支、执行 `git gc --prune=now`（`.git` 1,392→39.8 MiB），清理 122 个纯构建临时目录（33.99 GiB） | Phase 0 累计释放 **~54.93 GiB**，本地仅剩 `main` |
 | 2026-12-20 | P1-1/4 | 新增 `docs/README.md`、归档 `LENSFUN-INTEGRATION.md`、标注 `docs/gui-audit` 基线（`3f410df`）；修正 4 处过时注释并清理 2 处 MSBuild 冗余（`7d8208c`） | `Release -warnaserror` 0 警告 0 错误 |
 | 2026-12-20 | P1-2/3 | 新增 `OpenRevelare.Tools.sln` + 11 项反射契约测试（`57023be`）；新增 `packaging/ci/stage-native.py` + 5 项单测，收敛 `ci.yml`/`release.yml` 并细分 `Directory.Build.targets` 开关（`01941a6`） | 主方案与工具方案均 0 警告，全量 **2,080 passed / 0 failed** + Python **5/5 OK** |
+| 2026-12-20 | P2-2 + P3-1 | 新建纯 C# `OpenRevelare.Application` 并迁入 6 个无 UI 依赖服务（`cc0c3d9`）；新增 5 项架构依赖守护测试 `ArchitectureDependencyTests`（`5678664`） | 主方案与工具方案均 0 警告，全量 **2,085 passed / 0 failed / 10 skipped** |
