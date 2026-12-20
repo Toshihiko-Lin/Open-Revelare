@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Globalization;
+using OpenRevelare.Application;
 using OpenRevelare.ColorManagement;
 using OpenRevelare.Core;
 
@@ -617,9 +618,24 @@ static int Run(string[] args)
             return 0;
         }
 
-        // The CLI owns exactly one CMM for the complete managed-v2 input -> render -> export
-        // transaction. The typed helper below is also the static seam that keeps this route on
-        // the same Core boundary as the GUI; there is no profile-name/untagged wide-gamut route.
+        return ExportPhoto(opts, flags, cal, tiffInputAssumption);
+    }
+    catch (Exception ex)
+    {
+        Console.Error.WriteLine($"error: {ex.Message}");
+        return 1;
+    }
+}
+
+static int ExportPhoto(Dictionary<string, string> opts, HashSet<string> flags,
+    FrameParams cal, TiffInputAssumption tiffInputAssumption)
+{
+    using var cancellation = new CancellationTokenSource();
+    CancellationToken ct = cancellation.Token;
+    ConsoleCancelEventHandler cancel = (_, e) => { e.Cancel = true; cancellation.Cancel(); };
+    Console.CancelKeyPress += cancel;
+    try
+    {
         using var colorManagement = new LittleCmsEngine();
         var sw = Stopwatch.StartNew();
         bool isRaw = RawDecode.IsRawExtension(opts["input"]);
@@ -631,15 +647,22 @@ static int Run(string[] args)
 
         string outPath = opts["output"];
         string ext = Path.GetExtension(outPath).ToLowerInvariant();
-        bool isHeic = ext is ".heic" or ".heif";
+        var container = ext switch
+        {
+            ".jpg" or ".jpeg" => PhotoExportContainer.Jpeg,
+            ".heic" or ".heif" => PhotoExportContainer.Heic,
+            _ => PhotoExportContainer.Tiff,
+        };
         RenderedFrame? benchmarkMaster = null;
         if (opts.TryGetValue("bench", out var bn) && int.TryParse(bn, out int iters) && iters > 0)
         {
+            ct.ThrowIfCancellationRequested();
             // Warm-up (JIT + first-touch), then N timed in-process runs; report min/median.
             ManagedCliPipeline.Render(working, cal, colorManagement);
             var times = new double[iters];
             for (int k = 0; k < iters; k++)
             {
+                ct.ThrowIfCancellationRequested();
                 var s = Stopwatch.StartNew();
                 benchmarkMaster = ManagedCliPipeline.Render(working, cal, colorManagement);
                 times[k] = s.Elapsed.TotalMilliseconds;
@@ -648,13 +671,6 @@ static int Run(string[] args)
             double median = times[iters / 2];
             Console.WriteLine($"process x{iters}: min {times[0]:F1} ms | median {median:F1} ms | max {times[iters - 1]:F1} ms");
         }
-        sw.Restart();
-        (RenderedFrame rendered, RenderedFrame? sdrBase) = isHeic
-            ? ManagedCliPipeline.RenderHeic(working, cal, colorManagement, flags.Contains("heic-adaptive"), benchmarkMaster)
-            : (benchmarkMaster ?? ManagedCliPipeline.Render(working, cal, colorManagement), null);
-        if (benchmarkMaster is null)
-            Console.WriteLine($"processed in {sw.Elapsed.TotalMilliseconds:F1} ms");
-
         var compress = opts.TryGetValue("compress", out var cv)
             ? cv.ToLowerInvariant() switch
             {
@@ -664,34 +680,36 @@ static int Run(string[] args)
             }
             : TiffIO.CompressionMode.Lzw;
 
-        sw.Restart();
+        int quality = container != PhotoExportContainer.Tiff && opts.TryGetValue("quality", out var qv)
+            ? int.Parse(qv)
+            : container == PhotoExportContainer.Heic ? 90 : 95;
         opts.TryGetValue("description", out var desc);
         SourceExif? sourceExif = flags.Contains("no-source-exif") ? null : SourceExif.Read(opts["input"]);
-        if (ext is ".jpg" or ".jpeg")
+        var request = new PhotoExportRequest
         {
-            int quality = opts.TryGetValue("quality", out var qv) ? int.Parse(qv) : 95;
-            ManagedCliPipeline.ExportJpeg(rendered, outPath, quality, desc, sourceExif);
-            Console.WriteLine($"wrote {outPath} (JPEG q{quality}) in {sw.Elapsed.TotalMilliseconds:F1} ms");
-        }
-        else if (isHeic)
+            Working = working,
+            Parameters = cal,
+            OutputPath = outPath,
+            Container = container,
+            TiffCompression = compress,
+            JpegQuality = quality,
+            HeicQuality = quality,
+            HeicAdaptiveHdr = flags.Contains("heic-adaptive"),
+            Description = desc,
+            SourceExif = sourceExif,
+            PreRenderedMaster = benchmarkMaster,
+        };
+
+        sw.Restart();
+        PhotoExportResult result = ManagedCliPipeline.Export(request, colorManagement, ct);
+        string sampleStorage = result.Master.Encoding.Range == NumericRange.Extended ? "32-bit float" : "16-bit unsigned";
+        string format = container switch
         {
-            int quality = opts.TryGetValue("quality", out var hq) ? int.Parse(hq) : 90;
-            if (sdrBase is not null)
-                HeicIO.ExportGainMapHeic(sdrBase, rendered, ColorSpaces.Srgb, cal.ResolvedOutputTarget,
-                    outPath, quality, sourceExif: sourceExif);
-            else HeicIO.ExportHeic(rendered, outPath, quality, sourceExif: sourceExif);
-            Console.WriteLine($"wrote {outPath} (10-bit HEIC q{quality}) in {sw.Elapsed.TotalMilliseconds:F1} ms");
-        }
-        else
-        {
-            ManagedCliPipeline.ExportTiff(rendered, outPath, compress, desc, sourceExif);
-            string sampleStorage = rendered.Encoding.Range == NumericRange.Extended
-                ? "32-bit float"
-                : "16-bit unsigned";
-            Console.WriteLine($"wrote {outPath} (TIFF {sampleStorage}, {compress}, " +
-                            $"exact ICC {rendered.OutputProfile.Description}) "
-                            + $"in {sw.Elapsed.TotalMilliseconds:F1} ms");
-        }
+            PhotoExportContainer.Jpeg => result.SdrBase is null ? $"JPEG q{quality}" : $"gain-map JPEG q{quality}",
+            PhotoExportContainer.Heic => $"10-bit HEIC q{quality}",
+            _ => $"TIFF {sampleStorage}, {compress}, exact ICC {result.Master.OutputProfile.Description}",
+        };
+        Console.WriteLine($"wrote {outPath} ({format}) in {sw.Elapsed.TotalMilliseconds:F1} ms");
         if (opts.ContainsKey("bench"))
         {
             using var process = Process.GetCurrentProcess();
@@ -699,11 +717,7 @@ static int Run(string[] args)
         }
         return 0;
     }
-    catch (Exception ex)
-    {
-        Console.Error.WriteLine($"error: {ex.Message}");
-        return 1;
-    }
+    finally { Console.CancelKeyPress -= cancel; }
 }
 
 // Diagnostics and calibration probes intentionally consume naked legacy pixels: their output is

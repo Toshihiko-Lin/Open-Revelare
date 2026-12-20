@@ -1711,22 +1711,6 @@ public partial class MainViewModel
         return p;
     }
 
-    /// <summary>
-    /// The brightness template of a gain-map JPEG: the roll's SDR rendition (<see cref="FrameParams.SdrRendition"/>,
-    /// D-031) in the base space the export chose.
-    ///
-    /// This template supplies SDR tonal placement only. ColourMatchedSdrBase subsequently takes
-    /// chroma from the finished master, so a reader ignoring the map still sees the same grade,
-    /// including an HDR-only LUT that cannot be independently evaluated on an SDR target.
-    /// </summary>
-    private static FrameParams GainMapBaseParams(FrameParams hdr, ColorSpaceDef baseSpace) =>
-        hdr.SdrRendition(baseSpace);
-
-    /// <summary>
-    /// Renders and writes one export. Gain-map JPEG and Adaptive HDR HEIC need a second,
-    /// SDR rendition of the same frame; direct HLG and other formats use one rendition.
-    /// Returns what a size-limited JPEG/HEIC actually settled on, null for other exports.
-    /// </summary>
     private JpegIO.JpegFit? RenderAndWriteExport(
         WorkingFrame working,
         FrameParams ep,
@@ -1744,86 +1728,40 @@ public partial class MainViewModel
         PrintLuts.RequireCurrent(ep.PrintLut);
         SourceExif? inputExif = opt.KeepSourceExif ? SourceExif.Read(sourcePath) : null;
         SourceExif? sourceExif = SourceExif.ForExport(inputExif, opt.KeepSourceExif, opt.FilmCapture);
-        if (opt.Format == ExportFormat.Dng)
+        string? cameraModel = opt.PhotoLabCompatibleDng ? inputExif?.CameraModel?.Trim() : null;
+        var request = new PhotoExportRequest
         {
-            // A DNG is a BOUNDED, linear file, so it starts from the SDR rendition in the roll's
-            // output space — on an SDR roll that is the ordinary render (SdrRendition returns the
-            // params unchanged), and on an HDR roll it is the same bounded rendition a gain-map
-            // JPEG uses for its base. LinearDng then undoes that space's encoding curve; the
-            // highlights above diffuse white belong to the float32 master, not here.
-            ColorSpaceDef dngSpace = opt.ResolvedColorSpace;
-            RenderedFrame positive = Pipeline.RenderSdrRendition(
-                working, ep, pipelineVersion, ColorManagement, dngSpace);
-            ImageBuffer pixels = opt.Downsample
-                ? Resample.ToLongEdge(positive.Pixels, opt.MaxLongEdge, opt.AllowUpscale)
-                : positive.Pixels;
-            ct.ThrowIfCancellationRequested();
-            sourceStamp.RequireCurrent();
-            string? cameraModel = opt.PhotoLabCompatibleDng ? inputExif?.CameraModel?.Trim() : null;
-            LinearDng.Write(pixels, dngSpace, path,
-                cameraModel: string.IsNullOrEmpty(cameraModel) ? null : cameraModel,
-                sourceExif: sourceExif, markOutputReferred: !opt.PhotoLabCompatibleDng);
-            return null;
-        }
-
-        bool gainMapRequested = (opt.Format == ExportFormat.Jpeg || (opt.Format == ExportFormat.Heic && opt.HeicAdaptiveHdr))
-            && !opt.ExportLinear;
-        ColorSpaceDef baseSpace = opt.ResolvedHdrBaseSpace;
-        RenderedFrame rendered, sdrBase;
-        if (gainMapRequested && pipelineVersion == ColorPipelineVersion.ManagedV2
-            && ep.OutputIntent != OutputIntent.None && ep.ResolvedOutputTarget.IsExtended)
-        {
-            (rendered, sdrBase) = Pipeline.RenderHdrWithSdrBase(working, ep, ColorManagement, baseSpace, ct);
-        }
-        else
-        {
-            rendered = Pipeline.Render(working, ep, pipelineVersion, ColorManagement);
-            ct.ThrowIfCancellationRequested();
-            sourceStamp.RequireCurrent();
-            if (!gainMapRequested || rendered.Encoding.Range != NumericRange.Extended)
-                return WriteExport(rendered, path, opt, sourceExif);
-            var template = Pipeline.Render(working, GainMapBaseParams(ep, baseSpace), pipelineVersion, ColorManagement);
-            sdrBase = HdrGainMap.ColourMatchedSdrBase(template, rendered, baseSpace);
-        }
-        ct.ThrowIfCancellationRequested();
-        if (opt.Downsample)
-        {
-            // Both layers, with the same call: a gain map is only valid against a base of exactly
-            // its own dimensions, and ToLongEdge is a function of the source size alone.
-            sdrBase = sdrBase.WithPixels(
-                Resample.ToLongEdge(sdrBase.Pixels, opt.MaxLongEdge, opt.AllowUpscale));
-            rendered = rendered.WithPixels(
-                Resample.ToLongEdge(rendered.Pixels, opt.MaxLongEdge, opt.AllowUpscale));
-        }
-        if (opt.Format == ExportFormat.Heic)
-        {
-            sourceStamp.RequireCurrent();
-            return HeicIO.ExportGainMapHeic(sdrBase, rendered, baseSpace, ep.ResolvedOutputTarget,
-                path, opt.HeicQuality, opt.MaxFileBytes, sourceExif);
-        }
-        if (opt.MaxFileBytes is { } gainMapCeiling)
-        {
-            sourceStamp.RequireCurrent();
-            return JpegIO.ExportGainMapJpeg(
-                sdrBase,
-                rendered,
-                baseSpace,
-                ep.ResolvedOutputTarget,
-                path,
-                opt.JpegQuality,
-                gainMapCeiling,
-                profilePolicy: ProfilePolicyFor(opt), sourceExif: sourceExif);
-        }
-        sourceStamp.RequireCurrent();
-        JpegIO.ExportGainMapJpeg(
-            sdrBase,
-            rendered,
-            baseSpace,
-            ep.ResolvedOutputTarget,
-            path,
-            opt.JpegQuality,
-            profilePolicy: ProfilePolicyFor(opt), sourceExif: sourceExif);
-        return null;
+            Working = working,
+            Parameters = ep,
+            OutputPath = path,
+            Container = opt.Format switch
+            {
+                ExportFormat.Jpeg => PhotoExportContainer.Jpeg,
+                ExportFormat.Dng => PhotoExportContainer.Dng,
+                ExportFormat.Heic => PhotoExportContainer.Heic,
+                _ => PhotoExportContainer.Tiff,
+            },
+            PipelineVersion = pipelineVersion,
+            TiffCompression = opt.TiffCompression,
+            JpegQuality = opt.JpegQuality,
+            HeicQuality = opt.HeicQuality,
+            HeicAdaptiveHdr = opt.HeicAdaptiveHdr,
+            PhotoLabCompatibleDng = opt.PhotoLabCompatibleDng,
+            DngColorSpace = opt.ResolvedColorSpace,
+            GainMapBaseSpace = opt.ResolvedHdrBaseSpace,
+            ExportLinear = opt.ExportLinear,
+            ProfilePolicy = ProfilePolicyFor(opt),
+            Downsample = opt.Downsample,
+            MaxLongEdge = opt.MaxLongEdge,
+            AllowUpscale = opt.AllowUpscale,
+            Sharpen = opt.Sharpen,
+            ApplySharpen = opt.SharpenApplies,
+            MaxFileBytes = opt.MaxFileBytes,
+            SourceExif = sourceExif,
+            DngCameraModel = string.IsNullOrEmpty(cameraModel) ? null : cameraModel,
+            VerifySourcesCurrent = sourceStamp.RequireCurrent,
+        };
+        return PhotoExportService.Export(request, ColorManagement, ct).Fit;
     }
 
     /// <summary>
@@ -1835,54 +1773,6 @@ public partial class MainViewModel
         opt.ExportLinear || opt.EmbedIcc || (opt.IsHdr && opt.Format != ExportFormat.Jpeg)
             ? ExportProfilePolicy.EmbedExact
             : ExportProfilePolicy.OmitExactSrgb;
-
-    private static JpegIO.JpegFit? WriteExport(RenderedFrame rendered, string path, ExportOptions opt, SourceExif? sourceExif)
-    {
-        // Downsample AFTER the render, not before: averaging finished pixels supersamples them,
-        // whereas shrinking the negative first would throw away detail the render still needed
-        // — and would move every Stage-1 measurement with it.
-        RenderedFrame output;
-        if (opt.Downsample && opt.SharpenApplies && opt.Sharpen != OutputSharpen.Level.None)
-            output = rendered.WithPixels(OutputSharpen.ResizeAndApply(
-                rendered.Pixels, opt.MaxLongEdge, opt.AllowUpscale, opt.Sharpen));
-        else
-        {
-            output = opt.Downsample
-                ? rendered.WithPixels(Resample.ToLongEdge(rendered.Pixels, opt.MaxLongEdge, opt.AllowUpscale))
-                : rendered;
-            // This render is owned by the export. Sharpen at delivery size in the same buffer.
-            if (opt.SharpenApplies) OutputSharpen.Apply(output.Pixels, opt.Sharpen);
-        }
-        ExportProfilePolicy profilePolicy = ProfilePolicyFor(opt);
-
-        if (opt.Format == ExportFormat.Heic)
-            return HeicIO.ExportHeic(output, path, opt.HeicQuality, opt.MaxFileBytes, sourceExif);
-
-        if (opt.Format == ExportFormat.Jpeg)
-        {
-            // The size ceiling applies on top of the long-edge one: the encoder starts from the
-            // already-shrunk picture and only shrinks further when the floor quality is still over.
-            if (opt.MaxFileBytes is { } ceiling)
-                return JpegIO.ExportJpeg(
-                    output,
-                    path,
-                    opt.JpegQuality,
-                    ceiling,
-                    profilePolicy: profilePolicy, sourceExif: sourceExif);
-            JpegIO.ExportJpeg(
-                output,
-                path,
-                opt.JpegQuality,
-                profilePolicy: profilePolicy, sourceExif: sourceExif);
-            return null;
-        }
-        TiffIO.ExportTiff(
-            output,
-            path,
-            opt.TiffCompression,
-            profilePolicy: profilePolicy, sourceExif: sourceExif);
-        return null;
-    }
 
     /// <summary>
     /// What the size limit did to one file, for the status bar: nothing to say when the file fit

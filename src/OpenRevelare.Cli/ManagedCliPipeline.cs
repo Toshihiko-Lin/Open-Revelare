@@ -1,3 +1,4 @@
+using OpenRevelare.Application;
 using OpenRevelare.ColorManagement;
 using OpenRevelare.Core;
 
@@ -55,48 +56,25 @@ internal static class ManagedCliPipeline
         IColorManagementEngine colorManagement,
         bool adaptive,
         RenderedFrame? benchmarkMaster = null)
-    {
-        if (parameters.OutputIntent == OutputIntent.None)
-            throw new ArgumentException("--intent none produces scene-linear ACEScg, which cannot be exported as HEIC.");
+        => PhotoExportService.RenderHeic(source, parameters, PipelineVersion, colorManagement, adaptive, benchmarkMaster);
 
-        if (!adaptive || !parameters.ResolvedOutputTarget.IsExtended)
-            return (benchmarkMaster ?? Render(source, parameters, colorManagement), null);
-
-        if (benchmarkMaster is null)
-            return Pipeline.RenderHdrWithSdrBase(source, parameters, colorManagement, ColorSpaces.Srgb);
-
-        // The benchmark already rendered the master. The SDR rendition is colour-matched.
-        return (benchmarkMaster, Pipeline.RenderSdrRendition(
-            source, parameters, PipelineVersion, colorManagement, ColorSpaces.Srgb));
-    }
+    internal static PhotoExportResult Export(
+        PhotoExportRequest request, IColorManagementEngine colorManagement, CancellationToken ct = default)
+        => PhotoExportService.Export(request with { PipelineVersion = PipelineVersion }, colorManagement, ct);
 
     internal static void ExportJpeg(
         RenderedFrame frame,
         string path,
         int quality,
         string? description = null, SourceExif? sourceExif = null)
-    {
-        // The typed exporter rejects scene-linear frames instead of silently clipping and
-        // labelling them sRGB. Exact ICC embedding is the only normal CLI policy.
-        JpegIO.ExportJpeg(
-            frame,
-            path,
-            quality,
-            description,
-            ExportProfilePolicy.EmbedExact, sourceExif);
-    }
+        => PhotoExportService.WriteSingleRendition(frame, PhotoExportContainer.Jpeg, path,
+            jpegQuality: quality, description: description, sourceExif: sourceExif);
 
     internal static void ExportTiff(
         RenderedFrame frame,
         string path,
         TiffIO.CompressionMode compression,
         string? description = null, SourceExif? sourceExif = null)
-    {
-        TiffIO.ExportTiff(
-            frame,
-            path,
-            compression,
-            description,
-            ExportProfilePolicy.EmbedExact, sourceExif);
-    }
+        => PhotoExportService.WriteSingleRendition(frame, PhotoExportContainer.Tiff, path,
+            tiffCompression: compression, description: description, sourceExif: sourceExif);
 }
