@@ -22,8 +22,8 @@ English speakers: contributions are welcome in English. Code comments in this re
 ```bash
 git clone https://github.com/Toshihiko-Lin/Open-Revelare.git
 cd Open-Revelare
-dotnet build -c Release
-dotnet test  -c Release          # 约 10 秒，提 PR 前必须是绿的
+dotnet build OpenRevelare.sln -c Release
+dotnet test OpenRevelare.sln -c Release          # 约 10 秒，提 PR 前必须是绿的
 dotnet run --project src/OpenRevelare.Gui -c Release
 ```
 
@@ -41,8 +41,8 @@ dotnet run --project src/OpenRevelare.Gui -c Release
 
 ## 提 PR 之前
 
-1. **`dotnet build -c Release -warnaserror` 必须零警告。** 这个仓库长期保持 0 警告，CI 也是这么卡的。
-2. **`dotnet test -c Release` 必须全绿。**
+1. **`dotnet build OpenRevelare.sln -c Release -warnaserror` 必须零警告。** 这个仓库长期保持 0 警告，CI 也是这么卡的。
+2. **`dotnet test OpenRevelare.sln -c Release` 必须全绿。**
 3. 改了行为就补测试。测试的价值不在覆盖率数字，在于**把一个已经踩过的坑钉死**——所以测试的注释要写清楚「这条在防什么」，仓库里的现有测试都是这么写的。
 4. 一个 PR 只做一件事。混着改的 PR 没法单独回滚，而这个项目的很多 bug 是在发版之后才被用户发现的。
 
@@ -56,7 +56,7 @@ dotnet run --project src/OpenRevelare.Gui -c Release
 - **应该**（比如有意修正一个数学错误、调整渲染变换）—— 用下面的方式更新，并在 PR 里说明**为什么该变**、变的方向对不对：
 
 ```bash
-REVELARE_UPDATE_GOLDEN=1 dotnet test -c Release --filter GoldenFrameTests
+REVELARE_UPDATE_GOLDEN=1 dotnet test OpenRevelare.sln -c Release --filter GoldenFrameTests
 ```
 
 基线是文本格式（十六进制位模式 + 几行人类可读的通道统计），所以 `git diff` 本身就是一份变更报告：能看出是整体偏移还是某个通道歪了。**review 的时候请真的看那几行统计。**

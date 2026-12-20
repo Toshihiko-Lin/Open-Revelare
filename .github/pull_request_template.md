@@ -8,8 +8,8 @@
 
 ## Validation / 自检
 
-- [ ] `dotnet build -c Release -warnaserror` passes with zero warnings / 零警告
-- [ ] `dotnet test -c Release` passes / 全绿
+- [ ] `dotnet build OpenRevelare.sln -c Release -warnaserror` passes with zero warnings / 零警告
+- [ ] `dotnet test OpenRevelare.sln -c Release` passes / 全绿
 - [ ] Behaviour changes include regression tests explaining the failure they prevent / 行为改动有对应回归测试
 
 ## Golden baselines / 金标准基线

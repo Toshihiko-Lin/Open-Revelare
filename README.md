@@ -237,8 +237,8 @@ python3 packaging/heif/build.py
 Then build, test and run:
 
 ```bash
-dotnet build -c Release -warnaserror
-dotnet test -c Release --no-build
+dotnet build OpenRevelare.sln -c Release -warnaserror
+dotnet test OpenRevelare.sln -c Release --no-build
 dotnet run --project src/OpenRevelare.Gui -c Release
 ```
 

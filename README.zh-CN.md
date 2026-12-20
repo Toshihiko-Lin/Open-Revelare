@@ -236,8 +236,8 @@ python3 packaging/heif/build.py
 然后编译、测试并启动：
 
 ```bash
-dotnet build -c Release -warnaserror
-dotnet test -c Release --no-build
+dotnet build OpenRevelare.sln -c Release -warnaserror
+dotnet test OpenRevelare.sln -c Release --no-build
 dotnet run --project src/OpenRevelare.Gui -c Release
 ```
 
