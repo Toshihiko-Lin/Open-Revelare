@@ -1,5 +1,6 @@
 using Avalonia.Input;
 using Avalonia.Platform.Storage;
+using OpenRevelare.Application;
 using OpenRevelare.Gui.Services;
 
 namespace OpenRevelare.Gui.Views;
@@ -35,15 +36,15 @@ public partial class MainWindow
         finally { vm.IsBusy = false; vm.StatusText = ""; }
     }
 
-    private bool _dropImportPending;
+    private readonly ImportWorkflow _importWorkflow = new();
 
     private void SetUpDropImport()
     {
         DragDrop.SetAllowDrop(this, true);
         AddHandler(DragDrop.DragOverEvent, (_, e) =>
         {
-            bool accept = !_dropImportPending && Vm is { HasLongTask: false }
-                && !_exitSave.IsClosePending && e.Data.Contains(DataFormats.Files);
+            bool accept = _importWorkflow.CanAcceptDrop(
+                Vm is { HasLongTask: false } && !_exitSave.IsClosePending, e.Data.Contains(DataFormats.Files));
             e.DragEffects = accept ? DragDropEffects.Copy : DragDropEffects.None;
             DropNotice.IsVisible = accept;
             e.Handled = true;
@@ -56,42 +57,32 @@ public partial class MainWindow
     {
         e.Handled = true;
         DropNotice.IsVisible = false;
-        if (_dropImportPending || _exitSave.IsClosePending || Vm is not { HasLongTask: false } vm) return;
-        var paths = e.Data.GetFiles()?.Select(f => f.TryGetLocalPath()).OfType<string>().ToArray();
-        if (paths is not { Length: > 0 }) return;
-        _dropImportPending = true;
-        try
-        {
-            var files = await Task.Run(() => ImportFiles.Collect(paths));
-            if (files.Projects.Length > 0)
+        if (Vm is not { } vm || !_importWorkflow.CanAcceptDrop(
+                !vm.HasLongTask && !_exitSave.IsClosePending, e.Data.Contains(DataFormats.Files))) return;
+        var paths = e.Data.GetFiles()?.Select(f => f.TryGetLocalPath()).OfType<string>().ToArray() ?? [];
+        await _importWorkflow.HandleDropAsync<Models.ImportConfig>(
+            paths,
+            () => !vm.HasLongTask && !_exitSave.IsClosePending,
+            rawPaths => Task.Run(() => ImportFiles.Collect(rawPaths)),
+            () => new InfoDialog(Loc.T("打开工程"), Loc.T("请单独拖入一个工程；图像可另行加入卷。"))
+                .ShowDialog(this),
+            async project =>
             {
-                if (files.Projects.Length != 1 || files.Images.Length > 0 || files.Rejected.Length > 0)
-                {
-                    await new InfoDialog(Loc.T("打开工程"), Loc.T("请单独拖入一个工程；图像可另行加入卷。"))
-                        .ShowDialog(this);
-                    return;
-                }
-                await vm.OpenProjectAsync(files.Projects[0]);
+                await vm.OpenProjectAsync(project);
                 vm.EnterDevelop();
-                return;
-            }
-            if (files.Rejected.Length > 0 || files.Images.Length == 0)
+            },
+            rejected => new InfoDialog(Loc.T("部分文件未加入"),
+                Loc.T("支持 RAW、TIFF、8 位 JPEG / BMP / PNG、工程，或包含图像的文件夹。")
+                + "\n\n" + string.Join("\n", rejected.Select(System.IO.Path.GetFileName)))
+                .ShowDialog(this),
+            async images =>
             {
-                await new InfoDialog(Loc.T("部分文件未加入"),
-                    Loc.T("支持 RAW、TIFF、8 位 JPEG / BMP / PNG、工程，或包含图像的文件夹。")
-                    + "\n\n" + string.Join("\n", files.Rejected.Select(System.IO.Path.GetFileName)))
-                    .ShowDialog(this);
-            }
-            if (files.Images.Length == 0) return;
-            var dialog = new ImportDialog(files.Images, canAddToCurrent: vm.HasImage);
-            if (await dialog.ShowDialog<bool>(this) != true || dialog.Result is not { } config) return;
-            if (dialog.AddToCurrent) await vm.AddImagesAsync(config.Paths);
-            else await ImportConfigurationAsync(config);
-        }
-        catch (Exception ex)
-        {
-            vm.StatusText = Loc.T("导入失败：") + ex.Message;
-        }
-        finally { _dropImportPending = false; }
+                var dialog = new ImportDialog(images, canAddToCurrent: vm.HasImage);
+                bool accepted = await dialog.ShowDialog<bool>(this);
+                return new(accepted, dialog.AddToCurrent, dialog.Result);
+            },
+            config => vm.AddImagesAsync(config.Paths),
+            ImportConfigurationAsync,
+            ex => vm.StatusText = Loc.T("导入失败：") + ex.Message);
     }
 }

@@ -1,3 +1,4 @@
+using OpenRevelare.Application;
 using OpenRevelare.Core;
 
 namespace OpenRevelare.Gui.Services;
@@ -8,13 +9,11 @@ internal static class ImportFiles
     private static readonly HashSet<string> Extensions = new(
         RasterInput.SupportedExtensions, StringComparer.OrdinalIgnoreCase);
 
-    internal sealed record Selection(string[] Images, string[] Projects, string[] Rejected);
-
     public static bool IsImage(string path) => Extensions.Contains(Path.GetExtension(path));
 
     // Folder imports intentionally match the existing picker: direct children, not a recursive
     // crawl that could unexpectedly collect several rolls or calibration subdirectories.
-    public static Selection Collect(IEnumerable<string> paths)
+    public static CollectedImportFiles Collect(IEnumerable<string> paths)
     {
         var images = new List<string>();
         var projects = new List<string>();

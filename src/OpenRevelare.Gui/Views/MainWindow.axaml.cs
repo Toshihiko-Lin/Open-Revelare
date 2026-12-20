@@ -151,6 +151,10 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         _updateWorkflow = new(_exitSave);
+        _dustTraining = new(DustTrainingStore.CurrentDir, DustDraftWorkspaceUsers,
+            () => Math.Max(1, Settings.Current.DustTrainingBudgetGb) * (1L << 30),
+            () => Settings.Current.DustTrainingRetentionEnabled, UpdateDustToolbar,
+            status => { if (Vm is { } vm) vm.StatusText = status; });
         InitializeComponent();
         ApplyScopeHeight();
         InspectorWorkspace.SizeChanged += (_, _) => ApplyScopeHeight();
@@ -1519,8 +1523,7 @@ public partial class MainWindow : Window
                     wasEnabled = IsEnabled;
                     return RunWithUiDisabledAsync(async () =>
                     {
-                        await _dustTrainingLoadTask;
-                        await _dustTrainingSaveTask;
+                        await _dustTraining.WaitForPendingWorkAsync();
                         return await vm.PrepareCloseAsync();
                     });
                 },
@@ -2767,33 +2770,30 @@ public partial class MainWindow : Window
 
     private async Task ImportConfigurationAsync(Models.ImportConfig cfg)
     {
-        if (Vm is null) return;
+        if (Vm is not { } vm) return;
 
-        // Importing a folder that already has a roll is nearly always a re-open, not a second
-        // roll — and making a second one silently would strand the first roll's adjustments.
-        if (cfg.Paths.Count > 0
-            && System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(cfg.Paths[0])) is { } dir
-            && Services.Catalog.InFolder(dir).FirstOrDefault() is { } existing
-            && !existing.Missing)
-        {
-            bool makeNew = false;
-            await new InfoDialog(Loc.T("这个文件夹已经有一卷了"),
-                    Loc.F($"「{existing.Title}」（{existing.FrameCount} 帧）的工程就在这个文件夹里。\n\n打开它可以接着上次的调整继续；仍然新建会得到一卷全新的、参数从头开始的卷，两者互不影响。"))
-                .WithAction(Loc.T("仍然新建"), Loc.T("打开已有的卷"), () => makeNew = true)
-                .ShowDialog(this);
-            if (!makeNew)
+        bool loaded = await _importWorkflow.RunImportConfigurationAsync<Models.ImportConfig, Catalog.Roll>(cfg,
+            config => config.Paths.Count > 0
+                && System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(config.Paths[0])) is { } dir
+                && Catalog.InFolder(dir).FirstOrDefault() is { Missing: false } existing ? existing : null,
+            async existing =>
             {
-                await Vm.OpenRollAsync(existing);
-                Vm.EnterDevelop();
-                return;
-            }
-        }
-
-        if (!await PrepareCaptureWorkflowAsync(cfg)) return;
-        if (!await RunSplitPrePassAsync(cfg)) return;
-
-        await Vm.LoadRollWithConfigAsync(cfg);
-        Vm.EnterDevelop();
+                bool makeNew = false;
+                await new InfoDialog(Loc.T("这个文件夹已经有一卷了"),
+                        Loc.F($"「{existing.Title}」（{existing.FrameCount} 帧）的工程就在这个文件夹里。\n\n打开它可以接着上次的调整继续；仍然新建会得到一卷全新的、参数从头开始的卷，两者互不影响。"))
+                    .WithAction(Loc.T("仍然新建"), Loc.T("打开已有的卷"), () => makeNew = true)
+                    .ShowDialog(this);
+                return makeNew;
+            },
+            async existing =>
+            {
+                await vm.OpenRollAsync(existing);
+                vm.EnterDevelop();
+            },
+            PrepareCaptureWorkflowAsync,
+            RunSplitPrePassAsync,
+            vm.LoadRollWithConfigAsync);
+        if (loaded) vm.EnterDevelop();
     }
 
     /// <summary>
@@ -2865,7 +2865,7 @@ public partial class MainWindow : Window
         // Nothing to decide when every scan holds a single frame. Counted per FILE, not per
         // plan: a sheet holding two strips of one frame each has a FrameCount of 1 in both
         // plans, and per-plan the dialog would be skipped and the two frames imported as one.
-        if (plans.GroupBy(p => p.Path).All(g => g.Sum(p => p.FrameCount) <= 1))
+        if (!ImportWorkflow.ShouldOfferSplitDialog(plans, p => p.Path, p => p.FrameCount))
         {
             Vm.SetSplitPlans(Array.Empty<(string, IReadOnlyList<(double, double, double, double)>)>());
             return true;
@@ -3333,8 +3333,8 @@ public partial class MainWindow : Window
 
     private async Task ShowPreferencesAsync(int initialCategory = 0)
     {
-        if (_syncingDustTrainingPreferences) return;
-        await new PreferencesDialog(initialCategory, ClearDustTrainingCacheAsync).ShowDialog(this);
+        if (_dustTraining.IsSyncingPreferences) return;
+        await new PreferencesDialog(initialCategory, _dustTraining.ClearCacheAsync).ShowDialog(this);
         SyncQuickPreferenceControls();
         Vm?.RefreshViewingPreferences();
         await SyncDustTrainingPreferencesAsync();
