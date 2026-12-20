@@ -12,6 +12,7 @@ using Avalonia.Media.Imaging;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using OpenRevelare.Application;
 using OpenRevelare.Core;
 using OpenRevelare.Gui.Controls;
 using OpenRevelare.Gui.Services;
@@ -21,6 +22,9 @@ namespace OpenRevelare.Gui.Views;
 
 public partial class MainWindow : Window
 {
+    private readonly ExitSaveWorkflow _exitSave = new();
+    private readonly UpdateWorkflow<Updater.UpdateInfo> _updateWorkflow;
+
     private enum AutoCalibrationMode { RollShared, CurrentFrame, RollPerFrame }
 
     private AutoCalibrationMode _autoCalibrationMode = AutoCalibrationMode.RollShared;
@@ -146,6 +150,7 @@ public partial class MainWindow : Window
 
     public MainWindow()
     {
+        _updateWorkflow = new(_exitSave);
         InitializeComponent();
         ApplyScopeHeight();
         InspectorWorkspace.SizeChanged += (_, _) => ApplyScopeHeight();
@@ -1467,15 +1472,23 @@ public partial class MainWindow : Window
     /// Keep the window alive until in-flight writes and the last edit have reached disk.
     /// A failed save must leave both the UI and session resources available for recovery.
     /// </summary>
-    internal bool CloseApproved { get; private set; }
-    private bool _closePending;
+    internal bool CloseApproved => _exitSave.CloseApproved;
 
     protected override void OnClosing(WindowClosingEventArgs e)
     {
-        if (!CloseApproved && Vm is not null)
+        if (!CloseApproved && Vm is { } vm)
         {
             e.Cancel = true;
-            if (!_closePending) _ = SaveAndCloseAsync();
+            _ = _exitSave.TryBeginCloseAsync(
+                () => PrepareAndSaveForExitAsync(),
+                // Never re-enter Close from the initial synchronous Closing callback.
+                () => Dispatcher.UIThread.Post(Close),
+                async ex =>
+                {
+                    IsEnabled = true;
+                    await new InfoDialog(Loc.T("暂时无法关闭"), ex.Message).ShowDialog(this);
+                },
+                vm.ResumeAfterCancelledClose);
             base.OnClosing(e);
             return;
         }
@@ -1487,56 +1500,63 @@ public partial class MainWindow : Window
         base.OnClosing(e);
     }
 
-    private async Task SaveAndCloseAsync()
-    {
-        if (Vm is not { } vm) return;
-        _closePending = true;
-        try
-        {
-            CloseApproved = await PrepareAndSaveForExitAsync();
-            // Never re-enter Close from the initial synchronous Closing callback.
-            if (CloseApproved) Dispatcher.UIThread.Post(Close);
-        }
-        catch (Exception ex)
-        {
-            IsEnabled = true;
-            await new InfoDialog(Loc.T("暂时无法关闭"), ex.Message).ShowDialog(this);
-        }
-        finally
-        {
-            _closePending = false;
-            if (!CloseApproved) vm.ResumeAfterCancelledClose();
-        }
-    }
-
     private async Task<bool> PrepareAndSaveForExitAsync(Window? dialogOwner = null)
     {
         if (Vm is not { } vm) return true;
         var owner = dialogOwner ?? this;
-        bool allowDiscard = dialogOwner is null;
-        while (true)
+        bool wasEnabled = IsEnabled;
+        // Keep the selected storage item alive through the recovery write.
+        IStorageFile? recoveryFile = null;
+        try
         {
-            bool saved;
-            bool wasEnabled = IsEnabled;
-            IsEnabled = false;
-            try { await _dustTrainingLoadTask; await _dustTrainingSaveTask; saved = await vm.PrepareCloseAsync(); }
-            finally { IsEnabled = wasEnabled; }
-            if (saved) return true;
+            return await _exitSave.PrepareForExitAsync(
+                allowDiscard: dialogOwner is null,
+                tryPrepareAndSaveAsync: () =>
+                {
+                    var previousRecoveryFile = recoveryFile;
+                    recoveryFile = null;
+                    previousRecoveryFile?.Dispose();
+                    wasEnabled = IsEnabled;
+                    return RunWithUiDisabledAsync(async () =>
+                    {
+                        await _dustTrainingLoadTask;
+                        await _dustTrainingSaveTask;
+                        return await vm.PrepareCloseAsync();
+                    });
+                },
+                promptSaveFailureAsync: async allowDiscard =>
+                {
+                    var choice = await new SaveFailureDialog(vm.SaveStatusDetail, allowDiscard)
+                        .ShowDialog<SaveFailureChoice>(owner);
+                    return choice switch
+                    {
+                        SaveFailureChoice.Retry => ExitSaveDecision.Retry,
+                        SaveFailureChoice.Discard => ExitSaveDecision.Discard,
+                        SaveFailureChoice.Recovery => ExitSaveDecision.SaveRecovery,
+                        _ => ExitSaveDecision.Cancel,
+                    };
+                },
+                pickRecoveryPathAsync: async () =>
+                {
+                    recoveryFile = await owner.StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+                    {
+                        Title = Loc.T("另存恢复副本"), DefaultExtension = "ncproj",
+                        SuggestedFileName = (vm.CurrentRoll?.Title ?? "project") + "-recovery",
+                        FileTypeChoices = new[] { NcProjType },
+                    });
+                    return recoveryFile?.TryGetLocalPath();
+                },
+                saveRecoveryCopyAsync: path => RunWithUiDisabledAsync(() => vm.SaveProjectAsync(path)));
+        }
+        finally
+        {
+            recoveryFile?.Dispose();
+        }
 
-            var choice = await new SaveFailureDialog(vm.SaveStatusDetail, allowDiscard).ShowDialog<SaveFailureChoice>(owner);
-            if (choice == SaveFailureChoice.Retry) continue;
-            if (choice == SaveFailureChoice.Discard) return allowDiscard;
-            if (choice != SaveFailureChoice.Recovery) return false;
-
-            using var file = await owner.StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
-            {
-                Title = Loc.T("另存恢复副本"), DefaultExtension = "ncproj",
-                SuggestedFileName = (vm.CurrentRoll?.Title ?? "project") + "-recovery",
-                FileTypeChoices = new[] { NcProjType },
-            });
-            if (file?.TryGetLocalPath() is not { } path) continue;
+        async Task<bool> RunWithUiDisabledAsync(Func<Task<bool>> saveAsync)
+        {
             IsEnabled = false;
-            try { if (await vm.SaveProjectAsync(path)) return true; }
+            try { return await saveAsync(); }
             finally { IsEnabled = wasEnabled; }
         }
     }
@@ -3009,7 +3029,7 @@ public partial class MainWindow : Window
         try
         {
             var entries = await vm.InspectProjectDependenciesAsync();
-            if (_closePending || CloseApproved) return;
+            if (_exitSave.IsClosePending || CloseApproved) return;
             if (!await new ProjectDependenciesDialog(title, entries).ShowDialog<bool>(this)) return;
             var file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
             {
@@ -3034,7 +3054,7 @@ public partial class MainWindow : Window
         if (folders.FirstOrDefault()?.TryGetLocalPath() is not { } folder) return;
         string destination = System.IO.Path.Combine(folder,
             "OpenRevelare-archive-" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + "-" + Guid.NewGuid().ToString("N")[..6]);
-        if (await vm.ArchiveProjectAsync(destination) is not { } project || _closePending || CloseApproved) return;
+        if (await vm.ArchiveProjectAsync(destination) is not { } project || _exitSave.IsClosePending || CloseApproved) return;
         await new InfoDialog(Loc.T("工程归档完成"),
             Loc.T("原片、已声明的校正文件和自定义 LUT 已复制到新目录。请保留整个目录；project.ncproj 使用相对路径，checksums.json 提供文件 SHA-256 校验值。当前卷继续在原位置保存，归档是操作开始时的编辑快照。")
             + "\n\n" + project).ShowDialog(this);
@@ -3082,7 +3102,7 @@ public partial class MainWindow : Window
 
     private async Task RunPhotoExportDialogAsync(Func<MainViewModel, Task> export)
     {
-        if (DustToolbar.IsVisible || _photoExportDialogPending || _closePending || CloseApproved ||
+        if (DustToolbar.IsVisible || _photoExportDialogPending || _exitSave.IsClosePending || CloseApproved ||
             Vm is not { HasImage: true, HasLongTask: false } vm)
             return;
 
@@ -3136,7 +3156,7 @@ public partial class MainWindow : Window
                         { Patterns = new[] { "*.tiff", "*.tif" } },
             },
         });
-        if (file is null || _closePending || CloseApproved) return;
+        if (file is null || _exitSave.IsClosePending || CloseApproved) return;
         string path = file.TryGetLocalPath() ?? throw new IOException(Loc.T("无法访问所选导出位置。"));
         await vm.ExportAsync(path, opt);
     }
@@ -3215,7 +3235,7 @@ public partial class MainWindow : Window
         if (OperatingSystem.IsMacOS())
             await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
 
-        return IsVisible && !_closePending && !CloseApproved;
+        return IsVisible && !_exitSave.IsClosePending && !CloseApproved;
     }
 
     private async void OnExportRollClick(object? sender, RoutedEventArgs e) =>
@@ -3236,17 +3256,17 @@ public partial class MainWindow : Window
             AllowMultiple = false,
         });
         using var folder = folders.FirstOrDefault();
-        if (folder is null || _closePending || CloseApproved) return;
+        if (folder is null || _exitSave.IsClosePending || CloseApproved) return;
         string dir = folder.TryGetLocalPath() ?? throw new IOException(Loc.T("无法访问所选导出位置。"));
         await vm.ExportRollAsync(dir, opt);
-        if (!_closePending && !CloseApproved) await ShowBatchExportReportAsync();
+        if (!_exitSave.IsClosePending && !CloseApproved) await ShowBatchExportReportAsync();
     }
 
     private async void OnBatchExportReportClick(object? sender, RoutedEventArgs e) => await ShowBatchExportReportAsync();
 
     private async Task ShowBatchExportReportAsync()
     {
-        while (Vm is { HasLongTask: false, LastBatchExportJob: { } job } vm && !_closePending && !CloseApproved)
+        while (Vm is { HasLongTask: false, LastBatchExportJob: { } job } vm && !_exitSave.IsClosePending && !CloseApproved)
         {
             bool SameSource(string a, string b) => string.Equals(a, b,
                 OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
@@ -3364,11 +3384,9 @@ public partial class MainWindow : Window
     }
 
     private static string AppVersion => Services.AppInfo.Version;
-    private bool _updateDialogOpen;
-    private bool _manualUpdateCheckPending;
 
-    private bool CanShowUpdateDialog() => IsVisible && IsEnabled && !_closePending && !CloseApproved &&
-        !_updateDialogOpen && !OwnedWindows.Any(window => window.IsVisible);
+    private bool IsWindowInteractive()
+        => IsVisible && IsEnabled && !OwnedWindows.Any(window => window.IsVisible);
 
     /// <summary>
     /// Background update check, 3 s after the window appears — the same shape as the Python
@@ -3376,55 +3394,32 @@ public partial class MainWindow : Window
     /// startup, and silent unless one of the two channels advertises something newer.
     /// </summary>
     private async void StartBackgroundUpdateCheck()
-    {
-        _ = Task.Run(() => Updater.CleanupOldDownloads(AppVersion));
-        await Task.Delay(3000);
-        if (!IsVisible || _closePending || CloseApproved || _manualUpdateCheckPending || _updateDialogOpen) return;
-        var info = await Updater.CheckAsync(AppVersion);
-        if (info is not null && !_manualUpdateCheckPending) await ShowUpdateDialogAsync(info);
-    }
+        => await _updateWorkflow.RunBackgroundCheckAsync(
+            () => _ = Task.Run(() => Updater.CleanupOldDownloads(AppVersion)),
+            () => Task.Delay(3000),
+            () => IsVisible,
+            () => Updater.CheckAsync(AppVersion),
+            ShowUpdateDialogAsync);
 
     private async void OnCheckUpdateClick(object? sender, RoutedEventArgs e)
-    {
-        if (_manualUpdateCheckPending || !CanShowUpdateDialog()) return;
-        _manualUpdateCheckPending = true;
-        if (Vm is not null) Vm.StatusText = Loc.T("正在检查更新 …");
-        try
-        {
-            var info = await Updater.CheckAsync(AppVersion, 8);
-            if (Vm is { } vm && vm.StatusText == Loc.T("正在检查更新 …")) vm.StatusText = "";
-            if (!CanShowUpdateDialog()) return;
-            if (info is null)
-                await new InfoDialog(Loc.T("检查更新"), Loc.F($"当前已是最新版本（{AppVersion}）。")).ShowDialog(this);
-            else await ShowUpdateDialogAsync(info);
-        }
-        finally { _manualUpdateCheckPending = false; }
-    }
+        => await _updateWorkflow.RunManualCheckAsync(
+            IsWindowInteractive,
+            () => { if (Vm is { } vm) vm.StatusText = Loc.T("正在检查更新 …"); },
+            () => { if (Vm is { } vm && vm.StatusText == Loc.T("正在检查更新 …")) vm.StatusText = ""; },
+            () => Updater.CheckAsync(AppVersion, 8),
+            () => new InfoDialog(Loc.T("检查更新"), Loc.F($"当前已是最新版本（{AppVersion}）。")).ShowDialog(this),
+            ShowUpdateDialogAsync);
 
-    private async Task ShowUpdateDialogAsync(Updater.UpdateInfo info)
-    {
-        if (!CanShowUpdateDialog()) return;
-        _updateDialogOpen = true;
-        try { await new UpdateDialog(info, AppVersion, InstallUpdateAsync).ShowDialog(this); }
-        finally { _updateDialogOpen = false; }
-        if (CloseApproved) Dispatcher.UIThread.Post(Close);
-    }
+    private Task ShowUpdateDialogAsync(Updater.UpdateInfo info)
+        => _updateWorkflow.ShowDialogAsync(
+            IsWindowInteractive,
+            () => new UpdateDialog(info, AppVersion, InstallUpdateAsync).ShowDialog(this),
+            () => Dispatcher.UIThread.Post(Close));
 
-    private async Task<UpdateInstallResult?> InstallUpdateAsync(UpdateDialog dialog, string verifiedPackagePath)
-    {
-        if (_closePending || CloseApproved) return null;
-        _closePending = true;
-        try
-        {
-            if (!await PrepareAndSaveForExitAsync(dialog)) return null;
-            var result = await Task.Run(() => UpdateInstaller.Launch(verifiedPackagePath));
-            CloseApproved = result.Outcome == UpdateInstallOutcome.LaunchedAndShouldExit;
-            return result;
-        }
-        finally
-        {
-            _closePending = false;
-            if (!CloseApproved) Vm?.ResumeAfterCancelledClose();
-        }
-    }
+    private Task<UpdateInstallResult?> InstallUpdateAsync(UpdateDialog dialog, string verifiedPackagePath)
+        => _exitSave.TryInstallAndExitAsync(
+            () => PrepareAndSaveForExitAsync(dialog),
+            () => Task.Run(() => UpdateInstaller.Launch(verifiedPackagePath)),
+            result => result.Outcome == UpdateInstallOutcome.LaunchedAndShouldExit,
+            () => Vm?.ResumeAfterCancelledClose());
 }

@@ -43,7 +43,7 @@ public partial class MainWindow
         AddHandler(DragDrop.DragOverEvent, (_, e) =>
         {
             bool accept = !_dropImportPending && Vm is { HasLongTask: false }
-                && !_closePending && e.Data.Contains(DataFormats.Files);
+                && !_exitSave.IsClosePending && e.Data.Contains(DataFormats.Files);
             e.DragEffects = accept ? DragDropEffects.Copy : DragDropEffects.None;
             DropNotice.IsVisible = accept;
             e.Handled = true;
@@ -56,7 +56,7 @@ public partial class MainWindow
     {
         e.Handled = true;
         DropNotice.IsVisible = false;
-        if (_dropImportPending || _closePending || Vm is not { HasLongTask: false } vm) return;
+        if (_dropImportPending || _exitSave.IsClosePending || Vm is not { HasLongTask: false } vm) return;
         var paths = e.Data.GetFiles()?.Select(f => f.TryGetLocalPath()).OfType<string>().ToArray();
         if (paths is not { Length: > 0 }) return;
         _dropImportPending = true;
