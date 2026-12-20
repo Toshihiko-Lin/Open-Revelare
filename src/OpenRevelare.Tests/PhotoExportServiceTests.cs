@@ -1,0 +1,303 @@
+using System.Buffers.Binary;
+using BitMiracle.LibTiff.Classic;
+using OpenRevelare.Application;
+using OpenRevelare.ColorManagement;
+using OpenRevelare.Core;
+using SixLabors.ImageSharp;
+using SixLabors.ImageSharp.Metadata.Profiles.Exif;
+using Xunit;
+
+namespace OpenRevelare.Tests;
+
+public sealed class PhotoExportServiceTests : IDisposable
+{
+    private const string Description = "Photo export service test";
+    private readonly DirectoryInfo _directory = Directory.CreateTempSubdirectory("photo-export-");
+    private readonly LittleCmsEngine _colorManagement = new();
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void Tiff_preserves_sample_format_description_and_exact_profile(bool exportLinear, bool intentNone)
+    {
+        var request = Request(PhotoExportContainer.Tiff, "output.tiff") with
+        {
+            ExportLinear = exportLinear,
+            Description = Description,
+            TiffCompression = TiffIO.CompressionMode.Deflate,
+        };
+        if (intentNone) request.Parameters.OutputIntent = OutputIntent.None;
+
+        var result = PhotoExportService.Export(request, _colorManagement);
+
+        bool linear = exportLinear || intentNone;
+        using Tiff tiff = Tiff.Open(request.OutputPath, "r")!;
+        Assert.Equal(linear ? 32 : 16, tiff.GetField(TiffTag.BITSPERSAMPLE)[0].ToInt());
+        Assert.Equal(linear ? SampleFormat.IEEEFP : SampleFormat.UINT,
+            (SampleFormat)tiff.GetFieldDefaulted(TiffTag.SAMPLEFORMAT)[0].ToInt());
+        Assert.Equal(Compression.DEFLATE, (Compression)tiff.GetField(TiffTag.COMPRESSION)[0].ToInt());
+        Assert.Equal(Description, tiff.GetField(TiffTag.IMAGEDESCRIPTION)[0].ToString());
+        Assert.Equal(linear ? ColorReference.SceneReferred : ColorReference.DisplayReferred, result.Master.Encoding.Reference);
+        if (linear) Assert.Equal(BuiltInColorProfiles.LinearAcesCg(ProfileRole.Output), result.Master.OutputProfile);
+        Assert.Equal(result.Master.OutputProfile.IccBytes.ToArray(), TiffIO.ReadIccBytes(tiff));
+        Assert.Null(result.SdrBase);
+        Assert.Null(result.Fit);
+    }
+
+    [Theory]
+    [InlineData(ExportProfilePolicy.EmbedExact, null)]
+    [InlineData(ExportProfilePolicy.OmitExactSrgb, null)]
+    [InlineData(ExportProfilePolicy.EmbedExact, 10000L)]
+    public void Sdr_jpeg_honors_icc_policy_description_and_size_limit(ExportProfilePolicy policy, long? ceiling)
+    {
+        var request = Request(PhotoExportContainer.Jpeg, "output.jpg") with
+        {
+            ProfilePolicy = policy, Description = Description, MaxFileBytes = ceiling,
+        };
+        var result = PhotoExportService.Export(request, _colorManagement);
+
+        var metadata = Image.Identify(request.OutputPath).Metadata;
+        if (policy == ExportProfilePolicy.EmbedExact)
+            Assert.Equal(result.Master.OutputProfile.IccBytes.ToArray(), metadata.IccProfile?.ToByteArray());
+        else
+            Assert.Null(metadata.IccProfile);
+        Assert.True(metadata.ExifProfile!.TryGetValue(ExifTag.ImageDescription, out var description));
+        Assert.Equal(Description, description.Value);
+        Assert.Null(result.SdrBase);
+        AssertFit(request, result);
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    public void Hdr_jpeg_encodes_matched_gain_map_at_requested_peak(bool bench, bool downsample)
+    {
+        var request = Request(PhotoExportContainer.Jpeg, "output.jpg", peak: 812) with
+        {
+            GainMapBaseSpace = ColorSpaces.DisplayP3,
+            Downsample = downsample,
+            MaxLongEdge = 32,
+            MaxFileBytes = downsample ? 20000 : null,
+            Description = Description,
+        };
+        var expected = Pipeline.RenderHdrWithSdrBase(request.Working, request.Parameters, _colorManagement, ColorSpaces.DisplayP3);
+        if (bench)
+            request = request with { PreRenderedMaster = Pipeline.Render(
+                request.Working, request.Parameters, request.PipelineVersion, _colorManagement) };
+
+        var result = PhotoExportService.Export(request, _colorManagement);
+
+        Assert.NotNull(result.SdrBase);
+        AssertRendition(expected.Master, result.Master, downsample);
+        AssertRendition(expected.SdrBase, result.SdrBase, downsample);
+        byte[] file = File.ReadAllBytes(request.OutputPath);
+        Assert.True(file.AsSpan().IndexOf("MPF\0"u8) >= 0);
+        var gainMap = HdrGainMap.Compute(result.SdrBase, result.Master, ColorSpaces.DisplayP3, OutputTarget.Hdr(812),
+            GainMapChannels.PerChannel, useCommonChannelRange: true);
+        Assert.True(file.AsSpan().IndexOf(GainMapJpegContainer.IsoMetadataPayload(gainMap.Metadata)) >= 0);
+        Assert.Equal(result.SdrBase.OutputProfile.IccBytes.ToArray(),
+            Image.Identify(request.OutputPath).Metadata.IccProfile?.ToByteArray());
+        AssertFit(request, result);
+    }
+
+    [Theory]
+    [InlineData(0, true)]
+    [InlineData(812, false)]
+    [InlineData(812, true)]
+    public void Heic_chooses_sdr_direct_pq_or_adaptive_hdr(int peak, bool adaptive)
+    {
+        var request = Request(PhotoExportContainer.Heic, "output.heic", peak) with { HeicAdaptiveHdr = adaptive };
+        var result = PhotoExportService.Export(request, _colorManagement);
+
+        byte[] file = File.ReadAllBytes(request.OutputPath);
+        Assert.Equal("ftyp"u8.ToArray(), file[4..8]);
+        Assert.Equal(peak > 0 && !adaptive, file.AsSpan().IndexOf("nclx\0\u0009\0\u0010\0\u0009"u8) >= 0);
+        Assert.Equal(peak > 0 && adaptive, file.AsSpan().IndexOf("tmap"u8) >= 0);
+        if (peak > 0 && adaptive)
+        {
+            Assert.NotNull(result.SdrBase);
+            var expected = Pipeline.RenderHdrWithSdrBase(request.Working, request.Parameters, _colorManagement, ColorSpaces.Srgb);
+            AssertRendition(expected.Master, result.Master);
+            AssertRendition(expected.SdrBase, result.SdrBase);
+        }
+        else
+        {
+            Assert.Null(result.SdrBase);
+            Assert.Equal(peak > 0 ? NumericRange.Extended : NumericRange.Normalized, result.Master.Encoding.Range);
+        }
+        if (peak == 0)
+            Assert.True(file.AsSpan().IndexOf(result.Master.OutputProfile.IccBytes.AsSpan()) >= 0);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Heic_rejects_scene_linear_intent_before_writing(bool adaptive)
+    {
+        var request = Request(PhotoExportContainer.Heic, "output.heic", peak: 812) with { HeicAdaptiveHdr = adaptive };
+        request.Parameters.OutputIntent = OutputIntent.None;
+
+        var exception = Assert.Throws<ArgumentException>(() => PhotoExportService.Export(request, _colorManagement));
+
+        Assert.Equal("--intent none produces scene-linear ACEScg, which cannot be exported as HEIC.", exception.Message);
+        Assert.False(File.Exists(request.OutputPath));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Dng_writes_bounded_linear_raw_with_optional_photolab_tags(bool photoLabCompatible)
+    {
+        var request = Request(PhotoExportContainer.Dng, "output.dng", peak: 812) with
+        {
+            PhotoLabCompatibleDng = photoLabCompatible,
+            DngCameraModel = photoLabCompatible ? "Export test camera" : null,
+            Downsample = true,
+            MaxLongEdge = 32,
+        };
+        request.Parameters.OutputSpace = ColorSpaces.DisplayP3.Name;
+
+        var result = PhotoExportService.Export(request, _colorManagement);
+
+        AssertRendition(Pipeline.RenderSdrRendition(request.Working, request.Parameters, request.PipelineVersion,
+            _colorManagement, ColorSpaces.DisplayP3), result.Master);
+        Assert.Equal(NumericRange.Normalized, result.Master.Encoding.Range);
+        Assert.Null(result.SdrBase);
+        Assert.Null(result.Fit);
+        byte[] file = File.ReadAllBytes(request.OutputPath);
+        int root = BinaryPrimitives.ReadInt32LittleEndian(file.AsSpan(4));
+        var entries = Enumerable.Range(0, BinaryPrimitives.ReadUInt16LittleEndian(file.AsSpan(root)))
+            .Select(i => root + 2 + i * 12)
+            .ToDictionary(offset => BinaryPrimitives.ReadUInt16LittleEndian(file.AsSpan(offset)));
+        Assert.Equal(!photoLabCompatible, entries.ContainsKey(50879)); // ColorimetricReference
+        Assert.True(file.AsSpan().IndexOf(photoLabCompatible ? "Export test camera\0"u8 : "OpenRevelare DisplayP3\0"u8) >= 0);
+        ImageBuffer decoded = RawDecode.DecodeRaw(request.OutputPath);
+        Assert.Equal(32, Math.Max(decoded.Width, decoded.Height));
+    }
+
+    [Fact]
+    public void Sharpening_runs_at_the_exact_delivery_size()
+    {
+        var request = Request(PhotoExportContainer.Tiff, "output.tiff") with
+        {
+            Downsample = true, MaxLongEdge = 32, ApplySharpen = true, Sharpen = OutputSharpen.Level.High,
+        };
+        var master = Pipeline.Render(request.Working, request.Parameters, request.PipelineVersion, _colorManagement);
+        var expected = Resample.ToLongEdge(master.Pixels, 32, allowUpscale: false);
+        OutputSharpen.Apply(expected, OutputSharpen.Level.High);
+
+        var result = PhotoExportService.Export(request, _colorManagement);
+
+        Assert.Equal(expected.Data, result.Master.Pixels.Data);
+        var (width, height) = TiffIO.ReadTiffSize(request.OutputPath);
+        Assert.Equal(32, Math.Max(width, height));
+    }
+
+    [Fact]
+    public void Sharpening_preserves_a_caller_owned_master()
+    {
+        var request = Request(PhotoExportContainer.Tiff, "output.tiff");
+        var master = Pipeline.Render(request.Working, request.Parameters, request.PipelineVersion, _colorManagement);
+        var original = (float[])master.Pixels.Data.Clone();
+        var expected = new ImageBuffer(master.Pixels.Width, master.Pixels.Height, (float[])original.Clone());
+        OutputSharpen.Apply(expected, OutputSharpen.Level.High);
+
+        var result = PhotoExportService.Export(request with
+        {
+            PreRenderedMaster = master, ApplySharpen = true, Sharpen = OutputSharpen.Level.High,
+        }, _colorManagement);
+
+        Assert.Equal(original, master.Pixels.Data);
+        Assert.Equal(expected.Data, result.Master.Pixels.Data);
+    }
+
+    [Fact]
+    public void Precancelled_export_does_not_check_sources_or_write()
+    {
+        var request = Request(PhotoExportContainer.Tiff, "output.tiff") with
+        {
+            VerifySourcesCurrent = () => Assert.Fail("Cancellation must precede source checks."),
+        };
+        Assert.Throws<OperationCanceledException>(() =>
+            PhotoExportService.Export(request, _colorManagement, new CancellationToken(canceled: true)));
+        Assert.False(File.Exists(request.OutputPath));
+    }
+
+    [Theory]
+    [InlineData(PhotoExportContainer.Tiff, 0)]
+    [InlineData(PhotoExportContainer.Dng, 812)]
+    [InlineData(PhotoExportContainer.Jpeg, 812)]
+    public void Failed_source_check_before_write_preserves_destination(PhotoExportContainer container, int peak)
+    {
+        int checks = 0;
+        var changed = new IOException("Source changed.");
+        var request = Request(container, "existing", peak) with
+        {
+            VerifySourcesCurrent = () => { if (++checks == 2) throw changed; },
+        };
+        File.WriteAllText(request.OutputPath, "original");
+
+        Assert.Same(changed, Assert.Throws<IOException>(() => PhotoExportService.Export(request, _colorManagement)));
+        Assert.Equal(2, checks);
+        Assert.Equal("original", File.ReadAllText(request.OutputPath));
+    }
+
+    [Fact]
+    public void Cancellation_at_the_final_checkpoint_prevents_writing()
+    {
+        using var cancellation = new CancellationTokenSource();
+        int checks = 0;
+        var request = Request(PhotoExportContainer.Tiff, "output.tiff") with
+        {
+            VerifySourcesCurrent = () => { if (++checks == 2) cancellation.Cancel(); },
+        };
+
+        Assert.Throws<OperationCanceledException>(() => PhotoExportService.Export(request, _colorManagement, cancellation.Token));
+        Assert.Equal(2, checks);
+        Assert.False(File.Exists(request.OutputPath));
+    }
+
+    private PhotoExportRequest Request(PhotoExportContainer container, string name, double peak = 0)
+    {
+        var pixels = new ImageBuffer(48, 40);
+        for (int i = 0; i < pixels.Data.Length; i++)
+            pixels.Data[i] = 0.005f + (i % 97) / 300f;
+        var encoding = new CharacterizedPixelEncoding(BuiltInColorProfiles.LinearAcesCg(),
+            ColorReference.SceneReferred, TransferState.LinearInProfilePrimaries, NumericRange.Extended);
+        var source = new SourceDescriptor("test:photo-export", "Synthetic negative", encoding, "Test RGB float32");
+        return new PhotoExportRequest
+        {
+            Working = new WorkingFrame(pixels, WorkingSpaceId.LinearAcesCgV1, WorkingAdmission.AlreadyLinearAcesCg, source),
+            Parameters = new FrameParams { OutputSpace = ColorSpaces.Srgb.Name, HdrPeakNits = peak },
+            OutputPath = Path.Combine(_directory.FullName, name),
+            Container = container,
+        };
+    }
+
+    private static void AssertRendition(RenderedFrame expected, RenderedFrame actual, bool downsample = false)
+    {
+        ImageBuffer pixels = downsample ? Resample.ToLongEdge(expected.Pixels, 32, allowUpscale: false) : expected.Pixels;
+        Assert.Equal(expected.Encoding, actual.Encoding);
+        Assert.Equal((pixels.Width, pixels.Height), (actual.Pixels.Width, actual.Pixels.Height));
+        Assert.Equal(pixels.Data, actual.Pixels.Data);
+    }
+
+    private static void AssertFit(PhotoExportRequest request, PhotoExportResult result)
+    {
+        if (request.MaxFileBytes is not long ceiling)
+        {
+            Assert.Null(result.Fit);
+            return;
+        }
+        Assert.NotNull(result.Fit);
+        Assert.Equal(new FileInfo(request.OutputPath).Length, result.Fit.Bytes);
+        Assert.InRange(result.Fit.Bytes, 1, ceiling);
+    }
+
+    public void Dispose()
+    {
+        _colorManagement.Dispose();
+        _directory.Delete(recursive: true);
+    }
+}
