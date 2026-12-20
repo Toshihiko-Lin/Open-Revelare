@@ -49,6 +49,27 @@ internal static class ManagedCliPipeline
             colorManagement);
     }
 
+    internal static (RenderedFrame Master, RenderedFrame? SdrBase) RenderHeic(
+        WorkingFrame source,
+        FrameParams parameters,
+        IColorManagementEngine colorManagement,
+        bool adaptive,
+        RenderedFrame? benchmarkMaster = null)
+    {
+        if (parameters.OutputIntent == OutputIntent.None)
+            throw new ArgumentException("--intent none produces scene-linear ACEScg, which cannot be exported as HEIC.");
+
+        if (!adaptive || !parameters.ResolvedOutputTarget.IsExtended)
+            return (benchmarkMaster ?? Render(source, parameters, colorManagement), null);
+
+        if (benchmarkMaster is null)
+            return Pipeline.RenderHdrWithSdrBase(source, parameters, colorManagement, ColorSpaces.Srgb);
+
+        // The benchmark already rendered the master. The SDR rendition is colour-matched.
+        return (benchmarkMaster, Pipeline.RenderSdrRendition(
+            source, parameters, PipelineVersion, colorManagement, ColorSpaces.Srgb));
+    }
+
     internal static void ExportJpeg(
         RenderedFrame frame,
         string path,

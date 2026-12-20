@@ -60,6 +60,9 @@ static int Run(string[] args)
             case "--flip-h": flags.Add("flip-h"); break;
             case "--flip-v": flags.Add("flip-v"); break;
             case "--heic-adaptive": flags.Add("heic-adaptive"); break;
+            case "--hdr-peak-nits":
+                opts["hdr-peak-nits"] = i + 1 < args.Length ? Next(args, ref i, a) : "";
+                break;
             case "--no-source-exif": flags.Add("no-source-exif"); break;
             case "--quality": opts["quality"] = Next(args, ref i, a); break;
             case "--distortion": opts["distortion"] = Next(args, ref i, a); break;
@@ -103,6 +106,18 @@ static int Run(string[] args)
         }
     }
 
+    double peakNits = 0;
+    if (opts.TryGetValue("hdr-peak-nits", out var peak))
+    {
+        try { peakNits = ParseD(peak); }
+        catch (FormatException) { peakNits = double.NaN; }
+        if (!double.IsFinite(peakNits) || peakNits < 0)
+        {
+            Console.Error.WriteLine("error: --hdr-peak-nits requires a finite number greater than or equal to zero.");
+            return 2;
+        }
+    }
+
     if (flags.Contains("install-deep-wb"))
     {
         Console.WriteLine("Deep-WB by Mahmoud Afifi et al., CVPR 2020; CC BY-NC-SA 4.0 (non-commercial).\nhttps://creativecommons.org/licenses/by-nc-sa/4.0/");
@@ -142,7 +157,8 @@ static int Run(string[] args)
     var cal = new FrameParams
     {
         Monochrome = flags.Contains("monochrome"),
-        IsPositiveFilm = flags.Contains("positive")
+        IsPositiveFilm = flags.Contains("positive"),
+        HdrPeakNits = peakNits
     };
     if (opts.TryGetValue("t-base", out var tb)) cal.TBase = ParseTriple(tb);
     // --grade / --pivot / --d-max / --scan-exposure-ev are accepted and ignored. The inversion
@@ -613,28 +629,31 @@ static int Run(string[] args)
         Console.WriteLine($"loaded {(isRaw ? "RAW" : "raster")} {working.Pixels.Width}×{working.Pixels.Height} "
                         + $"({working.Pixels.PixelCount / 1e6:F1} MP) in {tLoad:F1} ms");
 
-        RenderedFrame rendered;
+        string outPath = opts["output"];
+        string ext = Path.GetExtension(outPath).ToLowerInvariant();
+        bool isHeic = ext is ".heic" or ".heif";
+        RenderedFrame? benchmarkMaster = null;
         if (opts.TryGetValue("bench", out var bn) && int.TryParse(bn, out int iters) && iters > 0)
         {
             // Warm-up (JIT + first-touch), then N timed in-process runs; report min/median.
-            rendered = ManagedCliPipeline.Render(working, cal, colorManagement);
+            ManagedCliPipeline.Render(working, cal, colorManagement);
             var times = new double[iters];
             for (int k = 0; k < iters; k++)
             {
                 var s = Stopwatch.StartNew();
-                rendered = ManagedCliPipeline.Render(working, cal, colorManagement);
+                benchmarkMaster = ManagedCliPipeline.Render(working, cal, colorManagement);
                 times[k] = s.Elapsed.TotalMilliseconds;
             }
             Array.Sort(times);
             double median = times[iters / 2];
             Console.WriteLine($"process x{iters}: min {times[0]:F1} ms | median {median:F1} ms | max {times[iters - 1]:F1} ms");
         }
-        else
-        {
-            sw.Restart();
-            rendered = ManagedCliPipeline.Render(working, cal, colorManagement);
+        sw.Restart();
+        (RenderedFrame rendered, RenderedFrame? sdrBase) = isHeic
+            ? ManagedCliPipeline.RenderHeic(working, cal, colorManagement, flags.Contains("heic-adaptive"), benchmarkMaster)
+            : (benchmarkMaster ?? ManagedCliPipeline.Render(working, cal, colorManagement), null);
+        if (benchmarkMaster is null)
             Console.WriteLine($"processed in {sw.Elapsed.TotalMilliseconds:F1} ms");
-        }
 
         var compress = opts.TryGetValue("compress", out var cv)
             ? cv.ToLowerInvariant() switch
@@ -646,8 +665,6 @@ static int Run(string[] args)
             : TiffIO.CompressionMode.Lzw;
 
         sw.Restart();
-        string outPath = opts["output"];
-        string ext = Path.GetExtension(outPath).ToLowerInvariant();
         opts.TryGetValue("description", out var desc);
         SourceExif? sourceExif = flags.Contains("no-source-exif") ? null : SourceExif.Read(opts["input"]);
         if (ext is ".jpg" or ".jpeg")
@@ -656,18 +673,12 @@ static int Run(string[] args)
             ManagedCliPipeline.ExportJpeg(rendered, outPath, quality, desc, sourceExif);
             Console.WriteLine($"wrote {outPath} (JPEG q{quality}) in {sw.Elapsed.TotalMilliseconds:F1} ms");
         }
-        else if (ext is ".heic" or ".heif")
+        else if (isHeic)
         {
             int quality = opts.TryGetValue("quality", out var hq) ? int.Parse(hq) : 90;
-            if (rendered.Encoding.Range == NumericRange.Extended && flags.Contains("heic-adaptive"))
-            {
-                var baseSpace = ColorSpaces.Srgb;
-                var sdrBase = Pipeline.RenderSdrRendition(working, cal, ManagedCliPipeline.PipelineVersion,
-                    colorManagement, baseSpace);
-                sdrBase = HdrGainMap.ColourMatchedSdrBase(sdrBase, rendered, baseSpace);
-                HeicIO.ExportGainMapHeic(sdrBase, rendered, baseSpace, cal.ResolvedOutputTarget,
+            if (sdrBase is not null)
+                HeicIO.ExportGainMapHeic(sdrBase, rendered, ColorSpaces.Srgb, cal.ResolvedOutputTarget,
                     outPath, quality, sourceExif: sourceExif);
-            }
             else HeicIO.ExportHeic(rendered, outPath, quality, sourceExif: sourceExif);
             Console.WriteLine($"wrote {outPath} (10-bit HEIC q{quality}) in {sw.Elapsed.TotalMilliseconds:F1} ms");
         }
@@ -826,6 +837,7 @@ static void PrintUsage()
         "  -i, --input <path>          RAW, TIFF (RGB uint8/uint16/float32), or 8-bit JPEG, BMP, PNG\n" +
         "  -o, --output <path>         output TIFF, JPEG, or HEIC (.heic/.heif)\n" +
         "  --heic-adaptive            ISO gain-map HDR HEIC instead of direct PQ\n" +
+        $"  --hdr-peak-nits <nits>      target peak above {OutputTarget.ReferenceWhiteNits:0} nits enables extended HDR (default: SDR)\n" +
         "  --no-source-exif           omit source capture EXIF (preserved by default)\n" +
         "  --quality <1-100>           JPEG/HEIC quality (defaults: JPEG 95, HEIC 90)\n" +
         "  --input-linear              OVERRIDE the detected untagged/unusable-ICC TIFF input:\n" +
