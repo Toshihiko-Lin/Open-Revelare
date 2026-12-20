@@ -9,11 +9,11 @@
 
 ## 0. 快速续接指针（新对话必读）
 
-- **当前所处阶段**：`Phase 0`、`Phase 1`（`P1-1`~`P1-4`）、`P2-1`、`P2-2`（`OpenRevelare.Application` 建层与首批 6 服务迁移）及 `P3-1`（架构依赖守护测试）均已验收提交；正在推进 `Phase 2 / P2-3`（抽取 `PhotoExportService` 统一 GUI/CLI 导出编排）
-- **下一顺位任务**：
-  1. `P2-3`：从 `MainViewModel.Roll.cs` 与 `OpenRevelare.Cli` 抽出 `PhotoExportService` + `PhotoExportRequest` 至 `OpenRevelare.Application/Export/`；
-  2. `P2-4`：抽取 `ProjectSession`（工程状态、修订冲突、脏追踪与目录同步）；
-  3. `P2-5` ~ `P2-8`：抽取 `DecodeScheduler`/`PreviewCoordinator`/缓存压力协调器、瘦身 `MainWindow`、目录分域与测试拆分。
+- **当前所处阶段**：`Phase 0`、`Phase 1`（`P1-1`~`P1-4`）、`Phase 2`（`P2-1`、`P2-2`、`P2-3`）与 `Phase 3 / P3-1` 已全部独立验收并分批提交，仓库干净、全量测试 **2,107 passed / 0 failed**。
+- **下一顺位任务（可直接新开对话续接）**：
+  1. `P2-4`：抽取 `ProjectSession`（`.ncproj` 工程读写、修订冲突检测 `_savedProjectRevision`、`_rollDirty`/`_sheetDirty` 状态、`ProjectWriterAsync`、源指纹与目录同步；`RollAutoSave` 退回薄 UI 定时适配器）；
+  2. `P2-5`：抽取 `DecodeScheduler`、`PreviewCoordinator` 与统一缓存压力协调器；
+  3. `P2-6` ~ `P2-8`：瘦身 `MainWindow`、目录分域与测试程序集拆分、Core 巨型文件渐进拆分。
 - **核心架构铁律（严禁违背）**：
   1. 保留健康的底层依赖方向：`ColorManagement ← Core ← Application ← Cli / Gui`，以及 `Presentation ← Presentation.Win32 / Presentation.MacOS ← Gui`。
   2. **`Application` 层绝不引用 `Avalonia`、`SkiaSharp` 或 `OpenRevelare.Gui`**。
@@ -73,8 +73,7 @@
      - 复用 `Pipeline.RenderHdrWithSdrBase`，消除重复渲染与重复调用 `HdrGainMap.ColourMatchedSdrBase`；
      - 补充 CLI 参数与 HEIC 路由端到端测试。
 - [x] **P2-2（已完成 — 提交 `cc0c3d9`）**：新建 `src/OpenRevelare.Application/` 纯 C# 应用层（零 Avalonia/SkiaSharp/Gui 依赖），接入 `OpenRevelare.sln` 与 `OpenRevelare.Tools.sln`，保留 Git 重命名历史首批迁入 6 个零 UI 服务（`DecodeBatchPlan`、`BoardCutAnalysis`、`BatchExportJob`、`NaturalOrder`、`WbMath`、`NeutralPatch`）。
-- [ ] **P2-3（进行中 — 已派发 Codex `p2-photo-export-service`）：抽取 `PhotoExportService`（打通 GUI 与 CLI 导出编排）**
-  - 从 `MainViewModel.Roll.cs`（L1582–1888）与 `MainViewModel.Export.cs` 抽出统一导出计划、格式分派（TIFF/JPEG/HEIC/DNG/HDR GainMap）、原子写出与进度/取消接口；让 `OpenRevelare.Cli` 与 `OpenRevelare.Gui` 共享同一导出管线。
+- [x] **P2-3（已完成 — 提交 `ee9f311`、`9097e78`）**：在 `OpenRevelare.Application/Export/` 新增不可变 `PhotoExportRequest` + `PhotoExportService` 及 22 项单测；将 `MainViewModel.Roll.cs`（净减 110 行）与 `OpenRevelare.Cli` 的 TIFF/JPEG/HEIC/DNG/HDR 增益图导出路由统一收口，并补齐 CLI `Ctrl+C` 取消传递。
 - [ ] **P2-4：抽取 `ProjectSession`（工程状态与持久化生命周期）**
   - 从 `MainViewModel.Project.cs`、`MainViewModel.cs` 抽出 `.ncproj` 读写、修订冲突检测、dirty 追踪、源指纹与目录同步；`RollAutoSave` 退回为薄 UI 定时适配器。
 - [ ] **P2-5：抽取 `DecodeScheduler`、`PreviewCoordinator` 与统一缓存压力协调器**
@@ -110,3 +109,4 @@
 | 2026-12-20 | P1-1/4 | 新增 `docs/README.md`、归档 `LENSFUN-INTEGRATION.md`、标注 `docs/gui-audit` 基线（`3f410df`）；修正 4 处过时注释并清理 2 处 MSBuild 冗余（`7d8208c`） | `Release -warnaserror` 0 警告 0 错误 |
 | 2026-12-20 | P1-2/3 | 新增 `OpenRevelare.Tools.sln` + 11 项反射契约测试（`57023be`）；新增 `packaging/ci/stage-native.py` + 5 项单测，收敛 `ci.yml`/`release.yml` 并细分 `Directory.Build.targets` 开关（`01941a6`） | 主方案与工具方案均 0 警告，全量 **2,080 passed / 0 failed** + Python **5/5 OK** |
 | 2026-12-20 | P2-2 + P3-1 | 新建纯 C# `OpenRevelare.Application` 并迁入 6 个无 UI 依赖服务（`cc0c3d9`）；新增 5 项架构依赖守护测试 `ArchitectureDependencyTests`（`5678664`） | 主方案与工具方案均 0 警告，全量 **2,085 passed / 0 failed / 10 skipped** |
+| 2026-12-20 | P2-3 | 新增 `PhotoExportService` 与 22 项导出单测（`ee9f311`）；将 GUI（净减 110 行）与 CLI 导出路由统一委托至 `PhotoExportService`（`9097e78`） | 主方案与工具方案均 0 警告，全量 **2,107 passed / 0 failed / 10 skipped** |
