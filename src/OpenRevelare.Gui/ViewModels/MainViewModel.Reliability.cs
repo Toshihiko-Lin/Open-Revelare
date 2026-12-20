@@ -1,19 +1,14 @@
 using CommunityToolkit.Mvvm.ComponentModel;
+using OpenRevelare.Application;
 using OpenRevelare.Core;
 using OpenRevelare.Gui.Services;
 
 namespace OpenRevelare.Gui.ViewModels;
 
-public enum ProjectSaveState { None, Pending, Saving, Saved, Failed }
-
 public partial class MainViewModel
 {
     private bool _declaredPathA;
-    private long _projectRevision;
-    private string? _savedProjectRevision;
     [ObservableProperty] private ProjectSaveState _saveState;
-    private string _saveError = "";
-    private DateTime? _lastSaved;
     public bool HasSaveStatus => SaveState != ProjectSaveState.None;
     public bool SaveNeedsAttention => SaveState == ProjectSaveState.Failed;
 
@@ -27,15 +22,14 @@ public partial class MainViewModel
     };
     public string SaveStatusDetail => string.Join("\n", new[]
     {
-        _roll?.ProjectPath ?? "", _lastSaved is { } time ? Loc.F($"最后保存：{time:HH:mm:ss}") : "", _saveError,
+        _roll?.ProjectPath ?? "",
+        _projectSession.LastSaved is { } time ? Loc.F($"最后保存：{time:HH:mm:ss}") : "",
+        _projectSession.SaveError,
     }.Where(s => s.Length > 0));
 
-    private void SetSaveState(ProjectSaveState state, string error = "")
+    private void OnProjectSaveStateChanged()
     {
-        SaveState = state;
-        _saveError = error;
-        if (state == ProjectSaveState.Saved) _lastSaved = DateTime.Now;
-        if (state == ProjectSaveState.None) _lastSaved = null;
+        SaveState = _projectSession.SaveState;
         OnPropertyChanged(nameof(HasSaveStatus));
         OnPropertyChanged(nameof(SaveNeedsAttention));
         OnPropertyChanged(nameof(SaveStatusText));
@@ -136,8 +130,7 @@ public partial class MainViewModel
         while (IsBusy) await Task.Delay(25);
         // FlushAsync serializes against the in-flight save. The window disables editing while
         // this runs, but a previously queued edit can still dirty the project during an await.
-        do { if (!await FlushRollAsync()) return false; } while (_rollDirty);
-        return true;
+        return await _projectSession.FlushUntilProjectCleanAsync(FlushRollAsync);
     }
 
     public void ResumeAfterCancelledClose()
@@ -157,7 +150,7 @@ public partial class MainViewModel
             var originalRoll = _roll;
             string projectPath = _roll.ProjectPath;
             Project.Data data = BuildProjectData();
-            long revision = _projectRevision;
+            long revision = _projectSession.Revision;
             int restored = await ApproveRelinkAsync(data, folder) ? Project.Relink(data, folder) : 0;
             string? Restore(string? path, bool unavailable = false)
             {
@@ -209,20 +202,18 @@ public partial class MainViewModel
                 foreach (string lut in recoveredLuts) PrintLuts.ReadDetached(lut);
             });
             owner.Token.ThrowIfCancellationRequested();
-            if (_roll != originalRoll || _projectRevision != revision)
+            if (_roll != originalRoll || _projectSession.Revision != revision)
             {
                 StatusText = Loc.T("恢复期间工程已更改，保留最新编辑；请重新执行参考恢复。");
                 return;
             }
-            string savedRevision = await Task.Run(() =>
-                Project.SaveIfUnchanged(projectPath, data, _savedProjectRevision));
-            _savedProjectRevision = savedRevision;
+            await _projectSession.SaveCheckedSnapshotAsync(projectPath, data, owner.Token);
             if (_roll != originalRoll)
             {
                 StatusText = Loc.T("恢复期间工程已更改，保留最新编辑；请重新执行参考恢复。");
                 return;
             }
-            if (_projectRevision != revision)
+            if (_projectSession.Revision != revision)
             {
                 // A programmatic edit can still arrive even when the owning window is disabled.
                 // Reassert the latest in-memory revision before returning, rather than loading the

@@ -26,7 +26,7 @@ public partial class MainViewModel
         {
             CommitLiveParams(CurrentFrame);
             int editVersion = _editVersion;
-            long projectRevision = _projectRevision;
+            long projectRevision = _projectSession.Revision;
             var frames = Frames.ToArray();
             var pipelineVersion = _colorPipelineVersion;
             var inputAssumption = _tiffInputAssumption;
@@ -96,7 +96,7 @@ public partial class MainViewModel
 
             ct.ThrowIfCancellationRequested();
             if (_disposed || !ReferenceEquals(_roll, roll)) return;
-            if (editVersion != _editVersion || projectRevision != _projectRevision || !frames.SequenceEqual(Frames))
+            if (editVersion != _editVersion || projectRevision != _projectSession.Revision || !frames.SequenceEqual(Frames))
             {
                 StatusText = Loc.T("校准期间底片设置已改变，逐张校准结果未应用。");
                 return;

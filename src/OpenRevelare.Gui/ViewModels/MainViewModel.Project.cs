@@ -266,13 +266,12 @@ public partial class MainViewModel
         if (Frames.Count == 0) return false;
         // The copy picker can be pointed at the open project's own path. In that case use the
         // guarded autosave, otherwise a stale editor could bypass the conflict check.
-        if (_roll is not null && Path.GetFullPath(path).Equals(Path.GetFullPath(_roll.ProjectPath),
-                OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))
+        if (ProjectSession.IsSameProjectPath(_roll?.ProjectPath, path))
             return await FlushRollAsync();
         Project.Data data = BuildProjectData();
         try
         {
-            await Task.Run(() => Project.Save(path, data));
+            await _projectSession.SaveCopyAsync(path, data);
             RememberSourceFingerprints(data);
             StatusText = Loc.T("工程副本已保存：") + Path.GetFileName(path);
             return true;
@@ -290,7 +289,7 @@ public partial class MainViewModel
         StatusText = Loc.T("正在打开工程 …");
         Project.Data data;
         string loadedRevision;
-        try { (data, loadedRevision) = await Task.Run(() => Project.LoadWithRevision(path)); }
+        try { (data, loadedRevision) = await _projectSession.LoadWithRevisionAsync(path); }
         catch (Exception ex) { StatusText = Loc.T("打开工程失败：") + ex.Message; IsBusy = false; return; }
         if (data.Frames.Count == 0) { StatusText = Loc.T("工程为空"); IsBusy = false; return; }
         InferLegacySplitCells(data.Frames);
@@ -389,9 +388,8 @@ public partial class MainViewModel
         // opened, so that merely looking at an old roll rewrote its .ncproj and bumped its
         // 修改时间. Opening is not an edit; the relink above is the only change a load can make.
         _roll = null;
-        _rollDirty = false;
-        _sheetDirty = false;
-        SetSaveState(ProjectSaveState.None);
+        _autoSave.Discard();
+        _projectSession.Reset();
 
         SetColorPipelineVersion(incomingPipelineVersion);
         _useRelativeProjectPaths = data.UseRelativePaths;
@@ -484,13 +482,9 @@ public partial class MainViewModel
 
         // Autosave now tracks THIS project file. Adopted after the frames are in place so the
         // entry's frame count is the real one.
-        _autoSave.Discard();
         AdoptProject(path);
-        _savedProjectRevision = loadedRevision;
         bool recoveredBatch = RestoreBatchJob(path);
-        SetSaveState(ProjectSaveState.Saved);
-        _lastSaved = File.GetLastWriteTime(path);
-        OnPropertyChanged(nameof(SaveStatusDetail));
+        _projectSession.AdoptLoaded(loadedRevision, File.GetLastWriteTime(path));
         NotifyProjectDependencies();
         if (relinked) MarkRollDirty();   // the repaired paths, written back on the next idle pause
 
@@ -882,11 +876,9 @@ public partial class MainViewModel
         // Detach from the outgoing roll BEFORE its frames are replaced: anything that dirties the
         // roll between here and RegisterRoll would otherwise be pointed at the old entry.
         _roll = null;
-        _rollDirty = false;
-        _sheetDirty = false;
         SetColorPipelineVersion(ColorPipelineVersion.ManagedV2);
         _useRelativeProjectPaths = false;
-        SetSaveState(ProjectSaveState.None);
+        _projectSession.Reset();
         // Startup/automation can call this lower-level entry without the import dialog. It may
         // open a profiled TIFF, but an untagged one must fail closed instead of inheriting the
         // previous roll's choice. LoadRollWithConfigAsync sets the deliberate choice first.

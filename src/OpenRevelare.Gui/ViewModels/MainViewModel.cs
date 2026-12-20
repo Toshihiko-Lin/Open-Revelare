@@ -5233,6 +5233,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
 
     private Catalog.Roll? _roll;
     private readonly RollAutoSave _autoSave;
+    private readonly ProjectSession _projectSession = new();
     // Independent from the .ncproj schema version. A loaded legacy roll must retain v1 until the
     // user explicitly opts into the managed pipeline; BuildProjectData creates a fresh snapshot,
     // so the version has to live with the open roll rather than rely on Project.Data's default.
@@ -5242,12 +5243,6 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     // it can never reuse pixels admitted under a different transfer/profile claim.
     private TiffInputAssumption _tiffInputAssumption =
         TiffInputAssumption.LegacyByBitDepthCompatibility;
-
-    // Two things are saved on the same idle pause, and they go stale independently: the project
-    // file (data) and the cover contact sheet (cosmetic). Warm-up completing dirties only the
-    // sheet — opening a roll to look at it must not rewrite its .ncproj and bump its 修改时间.
-    private bool _rollDirty;
-    private bool _sheetDirty;
 
     public MainViewModel() : this(null) { }
 
@@ -5280,6 +5275,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         Sync.PropertyChanged += (_, _) => NotifyRollBroadcastHints();
         _presentationRevisions.Published += revision => PresentationRevision = revision;
         _autoSave = new RollAutoSave(AutoSaveAsync);
+        _projectSession.StateChanged += OnProjectSaveStateChanged;
         // The library edits roll info straight from a card. When that card IS the open roll, it
         // has to go through these live notes — the editor owns the project file meanwhile.
         Library.LiveNotesFor = id => _roll?.Id == id ? Notes : null;
@@ -5398,10 +5394,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     private void MarkRollDirty()
     {
         if (_roll is null) return;
-        _projectRevision++;
-        _rollDirty = true;
-        if (SaveState != ProjectSaveState.Failed) SetSaveState(ProjectSaveState.Pending);
-        _sheetDirty = true;
+        _projectSession.MarkProjectDirty();
         _autoSave.MarkDirty();
     }
 
@@ -5416,7 +5409,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     private void MarkSheetDirty()
     {
         if (_roll is null) return;
-        _sheetDirty = true;
+        _projectSession.MarkSheetDirty();
         _autoSave.MarkDirty();
     }
 
@@ -5430,12 +5423,10 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         if (string.IsNullOrWhiteSpace(title)) title = Loc.T("未命名卷");
 
         _roll = new Catalog.Roll { Title = title, ProjectPath = Catalog.NewProjectPath(dir, title) };
-        _savedProjectRevision = null;
         SyncRollEntry();
         _roll.ImportedAt = _roll.LastOpenedAt = DateTime.Now;
         Catalog.Upsert(_roll);
-        _rollDirty = true;
-        SetSaveState(ProjectSaveState.Pending);
+        _projectSession.BeginNewProject();
         NotifyProjectDependencies();
         _autoSave.MarkDirty();   // the first .ncproj lands on the next idle pause
     }
@@ -5506,46 +5497,36 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     }
 
     internal Func<string, Project.Data, string?, Task<string>> ProjectWriterAsync { get; set; }
-        = (path, data, revision) => Task.Run(() => Project.SaveIfUnchanged(path, data, revision));
+        = (path, data, revision) => FileProjectStore.Instance.SaveIfUnchangedAsync(path, data, revision);
 
     /// <summary>Persist whatever went stale: the project file, the cover sheet, or both.</summary>
     private async Task AutoSaveAsync()
     {
         if (_roll is null || Frames.Count == 0) return;
 
-        if (_rollDirty)
+        try
         {
-            Project.Data data = BuildProjectData();
-            string path = _roll.ProjectPath;
-            _rollDirty = false;
-            SetSaveState(ProjectSaveState.Saving);
-            try
+            await _projectSession.SaveIfDirtyAsync(_roll.ProjectPath, BuildProjectData, ProjectWriterAsync, data =>
             {
-                string savedRevision = await ProjectWriterAsync(path, data, _savedProjectRevision);
-                _savedProjectRevision = savedRevision;
-            }
-            catch (Exception ex)
-            {
-                _rollDirty = true;
-                SetSaveState(ProjectSaveState.Failed, ex.Message);
-                StatusText = Loc.T("自动保存失败：") + ex.Message;
-                throw;   // RollAutoSave re-dirties and retries on the next idle pause
-            }
-            SyncRollEntry();
-            Catalog.Upsert(_roll);
-            RememberSourceFingerprints(data);
-            SetSaveState(_rollDirty ? ProjectSaveState.Pending : ProjectSaveState.Saved);
+                SyncRollEntry();
+                Catalog.Upsert(_roll);
+                RememberSourceFingerprints(data);
+            });
+        }
+        catch (Exception ex)
+        {
+            StatusText = Loc.T("自动保存失败：") + ex.Message;
+            throw;
         }
 
-        if (_sheetDirty)
+        if (_projectSession.TryBeginSheetUpdate())
         {
-            _sheetDirty = false;
             // A cover is never worth failing the save over — but a silent failure means the roll
             // list quietly shows nothing, so say what happened.
-            try { if (!await UpdateRollSheetAsync()) _sheetDirty = true; }   // refused → retry when warm
+            try { if (!await UpdateRollSheetAsync()) _projectSession.MarkSheetRetryNeeded(); }
             catch (Exception ex)
             {
-                _sheetDirty = true;
+                _projectSession.MarkSheetRetryNeeded();
                 StatusText = Loc.T("印样封面更新失败：") + ex.Message;
                 Console.Error.WriteLine("[sheet] " + ex);
             }
