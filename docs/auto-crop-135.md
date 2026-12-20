@@ -51,7 +51,7 @@ GUI 不应用不确定推测框。失败保留原裁切，成功结果也需检�
 测试覆盖偏心翻拍、横竖和翻转、正负片、倾角、外片边约束、低信息输入、参考数量及尺寸离群、缺边恢复、内部矩形与双半格拒绝，以及真实 TIFF 工程的批量应用、撤销重做和保存。
 
 ```powershell
-dotnet test src/OpenRevelare.Tests -c Release --filter 'FullyQualifiedName~FilmAutoCrop|FullyQualifiedName~AutoCropWorkflow|FullyQualifiedName~AutoCropFallback'
+dotnet test OpenRevelare.sln -c Release --filter 'FullyQualifiedName~FilmAutoCrop|FullyQualifiedName~AutoCropWorkflow|FullyQualifiedName~AutoCropFallback'
 ```
 
 本地已对用户提供的「0721｜RAW｜5219」36 张 RAF 按已有工程参数和 GUI 的 1600 长边解码设置复核。此前 PFCS002 等将画面内矩形误作局部竖框；修正后 36 张均通过周期齿孔及完整横向片门检测，内容输出统一 10740×7160。该组没有完整拍入 35 mm 外片边，含齿孔输出均跳过并提示改用仅画面或手动裁切。没有改写样片或原工程；对照图及逐帧报告在本地 artifacts/5219-final/。

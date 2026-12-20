@@ -20,9 +20,9 @@
     <ProjectReference Include="..\OpenRevelare.Core\OpenRevelare.Core.csproj" />
     <ProjectReference Include="..\OpenRevelare.Presentation\OpenRevelare.Presentation.csproj" />
     <ProjectReference Include="..\OpenRevelare.Presentation.Win32\OpenRevelare.Presentation.Win32.csproj" />
-    <!-- OpenRevelare.Tests covers Core, ColorManagement, Presentation, CLI, and GUI view-model
-         and service tests. The Core.Tests, Application.Tests, and Gui.Tests split is tracked
-         in docs/refactoring-roadmap.md P2-7. -->
+    <!-- OpenRevelare.Core.Tests covers Core, ColorManagement, and Presentation.
+         OpenRevelare.Application.Tests covers Application and CLI.
+         OpenRevelare.Tests covers GUI view models, services, controls, and architecture dependency guards. -->
     <ProjectReference Include="..\OpenRevelare.Gui\OpenRevelare.Gui.csproj" />
   </ItemGroup>
 
@@ -36,8 +36,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <None Remove="Fixtures\**\*" />
-    <None Include="Fixtures\**\*" CopyToOutputDirectory="PreserveNewest" />
+    <Compile Include="..\OpenRevelare.Core.Tests\TestSupport\CfaDngFixture.cs" Link="TestSupport\CfaDngFixture.cs" />
   </ItemGroup>
 
 </Project>

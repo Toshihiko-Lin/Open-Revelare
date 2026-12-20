@@ -30,7 +30,7 @@ public sealed class SplitCropAndDustAlignmentTests
     {
         using var strip = new TestStrip(0);
         string path = Path.Combine(strip.DirectoryPath, "bayer.dng");
-        LibRawRuntimeTests.WriteBayerDng(path, 384, 256, textured: true, blackLevel: 512);
+        CfaDngFixture.WriteBayerDng(path, 384, 256, textured: true, blackLevel: 512);
         using var engine = new LittleCmsEngine();
         const ColorPipelineVersion version = ColorPipelineVersion.ManagedV2;
         const TiffInputAssumption assumption = TiffInputAssumption.Linear;

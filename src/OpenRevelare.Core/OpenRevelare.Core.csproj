@@ -12,6 +12,8 @@
     <None Update="Assets\Lensfun\SOURCE.txt;Assets\Lensfun\COPYING.CC_BY-SA_3.0"
           Link="licenses\lensfun\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <InternalsVisibleTo Include="OpenRevelare.Tests" />
+    <InternalsVisibleTo Include="OpenRevelare.Core.Tests" />
+    <InternalsVisibleTo Include="OpenRevelare.Application.Tests" />
     <InternalsVisibleTo Include="OpenRevelare.ComputeBenchmark" />
     <PackageReference Include="MetadataExtractor" Version="2.9.3" />
     <ProjectReference Include="..\OpenRevelare.ColorManagement\OpenRevelare.ColorManagement.csproj" />

@@ -17,6 +17,7 @@
     <InternalsVisibleTo Include="OpenRevelare.Gui" />
     <InternalsVisibleTo Include="OpenRevelare.Cli" />
     <InternalsVisibleTo Include="OpenRevelare.Tests" />
+    <InternalsVisibleTo Include="OpenRevelare.Application.Tests" />
     <InternalsVisibleTo Include="OpenRevelare.Gui.Preview" />
     <InternalsVisibleTo Include="OpenRevelare.PreviewBenchmark" />
   </ItemGroup>

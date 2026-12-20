@@ -18,7 +18,7 @@ public sealed class SharedRawDecodeTests
         string path = Path.Combine(TestDataIsolation.Root, $"shared-raw-{Guid.NewGuid():N}.dng");
         try
         {
-            LibRawRuntimeTests.WriteBayerDng(path, 1032, 778, textured: true, blackLevel: 17);
+            CfaDngFixture.WriteBayerDng(path, 1032, 778, textured: true, blackLevel: 17);
             using var root = new Activity("shared-raw-test").SetIdFormat(ActivityIdFormat.W3C).Start();
             int unpacks = 0;
             using var listener = new ActivityListener
@@ -69,7 +69,7 @@ public sealed class SharedRawDecodeTests
         using var releaseFull = new ManualResetEventSlim();
         try
         {
-            LibRawRuntimeTests.WriteBayerDng(path, 1032, 778, textured: true);
+            CfaDngFixture.WriteBayerDng(path, 1032, 778, textured: true);
             using var engine = new LittleCmsEngine();
             using var vm = new MainViewModel(() => 4L << 30);
             const BindingFlags flags = BindingFlags.NonPublic | BindingFlags.Instance;

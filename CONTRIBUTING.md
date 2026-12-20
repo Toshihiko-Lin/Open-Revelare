@@ -34,7 +34,9 @@ dotnet run --project src/OpenRevelare.Gui -c Release
 | `src/OpenRevelare.Core` | 全部图像处理。**不依赖任何 UI**，CLI 和 GUI 共用这一份 |
 | `src/OpenRevelare.Gui` | Avalonia 界面 |
 | `src/OpenRevelare.Cli` | 命令行，也是 Core 的第二个消费者 |
-| `src/OpenRevelare.Tests` | xUnit，含金标准回归基线 |
+| `src/OpenRevelare.Core.Tests` | Core、ColorManagement 和 Presentation 的无界面 xUnit 测试，含金标准回归基线 |
+| `src/OpenRevelare.Application.Tests` | Application 和 CLI 的无界面 xUnit 测试 |
+| `src/OpenRevelare.Tests` | GUI 和架构依赖检查的 xUnit 集成测试 |
 | `docs/calibration/` | 支撑各项物理结论的标定实验脚本 |
 
 **Core 不许 `using Avalonia`。** 这条边界是「同一份计算，GUI 和 CLI 出一样的结果」的唯一保障，也是 Core 能被测试的原因。
@@ -48,7 +50,7 @@ dotnet run --project src/OpenRevelare.Gui -c Release
 
 ## 金标准基线（重要）
 
-`src/OpenRevelare.Tests/Golden/*.txt` 是整条管线的**逐像素**基线，守的是 README 承诺的那句「同一卷底片任何时候、任何机器上处理，结果都一样」。
+`src/OpenRevelare.Core.Tests/Golden/*.txt` 是整条管线的**逐像素**基线，守的是 README 承诺的那句「同一卷底片任何时候、任何机器上处理，结果都一样」。
 
 如果你的改动让它红了，**先停下来回答一个问题：这次改动本就应该改变每一张照片的像素吗？**
 

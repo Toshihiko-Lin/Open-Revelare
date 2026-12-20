@@ -223,7 +223,7 @@ public sealed class SplitIdentityAndAutoCropUxTests : IDisposable
     private string WriteSource()
     {
         string path = Path.Combine(_directory, "scan.tif");
-        TiffIO.ExportTiff16(FilmAutoCropTests.Perforated(positive: true), path);
+        TiffIO.ExportTiff16(FilmCropFixture.Perforated(positive: true), path);
         return path;
     }
 

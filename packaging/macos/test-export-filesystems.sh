@@ -48,7 +48,7 @@ run_on_filesystem() (
         exit 1
     fi
 
-    OPENREVELARE_EXPORT_TEST_DIRECTORY="$mount" dotnet test src/OpenRevelare.Tests/OpenRevelare.Tests.csproj \
+    OPENREVELARE_EXPORT_TEST_DIRECTORY="$mount" dotnet test src/OpenRevelare.Core.Tests/OpenRevelare.Core.Tests.csproj \
         -c Release --no-build --nologo --filter 'FullyQualifiedName~ExportFileTests|FullyQualifiedName~LinearDngTests'
 )
 

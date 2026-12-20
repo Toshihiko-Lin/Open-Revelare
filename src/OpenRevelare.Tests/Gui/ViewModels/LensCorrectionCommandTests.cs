@@ -20,7 +20,7 @@ public sealed class LensCorrectionCommandTests
         try {
             using var vm=new MainViewModel();
             var first=new RollFrame(path); var target=new RollFrame(path);
-            target.Params.Lensfun=LensfunCorrectionTests.Calibration();target.Params.LensfunEnabled=true;
+            target.Params.Lensfun=Calibration();target.Params.LensfunEnabled=true;
             vm.Frames.Add(first);vm.Frames.Add(target);Set(vm,"_currentFrame",first);Set(vm,"_paramsLoaded",true);
             Set(vm,"_embeddedLens",new EmbeddedLensCalibration("native",Warp:[[1,.02,0,0,0,0]]));
             Set(vm,"_lensCorrectionOrigin","native");vm.DistortionK1=.005;
@@ -53,7 +53,7 @@ public sealed class LensCorrectionCommandTests
     public void AutoSelectionUsesOneSourceAndClearsPreviousAdjustments(bool embedded, bool lensfun)
     {
         var choice = AutoLensCorrection.Select(embedded ? Estimate() : null,
-            lensfun ? LensfunCorrectionTests.Calibration() : null);
+            lensfun ? Calibration() : null);
         var p = new FrameParams { DistortionK1 = 0.4, VignetteAmount = 0.8, LensfunEnabled = true };
         choice.Apply(p, false);
         Assert.Equal(embedded ? 0.01 : 0, p.DistortionK1);
@@ -69,7 +69,7 @@ public sealed class LensCorrectionCommandTests
         {
             using var vm = new MainViewModel(); var frame = new RollFrame(path);
             vm.Frames.Add(frame); Set(vm, "_currentFrame", frame); Set(vm, "_paramsLoaded", true);
-            Set(vm, "_lensfunCalibration", LensfunCorrectionTests.Calibration()); Set(vm, "_lensfunEnabled", true);
+            Set(vm, "_lensfunCalibration", Calibration()); Set(vm, "_lensfunEnabled", true);
             Set(vm, "_readLensCorrectionAsync", (Func<string, Task<LensCorrectionEstimate?>>)(_ => Task.FromResult<LensCorrectionEstimate?>(Estimate())));
             Set(vm, "_matchLensfunAsync", (Func<string, Task<LensfunCalibration?>>)(_ => throw new Exception("must not match after embedded hit")));
             await vm.AutoLensCorrectionAsync(false);
@@ -108,7 +108,7 @@ public sealed class LensCorrectionCommandTests
             var frame = new RollFrame(path);
             vm.Frames.Add(frame);
             Set(vm, "_currentFrame", frame); Set(vm, "_paramsLoaded", true);
-            Set(vm, "_lensfunCalibration", LensfunCorrectionTests.Calibration());
+            Set(vm, "_lensfunCalibration", Calibration());
             Set(vm, "_readLensCorrectionAsync", (Func<string, Task<LensCorrectionEstimate?>>)(_ =>
                 Task.FromResult<LensCorrectionEstimate?>(Estimate())));
             await vm.AutoLensCorrectionAsync(false);
@@ -242,4 +242,9 @@ public sealed class LensCorrectionCommandTests
         }
         finally { try { File.Delete(path); } catch (IOException) { /* Preview readers release asynchronously. */ } }
     }
+
+    internal static LensfunCalibration Calibration(bool distortion = true, bool vignette = true) => new(
+        "Test macro", "Test body", 50, 8, 1, 0.5, 0, 0,
+        distortion ? new("ptlens", 0.015, -0.04, 0.01, 1, 1.5) : null,
+        vignette ? new(-0.2, 0.04, 0, 1) : null);
 }

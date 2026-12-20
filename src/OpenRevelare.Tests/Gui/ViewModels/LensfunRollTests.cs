@@ -60,7 +60,7 @@ public sealed class LensfunRollTests
         string folder = Path.Combine(TestDataIsolation.Root, "lensfun-roll-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(folder);
         string first = WriteTiff(folder, "a.tif"), second = WriteTiff(folder, "b.tif");
-        var calibration = LensfunCorrectionTests.Calibration();
+        var calibration = LensCorrectionCommandTests.Calibration();
         var config = new ImportConfig { AutoInvert = false, Lensfun = calibration, LensfunEnabled = enabled };
         config.Paths.AddRange(new[] { first, second });
         using var vm = new MainViewModel();
@@ -109,7 +109,7 @@ public sealed class LensfunRollTests
         Directory.CreateDirectory(folder);
         string first = WriteTiff(folder, "a.tif"), second = WriteTiff(folder, "b.tif"), third = WriteTiff(folder, "c.tif");
         var embedded = new LensCorrectionEstimate("Camera", 100, 8, 0.01, 0.2, 2.5, "Embedded");
-        var calibration = LensfunCorrectionTests.Calibration();
+        var calibration = LensCorrectionCommandTests.Calibration();
         using var vm = new MainViewModel();
         var flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
         int reads = 0;

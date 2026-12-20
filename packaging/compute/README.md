@@ -91,7 +91,7 @@ rather than imply that every stage is faster.
 ```powershell
 python packaging/compute/build.py
 $env:OPENREVELARE_REQUIRE_GPU = '1'
-dotnet test src/OpenRevelare.Tests -c Release --filter FullyQualifiedName~GpuComputeTests
+dotnet test src/OpenRevelare.Core.Tests -c Release --filter FullyQualifiedName~GpuComputeTests
 dotnet run --project benchmarks/OpenRevelare.ComputeBenchmark -c Release
 dotnet run --project benchmarks/OpenRevelare.ComputeBenchmark -c Release -- --workflow scratch/performance/gpu-workflow.json
 ```

@@ -10,7 +10,7 @@ public sealed class AutoCropFallbackTests
     {
         string dir=Path.Combine(TestDataIsolation.Root,"reference-crop-"+Guid.NewGuid().ToString("N"));Directory.CreateDirectory(dir);
         string a=Path.Combine(dir,"a.tif"),b=Path.Combine(dir,"b.tif"),project=Path.Combine(dir,"roll.ncproj");
-        TiffIO.ExportTiff16(FilmAutoCropTests.Unreadable(),a);File.Copy(a,b);
+        TiffIO.ExportTiff16(FilmCropFixture.Unreadable(),a);File.Copy(a,b);
         var old=(X:.12,Y:.2,W:.3,H:.2);
         Project.Save(project,new Project.Data {Meta=new(){InputType="tiff",TiffIsLinear=true},Frames=new(){new(){SourcePath=a},new(){SourcePath=b,Params=new(){CropRect=old}}}});
         using var vm=new MainViewModel();await vm.OpenProjectAsync(project);
@@ -28,7 +28,7 @@ public sealed class AutoCropFallbackTests
     {
         string dir=Path.Combine(TestDataIsolation.Root,"crop-default-fallback-"+Guid.NewGuid().ToString("N"));Directory.CreateDirectory(dir);
         string a=Path.Combine(dir,"a.tif"),b=Path.Combine(dir,"b.tif"),project=Path.Combine(dir,"roll.ncproj");
-        TiffIO.ExportTiff16(FilmAutoCropTests.Unreadable(),a);File.Copy(a,b);
+        TiffIO.ExportTiff16(FilmCropFixture.Unreadable(),a);File.Copy(a,b);
         var old=(X:.12,Y:.2,W:.3,H:.2);
         Project.Save(project,new Project.Data {Meta=new(){InputType="tiff",TiffIsLinear=true},Frames=new(){new(){SourcePath=a},new(){SourcePath=b,Params=new(){CropRect=old}}}});
         using var vm=new MainViewModel();await vm.OpenProjectAsync(project);
@@ -48,7 +48,7 @@ public sealed class AutoCropFallbackTests
     {
         string dir=Path.Combine(TestDataIsolation.Root,"crop-recovery-"+Guid.NewGuid().ToString("N"));Directory.CreateDirectory(dir);
         string source=Path.Combine(dir,"a.tif"),project=Path.Combine(dir,"roll.ncproj");
-        TiffIO.ExportTiff16(FilmAutoCropTests.Perforated(false),source);
+        TiffIO.ExportTiff16(FilmCropFixture.Perforated(false),source);
         var old=(X:.15,Y:.2,W:.5,H:.45);
         Project.Save(project,new Project.Data {Meta=new(){InputType="tiff",TiffIsLinear=true},Frames=new(){new(){SourcePath=source,Params=new(){CropRect=old}}}});
         using var vm=new MainViewModel();await vm.OpenProjectAsync(project);

@@ -31,6 +31,10 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "OpenRevelare.PureNeg.ModelH
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "OpenRevelare.Application", "src\OpenRevelare.Application\OpenRevelare.Application.csproj", "{EB3A4FF6-E9DF-4564-8F6C-B7CF42C22E9D}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "OpenRevelare.Core.Tests", "src\OpenRevelare.Core.Tests\OpenRevelare.Core.Tests.csproj", "{EBFB75AB-ED61-43F5-96E5-C8324EF1D50C}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "OpenRevelare.Application.Tests", "src\OpenRevelare.Application.Tests\OpenRevelare.Application.Tests.csproj", "{0044CCDF-F3A3-4DFA-9E76-E8D6CB1F3743}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -89,6 +93,14 @@ Global
 		{EB3A4FF6-E9DF-4564-8F6C-B7CF42C22E9D}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{EB3A4FF6-E9DF-4564-8F6C-B7CF42C22E9D}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{EB3A4FF6-E9DF-4564-8F6C-B7CF42C22E9D}.Release|Any CPU.Build.0 = Release|Any CPU
+		{EBFB75AB-ED61-43F5-96E5-C8324EF1D50C}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{EBFB75AB-ED61-43F5-96E5-C8324EF1D50C}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{EBFB75AB-ED61-43F5-96E5-C8324EF1D50C}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{EBFB75AB-ED61-43F5-96E5-C8324EF1D50C}.Release|Any CPU.Build.0 = Release|Any CPU
+		{0044CCDF-F3A3-4DFA-9E76-E8D6CB1F3743}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{0044CCDF-F3A3-4DFA-9E76-E8D6CB1F3743}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{0044CCDF-F3A3-4DFA-9E76-E8D6CB1F3743}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{0044CCDF-F3A3-4DFA-9E76-E8D6CB1F3743}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
@@ -107,5 +119,7 @@ Global
 		{6F029D8E-C212-4040-AD20-CA7D0C96B23E} = {2E91C0D9-0FB4-4347-8B9D-F7FAE75B7F1B}
 		{3B3D57DD-C2B2-4E2E-8978-C811F8C1C086} = {2E91C0D9-0FB4-4347-8B9D-F7FAE75B7F1B}
 		{EB3A4FF6-E9DF-4564-8F6C-B7CF42C22E9D} = {2E91C0D9-0FB4-4347-8B9D-F7FAE75B7F1B}
+		{EBFB75AB-ED61-43F5-96E5-C8324EF1D50C} = {2E91C0D9-0FB4-4347-8B9D-F7FAE75B7F1B}
+		{0044CCDF-F3A3-4DFA-9E76-E8D6CB1F3743} = {2E91C0D9-0FB4-4347-8B9D-F7FAE75B7F1B}
 	EndGlobalSection
 EndGlobal

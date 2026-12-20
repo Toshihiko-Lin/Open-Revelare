@@ -12,7 +12,7 @@ public sealed class AutoCropLensIntegrationTests
     [InlineData(true,3,false)]
     public void CropPreparationUsesTheRenderGeometryAndLeavesSourcePixelsUntouched(bool embedded,int turns,bool flip)
     {
-        var source=FilmAutoCropTests.Perforated(false);
+        var source=FilmCropFixture.Perforated(false);
         var original=(float[])source.Data.Clone();
         var p=new FrameParams { QuarterTurns=turns,FlipH=flip,Rotation=1.3,DistortionK1=.008,VignetteAmount=.3 };
         ImageBuffer corrected;
@@ -21,7 +21,7 @@ public sealed class AutoCropLensIntegrationTests
             var geometric=p.Clone();geometric.EmbeddedLens=geometric.EmbeddedLens! with {VignettePolynomial=null};
             corrected=EmbeddedLensCorrections.Apply(source,geometric);
         } else {
-            p.Lensfun=LensfunCorrectionTests.Calibration();p.LensfunEnabled=true;
+            p.Lensfun=LensCorrectionCommandTests.Calibration();p.LensfunEnabled=true;
             var geometric=p.Clone();geometric.Lensfun=geometric.Lensfun! with {Vignetting=null};
             corrected=LensfunCorrections.Apply(source,geometric);
         }
@@ -42,7 +42,7 @@ public sealed class AutoCropLensIntegrationTests
     {
         string dir=Path.Combine(TestDataIsolation.Root,"crop-safety-"+Guid.NewGuid().ToString("N"));Directory.CreateDirectory(dir);
         string a=Path.Combine(dir,"a.tif"),b=Path.Combine(dir,"b.tif"),project=Path.Combine(dir,"roll.ncproj");
-        TiffIO.ExportTiff16(FilmAutoCropTests.Perforated(false),a);File.Copy(a,b);
+        TiffIO.ExportTiff16(FilmCropFixture.Perforated(false),a);File.Copy(a,b);
         Project.Save(project,new Project.Data {Meta=new(){InputType="tiff",TiffIsLinear=true},Frames=new(){new(){SourcePath=a},new(){SourcePath=b}}});
         using var vm=new MainViewModel();await vm.OpenProjectAsync(project);
         for(int i=0;i<400&&(vm.IsBusy||vm.RollAnalysisPending);i++) await Task.Delay(25);

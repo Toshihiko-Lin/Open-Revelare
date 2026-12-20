@@ -18,7 +18,7 @@ public sealed class AutoCropWorkflowTests
         for (int i = 0; i < 4; i++)
         {
             string path = Path.Combine(directory, $"frame{i}.tif");
-            TiffIO.ExportTiff16(i == 3 ? FilmAutoCropOccludedRowsTests.HiddenOutwardHoles(true, true) : FilmAutoCropTests.Perforated(true), path);
+            TiffIO.ExportTiff16(i == 3 ? FilmCropFixture.HiddenOutwardHoles(true, true) : FilmCropFixture.Perforated(true), path);
             frames.Add(new() { SourcePath = path });
         }
         string project = Path.Combine(directory, "roll.ncproj");
@@ -45,7 +45,7 @@ public sealed class AutoCropWorkflowTests
         for (int i = 0; i < 3; i++)
         {
             string path = Path.Combine(directory, $"frame{i}.tif");
-            TiffIO.ExportTiff16(FilmAutoCropClippedRowsTests.TightCapture(false), path);
+            TiffIO.ExportTiff16(FilmCropFixture.TightCapture(false), path);
             frames.Add(new() { SourcePath = path, Params = new() { CropRect = saved } });
         }
         string project = Path.Combine(directory, "roll.ncproj");
@@ -81,7 +81,7 @@ public sealed class AutoCropWorkflowTests
         for (int i = 0; i < 4; i++)
         {
             string path = Path.Combine(directory, $"frame{i}.tif");
-            TiffIO.ExportTiff16(i == 3 ? FilmAutoCropReferenceTests.OneEdge(false) : FilmAutoCropTests.Perforated(false), path);
+            TiffIO.ExportTiff16(i == 3 ? FilmCropFixture.OneEdge(false) : FilmCropFixture.Perforated(false), path);
             frames.Add(new() { SourcePath = path });
         }
         string project = Path.Combine(directory, "roll.ncproj");
@@ -115,7 +115,7 @@ public sealed class AutoCropWorkflowTests
         string directory = Path.Combine(TestDataIsolation.Root, "auto-crop-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(directory);
         string source = Path.Combine(directory, "frame.tif"), second = Path.Combine(directory, "frame2.tif");
-        TiffIO.ExportTiff16(FilmAutoCropTests.Perforated(positive), source);
+        TiffIO.ExportTiff16(FilmCropFixture.Perforated(positive), source);
         File.Copy(source, second);
         byte[] original = SHA256.HashData(File.ReadAllBytes(source));
         string project = Path.Combine(directory, "roll.ncproj");
@@ -172,8 +172,8 @@ public sealed class AutoCropWorkflowTests
         string directory = Path.Combine(TestDataIsolation.Root, "auto-crop-guess-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(directory);
         string fresh = Path.Combine(directory, "fresh.tif"), edited = Path.Combine(directory, "edited.tif");
-        TiffIO.ExportTiff16(FilmAutoCropTests.Unreadable(), fresh);
-        TiffIO.ExportTiff16(FilmAutoCropTests.Unreadable(), edited);
+        TiffIO.ExportTiff16(FilmCropFixture.Unreadable(), fresh);
+        TiffIO.ExportTiff16(FilmCropFixture.Unreadable(), edited);
         string project = Path.Combine(directory, "roll.ncproj");
         var saved = (X: .12, Y: .2, W: .3, H: .2);
         Project.Save(project, new Project.Data
@@ -213,7 +213,7 @@ public sealed class AutoCropWorkflowTests
         string directory = Path.Combine(TestDataIsolation.Root, "auto-crop-guess-angle-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(directory);
         string source = Path.Combine(directory, "tilted.tif");
-        TiffIO.ExportTiff16(Geometry.ApplyRotation(FilmAutoCropTests.Unreadable(), 2), source);
+        TiffIO.ExportTiff16(Geometry.ApplyRotation(FilmCropFixture.Unreadable(), 2), source);
         string project = Path.Combine(directory, "roll.ncproj");
         Project.Save(project, new Project.Data
         {
@@ -230,5 +230,81 @@ public sealed class AutoCropWorkflowTests
         // A +2° scan is levelled by about -2°, the same sign a confirmed detection would use.
         Assert.InRange(vm.Frames[0].Params.Rotation, -2.3, -1.7);
         Assert.Contains("推测", vm.StatusText);
+    }
+}
+
+// Keep these synthetic inputs local so GUI tests run in their own isolated test host.
+internal static class FilmCropFixture
+{
+    internal static ImageBuffer Perforated(bool positive)
+    {
+        var image = new ImageBuffer(640, 480);
+        Array.Fill(image.Data, .9f);
+        for (int y = 65; y < 415; y++) for (int x = 0; x < 640; x++)
+        {
+            bool picture = x >= 150 && x < 510 && y >= 120 && y < 360;
+            float value = picture ? .3f + .04f * (float)Math.Sin(x * .04) : positive ? .025f : .65f;
+            int i = (y * 640 + x) * 3;
+            image.Data[i] = value; image.Data[i + 1] = value * .6f; image.Data[i + 2] = value * .25f;
+        }
+        // 28.17 mm row separation at 10 px/mm; the old 29.5 mm fixture masked the bug.
+        for (int hole = 0; hole < 13; hole++) foreach (double centre in new[] { 99.15, 380.85 })
+        {
+            int cx = (int)Math.Round(32 + hole * 47.5), cy = (int)Math.Round(centre);
+            for (int y = cy - 14; y < cy + 14; y++) for (int x = cx - 10; x < cx + 10 && x < 640; x++)
+                for (int c = 0; c < 3; c++) image.Data[(y * 640 + x) * 3 + c] = .9f;
+        }
+        return image;
+    }
+
+    internal static ImageBuffer Unreadable()
+    {
+        var flat = Perforated(positive: true);
+        // The base tone Perforated writes for an unexposed reversal frame, and its channel copies.
+        for (int y = 120; y < 360; y++) for (int x = 150; x < 510; x++)
+        {
+            int p = (y * 640 + x) * 3;
+            flat.Data[p] = .025f; flat.Data[p + 1] = .025f * .6f; flat.Data[p + 2] = .025f * .25f;
+        }
+        return flat;
+    }
+
+    internal static ImageBuffer HiddenOutwardHoles(bool positive, bool left)
+    {
+        var source = Perforated(positive);
+        float baseValue = positive ? .025f : .65f;
+        for (int y = 65; y < 415; y++) for (int x = 0; x < 640; x++)
+        {
+            if (!(left ? x < 150 : x >= 510) || source.Data[(y * 640 + x) * 3] < .85f) continue;
+            for (int c = 0; c < 3; c++) source.Data[(y * 640 + x) * 3 + c] = baseValue * (c == 0 ? 1 : c == 1 ? .6f : .25f);
+        }
+        return source;
+    }
+
+    internal static ImageBuffer TightCapture(bool positive, double angle = 0)
+    {
+        var source = Perforated(positive);
+        if (angle != 0) source = Geometry.ApplyRotation(source, angle, fill: 0);
+        var image = new ImageBuffer(400, 290);
+        for (int y = 0; y < image.Height; y++)
+            Array.Copy(source.Data, ((y + 96) * source.Width + 130) * 3, image.Data, y * image.Width * 3, image.Width * 3);
+        return image;
+    }
+
+    internal static ImageBuffer OneEdge(bool positive)
+    {
+        var image = Perforated(positive);
+        float baseValue = positive ? .025f : .65f;
+        for (int y = 120; y < 360; y++) for (int x = 150; x < 510; x++)
+        {
+            double blend = Math.Clamp((x - 390) / 115d, 0, 1);
+            for (int c = 0; c < 3; c++)
+            {
+                double factor = c == 0 ? 1 : c == 1 ? .6 : .25;
+                int p = (y * 640 + x) * 3 + c;
+                image.Data[p] = (float)(image.Data[p] * (1 - blend) + baseValue * factor * blend);
+            }
+        }
+        return image;
     }
 }

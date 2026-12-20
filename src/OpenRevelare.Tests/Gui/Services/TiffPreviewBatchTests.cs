@@ -87,7 +87,7 @@ public sealed class TiffPreviewBatchTests
     private static string WriteFixture(string extension)
     {
         string path = Path.Combine(TestDataIsolation.Root, $"batch-preview-{Guid.NewGuid():N}{extension}");
-        if (extension == ".dng") LibRawRuntimeTests.WriteBayerDng(path, width: 1024, height: 768, textured: true);
+        if (extension == ".dng") CfaDngFixture.WriteBayerDng(path, width: 1024, height: 768, textured: true);
         else WriteFixturePixels(path);
         return path;
     }

@@ -10,6 +10,9 @@ using Xunit;
 
 namespace OpenRevelare.Tests;
 
+[CollectionDefinition("NativeRawScheduling", DisableParallelization = true)]
+public sealed class NativeRawSchedulingCollection { }
+
 [Collection("NativeRawScheduling")]
 public sealed class LargeRawSupportTests
 {
