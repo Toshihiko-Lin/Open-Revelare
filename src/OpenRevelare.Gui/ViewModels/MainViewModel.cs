@@ -67,6 +67,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     /// <summary>Decoded previews for the whole roll, keyed by source path — a frame switch is a
     /// dictionary lookup, not a decode. See <see cref="PreviewCache"/> for the memory model.</summary>
     private readonly PreviewCache _previews;
+    private readonly CachePressureCoordinator _cachePressure;
 
     /// <summary>In-flight decodes, keyed by path. A frame switch and the roll warm-up routinely
     /// want the same file at the same instant (the roll warms from the current frame outward, and
@@ -663,7 +664,9 @@ public partial class MainViewModel : ViewModelBase, IDisposable
 
     private void ClearTiles() { lock (_tiles) _tiles.Clear(); }
 
-    private void ClearPreviewCaches()
+    private void ClearPreviewCaches() => _cachePressure.ClearAll();
+
+    private void ClearPreviewCacheLayers()
     {
         RawDecode.ClearSourceCache();
         _negativeCameraTransforms.Clear();
@@ -678,6 +681,15 @@ public partial class MainViewModel : ViewModelBase, IDisposable
             _tiles.Clear();
             _regionSizes.Clear();
         }
+    }
+
+    private void TrimPreviewCachesForExport()
+    {
+        _previews.TrimToProtected();
+        _tiles.TrimResident();
+        _preparedPreviews.Clear();
+        _filmPreviews.Clear();
+        RawDecode.ClearSourceCache();
     }
 
     private void ProtectNearbyPreviews(RollFrame frame)
@@ -5255,6 +5267,10 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         _tiles = new RollTileCache(tileBudget, _previewAvailableBytes);
         _preparedPreviews = new PreparedPreviewCache(availableBytes: _previewAvailableBytes);
         _filmPreviews = new FilmPreviewCache(_previewAvailableBytes);
+        _cachePressure = new CachePressureCoordinator(
+            clearAll: ClearPreviewCacheLayers,
+            trimForPressure: TrimPreviewCachesForExport,
+            availableMemoryBytes: _previewAvailableBytes);
         Frames.CollectionChanged += (_, _) =>
         {
             RefreshSplitPaths();

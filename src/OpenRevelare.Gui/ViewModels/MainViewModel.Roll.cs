@@ -1671,24 +1671,8 @@ public partial class MainViewModel
         return Math.Max(renderBytes, renderedPixels * (dual ? 24 : 12) + outputPixels * encodeBytesPerPixel);
     }
 
-    private void RequireExportMemory(long bytes, CancellationToken ct)
-    {
-        ct.ThrowIfCancellationRequested();
-        if (bytes <= 0) return;
-        long required = bytes + Math.Min(bytes / 4, 512L << 20);
-        if (_previewAvailableBytes() is not long free || free >= required) return;
-        // Between frames there can be a large unreachable heap from the previous export.
-        // Recheck after reclaiming it, on the export worker before allocating another frame.
-        _previews.TrimToProtected();
-        _tiles.TrimResident();
-        _preparedPreviews.Clear();
-        _filmPreviews.Clear();
-        RawDecode.ClearSourceCache();
-        GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, blocking: true, compacting: false);
-        ct.ThrowIfCancellationRequested();
-        if (_previewAvailableBytes() is long remaining && remaining < required)
-            throw new InsufficientMemoryException(ExportMemoryMessage());
-    }
+    private void RequireExportMemory(long bytes, CancellationToken ct) =>
+        _cachePressure.EnsureExportMemory(bytes, ExportMemoryMessage(), ct);
 
     private static string ExportMemoryMessage() =>
         Loc.T("可用内存不足，无法导出这张照片。请释放内存后重试。");

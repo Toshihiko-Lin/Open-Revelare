@@ -1,3 +1,4 @@
+using OpenRevelare.Application;
 using OpenRevelare.ColorManagement;
 using OpenRevelare.Core;
 
@@ -26,192 +27,21 @@ public static class ImageIo
             .SelectMany(e => new[] { "*" + e, "*" + e.ToUpperInvariant() })
             .ToArray();
 
-    // ── Decode admission control ────────────────────────────────────────────────
-    //
-    // A single decode in flight costs several times the finished frame: the file bytes LibRaw
-    // reads from, its unpacked Bayer data, its demosaiced working image, the 16-bit result, and
-    // whatever the caller builds from it. Measured on a 60 MP Sony ARW at full quality that is
-    // ~129 MB Bayer + ~518 MB demosaic workspace + ~388 MB result ≈ 1.0 GB resident at the
-    // peak, hence <see cref="FullSlotBytes"/>. A PREVIEW decode is a different animal: it is
-    // half-size (2×2 binning, no demosaic workspace), so an 80 MP ORF peaks around 500 MB and
-    // a 24 MP frame well under 200 MB — <see cref="PreviewSlotBytes"/>. The gate weighs each
-    // decode by which it is, because the import is all previews and sizing those as if they
-    // were exports left two thirds of the machine idle.
-    //
-    // ONE gate shared by every entry point here — import warm-up, calibration, thumbnails and
-    // export all draw on the same physical memory, so counting them separately is how you get
-    // three "safe" limits multiplying into an unsafe total.
-    //
-    // The budget is RE-EVALUATED as work arrives rather than fixed at startup, and it is sized
-    // from memory that is actually FREE, not from total RAM. Those are different questions: a
-    // 48 GB workstation with a browser, a game and Lightroom open may have 4 GB left, and the
-    // old rule — a fixed three slots chosen once from TotalAvailableMemoryBytes — would happily
-    // start three 1 GB decodes into it. Re-checking also means a long import backs off when
-    // something else on the machine grows, and opens back up when it exits.
-    //
-    // The defaults below are for unknown RAW dimensions. Recognized files are charged for the
-    // source bytes, sensor grid and outputs. Full-size TIFFs use their own header as well.
-    private const long FullSlotBytes = 1_200L << 20;     // ~1.2 GB per in-flight full-quality RAW decode
-    private const long PreviewSlotBytes = 512L << 20;    // ~0.5 GB per in-flight half-size preview
-    private const long ReserveBytes = 2L << 30;          // leave the OS and the rest of the app room
-    private const int HardCap = 8;                       // beyond this, decode is not the bottleneck
-    private const int LimitRefreshMs = 1500;
+    // Import warm-up, calibration, thumbnails, and export share the same memory budget.
+    private static readonly DecodeScheduler Scheduler = new(() => Settings.Current.DecodeConcurrency);
 
-    private static readonly object GateLock = new();
-    private static int _inFlight;
-    private static long _inFlightBytes;
-    private static int _waitingExports;
-    private static bool _exportActive;
-    [ThreadStatic] private static bool _ownsExport;
-    private static long _cachedBudget;   // bytes available to decodes; see the guard below
-    private static bool _budgetKnown;
-    private static long _budgetStamp;
+    public static int PreviewWorkers => Scheduler.PreviewWorkers;
 
-    /// <summary>
-    /// How many decode workers a roll-wide pass should run: the user's override, else most of
-    /// the cores. LibRaw's unpack is single-threaded per file, so the roll only gets faster by
-    /// running files side by side — measured on a 6-core/12-thread machine with 80 MP ORFs,
-    /// 2 workers gave 1.28 s a frame and 8 gave 0.46 s. Two cores are left for the UI and the
-    /// downsample's own parallel loop. This is the number of workers ASKING; the memory gate
-    /// below still decides how many are admitted at once.
-    /// </summary>
-    public static int PreviewWorkers
-    {
-        get
-        {
-            int manual = Settings.Current.DecodeConcurrency;
-            return manual > 0
-                ? Math.Clamp(manual, 1, HardCap)
-                : Math.Clamp(Environment.ProcessorCount * 2 / 3, 2, HardCap);
-        }
-    }
+    public static (int AutoPreview, int AutoFull, long? FreeBytes) AutoConcurrencyInfo() =>
+        Scheduler.AutoConcurrencyInfo();
 
-    /// <summary>The user's fixed concurrency, or 0 for automatic.</summary>
-    private static int ManualLimit() => Math.Clamp(Settings.Current.DecodeConcurrency, 0, HardCap);
-
-    /// <summary>Bytes the gate may hand out in total right now, refreshed briefly — this is
-    /// consulted on every decode and, on Windows, each probe is a syscall.</summary>
-    /// <remarks>
-    /// <c>_budgetKnown</c> is load-bearing, not a nicety: relying on the timestamp alone to
-    /// catch the first call does not work, because any sentinel far in the past makes
-    /// <c>now - _budgetStamp</c> overflow, which wraps NEGATIVE and reads as "cache is fresh".
-    /// </remarks>
-    private static long CurrentBudget()
-    {
-        long now = Environment.TickCount64;
-        if (_budgetKnown && now - _budgetStamp < LimitRefreshMs) return _cachedBudget;
-        long budget = AutoBudget(_inFlightBytes);
-        // Start each wave with a sample taken before its first allocation. In-flight estimates
-        // approximate memory already consumed on later samples, so they can lower this ceiling
-        // but cannot expand it while decodes may still be allocating.
-        _cachedBudget = _budgetKnown ? Math.Min(_cachedBudget, budget) : budget;
-        _budgetKnown = true;
-        _budgetStamp = now;
-        return _cachedBudget;
-    }
-
-    /// <summary>Free memory less a reserve, with the decodes already in flight added back — they
-    /// have themselves consumed free memory, so the probe is self-correcting and the figure
-    /// describes total concurrency rather than "how much MORE fits".</summary>
-    private static long AutoBudget(long runningBytes = 0)
-    {
-        if (SystemMemory.TryGetAvailableBytes(out long free))
-            return free + runningBytes - ReserveBytes;
-
-        // No free-memory API (macOS): fall back to the old total-based rule, expressed in
-        // full-quality slots so it stays as conservative as it was.
-        double gb = SystemMemory.TotalBytes() / (1024.0 * 1024 * 1024);
-        int slots = Math.Clamp(Math.Min(gb < 12 ? 1 : gb < 24 ? 2 : 3, Environment.ProcessorCount), 1, HardCap);
-        return slots * FullSlotBytes;
-    }
-
-    /// <summary>For 偏好设置: how many preview decodes and how many full-quality ones 自动 would
-    /// admit right now, and the free memory it read to decide (null when the platform cannot
-    /// report it and the total-based fallback is in use).</summary>
-    public static (int AutoPreview, int AutoFull, long? FreeBytes) AutoConcurrencyInfo()
-    {
-        long budget = AutoBudget();
-        int cap = Math.Min(Environment.ProcessorCount, HardCap);
-        int preview = (int)Math.Clamp(budget / PreviewSlotBytes, 1, cap);
-        int full = (int)Math.Clamp(budget / FullSlotBytes, 1, cap);
-        return (preview, full, SystemMemory.TryGetAvailableBytes(out long f) ? f : null);
-    }
-
-    /// <summary>Run <paramref name="decode"/> once the gate admits a decode of
-    /// <paramref name="slotBytes"/>. Free memory limits concurrency even with a manual count.
-    /// A single decode can proceed so an oversized estimate cannot strand a small machine.</summary>
-    private static T Gated<T>(long slotBytes, Func<T> decode)
-    {
-        // The synchronous export worker already reserved the gate for its entire frame.
-        if (_ownsExport) return decode();
-        lock (GateLock)
-        {
-            // Pressure can stop admissions without cancelling work already running.
-            while (!Admits(slotBytes)) Monitor.Wait(GateLock, 250);
-            _inFlight++;
-            _inFlightBytes += slotBytes;
-        }
-        try { return decode(); }
-        finally
-        {
-            lock (GateLock) { _inFlight--; _inFlightBytes -= slotBytes; Monitor.PulseAll(GateLock); }
-        }
-    }
-
-    private static bool Admits(long slotBytes)
-    {
-        if (_exportActive || _waitingExports > 0) return false;
-        if (_inFlight == 0)
-        {
-            _budgetKnown = false;
-            _ = CurrentBudget();
-            return true;
-        }
-        int limit = ManualLimit();
-        if (limit == 0) limit = Math.Min(Environment.ProcessorCount, HardCap);
-        return CanShareDecodeSlot(_inFlight, limit, _inFlightBytes, slotBytes, CurrentBudget());
-    }
+    private static T Gated<T>(long slotBytes, Func<T> decode) => Scheduler.RunDecode(slotBytes, decode);
 
     internal static bool CanShareDecodeSlot(int running, int limit, long runningBytes, long required, long budget) =>
-        running < limit && required <= budget - runningBytes;
+        DecodeScheduler.CanShareDecodeSlot(running, limit, runningBytes, required, budget);
 
-    /// <summary>Drain active decodes and reserve their memory headroom through rendering and
-    /// encoding. New background decodes wait even when manual concurrency is configured.</summary>
-    internal static T RunPhotoExport<T>(CancellationToken ct, Func<T> export)
-    {
-        lock (GateLock)
-        {
-            _waitingExports++;
-            try
-            {
-                while (_exportActive || _inFlight != 0)
-                {
-                    ct.ThrowIfCancellationRequested();
-                    Monitor.Wait(GateLock, 100);
-                }
-                ct.ThrowIfCancellationRequested();
-                _exportActive = true;
-            }
-            finally
-            {
-                _waitingExports--;
-                Monitor.PulseAll(GateLock);
-            }
-        }
-
-        _ownsExport = true;
-        try { return export(); }
-        finally
-        {
-            _ownsExport = false;
-            lock (GateLock)
-            {
-                _exportActive = false;
-                _budgetKnown = false;
-                Monitor.PulseAll(GateLock);
-            }
-        }
-    }
+    internal static T RunPhotoExport<T>(CancellationToken ct, Func<T> export) =>
+        Scheduler.RunExclusiveExport(ct, export);
 
     /// <summary>
     /// A full-quality decode of <paramref name="path"/>: the RAW slot for RAW, the file's own
@@ -219,7 +49,7 @@ public static class ImageIo
     /// in for it.
     /// </summary>
     private static T GatedFull<T>(string path, Func<T> decode)
-        => SourceStamp.ReadStable(path, () => _ownsExport ? decode() :
+        => SourceStamp.ReadStable(path, () => Scheduler.OwnsExport ? decode() :
             Gated(RawDecode.IsRawExtension(path) ? RawDecodeBytes(path, full: true) : RasterFullBytes(path), decode));
 
     /// <summary>A preview decode's weight — light when it is a half-size LibRaw decode or a
@@ -233,7 +63,7 @@ public static class ImageIo
             long bytes = RawDecode.IsRawExtension(path)
                 ? RawDecodeBytes(path, Settings.Current.DecodeBackend == RawDecode.RawBackend.Dng, outputBytes)
                 : RasterInput.IsPhoto(path) ? checked(RasterFullBytes(path) + outputBytes)
-                : Math.Max(PreviewSlotBytes, (64L << 20) + outputBytes);
+                : Math.Max(DecodeScheduler.PreviewSlotBytes, (64L << 20) + outputBytes);
             return Gated(bytes, decode);
         });
 
@@ -262,7 +92,7 @@ public static class ImageIo
         bool fullFootprint = full || pixels >= 160_000_000;
         long native = pixels > 0
             ? checked(pixels * (fullFootprint ? 20 : 6))
-            : full ? FullSlotBytes : PreviewSlotBytes;
+            : full ? DecodeScheduler.FullSlotBytes : DecodeScheduler.PreviewSlotBytes;
         return Math.Max(64L << 20, checked(native + sourceBytes + outputBytes));
     }
 
@@ -303,7 +133,7 @@ public static class ImageIo
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
             // A gate probe must never be what stops a decode; the decode reports the file.
-            return FullSlotBytes;
+            return DecodeScheduler.FullSlotBytes;
         }
     }
 
