@@ -9,12 +9,11 @@
 
 ## 0. 快速续接指针（新对话必读）
 
-- **当前所处阶段**：`Phase 0`、`Phase 1`（`P1-1`~`P1-4`）、`Phase 2`（`P2-1`~`P2-6A`、`P2-7A`）与 `Phase 3 / P3-1` 均已独立验收并分批提交，仓库干净、全量测试 **2,174 passed / 0 failed**（开启 GPU+HEVC 硬件开关下 2,174/2,174 零跳过通过）。
+- **当前所处阶段**：`Phase 0`、`Phase 1`（`P1-1`~`P1-4`）、`Phase 2`（`P2-1`~`P2-6` 全部、`P2-7A`）与 `Phase 3 / P3-1` 均已独立验收并分批提交，仓库干净、全量测试 **2,197 passed / 0 failed**（前序三平台 GitHub Actions CI 已全绿通过）。
 - **下一顺位任务（可直接续接或新开对话读取本文件继续）**：
-  1. `P2-6B`：从 `MainWindow.axaml.cs` / `MainWindow.PureNeg.cs` 抽出 `ImportWorkflow` 与 `DustReviewController` / `DustTrainingSession`；
-  2. `P2-7B`：将 `src/OpenRevelare.Tests/` 186 个平铺测试按领域分物理子目录，并在稳定后拆分为 `Core.Tests` / `Application.Tests` / `Gui.Tests`；
-  3. `P2-8`：按黄金像素守护顺序渐进拆解 `TiffIO.cs` → `Project.cs` → `RawDecode.cs` → `FilmBase.cs` → `Stage2.cs`；
-  4. `P3-2` ~ `P3-4`：复杂度水位统计、本地原片路径外置、大二进制资产基线。
+  1. `P2-7B`：将 `src/OpenRevelare.Tests/` 188 个平铺测试按领域分物理子目录，并在稳定后拆分为 `Core.Tests` / `Application.Tests` / `Gui.Tests`；
+  2. `P2-8`：按黄金像素守护顺序渐进拆解 `TiffIO.cs` → `Project.cs` → `RawDecode.cs` → `FilmBase.cs` → `Stage2.cs`；
+  3. `P3-2` ~ `P3-4`：复杂度水位统计、本地原片路径外置、大二进制资产基线。
 - **核心架构铁律（严禁违背）**：
   1. 保留健康的底层依赖方向：`ColorManagement ← Core ← Application ← Cli / Gui`，以及 `Presentation ← Presentation.Win32 / Presentation.MacOS ← Gui`。
   2. **`Application` 层绝不引用 `Avalonia`、`SkiaSharp` 或 `OpenRevelare.Gui`**。
@@ -77,9 +76,9 @@
 - [x] **P2-3（已完成 — 提交 `ee9f311`、`9097e78`）**：在 `OpenRevelare.Application/Export/` 新增不可变 `PhotoExportRequest` + `PhotoExportService` 及 22 项单测；将 `MainViewModel.Roll.cs`（净减 110 行）与 `OpenRevelare.Cli` 的 TIFF/JPEG/HEIC/DNG/HDR 增益图导出路由统一收口，并补齐 CLI `Ctrl+C` 取消传递。
 - [x] **P2-4（已完成 — 提交 `221f5df`、`cd9ad13`）**：在 `OpenRevelare.Application/Projects/` 新增零 UI 依赖的 `IProjectStore`/`FileProjectStore`、`AutoSaveCoordinator`、`ProjectSession` + `ProjectSaveState` 及 12 项单测；将 `RollAutoSave` 瘦身为 46 行 `DispatcherTimer` 适配器，收拢 `MainViewModel` 6 项工程持久化可变状态（净减 101 行）。
 - [x] **P2-5（已完成 — 提交 `c969a67`、`b9ce80c`）**：在 `OpenRevelare.Application/Imaging/` 新增可实例化、使用 `AsyncLocal<ExportLease>` 的 `DecodeScheduler` 及 `CachePressureCoordinator` 与 29 项确定性单测；将 `ImageIo.cs`（净减 170 行）与 `MainViewModel` 多级缓存清理/导出内存压力裁剪统一委托至应用层。
-- [ ] **P2-6（部分完成 — P2-6A 已提交 `be39f7b`、`e9e9ed2`）：瘦身 `MainWindow` 代码后置**
+- [x] **P2-6（已完成 — 提交 `be39f7b`、`e9e9ed2`、`3e217bb`、`6e462c1`）：瘦身 `MainWindow` 代码后置**
   - [x] **P2-6A**：新增 `ExitSaveWorkflow` 与 `UpdateWorkflow<T>`（26 项单测），将关闭保存恢复与更新编排从 `MainWindow.axaml.cs` 解耦。
-  - [ ] **P2-6B**：抽出 `ImportWorkflow` 与 `DustReviewController` / `DustTrainingSession`。
+  - [x] **P2-6B**：新增零 UI 依赖 `ImportWorkflow` 与无 Avalonia 依赖 `DustTrainingSession`（23 项单测），从 `MainWindow.Import.cs`/`MainWindow.axaml.cs`/`MainWindow.PureNeg.cs` 剥离拖放导入路由、导入管线与 9 项训练样本状态字段（`MainWindow.PureNeg.cs` 净减 155 行）。
 - [ ] **P2-7（部分完成 — P2-7A 已提交 `96f4f1b`、`f26bf8e`）：平铺目录按领域整理 + 测试程序集拆分**
   - [x] **P2-7A**：`OpenRevelare.Core/` 103 个平铺 `.cs` 文件已按 11 个领域子目录（`Imaging/`、`Input/Raw/`、`Input/Tiff/`、`Calibration/`、`Film/`、`Color/`、`Rendering/`、`Lens/`、`Export/`、`Projects/`、`Runtime/`）完成 100% 纯物理重命名（零代码改动、保留 `namespace OpenRevelare.Core`），并同步更新 6 处活文档与校准脚本路径。
   - [ ] **P2-7B**：`OpenRevelare.Tests/`（186 文件）先按领域分物理目录，再拆分为 `OpenRevelare.Core.Tests`、`OpenRevelare.Application.Tests`、`OpenRevelare.Gui.Tests`（确保每个测试程序集都保留 `TestDataIsolation` `[ModuleInitializer]`、`InternalsVisibleTo`、`Golden` 与 `Fixtures` 路径）。
@@ -113,3 +112,5 @@
 | 2026-12-20 | P2-5 | 新增 `DecodeScheduler`、`CachePressureCoordinator` 及 29 项单测（`c969a67`）；将 `ImageIo` 解码门控与 `MainViewModel` 缓存压力裁剪委托至应用层（`b9ce80c`，净减 170 行） | 主方案与工具方案均 0 警告，全量 **2,148 passed / 0 failed / 10 skipped** |
 | 2026-12-20 | P2-6A | 新增 `ExitSaveWorkflow`、`UpdateWorkflow` 及 26 项单测（`be39f7b`）；将 `MainWindow` 关闭保存恢复与更新编排委托至应用层（`e9e9ed2`） | 主方案与工具方案均 0 警告，全量 **2,174 passed / 0 failed / 10 skipped** |
 | 2026-12-20 | P2-7A | `OpenRevelare.Core/` 103 个 `.cs` 100% 纯重命名归入 11 个领域子目录（`96f4f1b`），同步更新 6 处活文档/脚本路径（`f26bf8e`） | 主方案与工具方案均 0 警告，全量 **2,174 passed / 0 failed**（硬件测试全开亦全绿） |
+| 2026-12-21 | CI | 推送 28 提交至 `origin/main` 触发三平台 GitHub Actions CI（run `50646938430`）与 `native-cache` | Linux / macOS / Windows 全部一次性全绿通过 |
+| 2026-12-21 | P2-6B | 新增 `ImportWorkflow` 及单测（`3e217bb`）；抽出 `DustTrainingSession` 并收口 `MainWindow` 导入与训练样本管理（`6e462c1`，`MainWindow.PureNeg.cs` 净减 155 行） | 主方案与工具方案均 0 警告，全量 **2,197 passed / 0 failed / 10 skipped** |
