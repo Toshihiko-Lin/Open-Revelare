@@ -30,27 +30,20 @@ jobs:
       - name: Restore or build native dependencies
         uses: ./.github/actions/build-native
       # -warnaserror：本仓库长期保持 0 警告，退化了应当在这里就红
-      - run: dotnet build -c Release -warnaserror
+      - run: dotnet build OpenRevelare.sln -c Release -warnaserror
+      - run: dotnet build OpenRevelare.Tools.sln -c Release -warnaserror
+      - run: python3 -m unittest discover -s packaging/ci -p test_stage_native.py -v
       # 回归测试。整套约 10 秒，而它守的是这个项目的核心承诺 ——「同一卷底片任何时候、
       # 任何机器上处理，结果都一样」。测试里每一条都对应一个已经踩过一次的坑（有色高光
       # 单通道截断、裁切没跟着方向走、片基透的卷齿孔漏检……），不在 CI 跑就等于没有。
-      - run: dotnet test -c Release --no-build --nologo
+      - run: dotnet test OpenRevelare.sln -c Release --no-build --nologo
       # 跨平台 publish 能力本身也要守住：LibRaw 原生库是按 RID 条件挑的，
       # 挑错了在这一步就会缺原生库。
       - run: dotnet publish src/OpenRevelare.Gui -c Release -r linux-x64 --self-contained true -o /tmp/pub
-      - name: 装配 app-owned Little CMS
-        run: |
-          install -m 0755 native/linux-x64/liblcms2.so.2 /tmp/pub/liblcms2.so.2
-          install -m 0755 native/linux-x64/liblcms2.so /tmp/pub/liblcms2.so
-          install -m 0644 native/linux-x64/lcms2.manifest.json /tmp/pub/lcms2.manifest.json
-          cmp -s native/linux-x64/liblcms2.so.2 /tmp/pub/liblcms2.so.2
+      - name: Stage and verify native assets
+        run: python3 packaging/ci/stage-native.py /tmp/pub --rid linux-x64
       - name: 产物自检
         run: |
-          test -f /tmp/pub/OpenRevelare          || { echo "缺主程序"; exit 1; }
-          test -f /tmp/pub/libOpenRevelare.Raw.Native.so         || { echo "缺 LibRaw 原生库"; exit 1; }
-          test -f /tmp/pub/liblcms2.so.2          || { echo "缺 app-owned Little CMS"; exit 1; }
-          test -f /tmp/pub/liblcms2.so            || { echo "缺 Little CMS loader alias"; exit 1; }
-          test -f /tmp/pub/lcms2.manifest.json    || { echo "缺 Little CMS manifest"; exit 1; }
           python3 packaging/ci/verify-optional-models.py /tmp/pub --rid linux-x64
           for file in OpenRevelare.dll OpenRevelare.Core.dll Avalonia.Base.dll \
                       OpenRevelare.deps.json OpenRevelare.runtimeconfig.json \
@@ -70,33 +63,22 @@ jobs:
       - name: 构建可重复 Win32 presenter
         shell: pwsh
         run: ./packaging/windows/build-win32-presenter.ps1
-      - run: dotnet build -c Release -warnaserror
-      - run: dotnet test -c Release --no-build --nologo
-      - name: publish + 装配 app-owned Little CMS
+      - run: dotnet build OpenRevelare.sln -c Release -warnaserror
+      - run: dotnet build OpenRevelare.Tools.sln -c Release -warnaserror
+      - run: python -m unittest discover -s packaging/ci -p test_stage_native.py -v
+      - run: dotnet test OpenRevelare.sln -c Release --no-build --nologo
+      - name: Publish and stage native assets
         shell: pwsh
         run: |
           $pub = Join-Path $env:RUNNER_TEMP "openrevelare-publish"
           dotnet publish src/OpenRevelare.Gui -c Release -r win-x64 --self-contained true -warnaserror -o $pub
           if ($LASTEXITCODE -ne 0) { throw "dotnet publish 失败（$LASTEXITCODE）" }
-          Copy-Item -LiteralPath native/win-x64/lcms2.dll -Destination (Join-Path $pub "lcms2.dll") -Force
-          Copy-Item -LiteralPath native/win-x64/lcms2.manifest.json -Destination (Join-Path $pub "lcms2.manifest.json") -Force
-          $presenterDll = "OpenRevelare.Presentation.Win32.Native.dll"
-          $presenterManifest = "OpenRevelare.Presentation.Win32.Native.manifest.json"
-          Copy-Item -LiteralPath (Join-Path native/win-x64 $presenterDll) -Destination (Join-Path $pub $presenterDll) -Force
-          Copy-Item -LiteralPath (Join-Path native/win-x64 $presenterManifest) -Destination (Join-Path $pub $presenterManifest) -Force
+          python packaging/ci/stage-native.py $pub --rid win-x64
+          if ($LASTEXITCODE -ne 0) { throw "Native asset staging failed ($LASTEXITCODE)" }
           ./packaging/windows/verify-win32-presenter.ps1 -Directory $pub -RepositoryRoot $PWD
           ./packaging/windows/smoke-win32-presenter.ps1 -Directory $pub
-          if (-not (Test-Path -LiteralPath (Join-Path $pub "OpenRevelare.exe"))) { throw "缺主程序" }
-          if (-not (Test-Path -LiteralPath (Join-Path $pub "OpenRevelare.Raw.Native.dll"))) { throw "缺 LibRaw 原生库" }
-          if (-not (Test-Path -LiteralPath (Join-Path $pub "lcms2.dll"))) { throw "缺 app-owned Little CMS" }
-          if (-not (Test-Path -LiteralPath (Join-Path $pub "lcms2.manifest.json"))) { throw "缺 Little CMS manifest" }
-          if (-not (Test-Path -LiteralPath (Join-Path $pub $presenterDll))) { throw "缺 Win32 presenter" }
-          if (-not (Test-Path -LiteralPath (Join-Path $pub $presenterManifest))) { throw "缺 Win32 presenter manifest" }
           python packaging/ci/verify-optional-models.py $pub --rid win-x64
           if ($LASTEXITCODE -ne 0) { throw "可选模型发布检查失败" }
-          $sourceHash = (Get-FileHash -LiteralPath native/win-x64/lcms2.dll -Algorithm SHA256).Hash
-          $publishHash = (Get-FileHash -LiteralPath (Join-Path $pub "lcms2.dll") -Algorithm SHA256).Hash
-          if ($sourceHash -ne $publishHash) { throw "publish 中的 lcms2.dll 与 app-owned 构建不一致" }
 
   # macOS 的构建能力守门。
   #
@@ -117,10 +99,12 @@ jobs:
           dotnet-version: '8.0.x'
       - name: Restore or build native dependencies
         uses: ./.github/actions/build-native
-      - run: dotnet build -c Release -warnaserror
+      - run: dotnet build OpenRevelare.sln -c Release -warnaserror
+      - run: dotnet build OpenRevelare.Tools.sln -c Release -warnaserror
+      - run: python3 -m unittest discover -s packaging/ci -p test_stage_native.py -v
       # 同一套回归测试也在 macOS 上跑一遍：这里的测试有相当一部分在验数值结果，
       # 而浮点行为、文化相关的数字解析、路径大小写都是跨平台会分岔的地方。
-      - run: dotnet test -c Release --no-build --nologo
+      - run: dotnet test OpenRevelare.sln -c Release --no-build --nologo
       - name: 测试 APFS 和 ExFAT 导出
         timeout-minutes: 8
         run: bash packaging/macos/test-export-filesystems.sh
@@ -131,19 +115,10 @@ jobs:
       - name: 编 macOS 原生 presenter
         run: ./packaging/macos/build-macos-presenter.sh
       - run: dotnet publish src/OpenRevelare.Gui -c Release -r osx-arm64 --self-contained true -warnaserror -o /tmp/pub
-      - name: 装配 Little CMS manifest
-        run: cp native/osx-arm64/lcms2.manifest.json /tmp/pub/lcms2.manifest.json
+      - name: Stage and verify native assets
+        run: python3 packaging/ci/stage-native.py /tmp/pub --rid osx-arm64
       - name: 产物自检
-        # 这三条正是 v1.0.0 那几次 CI 栽过的地方：dylib 因为 RID 条件写在 Core 里而静默
-        # 不复制，包照打，直到 mac 上导入 RAW 才 DllNotFoundException。
         run: |
-          test -f /tmp/pub/OpenRevelare         || { echo "缺主程序"; exit 1; }
-          test -f /tmp/pub/libOpenRevelare.Raw.Native.dylib      || { echo "dylib 没进产物 —— 检查 Directory.Build.targets 的 RID 装配"; exit 1; }
-          test -f /tmp/pub/liblcms2.2.dylib     || { echo "缺 app-owned Little CMS"; exit 1; }
-          test -f /tmp/pub/liblcms2.dylib       || { echo "缺 Little CMS loader alias"; exit 1; }
-          test -f /tmp/pub/lcms2.manifest.json  || { echo "缺 Little CMS manifest"; exit 1; }
-          cmp -s native/osx-arm64/liblcms2.2.dylib /tmp/pub/liblcms2.2.dylib
-          test -f /tmp/pub/libOpenRevelare.Presentation.MacOS.Native.dylib || { echo "缺 macOS presenter 垫片 —— 没有它 HDR/EDR 预览静默退回 SDR 位图"; exit 1; }
           python3 packaging/ci/verify-optional-models.py /tmp/pub --rid osx-arm64
           for file in OpenRevelare.dll OpenRevelare.Core.dll Avalonia.Base.dll \
                       OpenRevelare.deps.json OpenRevelare.runtimeconfig.json \

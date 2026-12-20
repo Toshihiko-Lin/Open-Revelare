@@ -40,7 +40,7 @@ jobs:
       - name: Restore or build native dependencies
         uses: ./.github/actions/build-native
       - name: 回归测试
-        run: dotnet test -c Release --nologo
+        run: dotnet test OpenRevelare.sln -c Release --nologo
       - id: v
         shell: bash
         run: |
@@ -79,20 +79,10 @@ jobs:
         run: |
           dotnet publish src/OpenRevelare.Gui -c Release -r win-x64 --self-contained true -o publish/win-x64
           if ($LASTEXITCODE -ne 0) { throw "dotnet publish 失败（$LASTEXITCODE）" }
-          Copy-Item -LiteralPath native/win-x64/lcms2.dll -Destination publish/win-x64/lcms2.dll -Force
-          Copy-Item -LiteralPath native/win-x64/lcms2.manifest.json -Destination publish/win-x64/lcms2.manifest.json -Force
-          $presenterDll = "OpenRevelare.Presentation.Win32.Native.dll"
-          $presenterManifest = "OpenRevelare.Presentation.Win32.Native.manifest.json"
-          Copy-Item -LiteralPath (Join-Path native/win-x64 $presenterDll) -Destination (Join-Path publish/win-x64 $presenterDll) -Force
-          Copy-Item -LiteralPath (Join-Path native/win-x64 $presenterManifest) -Destination (Join-Path publish/win-x64 $presenterManifest) -Force
+          python packaging/ci/stage-native.py publish/win-x64 --rid win-x64
+          if ($LASTEXITCODE -ne 0) { throw "Native asset staging failed ($LASTEXITCODE)" }
           ./packaging/windows/verify-win32-presenter.ps1 -Directory publish/win-x64 -RepositoryRoot $PWD
           ./packaging/windows/smoke-win32-presenter.ps1 -Directory publish/win-x64
-          $sourceHash = (Get-FileHash -LiteralPath native/win-x64/lcms2.dll -Algorithm SHA256).Hash
-          $publishHash = (Get-FileHash -LiteralPath publish/win-x64/lcms2.dll -Algorithm SHA256).Hash
-          if ($sourceHash -ne $publishHash) { throw "publish 中的 lcms2.dll 与 app-owned 构建不一致" }
-          if (-not (Test-Path -LiteralPath publish/win-x64/lcms2.manifest.json)) { throw "缺 Little CMS manifest" }
-          if (-not (Test-Path -LiteralPath (Join-Path publish/win-x64 $presenterDll))) { throw "缺 Win32 presenter" }
-          if (-not (Test-Path -LiteralPath (Join-Path publish/win-x64 $presenterManifest))) { throw "缺 Win32 presenter manifest" }
       - name: 验证可选模型发布内容
         shell: pwsh
         run: python packaging/ci/verify-optional-models.py publish/win-x64 --rid win-x64
@@ -154,13 +144,10 @@ jobs:
           chmod +x tools/appimagetool-x86_64.AppImage
           curl -fL --retry 3 -o tools/runtime-x86_64 \
             https://github.com/AppImage/type2-runtime/releases/download/continuous/runtime-x86_64
-      - name: publish + 装配 app-owned Little CMS
+      - name: Publish and stage native assets
         run: |
           dotnet publish src/OpenRevelare.Gui -c Release -r linux-x64 --self-contained true -o publish/linux-x64
-          install -m 0755 native/linux-x64/liblcms2.so.2 publish/linux-x64/liblcms2.so.2
-          install -m 0755 native/linux-x64/liblcms2.so publish/linux-x64/liblcms2.so
-          install -m 0644 native/linux-x64/lcms2.manifest.json publish/linux-x64/lcms2.manifest.json
-          cmp -s native/linux-x64/liblcms2.so.2 publish/linux-x64/liblcms2.so.2
+          python3 packaging/ci/stage-native.py publish/linux-x64 --rid linux-x64
       - name: 验证可选模型发布内容
         run: python3 packaging/ci/verify-optional-models.py publish/linux-x64 --rid linux-x64
       - name: 打 AppImage
@@ -168,10 +155,7 @@ jobs:
       - name: AppImage 装配自检
         run: |
           python3 packaging/ci/verify-optional-models.py publish/OpenRevelare.AppDir/usr/bin --rid linux-x64
-          test -f publish/OpenRevelare.AppDir/usr/bin/liblcms2.so.2 || { echo "AppImage 缺 app-owned Little CMS"; exit 1; }
-          test -f publish/OpenRevelare.AppDir/usr/bin/liblcms2.so || { echo "AppImage 缺 Little CMS loader alias"; exit 1; }
-          test -f publish/OpenRevelare.AppDir/usr/bin/lcms2.manifest.json || { echo "AppImage 缺 Little CMS manifest"; exit 1; }
-          cmp -s native/linux-x64/liblcms2.so.2 publish/OpenRevelare.AppDir/usr/bin/liblcms2.so.2
+          python3 packaging/ci/stage-native.py publish/OpenRevelare.AppDir/usr/bin --rid linux-x64 --verify-only
       - uses: actions/upload-artifact@v4
         with:
           name: linux
@@ -223,15 +207,12 @@ jobs:
       - name: Restore or build native dependencies
         uses: ./.github/actions/build-native
       - name: Regression tests on macOS ${{ matrix.arch }}
-        run: dotnet test -c Release --nologo
-      - name: publish + 装配 Little CMS manifest
+        run: dotnet test OpenRevelare.sln -c Release --nologo
+      - name: Publish and stage native assets
         run: |
           RID=${{ matrix.rid }}
           dotnet publish src/OpenRevelare.Gui -c Release -r "$RID" --self-contained true -o "publish/$RID"
-          cp "native/$RID/lcms2.manifest.json" "publish/$RID/lcms2.manifest.json"
-          cmp -s "native/$RID/liblcms2.2.dylib" "publish/$RID/liblcms2.2.dylib"
-          cmp "native/$RID/libOpenRevelare.Presentation.MacOS.Native.dylib" \
-              "publish/$RID/libOpenRevelare.Presentation.MacOS.Native.dylib"
+          python3 packaging/ci/stage-native.py "publish/$RID" --rid "$RID"
       - name: 验证可选模型发布内容
         run: python3 packaging/ci/verify-optional-models.py publish/${{ matrix.rid }} --rid ${{ matrix.rid }}
       - name: 打 .app / .dmg（ad-hoc 签名）
@@ -243,15 +224,11 @@ jobs:
       - name: .app 装配自检
         run: |
           python3 packaging/ci/verify-optional-models.py publish/OpenRevelare.app/Contents/MacOS --rid ${{ matrix.rid }}
-          test -f publish/OpenRevelare.app/Contents/MacOS/liblcms2.2.dylib || { echo ".app 缺 app-owned Little CMS"; exit 1; }
-          test -f publish/OpenRevelare.app/Contents/MacOS/liblcms2.dylib || { echo ".app 缺 Little CMS loader alias"; exit 1; }
-          test -f publish/OpenRevelare.app/Contents/MacOS/lcms2.manifest.json || { echo ".app 缺 Little CMS manifest"; exit 1; }
-          # build-app.sh 会补 ad-hoc 签名，因此 app 内 Mach-O 的整文件 hash 合法地不同于
-          # 签名前的 native 文件；上一个步骤已在签名前做过逐字节比较，这里验证签名与 ID。
+          # Ad-hoc signing changes Mach-O hashes. Check parity before signing and verify the signed layout here.
+          python3 packaging/ci/stage-native.py publish/OpenRevelare.app/Contents/MacOS --rid ${{ matrix.rid }} --verify-only --skip-hash
           codesign -v publish/OpenRevelare.app/Contents/MacOS/liblcms2.2.dylib
           otool -D publish/OpenRevelare.app/Contents/MacOS/liblcms2.2.dylib | grep -F '@loader_path/liblcms2.2.dylib'
           P=publish/OpenRevelare.app/Contents/MacOS/libOpenRevelare.Presentation.MacOS.Native.dylib
-          test -f "$P" || { echo ".app 缺 macOS presenter 垫片"; exit 1; }
           codesign -v "$P"
           otool -D "$P" | grep -F '@loader_path/libOpenRevelare.Presentation.MacOS.Native.dylib'
           # 架构闸门：进包的每个 Mach-O 都得是本格的架构，dmg 名字也得带对（客户端更新器按

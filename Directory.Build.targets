@@ -2,51 +2,55 @@
   <!-- Only executable/test projects own runtime assets. Referenced libraries can be built
        without the publish RID, so selecting native assets inside Core is insufficient. -->
   <PropertyGroup Condition="'$(MSBuildProjectExtension)' == '.csproj'">
-    <_RawRid>$(RuntimeIdentifier)</_RawRid>
-    <_RawRid Condition="'$(_RawRid)' == ''">$(NETCoreSdkRuntimeIdentifier)</_RawRid>
-    <_RawName Condition="$(_RawRid.StartsWith('win'))">OpenRevelare.Raw.Native.dll</_RawName>
-    <_RawName Condition="$(_RawRid.StartsWith('linux'))">libOpenRevelare.Raw.Native.so</_RawName>
-    <_RawName Condition="$(_RawRid.StartsWith('osx'))">libOpenRevelare.Raw.Native.dylib</_RawName>
-    <_RawPath>$(MSBuildThisFileDirectory)native/$(_RawRid)/$(_RawName)</_RawPath>
-    <_NeedsRaw Condition="'$(UsesOpenRevelareNativeAssets)' != 'false' And ('$(OutputType)' == 'Exe' Or '$(OutputType)' == 'WinExe' Or '$(IsTestProject)' == 'true')">true</_NeedsRaw>
+    <_IsNativeAssetHost Condition="'$(OutputType)' == 'Exe' Or '$(OutputType)' == 'WinExe' Or '$(IsTestProject)' == 'true'">true</_IsNativeAssetHost>
+    <_UsesNativeAssets Condition="'$(_IsNativeAssetHost)' == 'true' And '$(UsesOpenRevelareNativeAssets)' != 'false'">true</_UsesNativeAssets>
+    <_NeedsRawAssets Condition="'$(_UsesNativeAssets)' == 'true' And '$(UsesOpenRevelareRawAssets)' != 'false'">true</_NeedsRawAssets>
+    <_NeedsComputeAssets Condition="'$(_UsesNativeAssets)' == 'true' And '$(UsesOpenRevelareComputeAssets)' != 'false'">true</_NeedsComputeAssets>
+    <_NeedsHeifAssets Condition="'$(_UsesNativeAssets)' == 'true' And '$(UsesOpenRevelareHeifAssets)' != 'false'">true</_NeedsHeifAssets>
+    <_NativeRid>$(RuntimeIdentifier)</_NativeRid>
+    <_NativeRid Condition="'$(_NativeRid)' == ''">$(NETCoreSdkRuntimeIdentifier)</_NativeRid>
+    <_RawName Condition="$(_NativeRid.StartsWith('win'))">OpenRevelare.Raw.Native.dll</_RawName>
+    <_RawName Condition="$(_NativeRid.StartsWith('linux'))">libOpenRevelare.Raw.Native.so</_RawName>
+    <_RawName Condition="$(_NativeRid.StartsWith('osx'))">libOpenRevelare.Raw.Native.dylib</_RawName>
+    <_RawPath>$(MSBuildThisFileDirectory)native/$(_NativeRid)/$(_RawName)</_RawPath>
     <MSBuildWarningsNotAsErrors>$(MSBuildWarningsNotAsErrors);ORRAW001</MSBuildWarningsNotAsErrors>
   </PropertyGroup>
-  <ItemGroup Condition="'$(_NeedsRaw)' == 'true' And Exists('$(_RawPath)')">
+  <ItemGroup Condition="'$(_NeedsRawAssets)' == 'true' And Exists('$(_RawPath)')">
     <Content Include="$(_RawPath)" Link="$(_RawName)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="$(MSBuildThisFileDirectory)packaging/libraw/licenses/*"
              Link="licenses/raw/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
-  <Target Name="CheckPinnedLibRaw" BeforeTargets="Build" Condition="'$(_NeedsRaw)' == 'true'">
+  <Target Name="CheckPinnedLibRaw" BeforeTargets="Build" Condition="'$(_NeedsRawAssets)' == 'true'">
     <Warning Code="ORRAW001" Condition="!Exists('$(_RawPath)')"
-             Text="LibRaw 0.22.3 is missing for $(_RawRid). Run packaging/libraw/build-windows.ps1 or packaging/libraw/build-unix.sh before decoding RAW." />
+             Text="LibRaw 0.22.3 is missing for $(_NativeRid). Run packaging/libraw/build-windows.ps1 or packaging/libraw/build-unix.sh before decoding RAW." />
   </Target>
-  <Target Name="RequirePinnedLibRawForPublish" BeforeTargets="PrepareForPublish" Condition="'$(_NeedsRaw)' == 'true'">
+  <Target Name="RequirePinnedLibRawForPublish" BeforeTargets="PrepareForPublish" Condition="'$(_NeedsRawAssets)' == 'true'">
     <Error Condition="!Exists('$(_RawPath)')" Text="Cannot publish without LibRaw 0.22.3: $(_RawPath)" />
   </Target>
   <PropertyGroup>
-    <_ComputeName Condition="$(_RawRid.StartsWith('win'))">OpenRevelare.Compute.Native.dll</_ComputeName>
-    <_ComputeName Condition="$(_RawRid.StartsWith('osx'))">libOpenRevelare.Compute.Native.dylib</_ComputeName>
-    <_ComputePath>$(MSBuildThisFileDirectory)native/$(_RawRid)/$(_ComputeName)</_ComputePath>
-    <_HeifName Condition="$(_RawRid.StartsWith('win'))">OpenRevelare.Heif.Native.dll</_HeifName>
-    <_HeifName Condition="$(_RawRid.StartsWith('linux'))">libOpenRevelare.Heif.Native.so</_HeifName>
-    <_HeifName Condition="$(_RawRid.StartsWith('osx'))">libOpenRevelare.Heif.Native.dylib</_HeifName>
-    <_HeifPath>$(MSBuildThisFileDirectory)native/$(_RawRid)/$(_HeifName)</_HeifPath>
+    <_ComputeName Condition="$(_NativeRid.StartsWith('win'))">OpenRevelare.Compute.Native.dll</_ComputeName>
+    <_ComputeName Condition="$(_NativeRid.StartsWith('osx'))">libOpenRevelare.Compute.Native.dylib</_ComputeName>
+    <_ComputePath>$(MSBuildThisFileDirectory)native/$(_NativeRid)/$(_ComputeName)</_ComputePath>
+    <_HeifName Condition="$(_NativeRid.StartsWith('win'))">OpenRevelare.Heif.Native.dll</_HeifName>
+    <_HeifName Condition="$(_NativeRid.StartsWith('linux'))">libOpenRevelare.Heif.Native.so</_HeifName>
+    <_HeifName Condition="$(_NativeRid.StartsWith('osx'))">libOpenRevelare.Heif.Native.dylib</_HeifName>
+    <_HeifPath>$(MSBuildThisFileDirectory)native/$(_NativeRid)/$(_HeifName)</_HeifPath>
   </PropertyGroup>
-  <ItemGroup Condition="'$(_NeedsRaw)' == 'true' And '$(_ComputeName)' != '' And Exists('$(_ComputePath)')">
+  <ItemGroup Condition="'$(_NeedsComputeAssets)' == 'true' And '$(_ComputeName)' != '' And Exists('$(_ComputePath)')">
     <Content Include="$(_ComputePath)" Link="$(_ComputeName)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
   <Target Name="RequireGpuComputeForPublish" BeforeTargets="PrepareForPublish"
-          Condition="'$(_NeedsRaw)' == 'true' And '$(_ComputeName)' != ''">
-    <Error Condition="!Exists('$(_ComputePath)')" Text="GPU compute backend is missing. Run python packaging/compute/build.py for $(_RawRid)." />
+          Condition="'$(_NeedsComputeAssets)' == 'true' And '$(_ComputeName)' != ''">
+    <Error Condition="!Exists('$(_ComputePath)')" Text="GPU compute backend is missing. Run python packaging/compute/build.py for $(_NativeRid)." />
   </Target>
-  <ItemGroup Condition="'$(_NeedsRaw)' == 'true' And Exists('$(_HeifPath)')">
+  <ItemGroup Condition="'$(_NeedsHeifAssets)' == 'true' And Exists('$(_HeifPath)')">
     <Content Include="$(_HeifPath)" Link="$(_HeifName)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
-    <Content Include="$(MSBuildThisFileDirectory)native/$(_RawRid)/heif.manifest.json"
+    <Content Include="$(MSBuildThisFileDirectory)native/$(_NativeRid)/heif.manifest.json"
              Link="heif.manifest.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
-    <Content Include="$(MSBuildThisFileDirectory)native/$(_RawRid)/heif-licenses/*"
+    <Content Include="$(MSBuildThisFileDirectory)native/$(_NativeRid)/heif-licenses/*"
              Link="licenses/heif/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
-  <Target Name="RequireHeicEncoderForPublish" BeforeTargets="PrepareForPublish" Condition="'$(_NeedsRaw)' == 'true'">
-    <Error Condition="!Exists('$(_HeifPath)')" Text="Cannot publish without the HEIC encoder. Run python packaging/heif/build.py for $(_RawRid)." />
+  <Target Name="RequireHeicEncoderForPublish" BeforeTargets="PrepareForPublish" Condition="'$(_NeedsHeifAssets)' == 'true'">
+    <Error Condition="!Exists('$(_HeifPath)')" Text="Cannot publish without the HEIC encoder. Run python packaging/heif/build.py for $(_NativeRid)." />
   </Target>
 </Project>
