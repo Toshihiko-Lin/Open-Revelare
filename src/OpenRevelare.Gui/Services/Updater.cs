@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 
@@ -5,8 +6,8 @@ namespace OpenRevelare.Gui.Services;
 
 /// <summary>
 /// Best-effort update check. Returns the newest advertised release only when it is ahead of the
-/// running build. Any network/parse/rate-limit error returns null silently — a failed update
-/// check must never surface as an error.
+/// running build. Network, parse, and rate-limit failures stay silent so a failed update check
+/// never surfaces as an error.
 ///
 /// TWO MIRRORS, asked at the same time:
 /// <list type="bullet">
@@ -83,34 +84,35 @@ public static partial class Updater
     private static bool IsHttpUrl([System.Diagnostics.CodeAnalysis.NotNullWhen(true)] string? url) =>
         Uri.TryCreate(url, UriKind.Absolute, out var uri) && uri.Scheme is "https" or "http";
 
+    internal static bool IsHttpsUrl(string? url) =>
+        Uri.TryCreate(url, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps;
+
     /// <summary>
     /// Asks both mirrors and returns a release only when it is newer than <paramref
     /// name="currentVersion"/>. 6 s for the background check at startup; the manual 检查更新…
     /// menu item passes 8 s.
     ///
-    /// Waits for BOTH so the notice can offer both links. That costs a blocked GitHub its full
-    /// timeout, which is the price of not guessing which host the user can actually download
-    /// from — and the wait is unattended anyway: the startup check runs 3 s after the window is
-    /// already up, and the manual one shows 正在检查更新 …
+    /// Waits for both so the notice can offer both links. The GitHub API and web fallback share
+    /// the same deadline, so a blocked API cannot extend the check by another timeout.
     /// </summary>
     public static async Task<UpdateInfo?> CheckAsync(string currentVersion, int timeoutSec = 6)
     {
-        using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(timeoutSec) };
+        using var budget = new CancellationTokenSource(TimeSpan.FromSeconds(timeoutSec));
+        using var http = new HttpClient { Timeout = Timeout.InfiniteTimeSpan };
         // GitHub rejects requests without a User-Agent outright; Gitee does not mind one.
         http.DefaultRequestHeaders.UserAgent.ParseAdd($"OpenRevelare/{currentVersion}");
         http.DefaultRequestHeaders.Accept.ParseAdd("application/json");
-        return await CheckAsync(currentVersion, http).ConfigureAwait(false);
+        return await CheckAsync(currentVersion, http, budget.Token).ConfigureAwait(false);
     }
 
-    internal static async Task<UpdateInfo?> CheckAsync(string currentVersion, HttpClient http)
+    internal static async Task<UpdateInfo?> CheckAsync(string currentVersion, HttpClient http, CancellationToken ct = default)
     {
-        UpdateInfo?[] found = await Task.WhenAll(
-            FromApiAsync(http, "GitHub", LatestReleaseUrl, ReleasesPageUrl, currentVersion),
-            FromApiAsync(http, "Gitee", GiteeLatestReleaseUrl, GiteeReleasesPageUrl, currentVersion)).ConfigureAwait(false);
-        UpdateInfo? github = found[0], gitee = found[1];
+        if (ct.IsCancellationRequested) return null;
 
-        // Neither mirror advertised anything newer — or neither answered. Same silence either way.
-        if (github is null && gitee is null) return null;
+        var githubTask = FromGitHubAsync(http, currentVersion, ct);
+        var (_, gitee) = await FromApiAsync(http, "Gitee", GiteeLatestReleaseUrl, GiteeReleasesPageUrl,
+            currentVersion, ct).ConfigureAwait(false);
+        var github = await githubTask.ConfigureAwait(false);
 
         // GitHub is canonical, so its release notes and version are the ones shown when both
         // answered; Gitee rides along as the second button. Where only Gitee answered it becomes
@@ -121,9 +123,22 @@ public static partial class Updater
         // Both answered. They are the same build unless the hand-copy to Gitee has not happened
         // yet, in which case Gitee still advertises the previous release — offering that as a
         // download for the version named in the notice would hand the user the wrong installer.
-        return gitee.Version == github.Version
-            ? github with { MirrorDownloadUrl = gitee.DownloadUrl, MirrorSource = gitee.PrimarySource }
-            : github;
+        if (gitee.Version != github.Version) return github;
+
+        // Only the canonical release can supply a missing mirror checksum.
+        var mirrorSource = gitee.PrimarySource;
+        if (mirrorSource is not null && !string.IsNullOrWhiteSpace(mirrorSource.AssetUrl)
+            && !string.IsNullOrWhiteSpace(mirrorSource.AssetName) && string.IsNullOrWhiteSpace(mirrorSource.ChecksumUrl)
+            && github.PrimarySource is { } canonical && IsHttpsUrl(canonical.ChecksumUrl))
+            mirrorSource = mirrorSource with { ChecksumUrl = canonical.ChecksumUrl };
+
+        return github with
+        {
+            ReleaseDate = string.IsNullOrWhiteSpace(github.ReleaseDate) ? gitee.ReleaseDate : github.ReleaseDate,
+            Changelog = string.IsNullOrWhiteSpace(github.Changelog) ? gitee.Changelog : github.Changelog,
+            MirrorDownloadUrl = gitee.DownloadUrl,
+            MirrorSource = mirrorSource,
+        };
     }
 
     /// <summary>
@@ -131,17 +146,19 @@ public static partial class Updater
     /// carries nothing for this platform — a landing page still beats a dead button, and it is
     /// also what a source-only release should hand back.
     /// </summary>
-    private static async Task<UpdateInfo?> FromApiAsync(
-        HttpClient http, string sourceName, string apiUrl, string pageUrl, string currentVersion)
+    private static async Task<(bool ReachedApi, UpdateInfo? Info)> FromApiAsync(
+        HttpClient http, string sourceName, string apiUrl, string pageUrl, string currentVersion, CancellationToken ct)
     {
+        bool reachedApi = false;
         try
         {
-            string json = await http.GetStringAsync(apiUrl).ConfigureAwait(false);
-            if (JsonNode.Parse(json) is not JsonObject d) return null;
+            string json = await http.GetStringAsync(apiUrl, ct).ConfigureAwait(false);
+            if (JsonNode.Parse(json) is not JsonObject d) return (false, null);
+            reachedApi = true;
 
             // GitHub tags are "v1.2.3", Gitee's are "1.2.3"; the comparison wants bare numbers.
             string remote = (d["tag_name"]?.GetValue<string>() ?? "").TrimStart('v', 'V');
-            if (remote.Length == 0 || Compare(remote, currentVersion) <= 0) return null;
+            if (remote.Length == 0 || Compare(remote, currentVersion) <= 0) return (true, null);
 
             // published_at is GitHub's, created_at is Gitee's.
             string date = d["published_at"]?.GetValue<string>()
@@ -151,15 +168,100 @@ public static partial class Updater
             // Gitee's response has no html_url, hence the caller-supplied page.
             string? htmlUrl = d["html_url"]?.GetValue<string>();
             if (IsHttpUrl(htmlUrl)) pageUrl = htmlUrl;
-            string arch = System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture
-                          == System.Runtime.InteropServices.Architecture.Arm64 ? "arm64" : "x86_64";
-            var source = ReadSource(d["assets"] as JsonArray, sourceName, pageUrl,
-                OperatingSystem.IsMacOS() ? ".dmg" : OperatingSystem.IsLinux() ? ".appimage" : ".exe", arch);
-            return new UpdateInfo(remote, date, source.AssetUrl.Length > 0 ? source.AssetUrl : source.PageUrl,
-                MarkdownToText(d["body"]?.GetValue<string>() ?? ""), PrimarySource: source);
+            var (extension, arch) = CurrentPlatform();
+            var source = ReadSource(d["assets"] as JsonArray, sourceName, pageUrl, extension, arch);
+            return (true, new UpdateInfo(remote, date, source.AssetUrl.Length > 0 ? source.AssetUrl : source.PageUrl,
+                MarkdownToText(d["body"]?.GetValue<string>() ?? ""), PrimarySource: source));
+        }
+        catch { return (reachedApi, null); }
+    }
+
+    private static async Task<UpdateInfo?> FromGitHubAsync(HttpClient http, string currentVersion, CancellationToken ct)
+    {
+        var (reachedApi, info) = await FromApiAsync(http, "GitHub", LatestReleaseUrl, ReleasesPageUrl,
+            currentVersion, ct).ConfigureAwait(false);
+        return reachedApi || ct.IsCancellationRequested ? info
+            : await FromGitHubWebFallbackAsync(http, currentVersion, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// The release redirect gives us the tag when the API is unavailable. The checksum manifest
+    /// doubles as the asset list so the fallback only offers installers it can verify.
+    /// </summary>
+    private static async Task<UpdateInfo?> FromGitHubWebFallbackAsync(
+        HttpClient http, string currentVersion, CancellationToken ct)
+    {
+        try
+        {
+            var latest = new Uri(ReleasesPageUrl);
+            ct.ThrowIfCancellationRequested();
+            using var request = new HttpRequestMessage(HttpMethod.Head, latest);
+            using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
+            Uri? tagUri = null;
+            if ((int)response.StatusCode is >= 300 and < 400 && response.Headers.Location is { } location)
+                tagUri = new Uri(latest, location);
+            else if (response.IsSuccessStatusCode)
+                tagUri = response.RequestMessage?.RequestUri;
+            if (!TryExtractGitHubReleaseTag(tagUri, out string tag)) return null;
+
+            string remote = tag.TrimStart('v', 'V');
+            if (remote.Length == 0 || Compare(remote, currentVersion) <= 0) return null;
+
+            string escapedTag = Uri.EscapeDataString(tag);
+            string tagPageUrl = $"https://github.com/{Repo}/releases/tag/{escapedTag}";
+            string downloadBase = $"https://github.com/{Repo}/releases/download/{escapedTag}";
+            string checksumUrl = $"{downloadBase}/SHA256SUMS.txt";
+            try
+            {
+                ct.ThrowIfCancellationRequested();
+                var hashes = await ReadChecksumManifestAsync(http, checksumUrl, ct).ConfigureAwait(false);
+                var (extension, arch) = CurrentPlatform();
+                string? assetName = hashes.Keys.FirstOrDefault(name =>
+                    IsValidAssetFileName(name) && IsPlatformAsset(name, extension, arch));
+                if (assetName is not null)
+                {
+                    string assetUrl = $"{downloadBase}/{Uri.EscapeDataString(assetName)}";
+                    return new UpdateInfo(remote, "", assetUrl, "",
+                        PrimarySource: new UpdateSource("GitHub", assetUrl, assetName, null, checksumUrl, tagPageUrl));
+                }
+            }
+            catch (Exception ex) when (ex is HttpRequestException or IOException or InvalidDataException or OperationCanceledException) { }
+
+            return new UpdateInfo(remote, "", tagPageUrl, "",
+                PrimarySource: new UpdateSource("GitHub", "", "", null, "", tagPageUrl));
         }
         catch { return null; }
     }
+
+    internal static bool TryExtractGitHubReleaseTag(Uri? uri, out string tag)
+    {
+        tag = "";
+        const string prefix = $"/{Repo}/releases/tag/";
+        if (uri is not { IsAbsoluteUri: true, Scheme: "https" or "http" }
+            || !uri.Host.Equals("github.com", StringComparison.OrdinalIgnoreCase)
+            || !uri.AbsolutePath.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+            return false;
+
+        // Uri can erase traversal segments while canonicalizing a redirect.
+        string originalPath = uri.OriginalString.Split('?', '#')[0];
+        if (Regex.IsMatch(originalPath, @"[/\\](?:\.|%2[eE]){1,2}(?:[/\\]|$)")) return false;
+
+        string candidate = Uri.UnescapeDataString(uri.AbsolutePath[prefix.Length..].TrimEnd('/'));
+        if (candidate is "" or "." || candidate.IndexOfAny(['/', '\\', '?', '#']) >= 0
+            || candidate.Contains("..", StringComparison.Ordinal) || candidate.Equals("latest", StringComparison.OrdinalIgnoreCase))
+            return false;
+
+        tag = candidate;
+        return true;
+    }
+
+    private static (string Extension, string Arch) CurrentPlatform() =>
+        (OperatingSystem.IsMacOS() ? ".dmg" : OperatingSystem.IsLinux() ? ".appimage" : ".exe",
+            RuntimeInformation.ProcessArchitecture == Architecture.Arm64 ? "arm64" : "x86_64");
+
+    private static bool IsPlatformAsset(string name, string extension, string arch) =>
+        name.EndsWith(extension, StringComparison.OrdinalIgnoreCase)
+        && (extension != ".dmg" || name.Contains(arch, StringComparison.OrdinalIgnoreCase));
 
     /// <summary>
     /// The release asset for the platform we are running on, matched on the file name the
@@ -180,9 +282,10 @@ public static partial class Updater
                 string? url = asset["browser_download_url"]?.GetValue<string>();
                 if (!IsHttpUrl(url)) continue;
 
-                if (name.Equals("SHA256SUMS.txt", StringComparison.OrdinalIgnoreCase)) checksumUrl = url;
-                if (assetUrl.Length == 0 && name.EndsWith(extension, StringComparison.OrdinalIgnoreCase)
-                    && (extension != ".dmg" || name.Contains(arch, StringComparison.OrdinalIgnoreCase)))
+                if (name.Equals("SHA256SUMS.txt", StringComparison.OrdinalIgnoreCase) && IsHttpsUrl(url))
+                    checksumUrl = url;
+                string fileName = AssetFileName(name);
+                if (assetUrl.Length == 0 && IsValidAssetFileName(fileName) && IsPlatformAsset(fileName, extension, arch))
                 {
                     assetName = name;
                     assetUrl = url;

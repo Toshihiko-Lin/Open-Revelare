@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Headers;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json.Nodes;
@@ -11,6 +12,12 @@ namespace OpenRevelare.Tests;
 public sealed class UpdaterTests : IDisposable
 {
     private const string AssetName = "OpenRevelare-2.0.0.AppImage";
+    private const string GitHubTagPage = $"https://github.com/{Updater.Repo}/releases/tag/v2.0.0";
+    private const string GitHubDownloadBase = $"https://github.com/{Updater.Repo}/releases/download/v2.0.0";
+    private const string GitHubManifestUrl = $"{GitHubDownloadBase}/SHA256SUMS.txt";
+    private static string PlatformAssetName => OperatingSystem.IsMacOS()
+        ? (RuntimeInformation.ProcessArchitecture == Architecture.Arm64 ? "package-arm64.dmg" : "package-x86_64.dmg")
+        : OperatingSystem.IsLinux() ? "package.AppImage" : "package.exe";
     private static readonly byte[] Package = Encoding.UTF8.GetBytes("verified update package");
     private static readonly string Hash = Convert.ToHexString(SHA256.HashData(Package)).ToLowerInvariant();
     private readonly string _root = Path.Combine(Path.GetTempPath(), $"openrevelare-update-test-{Guid.NewGuid():N}");
@@ -101,6 +108,233 @@ public sealed class UpdaterTests : IDisposable
         Assert.Equal("Gitee", info.PrimarySource!.Name);
         Assert.True(info.CanAutoUpdate);
         Assert.False(info.HasMirrorAutoUpdate);
+    }
+
+    [Fact]
+    public async Task Same_version_mirror_download_uses_the_canonical_checksum_when_its_own_is_missing()
+    {
+        using var http = Client((request, _) => request.RequestUri!.Host == "api.github.com"
+            ? Release("v2.0.0", hasAsset: true, hasChecksum: true, host: "github.com")
+            : Release("2.0.0", hasAsset: true, hasChecksum: false, host: "gitee.com"));
+
+        var info = Assert.IsType<Updater.UpdateInfo>(await Updater.CheckAsync("1.0.0", http));
+        Assert.True(info.CanAutoUpdate);
+        Assert.True(info.HasMirrorAutoUpdate);
+        Assert.Equal("https://github.com/sums", info.PrimarySource!.ChecksumUrl);
+        Assert.Equal(info.PrimarySource.ChecksumUrl, info.MirrorSource!.ChecksumUrl);
+
+        var urls = new List<string>();
+        using var downloadHttp = Client((request, _) =>
+        {
+            string url = request.RequestUri!.AbsoluteUri;
+            urls.Add(url);
+            return url == "https://github.com/sums" ? PlatformManifest() : Binary(Package);
+        });
+
+        string file = await Download(info, downloadHttp, preferMirror: true);
+        Assert.Equal(new[] { "https://github.com/sums", "https://gitee.com/package" }, urls);
+        Assert.Equal(Package, File.ReadAllBytes(file));
+        AssertOnlyFinalFile(file);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task GitHub_rate_limit_uses_web_manifest_and_same_version_Gitee_metadata(bool followedRedirect)
+    {
+        var webRequests = new List<(HttpMethod Method, string Url)>();
+        using var http = Client((request, _) =>
+        {
+            var uri = request.RequestUri!;
+            if (uri.Host == "api.github.com") return new HttpResponseMessage(HttpStatusCode.Forbidden);
+            if (uri.Host == "gitee.com") return Release("v2.0.0", hasAsset: true, hasChecksum: false, host: "gitee.com");
+
+            webRequests.Add((request.Method, uri.AbsoluteUri));
+            return uri.AbsoluteUri == Updater.ReleasesPageUrl ? LatestRedirect(followedRedirect) : PlatformManifest();
+        });
+
+        var info = Assert.IsType<Updater.UpdateInfo>(await Updater.CheckAsync("1.0.0", http));
+        Assert.Equal(new[] { (HttpMethod.Head, Updater.ReleasesPageUrl), (HttpMethod.Get, GitHubManifestUrl) }, webRequests);
+        Assert.Equal("2.0.0", info.Version);
+        Assert.Equal("2026-12-10", info.ReleaseDate);
+        Assert.Equal("What's new", info.Changelog);
+        Assert.Equal("GitHub", info.PrimarySource!.Name);
+        Assert.Equal(GitHubManifestUrl, info.PrimarySource.ChecksumUrl);
+        Assert.Equal(GitHubTagPage, info.PrimarySource.PageUrl);
+        Assert.Equal(PlatformAssetName, info.PrimarySource.AssetName);
+        Assert.Equal($"{GitHubDownloadBase}/{PlatformAssetName}", info.DownloadUrl);
+        Assert.Equal("https://gitee.com/package", info.MirrorDownloadUrl);
+        Assert.Equal("Gitee", info.MirrorSource!.Name);
+        Assert.Equal(GitHubManifestUrl, info.MirrorSource.ChecksumUrl);
+        Assert.True(info.CanAutoUpdate);
+        Assert.True(info.HasMirrorAutoUpdate);
+    }
+
+    [Theory]
+    [InlineData("forbidden")]
+    [InlineData("network")]
+    [InlineData("invalid-json")]
+    [InlineData("json-array")]
+    public async Task GitHub_web_fallback_finds_a_verified_update_even_when_Gitee_is_unreachable(string apiFailure)
+    {
+        using var http = Client((request, _) => request.RequestUri!.AbsoluteUri switch
+        {
+            Updater.LatestReleaseUrl => apiFailure switch
+            {
+                "forbidden" => new HttpResponseMessage(HttpStatusCode.Forbidden),
+                "network" => throw new HttpRequestException("API unreachable"),
+                "invalid-json" => Text("<html>proxy error</html>", "text/html"),
+                _ => Text("[]", "application/json"),
+            },
+            Updater.ReleasesPageUrl => LatestRedirect(),
+            GitHubManifestUrl => PlatformManifest(),
+            _ => throw new HttpRequestException("Gitee unreachable"),
+        });
+
+        var info = Assert.IsType<Updater.UpdateInfo>(await Updater.CheckAsync("1.0.0", http));
+        Assert.Equal("2.0.0", info.Version);
+        Assert.Equal("GitHub", info.PrimarySource!.Name);
+        Assert.Equal(GitHubManifestUrl, info.PrimarySource.ChecksumUrl);
+        Assert.True(info.CanAutoUpdate);
+        Assert.False(info.HasMirrorAutoUpdate);
+    }
+
+    [Theory]
+    [InlineData("up-to-date", false)]
+    [InlineData("no-checksum", true)]
+    [InlineData("invalid-field", false)]
+    public async Task GitHub_web_fallback_skips_a_successful_API_object(string release, bool expectedUpdate)
+    {
+        int webRequests = 0;
+        using var http = Client((request, _) =>
+        {
+            switch (request.RequestUri!.Host)
+            {
+                case "api.github.com":
+                    return release == "invalid-field" ? Text("""{"tag_name":42}""", "application/json")
+                        : Release(release == "up-to-date" ? "v1.0.0" : "v2.0.0", hasAsset: true, hasChecksum: false);
+                case "github.com":
+                    webRequests++;
+                    return LatestRedirect();
+                default:
+                    return new HttpResponseMessage(HttpStatusCode.ServiceUnavailable);
+            }
+        });
+
+        var info = await Updater.CheckAsync("1.0.0", http);
+        Assert.Equal(0, webRequests);
+        if (!expectedUpdate) Assert.Null(info);
+        else Assert.False(Assert.IsType<Updater.UpdateInfo>(info).CanAutoUpdate);
+    }
+
+    [Theory]
+    [InlineData("missing", false)]
+    [InlineData("missing", true)]
+    [InlineData("html", false)]
+    [InlineData("oversize-header", false)]
+    [InlineData("oversize-stream", false)]
+    [InlineData("no-platform", false)]
+    public async Task Unusable_web_manifest_preserves_release_page_and_any_verifiable_mirror(string failure, bool giteeHasChecksum)
+    {
+        const int oversizedLength = (1024 * 1024) + 1;
+        using var http = Client((request, _) => request.RequestUri!.AbsoluteUri switch
+        {
+            Updater.LatestReleaseUrl => new HttpResponseMessage(HttpStatusCode.Forbidden),
+            Updater.ReleasesPageUrl => LatestRedirect(),
+            GitHubManifestUrl => failure switch
+            {
+                "missing" => new HttpResponseMessage(HttpStatusCode.NotFound),
+                "html" => Text($"{Hash}  {PlatformAssetName}", "TEXT/HTML"),
+                "oversize-header" => new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent($"{Hash}  {PlatformAssetName}") { Headers = { ContentLength = oversizedLength } },
+                },
+                "oversize-stream" => new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StreamContent(new UnknownLengthStream(
+                        Encoding.UTF8.GetBytes($"{Hash}  {PlatformAssetName}\n".PadRight(oversizedLength)))),
+                },
+                _ => Text($"{Hash}  source.zip\n{Hash}  invalid:{PlatformAssetName}\ninvalid  {PlatformAssetName}"),
+            },
+            _ => Release("2.0.0", hasAsset: true, hasChecksum: giteeHasChecksum, host: "gitee.com"),
+        });
+
+        var info = Assert.IsType<Updater.UpdateInfo>(await Updater.CheckAsync("1.0.0", http));
+        Assert.Equal("2.0.0", info.Version);
+        Assert.Equal(GitHubTagPage, info.DownloadUrl);
+        Assert.Equal(GitHubTagPage, info.PrimarySource!.PageUrl);
+        Assert.Empty(info.PrimarySource.AssetUrl);
+        Assert.Empty(info.PrimarySource.ChecksumUrl);
+        Assert.Equal(giteeHasChecksum ? "https://gitee.com/sums" : "", info.MirrorSource!.ChecksumUrl);
+        Assert.Equal(giteeHasChecksum, info.CanAutoUpdate);
+        Assert.False(info.HasMirrorAutoUpdate);
+    }
+
+    [Theory]
+    [InlineData("https://github.com/Toshihiko-Lin/Open-Revelare/releases/tag/v1.12.1", "v1.12.1")]
+    [InlineData("http://GITHUB.com/TOSHIHIKO-LIN/Open-Revelare/releases/tag/V1.12.1/", "V1.12.1")]
+    [InlineData("https://github.com/Toshihiko-Lin/Open-Revelare/releases/tag/v1.2.3%2Bhotfix", "v1.2.3+hotfix")]
+    [InlineData("https://example.test/Toshihiko-Lin/Open-Revelare/releases/tag/v1.12.1", null)]
+    [InlineData("https://github.com/other/Open-Revelare/releases/tag/v1.12.1", null)]
+    [InlineData("ftp://github.com/Toshihiko-Lin/Open-Revelare/releases/tag/v1.12.1", null)]
+    [InlineData(Updater.ReleasesPageUrl, null)]
+    [InlineData("/Toshihiko-Lin/Open-Revelare/releases/tag/v1.12.1", null)]
+    [InlineData("https://github.com/Toshihiko-Lin/Open-Revelare/releases/tag/latest", null)]
+    [InlineData("https://github.com/Toshihiko-Lin/Open-Revelare/releases/tag/", null)]
+    [InlineData("https://github.com/Toshihiko-Lin/Open-Revelare/releases/tag/../tag/v1.12.1", null)]
+    [InlineData("https://github.com/Toshihiko-Lin/Open-Revelare/releases/tag/v1%2e%2e2", null)]
+    [InlineData("https://github.com/Toshihiko-Lin/Open-Revelare/releases/tag/v1.12.1/extra", null)]
+    [InlineData("https://github.com/Toshihiko-Lin/Open-Revelare/releases/tag/v1.12.1%2Fextra", null)]
+    [InlineData("https://github.com/Toshihiko-Lin/Open-Revelare/releases/tag/v1.12.1%3Fextra", null)]
+    [InlineData("https://github.com/Toshihiko-Lin/Open-Revelare/releases/tag/v1.12.1%23extra", null)]
+    [InlineData(null, null)]
+    public void Extracts_only_safe_tags_from_the_canonical_release_page(string? url, string? expected)
+    {
+        Uri? uri = url is null ? null : new Uri(url, UriKind.RelativeOrAbsolute);
+        Assert.Equal(expected is not null, Updater.TryExtractGitHubReleaseTag(uri, out string tag));
+        Assert.Equal(expected ?? "", tag);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Cancelled_check_budget_skips_GitHub_web_requests(bool cancelledBeforeCheck)
+    {
+        using var budget = new CancellationTokenSource();
+        if (cancelledBeforeCheck) budget.Cancel();
+        var hosts = new List<string>();
+        using var http = Client((request, _) =>
+        {
+            string host = request.RequestUri!.Host;
+            hosts.Add(host);
+            if (host == "api.github.com") budget.Cancel();
+            return new HttpResponseMessage(HttpStatusCode.Forbidden);
+        });
+
+        Assert.Null(await Updater.CheckAsync("1.0.0", http, budget.Token));
+        if (cancelledBeforeCheck) Assert.Empty(hosts);
+        else
+        {
+            Assert.Contains("api.github.com", hosts);
+            Assert.DoesNotContain("github.com", hosts);
+        }
+    }
+
+    [Fact]
+    public void Api_asset_requires_a_safe_filename_and_an_HTTPS_manifest_for_auto_update()
+    {
+        var assets = JsonNode.Parse("""
+            [
+              {"name":"invalid:setup.exe", "browser_download_url":"https://example.test/invalid.exe"},
+              {"name":"setup.exe", "browser_download_url":"https://example.test/setup.exe"},
+              {"name":"SHA256SUMS.txt", "browser_download_url":"http://example.test/sums"}
+            ]
+            """)!.AsArray();
+        var source = Updater.ReadSource(assets, "GitHub", "https://example.test/release", ".exe", "x86_64");
+        Assert.Equal("setup.exe", source.AssetName);
+        Assert.Empty(source.ChecksumUrl);
+        Assert.False(source.CanAutoUpdate);
+        Assert.False((source with { ChecksumUrl = "http://example.test/sums" }).CanAutoUpdate);
     }
 
     [Theory]
@@ -305,21 +539,39 @@ public sealed class UpdaterTests : IDisposable
         Updater.CleanupOldDownloads("2.0.0.1", Path.Combine(_root, "missing"));
     }
 
-    private static HttpResponseMessage Release(string version, bool hasAsset, bool hasChecksum)
+    private static HttpResponseMessage LatestRedirect(bool followed = false)
+    {
+        if (followed)
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                RequestMessage = new HttpRequestMessage(HttpMethod.Head, GitHubTagPage),
+            };
+        return new HttpResponseMessage(HttpStatusCode.Found)
+        {
+            Headers = { Location = new Uri($"/{Updater.Repo}/releases/tag/v2.0.0", UriKind.Relative) },
+        };
+    }
+
+    private static HttpResponseMessage PlatformManifest() => Text($"""
+        {Hash}  package.exe
+        {Hash}  package.AppImage
+        {Hash}  package-arm64.dmg
+        {Hash}  package-x86_64.dmg
+        """);
+
+    private static HttpResponseMessage Release(string version, bool hasAsset, bool hasChecksum, string host = "example.test")
     {
         var assets = new JsonArray();
         if (hasAsset)
         {
-            string name = OperatingSystem.IsMacOS() ? "package-arm64-x86_64.dmg" : OperatingSystem.IsLinux()
-                ? "package.AppImage" : "package.exe";
-            assets.Add(new JsonObject { ["name"] = name, ["browser_download_url"] = "https://example.test/package" });
+            assets.Add(new JsonObject { ["name"] = PlatformAssetName, ["browser_download_url"] = $"https://{host}/package" });
         }
         if (hasChecksum)
-            assets.Add(new JsonObject { ["name"] = "SHA256SUMS.txt", ["browser_download_url"] = "https://example.test/sums" });
+            assets.Add(new JsonObject { ["name"] = "SHA256SUMS.txt", ["browser_download_url"] = $"https://{host}/sums" });
         return Text(new JsonObject
         {
-            ["tag_name"] = version, ["html_url"] = "https://example.test/release", ["assets"] = assets,
-            ["body"] = "### What's new", ["published_at"] = "2026-12-10T01:02:03Z",
+            ["tag_name"] = version, ["html_url"] = $"https://{host}/release", ["assets"] = assets,
+            ["body"] = "### What's new", [host == "gitee.com" ? "created_at" : "published_at"] = "2026-12-10T01:02:03Z",
         }.ToJsonString(), "application/json");
     }
 

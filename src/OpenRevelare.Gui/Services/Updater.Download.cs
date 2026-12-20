@@ -9,7 +9,7 @@ public sealed record UpdateSource(string Name, string AssetUrl, string AssetName
     string ChecksumUrl, string PageUrl)
 {
     internal bool CanAutoUpdate => !string.IsNullOrWhiteSpace(AssetUrl) &&
-        !string.IsNullOrWhiteSpace(AssetName) && !string.IsNullOrWhiteSpace(ChecksumUrl);
+        !string.IsNullOrWhiteSpace(AssetName) && Updater.IsHttpsUrl(ChecksumUrl);
 }
 
 public enum UpdateDownloadStage { FetchingChecksum, Downloading, Verifying }
@@ -43,6 +43,9 @@ public static partial class Updater
 
     // Release assets are flat. Accept either separator in a manifest regardless of host OS.
     private static string AssetFileName(string name) => Path.GetFileName(name.Trim().Replace('\\', '/'));
+
+    private static bool IsValidAssetFileName(string name) =>
+        name is not ("" or "." or "..") && !name.Contains(':') && name.IndexOfAny(Path.GetInvalidFileNameChars()) < 0;
 
     private static bool IsVersionDir(string name) => name.Length <= 43 && name.All(c => char.IsAsciiDigit(c) || c == '.') &&
         (Version.TryParse(name, out _) || int.TryParse(name, out _));
@@ -87,7 +90,7 @@ public static partial class Updater
         IProgress<UpdateDownloadProgress>? progress, CancellationToken ct)
     {
         string name = AssetFileName(source.AssetName);
-        if (name is "" or "." or ".." || name.Contains(':') || name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
+        if (!IsValidAssetFileName(name))
             throw new InvalidDataException(Loc.T("发布中的安装包文件名无效。"));
 
         string target = Path.Combine(targetDir, name);
@@ -126,16 +129,21 @@ public static partial class Updater
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(TimeSpan.FromSeconds(20));
-        using var response = await GetDownloadResponseAsync(http, url, timeout.Token).ConfigureAwait(false);
+        var hashes = await ReadChecksumManifestAsync(http, url, timeout.Token).ConfigureAwait(false);
+        if (hashes.TryGetValue(name, out var expected)) return expected;
+        throw new InvalidDataException(Loc.T("SHA-256 校验文件中缺少此安装包的有效校验值。"));
+    }
+
+    private static async Task<Dictionary<string, string>> ReadChecksumManifestAsync(HttpClient http, string url, CancellationToken ct)
+    {
+        using var response = await GetDownloadResponseAsync(http, url, ct).ConfigureAwait(false);
         if (response.Content.Headers.ContentLength > MaxManifestBytes)
             throw new InvalidDataException(Loc.T("SHA-256 校验文件超过大小上限。"));
-        await using var input = await response.Content.ReadAsStreamAsync(timeout.Token).ConfigureAwait(false);
+        await using var input = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
         byte[] buffer = new byte[MaxManifestBytes + 1];
-        int count = await input.ReadAtLeastAsync(buffer, buffer.Length, false, timeout.Token)
-            .ConfigureAwait(false);
+        int count = await input.ReadAtLeastAsync(buffer, buffer.Length, false, ct).ConfigureAwait(false);
         if (count > MaxManifestBytes) throw new InvalidDataException(Loc.T("SHA-256 校验文件超过大小上限。"));
-        if (ParseSha256Sums(Encoding.UTF8.GetString(buffer, 0, count)).TryGetValue(name, out var expected)) return expected;
-        throw new InvalidDataException(Loc.T("SHA-256 校验文件中缺少此安装包的有效校验值。"));
+        return ParseSha256Sums(Encoding.UTF8.GetString(buffer, 0, count));
     }
 
     private static async Task StreamAssetAsync(HttpClient http, UpdateSource source, string expected, string part, long limit,
