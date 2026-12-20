@@ -21,11 +21,6 @@
   </ItemGroup>
 
   <ItemGroup>
-    <!-- Preserve the moved callers of the former GUI-suite fixture helper. -->
-    <Using Include="OpenRevelare.Tests.CfaDngFixture" Alias="LibRawRuntimeTests" />
-  </ItemGroup>
-
-  <ItemGroup>
     <None Remove="Fixtures\**\*" />
     <None Include="Fixtures\**\*" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>

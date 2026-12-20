@@ -20,7 +20,7 @@ public sealed class NativeRawSchedulingTests
         string? previous = Environment.GetEnvironmentVariable("OPENREVELARE_RAW_PROCESS_THREADS");
         try
         {
-            LibRawRuntimeTests.WriteBayerDng(path, width, height, textured: true);
+            CfaDngFixture.WriteBayerDng(path, width, height, textured: true);
             Environment.SetEnvironmentVariable("OPENREVELARE_RAW_PROCESS_THREADS", "1");
             ImageBuffer expected = RawDecode.DecodeRaw(path, fbdd);
             Environment.SetEnvironmentVariable("OPENREVELARE_RAW_PROCESS_THREADS", "4");

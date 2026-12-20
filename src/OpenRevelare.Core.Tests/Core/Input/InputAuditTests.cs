@@ -42,7 +42,7 @@ public sealed class InputAuditTests
         string path = Path.Combine(TestDataIsolation.Root, $"audit-{Guid.NewGuid():N}.dng");
         try
         {
-            LibRawRuntimeTests.WriteBayerDng(path, width: 256, height: 192, textured: true, blackLevel: 512);
+            CfaDngFixture.WriteBayerDng(path, width: 256, height: 192, textured: true, blackLevel: 512);
             RawDecode.ClearSourceCache();
             var report = await InputAudit.RunAsync(new[] { path, path + ".missing" },
                 new(Repeats: 2, PreviewEdge: 80, CompareEdge: 40, CompareFull: true));

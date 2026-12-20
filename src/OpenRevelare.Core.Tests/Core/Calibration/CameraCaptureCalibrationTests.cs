@@ -74,7 +74,7 @@ public sealed class CameraCaptureCalibrationTests
         string path = Path.Combine(TestDataIsolation.Root, $"capture-{Guid.NewGuid():N}.dng");
         try
         {
-            LibRawRuntimeTests.WriteBayerDng(path, width: 160, height: 128, blackLevel: 512);
+            CfaDngFixture.WriteBayerDng(path, width: 160, height: 128, blackLevel: 512);
             byte[] original = File.ReadAllBytes(path);
             var raw = CameraCaptureCalibration.ReadRaw(path, "test-rig");
             var m = raw.Metadata;
