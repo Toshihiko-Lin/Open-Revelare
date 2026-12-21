@@ -3,7 +3,7 @@ from pathlib import Path
 import base64
 import json
 
-AUDIT = Path(__file__).resolve().parents[1]
+AUDIT = Path(__file__).resolve().parents[2] / "docs" / "gui-audit"
 SCREENS = [
     ("inspector-calibration", "参数栏 · 底片校准"),
     ("inspector-finishing", "参数栏 · 成片调整"),

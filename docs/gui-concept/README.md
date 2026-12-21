@@ -6,7 +6,7 @@
 
 ## 当前视觉稿
 
-此前的生图 `gui-visual-reference.png` 已被用户否定，不再作为实现参考。新版用 **StageShow + Interface Design + Impeccable** 实际编写，见[可操作工作台](workbench-preview.html)、[浅色截图](workbench-light.png)、[深色截图](workbench-dark.png)与[源码和验证记录](stageshow/README.md)。新版保留三栏，收敛参数容器、强调色与说明，让影像占主导。此设计稿尚未替换桌面程序的视觉层。
+此前的生图 `gui-visual-reference.png` 已被用户否定，不再作为实现参考。新版用 **StageShow + Interface Design + Impeccable** 实际编写，见[可操作工作台](workbench-preview.html)、[浅色截图](workbench-light.png)、[深色截图](workbench-dark.png)与[源码和验证记录](../../devtools/stageshow/README.md)。新版保留三栏，收敛参数容器、强调色与说明，让影像占主导。此设计稿尚未替换桌面程序的视觉层。
 
 推荐概念：**熟悉的修片工作台，更顺手的交互**。
 

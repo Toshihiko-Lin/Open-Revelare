@@ -6,7 +6,7 @@ const page = await browser.newPage({ viewport: { width: 1280, height: 900 } })
 const errors = []
 page.on('pageerror', e => errors.push(e.message))
 await page.route('http**', route => route.abort())
-await page.goto(pathToFileURL(resolve('../../gui-audit/ui-review.html')).href)
+await page.goto(pathToFileURL(resolve('../../docs/gui-audit/ui-review.html')).href)
 const count = await page.locator('#screen option').count()
 if (count !== 19) throw new Error(`Expected 19 screens; got ${count}`)
 for (const dark of [false, true]) {
@@ -18,7 +18,7 @@ for (const dark of [false, true]) {
 }
 await page.locator('#theme').click()
 await page.locator('#screen').selectOption('4')
-await page.screenshot({ path: '../../gui-audit/ui-review-overview.png' })
+await page.screenshot({ path: '../../docs/gui-audit/ui-review-overview.png' })
 await page.setViewportSize({ width: 390, height: 840 })
 await page.locator('#next').click()
 await page.locator('#previous').click()

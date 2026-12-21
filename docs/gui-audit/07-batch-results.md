@@ -31,7 +31,7 @@
 复现：
 
 ```powershell
-dotnet run --project docs/gui-audit/preview/Preview.csproj -c Release -- artifacts/negpy-batch-results --batch-results
+dotnet run --project devtools/gui-preview/Preview.csproj -c Release -- artifacts/negpy-batch-results --batch-results
 dotnet test OpenRevelare.sln -c Release --no-restore -warnaserror
 ```
 

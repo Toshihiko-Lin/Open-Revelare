@@ -66,6 +66,6 @@
 
 使用边界：展示中裁掉无关区域、以占位线代替次要文字的手法不能照搬到真实软件的功能与无障碍标签。动画好看不证明操作真实可用，也不能替代焦点、原生图像区域、保存和失败恢复验收。
 
-初轮只有适配评估。用户要求实际组合后，已使用固定版本的 React kit 制作工作台和采样动画，运行 film、states 与浏览器核查，详见 [StageShow 源码与记录](stageshow/README.md)。原始 film gate 尚未通过，具体残留与采样限制如实列在 REHEARSAL.md；浏览器操作和布局检查已单独通过。更早的聊天概念仍是 visualize 产物。
+初轮只有适配评估。用户要求实际组合后，已使用固定版本的 React kit 制作工作台和采样动画，运行 film、states 与浏览器核查，详见 [StageShow 源码与记录](../../devtools/stageshow/README.md)。原始 film gate 尚未通过，具体残留与采样限制如实列在 REHEARSAL.md；浏览器操作和布局检查已单独通过。更早的聊天概念仍是 visualize 产物。
 
 推荐组合：Avalonia 专项负责结构与桌面约束；Interface Design + Impeccable 负责布局、交互与视觉；StageShow 负责关键操作的概念演示。按需要使用，避免多套风格规则同时争夺主导。

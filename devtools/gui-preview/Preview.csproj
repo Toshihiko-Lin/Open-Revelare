@@ -5,7 +5,7 @@
     <AssemblyName>OpenRevelare.Gui.Preview</AssemblyName>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="../../../src/OpenRevelare.Gui/OpenRevelare.Gui.csproj" />
+    <ProjectReference Include="../../src/OpenRevelare.Gui/OpenRevelare.Gui.csproj" />
     <PackageReference Include="Avalonia.Headless" Version="11.2.3" />
   </ItemGroup>
 </Project>

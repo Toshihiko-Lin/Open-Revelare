@@ -42,7 +42,7 @@ internal static class Program
             return;
         }
         Loc.Apply("zh");
-        string photoPath = Path.GetFullPath("docs/gui-concept/stageshow/src/frame.jpg");
+        string photoPath = Path.GetFullPath("devtools/stageshow/src/frame.jpg");
         using var sample = SKBitmap.Decode(photoPath);
         var samplePixels = sample.Pixels;
         var sampleImage = new ImageBuffer(sample.Width, sample.Height);

@@ -31,8 +31,8 @@
 
 ## GUI 概念探索与审计取证
 
-- [GUI 概念探索](gui-concept/README.md)收录工作流、交互契约和视觉参考，并提供 [Stageshow 原型](gui-concept/stageshow/README.md)。
-- [GUI 审计](gui-audit/README.md)收录交互审计、界面截图和验证记录。[静态清单](gui-audit/inventory.json)与[控件索引](gui-audit/control-inventory.md)对应 2026-11-01 的历史快照（提交 `0e63838`）。[`Preview.csproj`](gui-audit/preview/Preview.csproj)仍用于无头界面视觉验证。
+- [GUI 概念探索](gui-concept/README.md)收录工作流、交互契约和视觉参考，并提供 [Stageshow 原型](../devtools/stageshow/README.md)。
+- [GUI 审计](gui-audit/README.md)收录交互审计、界面截图和验证记录。[静态清单](gui-audit/inventory.json)与[控件索引](gui-audit/control-inventory.md)对应 2026-11-01 的历史快照（提交 `0e63838`）。[`Preview.csproj`](../devtools/gui-preview/Preview.csproj)仍用于无头界面视觉验证。
 - [文档素材](assets/)包含产品截图、效果对比、标志和赞助图片。
 
 ## 历史归档

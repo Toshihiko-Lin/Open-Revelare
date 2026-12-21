@@ -30,8 +30,8 @@
 复现：
 
 ```powershell
-dotnet run --project docs/gui-audit/preview/Preview.csproj -c Release -- artifacts/negpy-workspace --workspace
-dotnet run --project docs/gui-audit/preview/Preview.csproj -c Release -- artifacts/negpy-gui-regression
+dotnet run --project devtools/gui-preview/Preview.csproj -c Release -- artifacts/negpy-workspace --workspace
+dotnet run --project devtools/gui-preview/Preview.csproj -c Release -- artifacts/negpy-gui-regression
 ```
 
 上述为实现时的工作区和既有窗口检查。分组重置已按用户要求撤回；精简后的最新回归见 [收尾记录](../negpy-optimization-progress.md)。

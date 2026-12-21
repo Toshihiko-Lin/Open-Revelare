@@ -38,7 +38,7 @@ internal static class WorkspacePreview
             vm.GetType().GetField("_paramsLoaded", flags)!.SetValue(vm, true);
             vm.GetType().GetMethod("LoadParams", flags)!.Invoke(vm, [frame.Params]);
             vm.HasImage = true; vm.EnterDevelop();
-            using var sample = new Bitmap(Path.GetFullPath("docs/gui-concept/stageshow/src/frame.jpg"));
+            using var sample = new Bitmap(Path.GetFullPath("devtools/stageshow/src/frame.jpg"));
             vm.PreviewImage = sample;
             var window = new MainWindow { DataContext = vm };
             window.Show();
