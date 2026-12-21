@@ -48,6 +48,18 @@ dotnet run --project src/OpenRevelare.Gui -c Release
 3. 改了行为就补测试。测试的价值不在覆盖率数字，在于**把一个已经踩过的坑钉死**——所以测试的注释要写清楚「这条在防什么」，仓库里的现有测试都是这么写的。
 4. 一个 PR 只做一件事。混着改的 PR 没法单独回滚，而这个项目的很多 bug 是在发版之后才被用户发现的。
 
+## 本地真实原片测试集（外置路径）
+
+将 `OPENREVELARE_TEST_MEDIA_DIR` 指向仓库外的测试素材根目录。大型相机 RAW 和参考 `.ncproj` 卷请保存在该外置目录中，避免放入仓库内的 `scratch/` 或 `artifacts/`。
+
+| 子目录 | 内容 |
+|---|---|
+| `lens-samples/` | 镜头校正测试用的 Sony ARW 原片，可分子目录存放 |
+| `scanner-dng/` | 扫描仪测试样本，优先使用 `gt-x980.dng`，否则按文件名排序取第一个 DNG |
+| `rolls/` | 参考 `.ncproj` 工程及其关联原片，供本地回归使用 |
+
+`OPENREVELARE_LENS_SAMPLES` 和 `OPENREVELARE_SCANNER_DNG_SAMPLE` 仍优先于外置目录中的默认路径，分别指向 ARW 目录和单个 DNG 文件。未设置任何相关变量时，真实原片测试保持默认的跳过行为。
+
 ## 金标准基线（重要）
 
 `src/OpenRevelare.Core.Tests/Golden/*.txt` 是整条管线的**逐像素**基线，守的是 README 承诺的那句「同一卷底片任何时候、任何机器上处理，结果都一样」。

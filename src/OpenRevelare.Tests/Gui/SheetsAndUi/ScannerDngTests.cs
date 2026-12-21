@@ -182,12 +182,66 @@ public sealed class ScannerDngTests
         finally { File.Delete(path); }
     }
 
+    internal static string? ResolveScannerDngSamplePath(Func<string, string?> getEnv)
+    {
+        string? sample = getEnv("OPENREVELARE_SCANNER_DNG_SAMPLE");
+        if (!string.IsNullOrWhiteSpace(sample)) return sample;
+
+        string? media = getEnv("OPENREVELARE_TEST_MEDIA_DIR");
+        if (string.IsNullOrWhiteSpace(media)) return null;
+
+        string folder = Path.Combine(media, "scanner-dng");
+        string canonical = Path.Combine(folder, "gt-x980.dng");
+        if (File.Exists(canonical)) return canonical;
+        return Directory.Exists(folder)
+            ? Directory.EnumerateFiles(folder)
+                .Where(path => string.Equals(Path.GetExtension(path), ".dng", StringComparison.OrdinalIgnoreCase))
+                .OrderBy(path => path, StringComparer.Ordinal)
+                .FirstOrDefault()
+            : null;
+    }
+
+    [Fact]
+    public void ResolveScannerDngSamplePath_UsesExplicitThenExternalMedia()
+    {
+        var media = Directory.CreateTempSubdirectory();
+        try
+        {
+            string? sample = "explicit.dng";
+            string? root = media.FullName;
+            string? GetEnv(string name) => name switch
+            {
+                "OPENREVELARE_SCANNER_DNG_SAMPLE" => sample,
+                "OPENREVELARE_TEST_MEDIA_DIR" => root,
+                _ => null
+            };
+
+            string folder = media.CreateSubdirectory("scanner-dng").FullName;
+            string alternative = Path.Combine(folder, "alternate.DNG");
+            string canonical = Path.Combine(folder, "gt-x980.dng");
+            File.WriteAllText(alternative, "sample");
+            File.WriteAllText(canonical, "sample");
+            Assert.Equal(sample, ResolveScannerDngSamplePath(GetEnv));
+
+            sample = " ";
+            Assert.Equal(canonical, ResolveScannerDngSamplePath(GetEnv));
+            File.Delete(canonical);
+            Assert.Equal(alternative, ResolveScannerDngSamplePath(GetEnv));
+            File.Delete(alternative);
+            Assert.Null(ResolveScannerDngSamplePath(GetEnv));
+
+            root = null;
+            Assert.Null(ResolveScannerDngSamplePath(GetEnv));
+        }
+        finally { media.Delete(recursive: true); }
+    }
+
     [Fact]
     public void Public_gt_x980_sample_when_supplied_matches_full_scan()
     {
         // Keep the user's public photo out of the repository; opt in for local integration.
-        string? path = Environment.GetEnvironmentVariable("OPENREVELARE_SCANNER_DNG_SAMPLE");
-        if (string.IsNullOrEmpty(path)) return;
+        string? path = ResolveScannerDngSamplePath(Environment.GetEnvironmentVariable);
+        if (path is null) return;
         Assert.False(RawDecode.IsRawExtension(path));
         Assert.Equal((1032,1056), TiffIO.ReadTiffSize(path));
         var image = TiffIO.LoadTiff(path, false);

@@ -383,13 +383,33 @@ public sealed class LensMetadataTests
         Assert.Equal("未内置校正曲线", estimate.SourceDescription);
     }
 
+    internal static string? ResolveLensSamplesRoot(Func<string, string?> getEnv)
+    {
+        string? samples = getEnv("OPENREVELARE_LENS_SAMPLES");
+        if (!string.IsNullOrWhiteSpace(samples)) return samples;
+
+        string? media = getEnv("OPENREVELARE_TEST_MEDIA_DIR");
+        return string.IsNullOrWhiteSpace(media) ? null : Path.Combine(media, "lens-samples");
+    }
+
+    [Theory]
+    [InlineData("explicit", "media", "explicit")]
+    [InlineData("explicit", null, "explicit")]
+    [InlineData(" ", "media", "lens-samples")]
+    [InlineData(null, null, null)]
+    [InlineData(null, " ", null)]
+    public void ResolveLensSamplesRoot_UsesExplicitThenExternalMedia(
+        string? samples, string? media, string? expected)
+    {
+        Assert.Equal(expected == "lens-samples" ? Path.Combine("media", expected) : expected,
+            ResolveLensSamplesRoot(name => name == "OPENREVELARE_LENS_SAMPLES" ? samples : media));
+    }
+
     [Fact]
     public void EstimateCorrections_FromRealArwLibrary_UsesFirmwareParameters()
     {
-        // Real captures are not committed. Point OPENREVELARE_LENS_SAMPLES at a directory of Sony
-        // ARW files to run this; with the variable unset the test returns immediately.
-        string? root = Environment.GetEnvironmentVariable("OPENREVELARE_LENS_SAMPLES");
-        if (string.IsNullOrWhiteSpace(root) || !System.IO.Directory.Exists(root)) return;
+        string? root = ResolveLensSamplesRoot(Environment.GetEnvironmentVariable);
+        if (root is null || !System.IO.Directory.Exists(root)) return;
 
         string[] samples = System.IO.Directory.GetFiles(root, "*.ARW", SearchOption.AllDirectories);
         if (samples.Length == 0) return;
