@@ -1,0 +1,517 @@
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+
+namespace OpenRevelare.Core;
+
+internal static class ProjectCodec
+{
+    internal static string SerializeJson(Project.Data d, string? projectDirectory)
+        => SerializeJson(BuildJson(d), d.UseRelativePaths, projectDirectory);
+
+    internal static JsonObject BuildJson(Project.Data d)
+    {
+        ArgumentNullException.ThrowIfNull(d);
+        ColorPipelineVersion colorPipelineVersion = ProjectMigrations.RequireSupportedColorPipelineVersion(
+            d.ColorPipelineVersion);
+        return new JsonObject
+        {
+            ["version"] = ProjectMigrations.FormatVersionFor(d),
+            ["color_pipeline_version"] = (int)colorPipelineVersion,
+            ["created"] = DateTime.Now.ToString("yyyy-MM-dd"),
+            ["roll_meta"] = SerRollMeta(d.Meta),
+            ["frames"] = new JsonArray(d.Frames.Select(SerFrame).ToArray()),
+            ["export"] = new JsonObject
+            {
+                ["format"] = "tiff",
+                ["color_space"] = "AdobeRGB",
+                ["output_dir"] = "./export",
+            },
+        };
+    }
+
+    internal static string SerializeJson(JsonObject root, bool useRelativePaths, string? projectDirectory)
+    {
+        if (useRelativePaths) ProjectResourceResolver.MapResourcePaths(root, value =>
+            Path.GetRelativePath(projectDirectory!, Path.GetFullPath(value, projectDirectory!)).Replace('\\', '/'));
+
+        // Relaxed escaping matches Python's ensure_ascii=False: roll notes and paths are routinely
+        // Chinese, and \uXXXX-escaping them makes the file unreadable and the two builds' output
+        // pointlessly different.
+        return root.ToJsonString(new JsonSerializerOptions
+        {
+            WriteIndented = true,
+            Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+        });
+    }
+
+    internal static Project.Data DeserializeJson(byte[] bytes, string projectPath)
+    {
+        JsonNode root = JsonNode.Parse(Encoding.UTF8.GetString(bytes))
+                        ?? throw new InvalidDataException(CoreText.T("空的工程文件"));
+        int version = (int?)root["version"] ?? 1;
+        ProjectMigrations.RequireSupportedFormatVersion(version);
+
+        var d = new Project.Data
+        {
+            ColorPipelineVersion = ProjectMigrations.DesColorPipelineVersion(root["color_pipeline_version"]),
+            Meta = DesRollMeta(root["roll_meta"]?.AsObject()),
+        };
+        ProjectResourceResolver.MapResourcePaths(root, value =>
+        {
+            if (!Path.IsPathRooted(value)) d.UseRelativePaths = true;
+            return value;
+        });
+        if (root["frames"] is JsonArray frames)
+            foreach (JsonNode? f in frames)
+                if (f is JsonObject fo)
+                {
+                    d.Frames.Add(DesFrame(fo));
+                    // 任何一帧是旧模型就标记整卷：标定是卷级的，逐帧提示没有意义。
+                    if (ProjectMigrations.NeedsRecalibration(fo)) d.NeedsRecalibration = true;
+                }
+        ProjectResourceResolver.ResolveRelativePaths(d, projectPath);
+        return d;
+    }
+
+    internal static Project.Data Snapshot(Project.Data data) => new()
+    {
+        UseRelativePaths = data.UseRelativePaths, ColorPipelineVersion = data.ColorPipelineVersion,
+        NeedsRecalibration = data.NeedsRecalibration, Meta = DesRollMeta(SerRollMeta(data.Meta)),
+        Frames = data.Frames.Select(f => new Project.Frame
+        {
+            SourcePath = f.SourcePath, IsVirtual = f.IsVirtual, LccEnabled = f.LccEnabled,
+            SourceFingerprint = f.SourceFingerprint, Params = f.Params.Clone(),
+        }).ToList(),
+    };
+
+    // ── roll_meta ─────────────────────────────────────────────────────────────
+    private static JsonObject SerRollMeta(Project.RollMeta rm)
+    {
+        rm.CaptureWorkflow?.Validate();
+        var d = new JsonObject
+        {
+            ["input_type"] = rm.InputType,
+            ["source_path"] = rm.SourcePath,
+            ["tiff_is_linear"] = rm.TiffIsLinear,
+        };
+        if (rm.CalSourcePath is not null) d["cal_source_path"] = rm.CalSourcePath;
+        if (rm.CalRgbPaths is not null)
+        {
+            var o = new JsonObject();
+            foreach (var (k, v) in rm.CalRgbPaths) o[k] = v;
+            d["cal_rgb_paths"] = o;
+        }
+        if (rm.LccPath is not null) d["lcc_path"] = rm.LccPath;
+        if (rm.CaptureWorkflow is not null)
+            d["capture_workflow"] = JsonSerializer.SerializeToNode(rm.CaptureWorkflow);
+        if (rm.LccEnabled is { } enabled) d["lcc_enabled"] = enabled;
+        if (SerCalibrationDiagnostics(rm) is { } diagnostics)
+            d["calibration_diagnostics"] = diagnostics;
+        // Only emit non-empty annotation fields (tidy file; absent → "" on load).
+        void Add(string k, string v) { if (!string.IsNullOrEmpty(v)) d[k] = v; }
+        Add("camera_body", rm.CameraBody); Add("film_stock", rm.FilmStock); Add("film_iso", rm.FilmIso);
+        Add("roll_number", rm.RollNumber); Add("dev_lab", rm.DevLab); Add("dev_process", rm.DevProcess);
+        Add("dev_date", rm.DevDate); Add("location", rm.Location); Add("roll_note", rm.RollNote);
+        Add("format", rm.Format);
+        return d;
+    }
+
+    private static Project.RollMeta DesRollMeta(JsonObject? d)
+    {
+        if (d is null) return new Project.RollMeta();
+        Dictionary<string, string>? rgb = null;
+        if (d["cal_rgb_paths"] is JsonObject o)
+        {
+            rgb = new Dictionary<string, string>();
+            foreach (var (k, v) in o) if (v is not null) rgb[k] = v.GetValue<string>();
+        }
+        var result = new Project.RollMeta
+        {
+            CaptureWorkflow = d["capture_workflow"]?.Deserialize<CaptureWorkflowRun>(),
+            InputType = Str(d, "input_type", "raw"),
+            SourcePath = Str(d, "source_path", "B"),
+            TiffIsLinear = d["tiff_is_linear"]?.GetValue<bool>(),
+            CalSourcePath = d["cal_source_path"]?.GetValue<string>(),
+            CalRgbPaths = rgb,
+            LccPath = d["lcc_path"]?.GetValue<string>(),
+            LccEnabled = d["lcc_enabled"]?.GetValue<bool>(),
+            CameraBody = Str(d, "camera_body", ""), FilmStock = Str(d, "film_stock", ""),
+            FilmIso = Str(d, "film_iso", ""), RollNumber = Str(d, "roll_number", ""),
+            DevLab = Str(d, "dev_lab", ""), DevProcess = Str(d, "dev_process", ""),
+            DevDate = Str(d, "dev_date", ""), Location = Str(d, "location", ""),
+            RollNote = Str(d, "roll_note", ""), Format = Str(d, "format", ""),
+        };
+        DesCalibrationDiagnostics(d["calibration_diagnostics"] as JsonObject, result);
+        result.CaptureWorkflow?.Validate();
+        return result;
+    }
+
+    private static JsonObject? SerCalibrationDiagnostics(Project.RollMeta meta)
+    {
+        if (meta.BaseCalibration is null && meta.HighlightCalibration is null
+            && !meta.UsedFallbackHighlight) return null;
+
+        var root = new JsonObject { ["used_fallback_highlight"] = meta.UsedFallbackHighlight };
+        if (meta.BaseCalibration is { } b)
+        {
+            root["base"] = new JsonObject
+            {
+                ["t_base"] = Arr(b.TBase),
+                ["evidence"] = b.Evidence.ToString(),
+                ["confidence"] = b.Confidence,
+                ["supporting_frames"] = b.SupportingFrames,
+                ["total_frames"] = b.TotalFrames,
+                ["log_dispersion"] = FiniteNumber(b.LogDispersion),
+                ["quantization_risk"] = b.QuantizationRisk,
+            };
+        }
+        if (meta.HighlightCalibration is { } h)
+        {
+            root["highlight"] = new JsonObject
+            {
+                ["density"] = Arr(h.Density),
+                ["confidence"] = h.Confidence,
+                ["candidate_frames"] = h.CandidateFrames,
+                ["total_frames"] = h.TotalFrames,
+                ["effective_frames"] = h.EffectiveFrames,
+                ["representative_frame"] = h.RepresentativeFrame,
+                ["log_chroma_dispersion"] = FiniteNumber(h.LogChromaDispersion),
+                ["headroom_percentile"] = h.HeadroomPercentile,
+                ["clipping_risk"] = h.ClippingRisk,
+                ["quantization_risk"] = h.QuantizationRisk,
+            };
+        }
+        return root;
+    }
+
+    private static JsonNode? FiniteNumber(double value) =>
+        double.IsFinite(value) ? JsonValue.Create(value) : null;
+
+    private static void DesCalibrationDiagnostics(JsonObject? root, Project.RollMeta meta)
+    {
+        if (root is null) return;
+        meta.UsedFallbackHighlight = Bool(root, "used_fallback_highlight", false);
+        if (root["base"] is JsonObject b
+            && Enum.TryParse(Str(b, "evidence", ""), ignoreCase: true,
+                             out FilmBaseEvidence evidence))
+        {
+            meta.BaseCalibration = new FilmBaseEstimate(
+                Vec3(b, "t_base", 1, 1, 1), evidence,
+                Dbl(b, "confidence", 0.0),
+                (int)Dbl(b, "supporting_frames", 0.0),
+                (int)Dbl(b, "total_frames", 0.0),
+                Dbl(b, "log_dispersion", double.NaN),
+                Bool(b, "quantization_risk", false));
+        }
+        if (root["highlight"] is JsonObject h)
+        {
+            meta.HighlightCalibration = new HighlightEndpointEstimate(
+                Vec3(h, "density", 0, 0, 0),
+                Dbl(h, "confidence", 0.0),
+                (int)Dbl(h, "candidate_frames", 0.0),
+                (int)Dbl(h, "total_frames", Dbl(h, "candidate_frames", 0.0)),
+                Dbl(h, "effective_frames", Dbl(h, "candidate_frames", 0.0)),
+                (int)Dbl(h, "representative_frame", 0.0),
+                Dbl(h, "log_chroma_dispersion", double.NaN),
+                Dbl(h, "headroom_percentile", 100.0),
+                Bool(h, "clipping_risk", false),
+                Bool(h, "quantization_risk", false));
+        }
+    }
+
+    // ── frame ───────────────────────────────────────────────────────────────────
+    private static JsonObject SerFrame(Project.Frame e)
+    {
+        // An original can be deliberately replaced during editing. A new save describes that
+        // current source; retain the previous evidence only while the source is unavailable.
+        e.SourceFingerprint = SourceFingerprint.TryCapture(e.SourcePath) ?? e.SourceFingerprint;
+        FrameParams p = e.Params;
+        var o = new JsonObject
+        {
+            ["filename"] = System.IO.Path.GetFileName(e.SourcePath),
+            // FilmBase calibration
+            ["t_base"] = Arr(p.TBase),
+            // ── 反相的六个自由度，就这两行 ──────────────────────────────────────
+            ["d_min_per_channel"] = Arr(p.DMinPerChannel),
+            ["d_max_per_channel"] = Arr(p.DMaxPerChannel),
+            // ── 以下为兼容键，全部写成中性值 ────────────────────────────────────
+            // 旧版本（及 Python 读端）仍会解析它们。写中性值而非真实值，是因为那些版本会把
+            // 它们叠加到端点之上——写非中性就等于让旧版把同一个校正应用两遍。
+            ["d_max"] = FrameParams.OutputRange,
+            ["wb_high"] = new JsonArray(1.0, 1.0, 1.0),
+            ["wb_offset"] = new JsonArray(0.0, 0.0, 0.0),
+            ["chroma_channel_scale"] = Arr(p.ChromaChannelScale),
+            ["scan_exposure_ev"] = 0.0,
+            // Input colour space. Written only when it departs from the sRGB default, so a
+            // project that never touched it stays byte-identical to one from an older build.
+            ["input_primaries"] = p.InputPrimaries is { } ip
+                ? new JsonArray(ip[0, 0], ip[0, 1], ip[1, 0], ip[1, 1], ip[2, 0], ip[2, 1])
+                : null,
+            ["input_white_point"] = p.InputWhitePoint is { Length: 2 } iw
+                ? new JsonArray(iw[0], iw[1])
+                : null,
+            ["output_intent"] = p.OutputIntent == OutputIntent.Basic ? "basic" : "none",
+            // Absent = false: a project written before the Stage-2 rework keeps the old chain.
+            ["display_referred_stage2"] = p.DisplayReferredStage2,
+            ["output_space"] = p.OutputSpace,
+            // Absent = 0 = SDR, so every project written before HDR existed loads as the
+            // display-referred rendering it was built against (D-013, D-021).
+            ["hdr_peak_nits"] = p.HdrPeakNits,
+            ["print_lut"] = p.PrintLut,
+            // The roll's LUT output declaration (D-033). Absent = "" = defer to the cube's
+            // header, which is what every project written before it existed rendered with.
+            ["print_lut_output"] = p.PrintLutOutput,
+            ["sprocket_enabled"] = p.SprocketEnabled,
+            ["sprocket_threshold"] = p.SprocketThreshold,
+            ["dust_enabled"] = p.DustEnabled,
+            ["dust_spots"] = DustSpots(p.DustSpots),
+            ["automatic_dust_mask"] = p.AutomaticDustMask is { } dust ? new JsonObject
+            {
+                ["width"] = dust.Width,
+                ["height"] = dust.Height,
+                ["bounds"] = new JsonArray(dust.Bounds.X, dust.Bounds.Y, dust.Bounds.W, dust.Bounds.H),
+                ["runs"] = dust.Encode(),
+            } : null,
+            ["lensfun_override"] = null, // reserved for legacy Python project compatibility
+            ["embedded_lens"] = p.EmbeddedLens is null ? null : JsonSerializer.SerializeToNode(p.EmbeddedLens),
+            ["lensfun_calibration"] = p.Lensfun is null ? null : JsonSerializer.SerializeToNode(p.Lensfun),
+            ["lensfun_enabled"] = p.LensfunEnabled,
+            ["lens_correction_diagnostic"] = p.LensCorrectionDiagnostic,
+            ["lens_correction_origin"] = p.LensCorrectionOrigin,
+            ["lens_correction_has_vignette"] = p.LensCorrectionHasVignette,
+            ["vignette_amount"] = p.VignetteAmount,
+            ["vignette_falloff"] = p.VignetteFalloff,
+            ["distortion_k1"] = p.DistortionK1,
+            ["lcc_enabled"] = e.LccEnabled ?? p.LccFlatField != null,
+            ["monochrome"] = p.Monochrome,
+            ["is_positive_film"] = p.IsPositiveFilm,
+            ["positive_calibrated"] = p.PositiveCalibrated,
+            ["positive_white_reference"] = p.PositiveWhiteReferenceSet,
+            ["positive_black_reference"] = p.PositiveBlackReferenceSet,
+            // SceneBase adjustments
+            ["wb_gains"] = Arr(p.WbGains),
+            ["exposure_ev"] = p.ExposureEv,
+            ["black_point"] = p.BlackPoint,
+            ["white_point"] = p.WhitePoint,
+            ["contrast"] = p.Contrast,
+            ["highlights"] = p.Highlights,
+            ["shadows"] = p.Shadows,
+            ["saturation"] = p.Saturation,
+            ["curve_points_m"] = Pts(p.CurvePointsM),
+            ["curve_points_r"] = Pts(p.CurvePointsR),
+            ["curve_points_g"] = Pts(p.CurvePointsG),
+            ["curve_points_b"] = Pts(p.CurvePointsB),
+            ["curve_preserve_hue"] = p.CurvePreserveHue,
+            ["curve_has_endpoints"] = p.CurveHasEndpoints,
+            // Geometry
+            ["auto_crop_review"] = p.AutoCropReviewReason,
+            ["auto_crop_recovery"] = p.AutoCropRecovery is null ? null : JsonSerializer.SerializeToNode(p.AutoCropRecovery),
+            ["crop_rect"] = p.CropRect is { } c ? new JsonArray(c.X, c.Y, c.W, c.H) : null,
+            // The frame's cell of a split strip, which its crop overwrites and so cannot imply.
+            // Reopening a roll has to restore it or a broadcast crop would collapse the copies.
+            ["split_cell"] = p.SplitCell is { } sc ? new JsonArray(sc.X, sc.Y, sc.W, sc.H) : null,
+            ["is_split_frame"] = p.IsSplitFrame,
+            ["split_rects"] = null,                          // legacy Python key; unused here
+            ["rotation"] = p.Rotation,
+            ["quarter_turns"] = p.QuarterTurns,
+            ["flip_h"] = p.FlipH,
+            ["flip_v"] = p.FlipV,
+            // Frame-level annotation (metadata only; not modelled in the C# UI)
+            ["shot_date"] = "", ["shot_place"] = "", ["lens_model"] = "", ["frame_note"] = "",
+            // Structure
+            ["is_virtual"] = e.IsVirtual,
+            ["source_path"] = e.SourcePath,
+            ["source_fingerprint"] = e.SourceFingerprint,
+        };
+
+        // Library metadata edits can round-trip an old project before the editor has
+        // inferred its split cells. Preserve the absent keys until the roll is opened.
+        if (e.AllowLegacySplitInference && !p.IsSplitFrame && p.SplitCell is null)
+        {
+            o.Remove("is_split_frame");
+            o.Remove("split_cell");
+        }
+        return o;
+    }
+
+    private static Project.Frame DesFrame(JsonObject d)
+    {
+        var p = new FrameParams
+        {
+            // TBase 恒为中性：片基改由黑端以绝对密度承载。旧工程存在 t_base 里的片基由
+            // RebaseToNeutral 折进两端——把片基从除数移到减数是同一个仿射变换，所以这一步
+            // 渲染逐位不变（与 NeedsRecalibration 提示的那种真正会变的迁移不同）。
+            TBase = new[] { 1.0, 1.0, 1.0 },
+            // 两端，按文件写入时的 schema 迁移——见 MigrateHighlightEndpoint / MigrateShadowEndpoint。
+            DMaxPerChannel = ProjectMigrations.MigrateHighlightEndpoint(d),
+            DMinPerChannel = ProjectMigrations.MigrateShadowEndpoint(d),
+            ChromaChannelScale = Vec3(d, "chroma_channel_scale", 1, 1, 1),
+            // Deliberately not read back. A stored 3.05 described a chroma boost compensating for
+            // a colour-space conversion the pipeline was missing; that conversion now exists
+            // (InputTransform / OutputRender), so honouring the old number would double up.
+            InputPrimaries = Xy3(d, "input_primaries"),
+            InputWhitePoint = d["input_white_point"] is JsonArray wa && wa.Count == 2
+                ? new[] { wa[0]!.GetValue<double>(), wa[1]!.GetValue<double>() }
+                : null,
+            OutputIntent = Str(d, "output_intent", "basic") == "none" ? OutputIntent.None : OutputIntent.Basic,
+            DisplayReferredStage2 = Bool(d, "display_referred_stage2", false),
+            // Projects saved before the colour-managed rework carry no output space. They were
+            // rendered in sRGB throughout, so sRGB is the name that describes their stored
+            // adjustment values — but they are MIGRATED to the new pipeline rather than pinned to
+            // the old one, which means the working space is now ACEScg for them too and step 4 is
+            // a real conversion. Their pixels will differ from what the old build produced.
+            OutputSpace = Str(d, "output_space", "sRGB"),
+            // Absent means SDR, and an unreachable stored peak degrades to SDR in
+            // ResolvedOutputTarget rather than refusing to open the roll.
+            HdrPeakNits = Dbl(d, "hdr_peak_nits", 0.0),
+            // Absent in every project written before print-film emulation existed, and empty
+            // means pass-through — so those rolls render bit-identically to before.
+            PrintLut = Str(d, "print_lut", ""),
+            PrintLutOutput = Str(d, "print_lut_output", ""),
+            SprocketEnabled = Bool(d, "sprocket_enabled", false),
+            Monochrome = Bool(d, "monochrome", false),
+            IsPositiveFilm = Bool(d, "is_positive_film", false),
+            PositiveWhiteReferenceSet = Bool(d, "positive_white_reference",
+                Bool(d, "positive_calibrated", false) || (Bool(d, "is_positive_film", false) && ProjectMigrations.MigrateShadowEndpoint(d).Any(v => v != 0))),
+            PositiveBlackReferenceSet = Bool(d, "positive_black_reference",
+                Bool(d, "is_positive_film", false) && d["d_max_per_channel"] is JsonArray oldBlack
+                    && oldBlack.Any(v => v is not null && v.GetValue<double>() != 2.0)),
+            PositiveCalibrated = Bool(d, "positive_calibrated", false)
+                || (Bool(d, "is_positive_film", false) && ProjectMigrations.MigrateShadowEndpoint(d).Any(v => v != 0)),
+            SprocketThreshold = d["sprocket_threshold"] is { } st ? st.GetValue<double>() : 0.9,
+            DustEnabled = Bool(d, "dust_enabled", false),
+            DustSpots = DesDustSpots(d["dust_spots"]),
+            AutomaticDustMask = ReadAutomaticDustMask(d["automatic_dust_mask"]),
+            VignetteAmount = Dbl(d, "vignette_amount", 0.0),
+            VignetteFalloff = Dbl(d, "vignette_falloff", 2.5),
+            DistortionK1 = Dbl(d, "distortion_k1", 0.0),
+            EmbeddedLens = d["embedded_lens"]?.Deserialize<EmbeddedLensCalibration>() is { IsUsable: true } embedded ? embedded : null,
+            Lensfun = d["lensfun_calibration"]?.Deserialize<LensfunCalibration>(),
+            LensfunEnabled = Bool(d, "lensfun_enabled", false),
+            LensCorrectionDiagnostic = Str(d, "lens_correction_diagnostic", ""),
+            LensCorrectionOrigin = Str(d, "lens_correction_origin", ""),
+            LensCorrectionHasVignette = Bool(d, "lens_correction_has_vignette", false),
+            WbGains = Vec3(d, "wb_gains", 1, 1, 1),
+            ExposureEv = Dbl(d, "exposure_ev", 0.0),
+            BlackPoint = Dbl(d, "black_point", 0.0),
+            WhitePoint = Dbl(d, "white_point", 1.0),
+            Contrast = Dbl(d, "contrast", 0.0),
+            Highlights = Dbl(d, "highlights", 0.0),
+            Shadows = Dbl(d, "shadows", 0.0),
+            Saturation = Dbl(d, "saturation", 0.0),
+            CurvePointsM = DesPts(d["curve_points_m"]),
+            CurvePointsR = DesPts(d["curve_points_r"]),
+            CurvePointsG = DesPts(d["curve_points_g"]),
+            CurvePointsB = DesPts(d["curve_points_b"]),
+            CurvePreserveHue = Bool(d, "curve_preserve_hue", true),
+            // Absent in projects written before endpoints were draggable: those curves have
+            // interior points only and must keep ramping into the corners.
+            CurveHasEndpoints = Bool(d, "curve_has_endpoints", false),
+            AutoCropReviewReason = Str(d,"auto_crop_review",""),
+            AutoCropRecovery = d["auto_crop_recovery"]?.Deserialize<AutoCropRecovery>(),
+            CropRect = DesRect(d["crop_rect"]),
+            SplitCell = DesRect(d["split_cell"]),
+            Rotation = Dbl(d, "rotation", 0.0),
+            QuarterTurns = (int)Dbl(d, "quarter_turns", 0),
+            FlipH = Bool(d, "flip_h", false),
+            FlipV = Bool(d, "flip_v", false),
+        };
+        if (d.ContainsKey("is_split_frame"))
+            p.IsSplitFrame = Bool(d, "is_split_frame", false);
+        ProjectMigrations.RebaseToNeutral(d, p);
+        // lcc_enabled is stored, but the flat-field object is roll-level and re-baked by the loader.
+        string src = d["source_path"]?.GetValue<string>() ?? Str(d, "filename", "");
+        return new Project.Frame
+        {
+            SourcePath = src, IsVirtual = Bool(d, "is_virtual", false), Params = p,
+            AllowLegacySplitInference = !d.ContainsKey("is_split_frame") && !d.ContainsKey("split_cell"),
+            LccEnabled = d["lcc_enabled"]?.GetValue<bool>(),
+            SourceFingerprint = d["source_fingerprint"]?.GetValue<string>(),
+        };
+    }
+
+    // ── JSON helpers ──────────────────────────────────────────────────────────
+    private static JsonArray Arr(double[] v) => new(v[0], v[1], v[2]);
+    private static JsonArray Pts(List<(double X, double Y)> pts)
+        => new(pts.Select(p => (JsonNode)new JsonArray(p.X, p.Y)).ToArray());
+
+    private static JsonArray DustSpots(List<DustSpot> spots) => new(spots.Select(s =>
+        (JsonNode)new JsonArray(s.X, s.Y, s.Radius, s.Automatic, s.Confidence)).ToArray());
+
+    private static DustMask? ReadAutomaticDustMask(JsonNode? node)
+    {
+        if (node is null) return null;
+        if (node is not JsonObject mask || mask["bounds"] is not JsonArray { Count: 4 } b)
+            throw new FormatException("Invalid automatic dust mask in project.");
+        return DustMask.Decode(mask["width"]!.GetValue<int>(), mask["height"]!.GetValue<int>(),
+            (b[0]!.GetValue<double>(), b[1]!.GetValue<double>(), b[2]!.GetValue<double>(), b[3]!.GetValue<double>()),
+            mask["runs"]!.GetValue<string>());
+    }
+
+    private static List<DustSpot> DesDustSpots(JsonNode? node)
+    {
+        var result = new List<DustSpot>();
+        if (node is not JsonArray array) return result;
+        foreach (JsonNode? item in array)
+        {
+            if (item is not JsonArray a || a.Count < 3) continue;
+            try
+            {
+                var spot = new DustSpot(
+                    a[0]!.GetValue<double>(),
+                    a[1]!.GetValue<double>(),
+                    a[2]!.GetValue<double>(),
+                    a.Count > 3 && a[3]!.GetValue<bool>(),
+                    a.Count > 4 ? a[4]!.GetValue<double>() : 1.0).Clamped();
+                result.Add(spot);
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or FormatException)
+            {
+                // One malformed candidate must not make the rest of a roll unrecoverable.
+            }
+        }
+        return result;
+    }
+
+    private static List<(double X, double Y)> DesPts(JsonNode? n)
+    {
+        var list = new List<(double, double)>();
+        if (n is JsonArray a)
+            foreach (JsonNode? pt in a)
+                if (pt is JsonArray xy && xy.Count >= 2)
+                    list.Add((xy[0]!.GetValue<double>(), xy[1]!.GetValue<double>()));
+        return list;
+    }
+
+    private static (double, double, double, double)? DesRect(JsonNode? n)
+        => n is JsonArray a && a.Count >= 4
+            ? (a[0]!.GetValue<double>(), a[1]!.GetValue<double>(), a[2]!.GetValue<double>(), a[3]!.GetValue<double>())
+            : null;
+
+    /// <summary>Six flat numbers → the 3×2 CIE xy primaries array; null when absent or malformed.</summary>
+    private static double[,]? Xy3(JsonObject d, string key)
+    {
+        if (d[key] is not JsonArray a || a.Count != 6) return null;
+        var m = new double[3, 2];
+        for (int i = 0; i < 3; i++)
+            for (int j = 0; j < 2; j++)
+                m[i, j] = a[i * 2 + j]!.GetValue<double>();
+        return m;
+    }
+
+    /// <summary>A scalar as a neutral three-channel endpoint set.</summary>
+    internal static double[] Repeat3(double v) => new[] { v, v, v };
+
+    internal static double[] Vec3(JsonObject d, string key, double a, double b, double c)
+        => d[key] is JsonArray arr && arr.Count >= 3
+            ? new[] { arr[0]!.GetValue<double>(), arr[1]!.GetValue<double>(), arr[2]!.GetValue<double>() }
+            : new[] { a, b, c };
+
+    internal static double Dbl(JsonObject d, string key, double def)
+        => d[key] is { } n ? n.GetValue<double>() : def;
+    private static bool Bool(JsonObject d, string key, bool def)
+        => d[key] is { } n ? n.GetValue<bool>() : def;
+    private static string Str(JsonObject d, string key, string def)
+        => d[key]?.GetValue<string>() ?? def;
+}
