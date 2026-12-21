@@ -9,11 +9,11 @@
 
 ## 0. 快速续接指针（新对话必读）
 
-- **当前所处阶段**：`Phase 0`、`Phase 1`（`P1-1`~`P1-4`）、**`Phase 2`（`P2-1`~`P2-8` 全部收官）**与 `Phase 3 / P3-1` 均已独立验收并分批提交，仓库干净、五套测试程序集并行全量 **2,210 passed / 0 failed / 10 skipped**。
-- **下一顺位任务（可直接续接或新开对话读取本文件继续）**：
-  1. `P3-2`：CI 增量统计完整类型（合并 partial）行数与跨文件共享字段水位，防上帝类反弹；
-  2. `P3-3`：将本地真实 RAW 测试集与参考工程路径通过环境变量（如 `OPENREVELARE_TEST_MEDIA_DIR`）外置统一管理；
-  3. `P3-4`：建立新增大二进制资产审查基线与四平台 RID 发布资产清单校验。
+- **当前所处阶段**：**`Phase 0`、`Phase 1`（`P1-1`~`P1-4`）、`Phase 2`（`P2-1`~`P2-8`）与 `Phase 3`（`P3-1`~`P3-4`）核心主线已全部完成并分批提交**，仓库干净、五套 .NET 测试程序集并行 **2,216 passed / 0 failed / 10 skipped** + Python CI 守卫 **22/22 passed**（三平台 CI 已接入架构依赖、复杂度水位、大资产基线与四 RID 发布清单四重护栏）。
+- **后续可选延展项**：
+  1. `P1-5`（可选）：将 `docs/gui-audit/preview` 与 `docs/gui-concept/stageshow` 迁出 `docs/`（如 `devtools/`）；
+  2. 按需将本机 `scratch/` / `artifacts/` 内真实 RAW 原片迁至仓库外目录并设置 `OPENREVELARE_TEST_MEDIA_DIR`；
+  3. 后续如继续瘦身 `MainViewModel`（当前 22 partial / 13,145 行 / 247 共享字段）或 `MainWindow`（7 partial / 5,662 行 / 87 共享字段），每次收口后执行 `python3 packaging/ci/check-complexity-watermarks.py --update-baseline` 向下锁紧水位。
 - **核心架构铁律（严禁违背）**：
   1. 保留健康的底层依赖方向：`ColorManagement ← Core ← Application ← Cli / Gui`，以及 `Presentation ← Presentation.Win32 / Presentation.MacOS ← Gui`。
   2. **`Application` 层绝不引用 `Avalonia`、`SkiaSharp` 或 `OpenRevelare.Gui`**。
@@ -93,12 +93,12 @@
 
 ---
 
-## 4. Phase 3 — 长期防回退护栏
+## 4. Phase 3 — 长期防回退护栏（已完成）
 
 - [x] **P3-1（已完成 — 提交 `5678664`）**：新增自动化架构依赖测试 `ArchitectureDependencyTests.cs`，在 CI 中永久守护 `ColorManagement`/`Core`/`Application`/`Presentation`/`Cli` 的单向依赖边界（含防止引用 GUI 实际程序集名 `OpenRevelare`）。
-- [ ] **P3-2**：CI 增量统计完整类型（合并 partial）行数与跨文件共享字段水位，防上帝类反弹。
-- [ ] **P3-3**：将本地真实 RAW 测试集与参考工程迁出仓库，通过环境变量（如 `OPENREVELARE_TEST_MEDIA_DIR`）引用。
-- [ ] **P3-4**：建立新增大二进制资产（模型、LUT、截图）审查基线与四平台 RID 发布资产清单校验。
+- [x] **P3-2（已完成 — 提交 `0d579ec`）**：新增 `packaging/ci/check-complexity-watermarks.py`、`packaging/ci/complexity-watermarks.json` 与 7 项单测（`test_complexity_watermarks.py`），在三平台 CI 中统计合并 `partial` 后的顶层完整类型行数与跨文件共享字段水位（排除生成文件 `CameraMatrixFallback.cs`），硬阻断上帝类反弹。
+- [x] **P3-3（已完成 — 提交 `4f1ca3a`）**：为 `LensMetadataTests` 与 `ScannerDngTests` 新增 `OPENREVELARE_TEST_MEDIA_DIR` 外置测试媒体目录回退解析及 6 项优先级测试，并在 `CONTRIBUTING.md` 文档化标准外置目录结构（`lens-samples/`、`scanner-dng/`、`rolls/`）。
+- [x] **P3-4（已完成 — 提交 `e99fe3f`）**：新增 512 KiB 追踪大资产基线守卫（`check-repo-assets.py` + `large-assets-baseline.json`，跨平台 CRLF 规范化安全）与四 RID（`win-x64`/`linux-x64`/`osx-arm64`/`osx-x64`）发布载荷清单校验（`verify-release-manifest.py` + `release-assets-manifest.json`）及 10 项单测（`test_repo_guards.py`），全面接入 `ci.yml` 与 `release.yml`。
 
 ---
 
@@ -126,4 +126,6 @@
 | 2026-12-21 | P2-8 (2/5) | 拆解 `Project.cs`（830→125 行模型+门面）为 `ProjectCodec` / `ProjectMigrations` / `ProjectResourceResolver` / `ProjectStore`（`249dbc5`），v2–v5 序列化逐字节一致 | 主方案与工具方案均 0 警告，五程序集并行 **2,201 passed / 0 failed / 10 skipped** |
 | 2026-12-21 | P2-8 (3/5) | 拆解 `RawDecode.cs`（1,630→228 行薄门面）为 5 个协作类，收敛 `LinearDngCache`/`TempDirectoryFactory` 为 `RawDecodeHostOptions` 原子注入并补测试（`88b1433`） | 主方案与工具方案均 0 警告，五程序集并行 **2,202 passed / 0 failed / 10 skipped** |
 | 2026-12-21 | P2-8 (4/5) | 拆解 `FilmBase.cs`（3,020→267 行薄门面）为 5 个内部估算器，1,410 行物理/算法注释 100% 保留，黄金像素逐位一致（`c61bc94`） | 主方案与工具方案均 0 警告，五程序集并行 **2,202 passed / 0 failed / 10 skipped** |
-| 2026-12-21 | P2-8 (5/5) | 提取 `Stage2Parameters.cs` 纯参数与曲线 LUT 逻辑及 8 项单测，`Stage2.cs` 瘦身至 634 行且保持三条渲染路径严格独立（Phase 2 全部收官） | 主方案与工具方案均 0 警告，五程序集并行 **2,210 passed / 0 failed / 10 skipped** |
+| 2026-12-21 | P2-8 (5/5) | 提取 `Stage2Parameters.cs` 纯参数与曲线 LUT 逻辑及 8 项单测，`Stage2.cs` 瘦身至 634 行且保持三条渲染路径严格独立（`bb2a0ee`，Phase 2 全部收官） | 主方案与工具方案均 0 警告，五程序集并行 **2,210 passed / 0 failed / 10 skipped** |
+| 2026-12-21 | CI | 推送 `P2-8` 全部 10 个提交至 `origin/main` 触发三平台 CI（run `50778130966`） | Windows（2m51s）/ macOS（2m49s）/ Linux（1m45s）全部一次全绿 |
+| 2026-12-21 | P3-2/3/4 | 新增合并 partial 复杂度水位守卫（`0d579ec`）、`OPENREVELARE_TEST_MEDIA_DIR` 外置测试媒体约定（`4f1ca3a`）、512 KiB 追踪大资产基线与四 RID 发布清单校验并接入 `ci.yml`/`release.yml`（`e99fe3f`） | 双方案 0 警告，.NET **2,216 passed / 0 failed / 10 skipped** + Python **22/22 passed** |
