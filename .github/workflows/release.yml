@@ -34,6 +34,10 @@ jobs:
       version: ${{ steps.v.outputs.version }}
     steps:
       - uses: actions/checkout@v4
+      - run: python3 -m unittest discover -s packaging/ci -p "test_*.py" -v
+      - run: python3 packaging/ci/check-complexity-watermarks.py
+      - run: python3 packaging/ci/check-repo-assets.py
+      - run: python3 packaging/ci/verify-release-manifest.py --check-schema
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '8.0.x'
@@ -85,7 +89,11 @@ jobs:
           ./packaging/windows/smoke-win32-presenter.ps1 -Directory publish/win-x64
       - name: 验证可选模型发布内容
         shell: pwsh
-        run: python packaging/ci/verify-optional-models.py publish/win-x64 --rid win-x64
+        run: |
+          python packaging/ci/verify-optional-models.py publish/win-x64 --rid win-x64
+          if ($LASTEXITCODE -ne 0) { throw "Optional-model verification failed ($LASTEXITCODE)" }
+          python packaging/ci/verify-release-manifest.py publish/win-x64 --rid win-x64
+          if ($LASTEXITCODE -ne 0) { throw "Release manifest verification failed ($LASTEXITCODE)" }
       - name: Inno Setup
         shell: pwsh
         run: |
@@ -116,6 +124,8 @@ jobs:
           if (-not (Test-Path -LiteralPath (Join-Path $installed "lcms2.manifest.json"))) { throw "Installed Little CMS manifest is missing" }
           python packaging/ci/verify-optional-models.py $installed --rid win-x64
           if ($LASTEXITCODE -ne 0) { throw "安装包可选模型检查失败" }
+          python packaging/ci/verify-release-manifest.py $installed --rid win-x64
+          if ($LASTEXITCODE -ne 0) { throw "Installed release manifest verification failed ($LASTEXITCODE)" }
           $uninstaller = Join-Path $installed "unins000.exe"
           if (-not (Test-Path -LiteralPath $uninstaller)) { throw "Installed uninstaller is missing" }
           $unins = Start-Process -FilePath $uninstaller -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART" -Wait -PassThru
@@ -149,12 +159,15 @@ jobs:
           dotnet publish src/OpenRevelare.Gui -c Release -r linux-x64 --self-contained true -o publish/linux-x64
           python3 packaging/ci/stage-native.py publish/linux-x64 --rid linux-x64
       - name: 验证可选模型发布内容
-        run: python3 packaging/ci/verify-optional-models.py publish/linux-x64 --rid linux-x64
+        run: |
+          python3 packaging/ci/verify-optional-models.py publish/linux-x64 --rid linux-x64
+          python3 packaging/ci/verify-release-manifest.py publish/linux-x64 --rid linux-x64
       - name: 打 AppImage
         run: ./packaging/linux/build-appimage.sh --no-publish
       - name: AppImage 装配自检
         run: |
           python3 packaging/ci/verify-optional-models.py publish/OpenRevelare.AppDir/usr/bin --rid linux-x64
+          python3 packaging/ci/verify-release-manifest.py publish/OpenRevelare.AppDir/usr/bin --rid linux-x64
           python3 packaging/ci/stage-native.py publish/OpenRevelare.AppDir/usr/bin --rid linux-x64 --verify-only
       - uses: actions/upload-artifact@v4
         with:
@@ -214,7 +227,9 @@ jobs:
           dotnet publish src/OpenRevelare.Gui -c Release -r "$RID" --self-contained true -o "publish/$RID"
           python3 packaging/ci/stage-native.py "publish/$RID" --rid "$RID"
       - name: 验证可选模型发布内容
-        run: python3 packaging/ci/verify-optional-models.py publish/${{ matrix.rid }} --rid ${{ matrix.rid }}
+        run: |
+          python3 packaging/ci/verify-optional-models.py publish/${{ matrix.rid }} --rid ${{ matrix.rid }}
+          python3 packaging/ci/verify-release-manifest.py publish/${{ matrix.rid }} --rid ${{ matrix.rid }}
       - name: 打 .app / .dmg（ad-hoc 签名）
         # ad-hoc 是**定下来的路线**，不是临时凑合：用户 2026-08-04 决定不买 Apple
         # Developer Program（99 美元/年）。代价是用户首次打开要自己绕 Gatekeeper，
@@ -224,6 +239,7 @@ jobs:
       - name: .app 装配自检
         run: |
           python3 packaging/ci/verify-optional-models.py publish/OpenRevelare.app/Contents/MacOS --rid ${{ matrix.rid }}
+          python3 packaging/ci/verify-release-manifest.py publish/OpenRevelare.app/Contents/MacOS --rid ${{ matrix.rid }}
           # Ad-hoc signing changes Mach-O hashes. Check parity before signing and verify the signed layout here.
           python3 packaging/ci/stage-native.py publish/OpenRevelare.app/Contents/MacOS --rid ${{ matrix.rid }} --verify-only --skip-hash
           codesign -v publish/OpenRevelare.app/Contents/MacOS/liblcms2.2.dylib

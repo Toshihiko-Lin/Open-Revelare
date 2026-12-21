@@ -1,0 +1,104 @@
+{
+  "common_required": [
+    "OpenRevelare.dll",
+    "OpenRevelare.Core.dll",
+    "OpenRevelare.Application.dll",
+    "OpenRevelare.ColorManagement.dll",
+    "OpenRevelare.DeepWb.Onnx.dll",
+    "Avalonia.Base.dll",
+    "OpenRevelare.deps.json",
+    "OpenRevelare.runtimeconfig.json",
+    "System.Private.CoreLib.dll",
+    "Microsoft.ML.OnnxRuntime.dll",
+    "models/README.md",
+    "models/DeepWB-NOTICE.txt",
+    "lcms2.manifest.json",
+    "heif.manifest.json"
+  ],
+  "forbidden_basenames": [
+    "net_awb.onnx"
+  ],
+  "rids": {
+    "win-x64": {
+      "required": [
+        "OpenRevelare.exe",
+        "OpenRevelare.Raw.Native.dll",
+        "OpenRevelare.Heif.Native.dll",
+        "OpenRevelare.Compute.Native.dll",
+        "lcms2.dll",
+        "OpenRevelare.Presentation.Win32.dll",
+        "OpenRevelare.Presentation.Win32.Native.dll",
+        "OpenRevelare.Presentation.Win32.Native.manifest.json",
+        "coreclr.dll",
+        "hostfxr.dll",
+        "hostpolicy.dll"
+      ],
+      "any_of": [
+        [
+          "onnxruntime.dll",
+          "runtimes/win-x64/native/onnxruntime.dll"
+        ]
+      ]
+    },
+    "linux-x64": {
+      "required": [
+        "OpenRevelare",
+        "libOpenRevelare.Raw.Native.so",
+        "libOpenRevelare.Heif.Native.so",
+        "liblcms2.so",
+        "liblcms2.so.2",
+        "libcoreclr.so",
+        "libhostfxr.so",
+        "libhostpolicy.so"
+      ],
+      "any_of": [
+        [
+          "libonnxruntime.so",
+          "runtimes/linux-x64/native/libonnxruntime.so"
+        ]
+      ]
+    },
+    "osx-arm64": {
+      "required": [
+        "OpenRevelare",
+        "libOpenRevelare.Raw.Native.dylib",
+        "libOpenRevelare.Heif.Native.dylib",
+        "libOpenRevelare.Compute.Native.dylib",
+        "liblcms2.dylib",
+        "liblcms2.2.dylib",
+        "OpenRevelare.Presentation.MacOS.dll",
+        "libOpenRevelare.Presentation.MacOS.Native.dylib",
+        "libcoreclr.dylib",
+        "libhostfxr.dylib",
+        "libhostpolicy.dylib"
+      ],
+      "any_of": [
+        [
+          "libonnxruntime.dylib",
+          "runtimes/osx-arm64/native/libonnxruntime.dylib"
+        ]
+      ]
+    },
+    "osx-x64": {
+      "required": [
+        "OpenRevelare",
+        "libOpenRevelare.Raw.Native.dylib",
+        "libOpenRevelare.Heif.Native.dylib",
+        "libOpenRevelare.Compute.Native.dylib",
+        "liblcms2.dylib",
+        "liblcms2.2.dylib",
+        "OpenRevelare.Presentation.MacOS.dll",
+        "libOpenRevelare.Presentation.MacOS.Native.dylib",
+        "libcoreclr.dylib",
+        "libhostfxr.dylib",
+        "libhostpolicy.dylib"
+      ],
+      "any_of": [
+        [
+          "libonnxruntime.dylib",
+          "runtimes/osx-x64/native/libonnxruntime.dylib"
+        ]
+      ]
+    }
+  }
+}

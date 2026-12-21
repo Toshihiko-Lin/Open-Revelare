@@ -1,0 +1,44 @@
+{
+  "files": {
+    "docs/assets/reversal-after.jpg": {
+      "max_bytes": 820713
+    },
+    "docs/assets/reversal-nlp.jpg": {
+      "max_bytes": 814905
+    },
+    "docs/assets/reversal-raw.jpg": {
+      "max_bytes": 634108
+    },
+    "docs/gui-audit/ui-review.html": {
+      "max_bytes": 2992189
+    },
+    "docs/gui-concept/gui-visual-reference.png": {
+      "max_bytes": 2212387
+    },
+    "models/net_awb.onnx": {
+      "max_bytes": 17480341
+    },
+    "src/OpenRevelare.Core/Assets/Lensfun/database.zip": {
+      "max_bytes": 596564
+    },
+    "src/OpenRevelare.Core/Assets/Luts/Rec709 Fujifilm 3513DI D55.cube": {
+      "max_bytes": 970588
+    },
+    "src/OpenRevelare.Core/Assets/Luts/Rec709 Fujifilm 3513DI D60.cube": {
+      "max_bytes": 970588
+    },
+    "src/OpenRevelare.Core/Assets/Luts/Rec709 Fujifilm 3513DI D65.cube": {
+      "max_bytes": 970623
+    },
+    "src/OpenRevelare.Core/Assets/Luts/Rec709 Kodak 2383 D55.cube": {
+      "max_bytes": 970583
+    },
+    "src/OpenRevelare.Core/Assets/Luts/Rec709 Kodak 2383 D60.cube": {
+      "max_bytes": 970583
+    },
+    "src/OpenRevelare.Core/Assets/Luts/Rec709 Kodak 2383 D65.cube": {
+      "max_bytes": 970613
+    }
+  },
+  "max_unlisted_bytes": 524288
+}

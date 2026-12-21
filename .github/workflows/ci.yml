@@ -32,7 +32,10 @@ jobs:
       # -warnaserror：本仓库长期保持 0 警告，退化了应当在这里就红
       - run: dotnet build OpenRevelare.sln -c Release -warnaserror
       - run: dotnet build OpenRevelare.Tools.sln -c Release -warnaserror
-      - run: python3 -m unittest discover -s packaging/ci -p test_stage_native.py -v
+      - run: python3 -m unittest discover -s packaging/ci -p "test_*.py" -v
+      - run: python3 packaging/ci/check-complexity-watermarks.py
+      - run: python3 packaging/ci/check-repo-assets.py
+      - run: python3 packaging/ci/verify-release-manifest.py --check-schema
       # 回归测试。整套约 10 秒，而它守的是这个项目的核心承诺 ——「同一卷底片任何时候、
       # 任何机器上处理，结果都一样」。测试里每一条都对应一个已经踩过一次的坑（有色高光
       # 单通道截断、裁切没跟着方向走、片基透的卷齿孔漏检……），不在 CI 跑就等于没有。
@@ -45,6 +48,7 @@ jobs:
       - name: 产物自检
         run: |
           python3 packaging/ci/verify-optional-models.py /tmp/pub --rid linux-x64
+          python3 packaging/ci/verify-release-manifest.py /tmp/pub --rid linux-x64
           for file in OpenRevelare.dll OpenRevelare.Core.dll Avalonia.Base.dll \
                       OpenRevelare.deps.json OpenRevelare.runtimeconfig.json \
                       System.Private.CoreLib.dll libcoreclr.so libhostfxr.so libhostpolicy.so; do
@@ -65,7 +69,10 @@ jobs:
         run: ./packaging/windows/build-win32-presenter.ps1
       - run: dotnet build OpenRevelare.sln -c Release -warnaserror
       - run: dotnet build OpenRevelare.Tools.sln -c Release -warnaserror
-      - run: python -m unittest discover -s packaging/ci -p test_stage_native.py -v
+      - run: python -m unittest discover -s packaging/ci -p "test_*.py" -v
+      - run: python packaging/ci/check-complexity-watermarks.py
+      - run: python packaging/ci/check-repo-assets.py
+      - run: python packaging/ci/verify-release-manifest.py --check-schema
       - run: dotnet test OpenRevelare.sln -c Release --no-build --nologo
       - name: Publish and stage native assets
         shell: pwsh
@@ -79,6 +86,8 @@ jobs:
           ./packaging/windows/smoke-win32-presenter.ps1 -Directory $pub
           python packaging/ci/verify-optional-models.py $pub --rid win-x64
           if ($LASTEXITCODE -ne 0) { throw "可选模型发布检查失败" }
+          python packaging/ci/verify-release-manifest.py $pub --rid win-x64
+          if ($LASTEXITCODE -ne 0) { throw "Release manifest verification failed ($LASTEXITCODE)" }
 
   # macOS 的构建能力守门。
   #
@@ -101,7 +110,10 @@ jobs:
         uses: ./.github/actions/build-native
       - run: dotnet build OpenRevelare.sln -c Release -warnaserror
       - run: dotnet build OpenRevelare.Tools.sln -c Release -warnaserror
-      - run: python3 -m unittest discover -s packaging/ci -p test_stage_native.py -v
+      - run: python3 -m unittest discover -s packaging/ci -p "test_*.py" -v
+      - run: python3 packaging/ci/check-complexity-watermarks.py
+      - run: python3 packaging/ci/check-repo-assets.py
+      - run: python3 packaging/ci/verify-release-manifest.py --check-schema
       # 同一套回归测试也在 macOS 上跑一遍：这里的测试有相当一部分在验数值结果，
       # 而浮点行为、文化相关的数字解析、路径大小写都是跨平台会分岔的地方。
       - run: dotnet test OpenRevelare.sln -c Release --no-build --nologo
@@ -120,6 +132,7 @@ jobs:
       - name: 产物自检
         run: |
           python3 packaging/ci/verify-optional-models.py /tmp/pub --rid osx-arm64
+          python3 packaging/ci/verify-release-manifest.py /tmp/pub --rid osx-arm64
           for file in OpenRevelare.dll OpenRevelare.Core.dll Avalonia.Base.dll \
                       OpenRevelare.deps.json OpenRevelare.runtimeconfig.json \
                       System.Private.CoreLib.dll libcoreclr.dylib libhostfxr.dylib libhostpolicy.dylib; do
