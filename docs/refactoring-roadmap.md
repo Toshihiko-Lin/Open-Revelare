@@ -9,11 +9,10 @@
 
 ## 0. 快速续接指针（新对话必读）
 
-- **当前所处阶段**：**`Phase 0`、`Phase 1`（`P1-1`~`P1-4`）、`Phase 2`（`P2-1`~`P2-8`）与 `Phase 3`（`P3-1`~`P3-4`）核心主线已全部完成并分批提交**，仓库干净、五套 .NET 测试程序集并行 **2,216 passed / 0 failed / 10 skipped** + Python CI 守卫 **22/22 passed**（三平台 CI 已接入架构依赖、复杂度水位、大资产基线与四 RID 发布清单四重护栏）。
-- **后续可选延展项**：
-  1. `P1-5`（可选）：将 `docs/gui-audit/preview` 与 `docs/gui-concept/stageshow` 迁出 `docs/`（如 `devtools/`）；
-  2. 按需将本机 `scratch/` / `artifacts/` 内真实 RAW 原片迁至仓库外目录并设置 `OPENREVELARE_TEST_MEDIA_DIR`；
-  3. 后续如继续瘦身 `MainViewModel`（当前 22 partial / 13,145 行 / 247 共享字段）或 `MainWindow`（7 partial / 5,662 行 / 87 共享字段），每次收口后执行 `python3 packaging/ci/check-complexity-watermarks.py --update-baseline` 向下锁紧水位。
+- **当前所处阶段**：**全部路线图项（`Phase 0`、`Phase 1` `P1-1`~`P1-5`、`Phase 2` `P2-1`~`P2-8`、`Phase 3` `P3-1`~`P3-4`）100% 完成并分批提交**，仓库干净、五套 .NET 测试程序集并行 **2,216 passed / 0 failed / 10 skipped** + Python CI 守卫 **22/22 passed**（三平台 CI 已接入架构依赖、复杂度水位、大资产基线与四 RID 发布清单四重护栏）。
+- **后续长期演进建议**：
+  1. 按需将本机 `scratch/` / `artifacts/` 内真实 RAW 原片迁至仓库外目录并设置 `OPENREVELARE_TEST_MEDIA_DIR`；
+  2. 后续如继续瘦身 `MainViewModel`（当前 22 partial / 13,145 行 / 247 共享字段）或 `MainWindow`（7 partial / 5,662 行 / 87 共享字段），每次收口后执行 `python3 packaging/ci/check-complexity-watermarks.py --update-baseline` 向下锁紧水位。
 - **核心架构铁律（严禁违背）**：
   1. 保留健康的底层依赖方向：`ColorManagement ← Core ← Application ← Cli / Gui`，以及 `Presentation ← Presentation.Win32 / Presentation.MacOS ← Gui`。
   2. **`Application` 层绝不引用 `Avalonia`、`SkiaSharp` 或 `OpenRevelare.Gui`**。
@@ -51,13 +50,13 @@
 
 ---
 
-## 2. Phase 1 — 文档索引、工具守护与构建管线收敛（核心项已完成）
+## 2. Phase 1 — 文档索引、工具守护与构建管线收敛（全部已完成）
 
 - [x] **P1-1（已完成 — 提交 `3f410df`）**：建立 `docs/README.md` 索引；将根目录过时的 `LENSFUN-INTEGRATION.md` 归档至 `docs/archive/LENSFUN-INTEGRATION.md` 并附现行实现指引；在 `docs/gui-audit/README.md` 标注 `2026-11-01 / 0e63838` 历史快照基线。
 - [x] **P1-2（已完成 — 提交 `57023be`、`01941a6`）**：新建 `OpenRevelare.Tools.sln` 覆盖 6 个 `benchmarks/*` 与 `Preview.csproj`，接入三平台 CI `-warnaserror` 编译守护，并新增 11 项工具反射契约测试（`ToolReflectionContractTests.cs`）；同步在 CI、README、CONTRIBUTING 和 PR 模板中显式指定 `OpenRevelare.sln`。
 - [x] **P1-3（已完成 — 提交 `01941a6`）**：新增跨平台 `packaging/ci/stage-native.py` 及 5 项单元测试（`test_stage_native.py`），统一 `ci.yml` 与 `release.yml` 的四 RID 原生资产装配与 SHA-256 校验；将 `Directory.Build.targets` 的 `_NeedsRaw` 拆为显式能力开关（`_NeedsRawAssets` / `_NeedsComputeAssets` / `_NeedsHeifAssets`）。
 - [x] **P1-4（已完成 — 提交 `7d8208c`）**：修正 `MainViewModel.cs`、`Project.cs`、`OpenRevelare.Tests.csproj`、`packaging/lcms/build-unix.sh` 过时注释，清理 `Directory.Build.props` 与 `OpenRevelare.Core.csproj` 重复项。
-- [ ] **P1-5（可选延后）**：待后续需要时将 `docs/gui-audit/preview` 与 `docs/gui-concept/stageshow` 移出 `docs/`（如 `devtools/`）。
+- [x] **P1-5（已完成 — 提交 `d4436e0`）**：以 `git mv` 将 `docs/gui-audit/preview` → `devtools/gui-preview`、`docs/gui-concept/stageshow` → `devtools/stageshow`（全部 23 文件保留重命名历史），新增 `devtools/README.md` 并更新 `OpenRevelare.Tools.sln`、脚本与全部文档相对路径，`docs/` 现已彻底为零 `.csproj` / 零 `package.json` 的纯文档目录。
 
 ---
 
@@ -128,4 +127,5 @@
 | 2026-12-21 | P2-8 (4/5) | 拆解 `FilmBase.cs`（3,020→267 行薄门面）为 5 个内部估算器，1,410 行物理/算法注释 100% 保留，黄金像素逐位一致（`c61bc94`） | 主方案与工具方案均 0 警告，五程序集并行 **2,202 passed / 0 failed / 10 skipped** |
 | 2026-12-21 | P2-8 (5/5) | 提取 `Stage2Parameters.cs` 纯参数与曲线 LUT 逻辑及 8 项单测，`Stage2.cs` 瘦身至 634 行且保持三条渲染路径严格独立（`bb2a0ee`，Phase 2 全部收官） | 主方案与工具方案均 0 警告，五程序集并行 **2,210 passed / 0 failed / 10 skipped** |
 | 2026-12-21 | CI | 推送 `P2-8` 全部 10 个提交至 `origin/main` 触发三平台 CI（run `50778130966`） | Windows（2m51s）/ macOS（2m49s）/ Linux（1m45s）全部一次全绿 |
-| 2026-12-21 | P3-2/3/4 | 新增合并 partial 复杂度水位守卫（`0d579ec`）、`OPENREVELARE_TEST_MEDIA_DIR` 外置测试媒体约定（`4f1ca3a`）、512 KiB 追踪大资产基线与四 RID 发布清单校验并接入 `ci.yml`/`release.yml`（`e99fe3f`） | 双方案 0 警告，.NET **2,216 passed / 0 failed / 10 skipped** + Python **22/22 passed** |
+| 2026-12-21 | P3-2/3/4 | 新增合并 partial 复杂度水位守卫（`0d579ec`）、`OPENREVELARE_TEST_MEDIA_DIR` 外置测试媒体约定（`4f1ca3a`）、512 KiB 追踪大资产基线与四 RID 发布清单校验并接入 `ci.yml`/`release.yml`（`e99fe3f`），修复 Windows CI 异步删除竞态（`0e136d9`） | 三平台 CI run `50781511912` 全绿，.NET **2,216 passed** + Python **22/22 passed** |
+| 2026-12-21 | P1-5 | 将 `docs/gui-audit/preview` 与 `docs/gui-concept/stageshow` 以 `git mv` 迁至 `devtools/`（`d4436e0`），同步 `OpenRevelare.Tools.sln`、脚本与全部 72 处文档链接（路线图 100% 全部勾完） | `docs/` 零代码工程，双方案 0 警告，.NET **2,216 passed** + Python **22/22 passed** |
