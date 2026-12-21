@@ -25,32 +25,6 @@ namespace OpenRevelare.Core;
 public static class Stage2
 {
     /// <summary>
-    /// Luminance weights — the Y row of the RGB→XYZ matrix of the space Stage 2 is RUNNING IN,
-    /// which is the roll's OUTPUT space, not the working space.
-    ///
-    /// This is the distinction the split makes necessary. Stage 2 happens after step 4, so by the
-    /// time these ops see a pixel it has already been converted out of ACEScg into the output
-    /// space; weighting it by ACEScg's 0.2722/0.6741/0.0537 would be measuring luminance in a
-    /// space the data has left. Rec709 wants sRGB's 0.2126/0.7152/0.0722, and the paper spaces
-    /// want their own — the whole point of offering them.
-    ///
-    /// Derived per call rather than cached in a static, because the output space is a per-roll
-    /// parameter now and a static would pin whichever roll happened to render first.
-    /// </summary>
-    private readonly record struct Luma(float R, float G, float B)
-    {
-        public static Luma For(ColorSpaceDef space)
-        {
-            double[,] toXyz = space.ToXyz();
-            return new Luma((float)toXyz[1, 0], (float)toXyz[1, 1], (float)toXyz[1, 2]);
-        }
-
-        public float Of(float r, float g, float b) => r * R + g * G + b * B;
-    }
-
-    private const float HsGammaStrength = 1.2f;
-
-    /// <summary>
     /// Companding for the tone-curve step. Curves are authored against a perceptual ramp — a
     /// control point at 0.5 should sit at mid-grey, not at half the linear light — so the data is
     /// encoded before sampling and decoded after.
@@ -62,7 +36,6 @@ public static class Stage2
     /// move the curve under them on every switch. It stays 2.2 and curves keep their meaning.
     /// </summary>
     private const float Gamma = 2.2f, InvGamma = 1.0f / 2.2f;
-    private const int CurveLutSize = 256;
 
     /// <summary>
     /// Run the whole Stage-2 chain over <paramref name="d"/> in one pass.
@@ -121,50 +94,12 @@ public static class Stage2
         bool extended = rangeTop > 1f;
         static float KeepSign(float before, float after) => before >= 0f && after < 0f ? 0f : after;
 
-        Luma luma = Luma.For(output);
+        Stage2Luma luma = Stage2Luma.For(output);
 
-        // ── Hoisted enables + per-op constants ───────────────────────────────────
-        static bool AllOne(double[] v) => v.All(x => Math.Abs(x - 1.0) <= 1e-8 + 1e-5);
+        Stage2OpPlan plan = Stage2OpPlan.From(cal);
+        Stage2LightScaling light = plan.LightScaling;
 
-        bool doWb = !AllOne(cal.WbGains);
-        float wb0 = (float)cal.WbGains[0], wb1 = (float)cal.WbGains[1], wb2 = (float)cal.WbGains[2];
-
-        // Slides apply viewing exposure once, in linear light before the output transform.
-        bool doExposure = !cal.IsPositiveFilm && cal.ExposureEv != 0.0;
-        float expGain = (float)Math.Pow(2.0, cal.ExposureEv);
-
-        // Levels' own degenerate guard (black >= white) folds into the enable flag.
-        bool doLevels = (cal.BlackPoint != 0.0 || cal.WhitePoint != 1.0)
-                        && cal.BlackPoint < cal.WhitePoint;
-        float black = (float)cal.BlackPoint;
-        float lvlScale = doLevels ? (float)(1.0 / (cal.WhitePoint - cal.BlackPoint)) : 1.0f;
-
-        bool doContrast = cal.Contrast != 0.0;
-        float contrastGain = (float)Math.Pow(2.0, cal.Contrast);
-
-        bool doHs = cal.Highlights != 0.0 || cal.Shadows != 0.0;
-        float hi = (float)cal.Highlights, sh = (float)cal.Shadows;
-        // These two are constant for the whole frame. They used to be evaluated INSIDE
-        // HsTargetLuma, i.e. twice per pixel — 3.4 million redundant double-precision Pow
-        // calls on a 1.7 MP preview, which made highlights/shadows cost more than the entire
-        // density inversion. Narrowed to float here exactly as the original did, so the value
-        // fed to Pow below is unchanged.
-        float shGamma = (float)Math.Pow(2.0, -sh * HsGammaStrength);
-        float hiGamma = (float)Math.Pow(2.0, hi * HsGammaStrength);
-        float shAmt = Math.Abs(sh), hiAmt = Math.Abs(hi);
-
-        bool curveEnds = cal.CurveHasEndpoints;
-        float[]? lutM = BuildLut(cal.CurvePointsM, curveEnds);
-        float[]? lutR = BuildLut(cal.CurvePointsR, curveEnds);
-        float[]? lutG = BuildLut(cal.CurvePointsG, curveEnds);
-        float[]? lutB = BuildLut(cal.CurvePointsB, curveEnds);
-        bool doCurves = lutM != null || lutR != null || lutG != null || lutB != null;
-        bool preserveHue = cal.CurvePreserveHue;
-
-        bool doSaturation = cal.Saturation != 0.0;
-        float satFactor = 1.0f + (float)cal.Saturation;
-
-        if (!(doWb || doExposure || doLevels || doContrast || doHs || doCurves || doSaturation))
+        if (!plan.HasAnyOp)
         {
             if (encodeExit) OutputRender.Encode(d, output);
             return;
@@ -183,12 +118,12 @@ public static class Stage2
                 float r = d[b], g = d[b + 1], bl = d[b + 2];
 
                 // 1 — white balance gains
-                if (doWb) { r *= wb0; g *= wb1; bl *= wb2; }
+                if (light.DoWhiteBalance) { r *= light.Wb0; g *= light.Wb1; bl *= light.Wb2; }
 
                 // 2 — exposure (clamps negatives, as the standalone op did)
-                if (doExposure)
+                if (light.DoExposure)
                 {
-                    r *= expGain; g *= expGain; bl *= expGain;
+                    r *= light.ExposureGain; g *= light.ExposureGain; bl *= light.ExposureGain;
                     if (r < 0.0f) r = 0.0f;
                     if (g < 0.0f) g = 0.0f;
                     if (bl < 0.0f) bl = 0.0f;
@@ -197,19 +132,19 @@ public static class Stage2
                 // 3 — levels. Black and white are SDR's 0 and 1 on every target: the affine
                 // continues above 1 on an extended range, so the white slider still moves the
                 // HDR highlights, but it does not re-anchor to the headroom (D-036).
-                if (doLevels)
+                if (plan.DoLevels)
                 {
                     if (extended)
                     {
-                        r = KeepSign(r, (r - black) * lvlScale);
-                        g = KeepSign(g, (g - black) * lvlScale);
-                        bl = KeepSign(bl, (bl - black) * lvlScale);
+                        r = KeepSign(r, (r - plan.Black) * plan.LevelsScale);
+                        g = KeepSign(g, (g - plan.Black) * plan.LevelsScale);
+                        bl = KeepSign(bl, (bl - plan.Black) * plan.LevelsScale);
                     }
                     else
                     {
-                        r = (r - black) * lvlScale;
-                        g = (g - black) * lvlScale;
-                        bl = (bl - black) * lvlScale;
+                        r = (r - plan.Black) * plan.LevelsScale;
+                        g = (g - plan.Black) * plan.LevelsScale;
+                        bl = (bl - plan.Black) * plan.LevelsScale;
                     }
                 }
 
@@ -219,19 +154,19 @@ public static class Stage2
                 // 0.15/0.12/0.10 became 0.07/0.03/0.008, red nine times blue, which is the
                 // red/blue blow-out D-032 was seen to produce on an HDR panel. Anchored at SDR
                 // mid-grey the shadows and mid-tones grade exactly as in SDR (D-036).
-                if (doContrast)
+                if (plan.DoContrast)
                 {
                     if (extended)
                     {
-                        r = KeepSign(r, (r - 0.5f) * contrastGain + 0.5f);
-                        g = KeepSign(g, (g - 0.5f) * contrastGain + 0.5f);
-                        bl = KeepSign(bl, (bl - 0.5f) * contrastGain + 0.5f);
+                        r = KeepSign(r, (r - 0.5f) * plan.ContrastGain + 0.5f);
+                        g = KeepSign(g, (g - 0.5f) * plan.ContrastGain + 0.5f);
+                        bl = KeepSign(bl, (bl - 0.5f) * plan.ContrastGain + 0.5f);
                     }
                     else
                     {
-                        r = (r - 0.5f) * contrastGain + 0.5f;
-                        g = (g - 0.5f) * contrastGain + 0.5f;
-                        bl = (bl - 0.5f) * contrastGain + 0.5f;
+                        r = (r - 0.5f) * plan.ContrastGain + 0.5f;
+                        g = (g - 0.5f) * plan.ContrastGain + 0.5f;
+                        bl = (bl - 0.5f) * plan.ContrastGain + 0.5f;
                     }
                 }
 
@@ -239,20 +174,22 @@ public static class Stage2
                 // [0, rangeTop]: on an SDR target that is [0,1] and this is the original op, on an
                 // extended target the top is the encoded headroom, so the highlights slider
                 // reaches the highlights above SDR white (the reason D-032 gave the ops a range).
-                if (doHs)
+                if (plan.DoHighlightsShadows)
                 {
                     float lum = luma.Of(r, g, bl);
                     float lumaC = lum < 0.0f ? 0.0f : (lum > rangeTop ? rangeTop : lum);
                     float outv = lumaC / rangeTop;
-                    if (sh != 0.0f)
+                    if (plan.Shadows != 0.0f)
                     {
                         float c = Math.Clamp(outv, 0.0f, 1.0f);
-                        outv = (1.0f - shAmt) * outv + shAmt * (float)Math.Pow(c, shGamma);
+                        outv = (1.0f - plan.ShadowAmount) * outv
+                             + plan.ShadowAmount * (float)Math.Pow(c, plan.ShadowGamma);
                     }
-                    if (hi != 0.0f)
+                    if (plan.Highlights != 0.0f)
                     {
                         float c = Math.Clamp(outv, 0.0f, 1.0f);
-                        outv = (1.0f - hiAmt) * outv + hiAmt * (1.0f - (float)Math.Pow(1.0f - c, hiGamma));
+                        outv = (1.0f - plan.HighlightAmount) * outv
+                             + plan.HighlightAmount * (1.0f - (float)Math.Pow(1.0f - c, plan.HighlightGamma));
                     }
                     float scale = lumaC > 1e-6f ? outv * rangeTop / Math.Max(lumaC, 1e-6f) : 1.0f;
 
@@ -286,7 +223,7 @@ public static class Stage2
                 //
                 // Negatives are still floored: Pow of a negative base is NaN, and a negative here
                 // means the colour left the gamut entirely, which the output stage handles.
-                if (doCurves)
+                if (plan.DoCurves)
                 {
                     float rn = r / rangeTop, gn = g / rangeTop, bn = bl / rangeTop;
                     float kr = rn > 1.0f ? r : 0.0f, kg = gn > 1.0f ? g : 0.0f, kb = bn > 1.0f ? bl : 0.0f;
@@ -300,12 +237,12 @@ public static class Stage2
                         ? Math.Clamp(bn, 0.0f, 1.0f)
                         : (float)Math.Pow(Math.Clamp(bn, 0.0f, 1.0f), InvGamma);
 
-                    if (lutM != null)
+                    if (plan.LutM != null)
                     {
-                        if (preserveHue)
+                        if (plan.PreserveHue)
                         {
                             float lum = luma.Of(cr, cg, cb);
-                            float lumaOut = SampleLut(lutM, lum);
+                            float lumaOut = Stage2CurveLut.Sample(plan.LutM, lum);
                             float scale = lum > 1e-6f ? lumaOut / Math.Max(lum, 1e-6f) : 1.0f;
                             cr = Math.Clamp(cr * scale, 0.0f, 1.0f);
                             cg = Math.Clamp(cg * scale, 0.0f, 1.0f);
@@ -313,12 +250,14 @@ public static class Stage2
                         }
                         else
                         {
-                            cr = SampleLut(lutM, cr); cg = SampleLut(lutM, cg); cb = SampleLut(lutM, cb);
+                            cr = Stage2CurveLut.Sample(plan.LutM, cr);
+                            cg = Stage2CurveLut.Sample(plan.LutM, cg);
+                            cb = Stage2CurveLut.Sample(plan.LutM, cb);
                         }
                     }
-                    if (lutR != null) cr = SampleLut(lutR, cr);
-                    if (lutG != null) cg = SampleLut(lutG, cg);
-                    if (lutB != null) cb = SampleLut(lutB, cb);
+                    if (plan.LutR != null) cr = Stage2CurveLut.Sample(plan.LutR, cr);
+                    if (plan.LutG != null) cg = Stage2CurveLut.Sample(plan.LutG, cg);
+                    if (plan.LutB != null) cb = Stage2CurveLut.Sample(plan.LutB, cb);
 
                     // Restore anything that was above the top on the way in: the curve had nothing
                     // to say about it, so it passes through untouched rather than being flattened.
@@ -336,12 +275,12 @@ public static class Stage2
                 }
 
                 // 7 — saturation
-                if (doSaturation)
+                if (plan.DoSaturation)
                 {
                     float lum = luma.Of(r, g, bl);
-                    r = lum + (r - lum) * satFactor;
-                    g = lum + (g - lum) * satFactor;
-                    bl = lum + (bl - lum) * satFactor;
+                    r = lum + (r - lum) * plan.SaturationFactor;
+                    g = lum + (g - lum) * plan.SaturationFactor;
+                    bl = lum + (bl - lum) * plan.SaturationFactor;
                 }
 
                 // 8 — output TRC (same shared table Srgb.ApplyForwardInPlace uses), when the
@@ -370,13 +309,6 @@ public static class Stage2
      || space.Name.Equals("DisplayP3", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
-    /// ManagedV2 Stage 2 boundary for pixels already encoded by the exact target profile.
-    /// White balance and exposure retain their light-scaling semantics through one target
-    /// decode/encode round trip. Perceptual controls then operate directly on encoded values;
-    /// most importantly, authored curve coordinates are sampled without the legacy private
-    /// gamma round trip. The final display-referred result is normalized exactly once here.
-    /// </summary>
-    /// <summary>
     /// True when the roll asks for any Stage 2 operation whose definition is display-referred —
     /// levels, contrast, highlights/shadows, curves or saturation.
     ///
@@ -397,19 +329,7 @@ public static class Stage2
     public static bool HasDisplayReferredAdjustments(FrameParams cal)
     {
         ArgumentNullException.ThrowIfNull(cal);
-
-        bool doLevels = (cal.BlackPoint != 0.0 || cal.WhitePoint != 1.0)
-                        && cal.BlackPoint < cal.WhitePoint;
-        bool doContrast = cal.Contrast != 0.0;
-        bool doHighlightsShadows = cal.Highlights != 0.0 || cal.Shadows != 0.0;
-        bool curveEnds = cal.CurveHasEndpoints;
-        bool doCurves = BuildLut(cal.CurvePointsM, curveEnds) != null
-                        || BuildLut(cal.CurvePointsR, curveEnds) != null
-                        || BuildLut(cal.CurvePointsG, curveEnds) != null
-                        || BuildLut(cal.CurvePointsB, curveEnds) != null;
-        bool doSaturation = cal.Saturation != 0.0;
-
-        return doLevels || doContrast || doHighlightsShadows || doCurves || doSaturation;
+        return Stage2OpPlan.From(cal).HasDisplayReferredAdjustments;
     }
 
     /// <summary>
@@ -471,34 +391,25 @@ public static class Stage2
         if (!float.IsFinite(headroom) || headroom <= 0.0f)
             throw new ArgumentOutOfRangeException(nameof(headroom), headroom, "Headroom must be finite and positive.");
 
-        static bool AllOne(double[] values) =>
-            values.All(value => Math.Abs(value - 1.0) <= 1e-8 + 1e-5);
-
-        bool doWhiteBalance = !AllOne(cal.WbGains);
         // Slides apply viewing exposure once, in linear light before the output transform.
-        bool doExposure = !cal.IsPositiveFilm && cal.ExposureEv != 0.0;
-        if (doWhiteBalance || doExposure)
+        Stage2LightScaling light = Stage2LightScaling.From(cal);
+        if (light.HasAny)
         {
-            float redGain = (float)cal.WbGains[0];
-            float greenGain = (float)cal.WbGains[1];
-            float blueGain = (float)cal.WbGains[2];
-            float exposureGain = (float)Math.Pow(2.0, cal.ExposureEv);
-
             ParallelSweep.OverPixels(d.Length / 3, (from, to) =>
             {
                 for (int index = from; index < to; index += 3)
                 {
-                    if (doWhiteBalance)
+                    if (light.DoWhiteBalance)
                     {
-                        d[index] *= redGain;
-                        d[index + 1] *= greenGain;
-                        d[index + 2] *= blueGain;
+                        d[index] *= light.Wb0;
+                        d[index + 1] *= light.Wb1;
+                        d[index + 2] *= light.Wb2;
                     }
-                    if (doExposure)
+                    if (light.DoExposure)
                     {
-                        d[index] *= exposureGain;
-                        d[index + 1] *= exposureGain;
-                        d[index + 2] *= exposureGain;
+                        d[index] *= light.ExposureGain;
+                        d[index + 1] *= light.ExposureGain;
+                        d[index + 2] *= light.ExposureGain;
                     }
                 }
             });
@@ -519,10 +430,7 @@ public static class Stage2
                 d[index] = Srgb.LinearToSrgbExtended(d[index]);
         });
 
-        FrameParams perceptual = cal.Clone();
-        perceptual.WbGains = new[] { 1.0, 1.0, 1.0 };
-        perceptual.ExposureEv = 0.0;
-        perceptual.DisplayReferredStage2 = false;
+        FrameParams perceptual = Stage2LightScaling.WithoutLightScaling(cal);
         ApplyOperationChain(
             d,
             perceptual,
@@ -539,6 +447,13 @@ public static class Stage2
         });
     }
 
+    /// <summary>
+    /// ManagedV2 Stage 2 boundary for pixels already encoded by the exact target profile.
+    /// White balance and exposure retain their light-scaling semantics through one target
+    /// decode/encode round trip. Perceptual controls then operate directly on encoded values;
+    /// most importantly, authored curve coordinates are sampled without the legacy private
+    /// gamma round trip. The final display-referred result is normalized exactly once here.
+    /// </summary>
     internal static void ApplyManagedAfterTargetEncoding(
         float[] d,
         FrameParams cal,
@@ -547,19 +462,11 @@ public static class Stage2
         ArgumentNullException.ThrowIfNull(d);
         ArgumentNullException.ThrowIfNull(cal);
 
-        static bool AllOne(double[] values) =>
-            values.All(value => Math.Abs(value - 1.0) <= 1e-8 + 1e-5);
-
-        bool doWhiteBalance = !AllOne(cal.WbGains);
         // Slides apply viewing exposure once, in linear light before the output transform.
-        bool doExposure = !cal.IsPositiveFilm && cal.ExposureEv != 0.0;
-        if (doWhiteBalance || doExposure)
+        Stage2LightScaling light = Stage2LightScaling.From(cal);
+        if (light.HasAny)
         {
             OutputRender.Decode(d, output);
-            float redGain = (float)cal.WbGains[0];
-            float greenGain = (float)cal.WbGains[1];
-            float blueGain = (float)cal.WbGains[2];
-            float exposureGain = (float)Math.Pow(2.0, cal.ExposureEv);
             ParallelSweep.OverPixels(d.Length / 3, (from, to) =>
             {
                 for (int index = from; index < to; index += 3)
@@ -567,17 +474,17 @@ public static class Stage2
                     float red = d[index];
                     float green = d[index + 1];
                     float blue = d[index + 2];
-                    if (doWhiteBalance)
+                    if (light.DoWhiteBalance)
                     {
-                        red *= redGain;
-                        green *= greenGain;
-                        blue *= blueGain;
+                        red *= light.Wb0;
+                        green *= light.Wb1;
+                        blue *= light.Wb2;
                     }
-                    if (doExposure)
+                    if (light.DoExposure)
                     {
-                        red *= exposureGain;
-                        green *= exposureGain;
-                        blue *= exposureGain;
+                        red *= light.ExposureGain;
+                        green *= light.ExposureGain;
+                        blue *= light.ExposureGain;
                     }
                     d[index] = red < 0.0f ? 0.0f : red;
                     d[index + 1] = green < 0.0f ? 0.0f : green;
@@ -587,10 +494,7 @@ public static class Stage2
             OutputRender.Encode(d, output);
         }
 
-        FrameParams perceptual = cal.Clone();
-        perceptual.WbGains = new[] { 1.0, 1.0, 1.0 };
-        perceptual.ExposureEv = 0.0;
-        perceptual.DisplayReferredStage2 = false;
+        FrameParams perceptual = Stage2LightScaling.WithoutLightScaling(cal);
         ApplyOperationChain(
             d,
             perceptual,
@@ -646,8 +550,6 @@ public static class Stage2
     /// </summary>
     private static void ApplyDisplayReferred(float[] d, FrameParams cal, ColorSpaceDef output)
     {
-        static bool AllOne(double[] v) => v.All(x => Math.Abs(x - 1.0) <= 1e-8 + 1e-5);
-
         // ── STEP 4: scene-linear working space → output space, primaries AND gamma ────
         // This is the Cineon step 4 proper, and it comes FIRST because everything after it is
         // DEFINED in the output space. Applied unconditionally, not only when the caller's
@@ -691,22 +593,19 @@ public static class Stage2
         // but this particular operation is only meaningful in linear light. The cost is one
         // decode/encode pair; the alternative was running the gain before the render, which is
         // what broke the black normalisation above.
-        bool doWb = !AllOne(cal.WbGains);
         // Slides apply viewing exposure once, in linear light before the output transform.
-        bool doExposure = !cal.IsPositiveFilm && cal.ExposureEv != 0.0;
-        if (doWb || doExposure)
+        Stage2LightScaling light = Stage2LightScaling.From(cal);
+        if (light.HasAny)
         {
             OutputRender.Decode(d, output);
 
-            float wb0 = (float)cal.WbGains[0], wb1 = (float)cal.WbGains[1], wb2 = (float)cal.WbGains[2];
-            float gain = (float)Math.Pow(2.0, cal.ExposureEv);
             ParallelSweep.OverPixels(d.Length / 3, (from, to) =>
             {
                 for (int b = from; b < to; b += 3)
                 {
                     float r = d[b], g = d[b + 1], bl = d[b + 2];
-                    if (doWb) { r *= wb0; g *= wb1; bl *= wb2; }
-                    if (doExposure) { r *= gain; g *= gain; bl *= gain; }
+                    if (light.DoWhiteBalance) { r *= light.Wb0; g *= light.Wb1; bl *= light.Wb2; }
+                    if (light.DoExposure) { r *= light.ExposureGain; g *= light.ExposureGain; bl *= light.ExposureGain; }
                     d[b] = r < 0f ? 0f : r;
                     d[b + 1] = g < 0f ? 0f : g;
                     d[b + 2] = bl < 0f ? 0f : bl;
@@ -717,10 +616,7 @@ public static class Stage2
         }
 
         // ── Stage B: output space ────────────────────────────────────────────────
-        var perceptual = cal.Clone();
-        perceptual.WbGains = new[] { 1.0, 1.0, 1.0 };
-        perceptual.ExposureEv = 0.0;
-        perceptual.DisplayReferredStage2 = false;          // run the op bodies, not this wrapper
+        FrameParams perceptual = Stage2LightScaling.WithoutLightScaling(cal);
         ApplyChain(d, perceptual, output, encodeExit: false);   // already encoded; no exit TRC
 
         // Final clamp. In the old chain the sRGB exit TRC came LAST and quietly bounded
@@ -734,68 +630,5 @@ public static class Stage2
             for (int i = from; i < to; i++)
                 d[i] = d[i] < 0f ? 0f : (d[i] > 1f ? 1f : d[i]);
         });
-    }
-
-    private static float SampleLut(float[] lut, float x)
-    {
-        float idxF = x * (CurveLutSize - 1);
-        int lo = (int)idxF;
-        if (lo < 0) lo = 0; else if (lo > CurveLutSize - 2) lo = CurveLutSize - 2;
-        float frac = idxF - lo;
-        return lut[lo] * (1.0f - frac) + lut[lo + 1] * frac;
-    }
-
-    /// <summary>
-    /// Build a 256-entry LUT from control points via monotone PCHIP; null = identity.
-    ///
-    /// <paramref name="hasEndpoints"/> says the first and last point are the curve's OWN black and
-    /// white point (see <see cref="FrameParams.CurveHasEndpoints"/>). Those are not anchored to the
-    /// corners and the value is held beyond them, so a black point actually clips. Without it the
-    /// ends are interior points with the corners implied, and the curve ramps on to (0,0)/(1,1) as
-    /// it always did.
-    /// </summary>
-    private static float[]? BuildLut(List<(double X, double Y)> points, bool hasEndpoints)
-    {
-        if (points.Count == 0) return null;
-        var pts = points.OrderBy(p => p.X).ToList();
-        var xs = pts.Select(p => p.X).ToList();
-        var ys = pts.Select(p => p.Y).ToList();
-
-        // Anchor to the corners only for a curve WITHOUT its own endpoints — an S-curve whose
-        // shadows and highlights have always ramped on to (0,0) and (1,1).
-        //
-        // Anchoring a user-placed endpoint is wrong twice over. It defeats the black point (the
-        // shadows ramp up out of the origin instead of clipping), and the flat segment it creates
-        // forces the shape-preserving derivative to zero AT the endpoint, which bends the straight
-        // line the user drew between the two ends — measured up to 0.21 off.
-        //
-        // With the anchor skipped the user's own points are the only knots, and two knots are
-        // exactly a straight line. The flat shoulders come from the hold below, which is not a
-        // knot and therefore cannot bend anything — the reason they must not be added as points.
-        if (!hasEndpoints)
-        {
-            if (xs[0] > 0.0) { xs.Insert(0, 0.0); ys.Insert(0, 0.0); }
-            if (xs[^1] < 1.0) { xs.Add(1.0); ys.Add(1.0); }
-        }
-        if (xs.Count < 2) return null;
-        for (int i = 1; i < xs.Count; i++)
-            if (xs[i] <= xs[i - 1]) return null; // need strictly increasing x
-
-        // Pchip.Eval EXTRAPOLATES outside its knots — it continues the end interval's cubic — so
-        // the hold has to be explicit here rather than left to Eval. CurveCanvas samples its
-        // preview through the same rule, so what is drawn is what renders.
-        double x0 = xs[0], x1 = xs[^1];
-        float y0 = (float)Math.Clamp(ys[0], 0.0, 1.0), y1 = (float)Math.Clamp(ys[^1], 0.0, 1.0);
-
-        var pchip = new Pchip(xs.ToArray(), ys.ToArray());
-        var lut = new float[CurveLutSize];
-        for (int i = 0; i < CurveLutSize; i++)
-        {
-            double t = (double)i / (CurveLutSize - 1);
-            lut[i] = t <= x0 ? y0
-                   : t >= x1 ? y1
-                   : Math.Clamp((float)pchip.Eval(t), 0.0f, 1.0f);
-        }
-        return lut;
     }
 }
