@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
 using Avalonia.Threading;
+using OpenRevelare.Core;
 using OpenRevelare.Gui.ViewModels;
 using OpenRevelare.Gui.Views;
 
@@ -50,13 +51,10 @@ public partial class App : Avalonia.Application
         ApplyViewerBackground();    // …and the saved photo backdrop
         if (Environment.GetEnvironmentVariable("OPENREVELARE_GPU") is null)
             OpenRevelare.Core.GpuAcceleration.Mode = Services.Settings.Current.GpuMode;
-        // Let Core reach the session DNG cache without depending on it (see
-        // RawDecode.LinearDngCache) — the Adobe round trip then happens once per frame instead
-        // of once per decode, and a cached linear DNG is what makes region decoding possible on
-        // that backend at all.
-        OpenRevelare.Core.RawDecode.LinearDngCache = Services.DngCache.GetOrConvert;
+        // Supply the session DNG cache and temporary storage to Core. Caching pays for the
+        // Adobe round trip once per frame and makes region decoding possible on that backend.
+        RawDecode.ConfigureHost(new RawDecodeHostOptions(new GuiLinearDngCache(), new GuiRawTempDirectoryProvider()));
         _ = Task.Run(Services.DngCache.SweepConfiguredRoot);
-        OpenRevelare.Core.RawDecode.TempDirectoryFactory = prefix => Services.AppTempStorage.Default.CreateWorkspace(prefix);
         _ = Task.Run(Services.AppTempStorage.Default.SweepOrphans);
         _ = Task.Run(() => Services.PureNegComponent.CleanupOldVersions());
         Services.PureNegComponent.RegisterMaskRepair();
@@ -111,5 +109,17 @@ public partial class App : Avalonia.Application
         }
 
         base.OnFrameworkInitializationCompleted();
+    }
+
+    private sealed class GuiLinearDngCache : ILinearDngCache
+    {
+        public string? GetOrConvert(string sourcePath, Action<string> convert)
+            => Services.DngCache.GetOrConvert(sourcePath, convert);
+    }
+
+    private sealed class GuiRawTempDirectoryProvider : IRawTempDirectoryProvider
+    {
+        public DirectoryInfo CreateWorkspace(string prefix)
+            => Services.AppTempStorage.Default.CreateWorkspace(prefix);
     }
 }
