@@ -1,0 +1,42 @@
+{
+  "default_file_max_lines": 1000,
+  "default_shared_fields_max": 35,
+  "default_type_max_lines": 1200,
+  "excluded_files": [
+    "src/OpenRevelare.Core/Input/Raw/CameraMatrixFallback.cs"
+  ],
+  "files": {
+    "src/OpenRevelare.Core/Film/Sprocket.cs": 1239,
+    "src/OpenRevelare.Gui/ViewModels/MainViewModel.Project.cs": 1213,
+    "src/OpenRevelare.Gui/ViewModels/MainViewModel.Roll.cs": 2251,
+    "src/OpenRevelare.Gui/ViewModels/MainViewModel.cs": 5789,
+    "src/OpenRevelare.Gui/Views/MainWindow.axaml.cs": 3425
+  },
+  "types": {
+    "OpenRevelare.Core.Sprocket": {
+      "files": 1,
+      "lines": 1239,
+      "shared_fields": 0
+    },
+    "OpenRevelare.Gui.ViewModels.MainViewModel": {
+      "files": 22,
+      "lines": 13145,
+      "shared_fields": 247
+    },
+    "OpenRevelare.Gui.Views.DeviceCalibrationDialog": {
+      "files": 2,
+      "lines": 580,
+      "shared_fields": 50
+    },
+    "OpenRevelare.Gui.Views.MainWindow": {
+      "files": 7,
+      "lines": 5662,
+      "shared_fields": 87
+    },
+    "OpenRevelare.Gui.Views.PreferencesDialog": {
+      "files": 1,
+      "lines": 918,
+      "shared_fields": 38
+    }
+  }
+}
