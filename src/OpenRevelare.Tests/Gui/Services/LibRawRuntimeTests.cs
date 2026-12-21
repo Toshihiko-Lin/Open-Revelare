@@ -65,7 +65,11 @@ public sealed class LibRawRuntimeTests
                 }
             }
         }
-        finally { File.Delete(projectPath); File.Delete(path); }
+        finally
+        {
+            try { File.Delete(projectPath); } catch (IOException) { /* Preview readers release asynchronously. */ }
+            try { File.Delete(path); } catch (IOException) { /* Preview readers release asynchronously. */ }
+        }
     }
 
     [Theory]
