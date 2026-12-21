@@ -9,9 +9,9 @@
 
 ## 0. 快速续接指针（新对话必读）
 
-- **当前所处阶段**：`Phase 0`、`Phase 1`（`P1-1`~`P1-4`）、`Phase 2`（`P2-1`~`P2-7` 全部、`P2-8` 第 1/5 项 `TiffIO.cs`）与 `Phase 3 / P3-1` 均已独立验收并分批提交，仓库干净、五套测试程序集并行全量 **2,201 passed / 0 failed / 10 skipped**（`P2-6B`+`P2-7B` 三平台 CI run `50739743742` 已全绿通过）。
+- **当前所处阶段**：`Phase 0`、`Phase 1`（`P1-1`~`P1-4`）、`Phase 2`（`P2-1`~`P2-7` 全部、`P2-8` 第 1–2/5 项 `TiffIO.cs` & `Project.cs`）与 `Phase 3 / P3-1` 均已独立验收并分批提交，仓库干净、五套测试程序集并行全量 **2,201 passed / 0 failed / 10 skipped**（`P2-6B`+`P2-7B` 三平台 CI run `50739743742` 已全绿通过）。
 - **下一顺位任务（可直接续接或新开对话读取本文件继续）**：
-  1. `P2-8`（剩余 4/5）：按黄金像素守护顺序继续拆解 `Project.cs` → `RawDecode.cs` → `FilmBase.cs` → `Stage2.cs`；
+  1. `P2-8`（剩余 3/5）：按黄金像素守护顺序继续拆解 `RawDecode.cs` → `FilmBase.cs` → `Stage2.cs`；
   2. `P3-2` ~ `P3-4`：复杂度水位统计、本地原片路径外置、大二进制资产基线。
 - **核心架构铁律（严禁违背）**：
   1. 保留健康的底层依赖方向：`ColorManagement ← Core ← Application ← Cli / Gui`，以及 `Presentation ← Presentation.Win32 / Presentation.MacOS ← Gui`。
@@ -83,9 +83,9 @@
   - [x] **P2-7B**：
     - 第一阶段（`1b7e216`）：`OpenRevelare.Tests/` 全部 188 个平铺 `.cs` 文件以 100% 纯 `git mv` 归入 `TestSupport/`、`Architecture/`、`Application/`、`Cli/`、`Presentation/`、`Core/*`、`Gui/*` 子目录（保留 `namespace OpenRevelare.Tests`，零代码修改）；
     - 第二阶段（`b4da8c8` + `CfaDngFixture` 直调收尾）：拆分为 `OpenRevelare.Core.Tests`（Core + ColorManagement + Presentation + `Fixtures/` + `Golden/`，892 passed / 9 skipped）、`OpenRevelare.Application.Tests`（Application + CLI，166 passed）与 `OpenRevelare.Tests`（GUI + 架构守卫，1,078 passed / 1 skipped），各测试程序集拥有独立临时隔离根（`OpenRevelare-core-tests` / `OpenRevelare-application-tests` / `OpenRevelare-tests`）与零 GUI 依赖守卫测试，并同步更新 `OpenRevelare.sln`、`InternalsVisibleTo`、`packaging/macos/test-export-filesystems.sh` 与活文档。
-- [ ] **P2-8（进行中 — 1/5 已完成）：核心巨型文件渐进拆分（高风险，黄金像素守护）**
+- [ ] **P2-8（进行中 — 2/5 已完成）：核心巨型文件渐进拆分（高风险，黄金像素守护）**
   - [x] **P2-8 (1/5) `TiffIO.cs`**（`7f0f2d9`）：2,046 行拆解为 6 个单一职责内部类（`TiffRuntime` 249 行、`TiffColorTransform` 229 行、`TiffRegionDecoder` 318 行、`TiffManagedReader` 406 行、`TiffReader` 490 行、`TiffWriter` 374 行），`TiffIO.cs` 收敛为 195 行薄门面（保留全部 26 个签名与全部注释，零调用方改动）。
-  - [ ] **P2-8 (2/5) `Project.cs`**（829 行）→ `ProjectCodec` / `ProjectMigrations` / `ProjectStore` / `ProjectResourceResolver`（保持 JSON v2–v5 100% 兼容）。
+  - [x] **P2-8 (2/5) `Project.cs`**（`249dbc5`）：830 行拆解为 4 个内部协作类（`ProjectCodec` 517 行、`ProjectMigrations` 128 行、`ProjectResourceResolver` 65 行、`ProjectStore` 63 行），`Project.cs` 收敛为 125 行公共数据模型与薄门面，JSON v2–v5 逐字节兼容且全部 159 行注释完整保留。
   - [ ] **P2-8 (3/5) `RawDecode.cs`**（1,630 行，消除 `LinearDngCache` 静态可变委托注入）。
   - [ ] **P2-8 (4/5) `FilmBase.cs`**（3,020 行，保留 `FilmBase` 公共门面与全部算法注释）。
   - [ ] **P2-8 (5/5) `Stage2.cs`**（仅提取纯参数计算，保持 LegacyV1 / ManagedV2 / HDR 三条路径独立执行顺序）。
@@ -122,3 +122,4 @@
 | 2026-12-21 | P2-7B | 188 个测试文件 100% 纯重命名归入层级/领域子目录（`1b7e216`）；拆出无头 `OpenRevelare.Core.Tests` 与 `OpenRevelare.Application.Tests` 并补独立隔离根、零 GUI 守卫与 macOS 导出脚本路径（`b4da8c8`） | 主方案与工具方案均 0 警告，五程序集并行 **2,201 passed / 0 failed / 10 skipped** |
 | 2026-12-21 | CI | 推送 `P2-6B` + `P2-7B`（7 提交）至 `origin/main` 触发三平台 CI（run `50739743742`）与 `native-cache`（`50739743452`） | macOS（含 APFS/ExFAT 导出矩阵）/ Linux / Windows 全部一次性全绿 |
 | 2026-12-21 | P2-8 (1/5) | 拆解 `TiffIO.cs`（2,046→195 行薄门面）为 `TiffRuntime` / `TiffColorTransform` / `TiffRegionDecoder` / `TiffManagedReader` / `TiffReader` / `TiffWriter`（`7f0f2d9`），保留全部签名与领域注释 | 主方案与工具方案均 0 警告，五程序集并行 **2,201 passed / 0 failed / 10 skipped** |
+| 2026-12-21 | P2-8 (2/5) | 拆解 `Project.cs`（830→125 行模型+门面）为 `ProjectCodec` / `ProjectMigrations` / `ProjectResourceResolver` / `ProjectStore`（`249dbc5`），v2–v5 序列化逐字节一致 | 主方案与工具方案均 0 警告，五程序集并行 **2,201 passed / 0 failed / 10 skipped** |
