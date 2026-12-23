@@ -11,6 +11,24 @@ namespace OpenRevelare.Presentation.MacOS.Tests;
 /// </summary>
 public sealed class MacOSNativeAbiTests
 {
+    // Runs on non-Mac CI too. A larger replaceRegion than the actual texture aborts in Metal,
+    // before a managed exception or presenter recovery can help.
+    [Fact]
+    public void Native_upload_checks_the_acquired_texture_before_replace_region()
+    {
+        using var source = typeof(MacOSNativeAbiTests).Assembly.GetManifestResourceStream("MetalPresenterSource");
+        using var reader = new StreamReader(source!);
+        string code = reader.ReadToEnd();
+        int acquire = code.IndexOf("[layer_ nextDrawable]", StringComparison.Ordinal);
+        int upload = code.IndexOf("replaceRegion:", acquire, StringComparison.Ordinal);
+        string guard = code[acquire..upload];
+        Assert.Contains("id<MTLTexture> texture = drawable.texture", guard);
+        string condition = string.Join(" ", guard.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+        Assert.Contains("drawable == nil || texture == nil || texture.width != width || texture.height != height) " +
+            "{ ++diagnostics_.dropped_drawable_count; return SetResult(ORWM_E_DRAWABLE_UNAVAILABLE); }", condition);
+        Assert.EndsWith("[texture ", guard);
+    }
+
     [Fact]
     public void Managed_struct_sizes_match_the_native_header()
     {

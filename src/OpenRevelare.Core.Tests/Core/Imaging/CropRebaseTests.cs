@@ -13,6 +13,61 @@ namespace OpenRevelare.Tests;
 /// </summary>
 public class CropRebaseTests
 {
+    [Theory]
+    [InlineData(double.NaN, .2, .5, .5)]
+    [InlineData(.2, double.NegativeInfinity, .5, .5)]
+    [InlineData(.2, .3, double.PositiveInfinity, .5)]
+    [InlineData(.2, .3, .5, double.NaN)]
+    [InlineData(.2, .3, -.01, .5)]
+    [InlineData(.2, .3, .5, 0)]
+    [InlineData(.2, .3, 1e-10, .5)]
+    [InlineData(-.2, .3, .1, .5)]
+    public void Invalid_intersections_are_rejected_and_sliding_remains_safe(double x, double y, double w, double h)
+    {
+        var rect = (x, y, w, h);
+        Assert.False(CropRebase.TryNormalizeUnit(rect, out _));
+        var c = CropRebase.Clamp01(rect);
+        Assert.InRange(c.W, 0, 1);
+        Assert.InRange(c.H, 0, 1);
+        Assert.InRange(c.X, 0, 1 - c.W);
+        Assert.InRange(c.Y, 0, 1 - c.H);
+    }
+
+    [Fact]
+    public void Intersection_clips_where_sliding_retains_extent_and_snaps_roundoff()
+    {
+        var r = (-.1, .8, 1.5, .5);
+        AssertRect((0, .5, 1, .5), CropRebase.Clamp01(r));
+        Assert.True(CropRebase.TryNormalizeUnit(r, out var clipped));
+        AssertRect((0, .8, 1, .2), clipped);
+        Assert.True(CropRebase.TryNormalizeUnit((1e-13, -1e-13, 1, 1), out var full));
+        Assert.Equal((0d, 0d, 1d, 1d), full);
+        Assert.True(CropRebase.TryNormalizeUnit((-.1, 0, .4, 1), out var partial));
+        AssertRect((0, 0, .3, 1), partial);
+    }
+
+    [Theory]
+    [InlineData("[null,0,1,1]")]
+    [InlineData("[0,0,1e999,1]")]
+    [InlineData("[0,0,0,1]")]
+    [InlineData("[-0.2,0,0.1,1]")]
+    [InlineData("[0,0,{},1]")]
+    public void Malformed_project_crop_is_discarded_before_decode(string rect)
+    {
+        string json = $$"""{"version":5,"frames":[{"filename":"scan.fff","crop_rect":{{rect}}}]}""";
+        var project = ProjectCodec.DeserializeJson(System.Text.Encoding.UTF8.GetBytes(json),
+            Path.GetFullPath("test.ncproj"));
+        Assert.Null(Assert.Single(project.Frames).Params.CropRect);
+    }
+
+    [Fact]
+    public void Pixel_crop_still_rejects_empty_and_disjoint_regions()
+    {
+        var pixels = new ImageBuffer(32, 16);
+        Assert.Throws<ArgumentException>(() => Geometry.ApplyCrop(pixels, default));
+        Assert.Throws<ArgumentException>(() => Geometry.ApplyCrop(pixels, (-.2, 0, .1, .5)));
+    }
+
     // A strip of three frames stacked down a scan, each a third of the file — the shape
     // StripPlan.ToCropRects yields for a vertical strip cut into three.
     private static (double, double, double, double) Cell(int i) => (0.0, i / 3.0, 1.0, 1.0 / 3.0);

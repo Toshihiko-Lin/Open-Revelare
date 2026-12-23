@@ -485,9 +485,13 @@ internal static class ProjectCodec
     }
 
     private static (double, double, double, double)? DesRect(JsonNode? n)
-        => n is JsonArray a && a.Count >= 4
-            ? (a[0]!.GetValue<double>(), a[1]!.GetValue<double>(), a[2]!.GetValue<double>(), a[3]!.GetValue<double>())
-            : null;
+    {
+        if (n is not JsonArray { Count: >= 4 } a) return null;
+        static double Number(JsonNode? node) =>
+            node is JsonValue v && v.TryGetValue<double>(out double d) ? d : double.NaN;
+        var rect = (Number(a[0]), Number(a[1]), Number(a[2]), Number(a[3]));
+        return CropRebase.TryNormalizeUnit(rect, out var clean) ? clean : null;
+    }
 
     /// <summary>Six flat numbers → the 3×2 CIE xy primaries array; null when absent or malformed.</summary>
     private static double[,]? Xy3(JsonObject d, string key)

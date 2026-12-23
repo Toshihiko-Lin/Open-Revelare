@@ -200,7 +200,10 @@ struct OrwmPresenter
         @autoreleasepool
         {
             id<CAMetalDrawable> drawable = [layer_ nextDrawable];
-            if (drawable == nil)
+            // The layer can vend a previous-size texture while a resize is taking effect.
+            // Objective-C messaging nil returns nil, so the same guard covers a missing drawable.
+            id<MTLTexture> texture = drawable.texture;
+            if (drawable == nil || texture == nil || texture.width != width || texture.height != height)
             {
                 ++diagnostics_.dropped_drawable_count;
                 return SetResult(ORWM_E_DRAWABLE_UNAVAILABLE);
@@ -210,10 +213,10 @@ struct OrwmPresenter
             // which is the honest counterpart of the Win32 shim's Map/memcpy/CopyResource: a
             // fixed copy, no pass, nothing that could reinterpret a value.
             MTLRegion region = MTLRegionMake2D(0, 0, width, height);
-            [drawable.texture replaceRegion:region
-                                mipmapLevel:0
-                                  withBytes:bytes
-                                bytesPerRow:row_pitch];
+            [texture replaceRegion:region
+                       mipmapLevel:0
+                         withBytes:bytes
+                       bytesPerRow:row_pitch];
 
             id<MTLCommandBuffer> command = [queue_ commandBuffer];
             if (command == nil) return SetResult(ORWM_E_METAL);

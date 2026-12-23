@@ -109,7 +109,7 @@ public sealed partial class StripPlan : ObservableObject
     }
 
     /// <summary>One strip's plan, from that strip's rects.</summary>
-    private static StripPlan FromRects(string path, bool vertical, IReadOnlyList<StripSplit.Rect> rects,
+    internal static StripPlan FromRects(string path, bool vertical, IReadOnlyList<StripSplit.Rect> rects,
                                        int index, int total)
     {
         var plan = new StripPlan(path, vertical)
@@ -118,20 +118,26 @@ public sealed partial class StripPlan : ObservableObject
             StripCount = total,
         };
 
-        plan.CrossLo = vertical ? rects[0].X : rects[0].Y;
-        plan.CrossHi = plan.CrossLo + (vertical ? rects[0].W : rects[0].H);
+        var cells = new List<(double X, double Y, double W, double H)>();
+        foreach (var r in rects)
+            if (CropRebase.TryNormalizeUnit((r.X, r.Y, r.W, r.H), out var cell)) cells.Add(cell);
+        if (cells.Count == 0) cells.Add((0, 0, 1, 1));
+        cells.Sort((a, b) => vertical ? a.Y.CompareTo(b.Y) : a.X.CompareTo(b.X));
+        plan.CrossLo = vertical ? cells[0].X : cells[0].Y;
+        plan.CrossHi = plan.CrossLo + (vertical ? cells[0].W : cells[0].H);
 
         // Consecutive rects share an edge, so the boundary list is each rect's start plus the
         // final rect's end. Where the detector left a gap between two frames (the gutter it
         // measured), the edge is placed at the middle of that gap.
-        for (int i = 0; i < rects.Count; i++)
+        foreach (var cell in cells)
         {
-            double lo = vertical ? rects[i].Y : rects[i].X;
-            double hi = lo + (vertical ? rects[i].H : rects[i].W);
-            if (i == 0) plan.Edges.Add(lo);
+            double lo = vertical ? cell.Y : cell.X;
+            double hi = lo + (vertical ? cell.H : cell.W);
+            if (plan.Edges.Count == 0) plan.Edges.Add(lo);
             else
             {
                 double prevHi = plan.Edges[^1];
+                if (hi <= prevHi) continue;
                 plan.Edges[^1] = (prevHi + lo) / 2.0;
             }
             plan.Edges.Add(hi);
@@ -144,11 +150,15 @@ public sealed partial class StripPlan : ObservableObject
     /// wants a clean regular split, not their previous manual edges rescaled.</summary>
     public void SetFrameCount(int count)
     {
-        count = Math.Clamp(count, 1, 24);
         double lo = Edges.Count > 0 ? Edges[0] : 0.0;
         double hi = Edges.Count > 0 ? Edges[^1] : 1.0;
+        if (!double.IsFinite(lo) || !double.IsFinite(hi) || hi <= lo) return;
+        double span = hi - lo;
+        int maxBySpan = span >= MinGap ? (int)Math.Floor(span / MinGap) : 1;
+        count = Math.Clamp(count, 1, Math.Clamp(maxBySpan, 1, 24));
         Edges.Clear();
-        for (int i = 0; i <= count; i++) Edges.Add(lo + (hi - lo) * i / count);
+        for (int i = 0; i < count; i++) Edges.Add(lo + span * i / count);
+        Edges.Add(hi);
         Notify();
     }
 
@@ -175,19 +185,25 @@ public sealed partial class StripPlan : ObservableObject
         if (Edges.Count < 2) return;
         if (position <= Edges[0] || position >= Edges[^1]) return;
         int at = Edges.FindIndex(e => e > position);
-        if (at <= 0) return;
+        if (at <= 0 || !double.IsFinite(position) ||
+            position - Edges[at - 1] < MinGap || Edges[at] - position < MinGap) return;
         Edges.Insert(at, position);
         Notify();
     }
 
     private const double MinGap = 0.005;
 
+    private static double? Constrain(double position, double min, double max) =>
+        double.IsFinite(position) && double.IsFinite(min) && double.IsFinite(max) && min <= max
+            ? Math.Clamp(position, min, max) : null;
+
     /// <summary>Move divider <paramref name="index"/>, kept strictly between its neighbours so
     /// frames can never invert or collapse to nothing.</summary>
     public void MoveDivider(int index, double position)
     {
         if (index <= 0 || index >= Edges.Count - 1) return;
-        Edges[index] = Math.Clamp(position, Edges[index - 1] + MinGap, Edges[index + 1] - MinGap);
+        if (Constrain(position, Edges[index - 1] + MinGap, Edges[index + 1] - MinGap) is not double value) return;
+        Edges[index] = value;
         Notify();
     }
 
@@ -203,8 +219,8 @@ public sealed partial class StripPlan : ObservableObject
     public void MoveEnd(bool last, double position)
     {
         if (Edges.Count < 2) return;
-        if (last) Edges[^1] = Math.Clamp(position, Edges[^2] + MinGap, 1.0);
-        else Edges[0] = Math.Clamp(position, 0.0, Edges[1] - MinGap);
+        if (Constrain(position, last ? Edges[^2] + MinGap : 0, last ? 1 : Edges[1] - MinGap) is not double value) return;
+        Edges[last ? ^1 : 0] = value;
         Notify();
     }
 
@@ -218,8 +234,9 @@ public sealed partial class StripPlan : ObservableObject
     /// </summary>
     public void MoveSide(bool high, double position)
     {
-        if (high) CrossHi = Math.Clamp(position, CrossLo + MinGap, 1.0);
-        else CrossLo = Math.Clamp(position, 0.0, CrossHi - MinGap);
+        if (Constrain(position, high ? CrossLo + MinGap : 0, high ? 1 : CrossHi - MinGap) is not double value) return;
+        if (high) CrossHi = value;
+        else CrossLo = value;
         Notify();
     }
 

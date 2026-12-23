@@ -160,13 +160,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     private static (double X, double Y, double W, double H)? IntersectRelative(
         (double X, double Y, double W, double H) rawRect,
         (double X, double Y, double W, double H) box)
-    {
-        var rect = Relative(rawRect, box);
-        double x0 = Math.Clamp(rect.X, 0, 1), y0 = Math.Clamp(rect.Y, 0, 1);
-        double x1 = Math.Clamp(rect.X + rect.W, 0, 1), y1 = Math.Clamp(rect.Y + rect.H, 0, 1);
-        double w = x1 - x0, h = y1 - y0;
-        return w <= 1e-6 || h <= 1e-6 ? null : (x0, y0, w, h);
-    }
+        => CropRebase.TryNormalizeUnit(Relative(rawRect, box), out var clean) ? clean : null;
 
     /// <summary>The inverse of <see cref="Relative"/>: a rect of the margin buffer back to
     /// whole-file coordinates. This is how a crop drawn on screen becomes a storable rect.</summary>
@@ -1416,7 +1410,10 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         // while the crop tool is open it is no crop at all. Deriving it independently here is how
         // the mask and the picture drift apart.
         if (ForPreview(BuildParams()).CropRect is { } rect)
-            flags = Geometry.ApplyCrop(flags, rect);
+        {
+            try { flags = Geometry.ApplyCrop(flags, rect); }
+            catch (ArgumentException) { SprocketMaskOverlay = null; SprocketMaskScene = null; return; }
+        }
 
         var shaped = new bool[flags.PixelCount];
         for (int p = 0; p < shaped.Length; p++) shaped[p] = flags.Data[p * 3] > 0.5f;
@@ -1462,7 +1459,10 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         if (p.Rotation != 0.0)
             flags = Geometry.ApplyRotation(flags, p.Rotation, fill: 0f);
         if (p.CropRect is { } crop)
-            flags = Geometry.ApplyCrop(flags, crop);
+        {
+            try { flags = Geometry.ApplyCrop(flags, crop); }
+            catch (ArgumentException) { DustMaskOverlay = null; DustMaskScene = null; return; }
+        }
 
         var rgba = new byte[checked(flags.PixelCount * 4)];
         for (int i = 0; i < flags.PixelCount; i++)
@@ -2035,6 +2035,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
             PreviewCache.Entry entry = await PreviewAsync(frame.Path, pre);
             if (tok != _switchToken || reload != _regionReloadToken) return;
             AdoptPreview(frame, entry, pre, key);
+            if (_cropEditing) OnPropertyChanged(nameof(CurrentCrop));
             ProtectNearbyPreviews(frame);
             _renderCts?.Cancel();            // a drag's downsample belongs to the old buffer
             _dragSmall = null;
@@ -2073,60 +2074,28 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         _previewKey = key;
     }
 
-    // ── The crop tool's coordinate bridge ───────────────────────────────────────
-    //
-    // The view speaks DISPLAYED-FRAME coordinates: whatever is on screen while the tool is open,
-    // normalised 0..1. The model stores WHOLE-FILE coordinates. On an ordinary frame those are the
-    // same space and both conversions are the identity, which is why this never had to exist.
-    //
-    // On a split frame the screen is showing the margin box — the frame plus ~15% slack — so the
-    // two differ by that box, and by the orientation between the raw file and the display. Getting
-    // this wrong does not look like an error: the crop simply frames the wrong part of the picture,
-    // which is precisely the class of bug the orientation comment above records.
-
-    /// <summary>
-    /// A stored (oriented-frame) rect as the view should draw it, or null if there is none.
-    ///
-    /// Must be the exact inverse of <see cref="FromDisplay"/>, so it mirrors its structure: the
-    /// identity on an ordinary frame — the stored space and the drawn space are both the oriented
-    /// frame — and a down-to-file / relative-to-box / back-out round trip on a split one.
-    /// </summary>
+    // Stored crops and display drafts are both oriented, but the decoded margin box is in
+    // raw file coordinates. Clip in that space before reorienting and snap again after flips.
     private (double X, double Y, double W, double H)? ToDisplay(
         (double X, double Y, double W, double H)? rect)
     {
-        if (_previewMargin is not { } box || rect is not { } r) return rect;
-        FrameParams p = BuildParams();
-        return OrientRect(Relative(UnorientRect(r, p)!.Value, box), p);
+        if (_previewMargin is { } box && rect is { } r)
+        {
+            FrameParams p = BuildParams();
+            rect = OrientRect(IntersectRelative(UnorientRect(r, p)!.Value, box), p);
+        }
+        return rect is { } c && CropRebase.TryNormalizeUnit(c, out var clean) ? clean : null;
     }
 
-    /// <summary>
-    /// The inverse of <see cref="ToDisplay"/>: what the view drew, as a storable rect.
-    ///
-    /// The stored rect lives in the ORIENTED frame (see <see cref="SplitRectOf"/> for why — it is
-    /// what makes <see cref="RotateCropCw"/> and the pipeline's orient-then-crop order agree), and
-    /// the view already draws in that space. So on an ordinary frame this is the IDENTITY, and the
-    /// un-orient exists solely to reach the margin box, which is a FILE-space rect: down to file
-    /// space, in against the box, then back out to oriented space — the same three steps
-    /// <see cref="ForRegion"/> takes, in the same order.
-    ///
-    /// That closing re-orient used to be missing. The round trip through <see cref="ToDisplay"/>
-    /// still looked right (it re-oriented on the way back out), which is what hid it — but
-    /// everything that reads <see cref="_cropRect"/> DIRECTLY got a raw-axes rect where an
-    /// oriented one was promised: <see cref="Pipeline.ProcessFrame"/>, which crops after
-    /// orienting, and the rotate buttons, which turn the stored rect with the picture. Crop a
-    /// rotated frame and the applied result came out with the axes swapped and the position
-    /// drifted — the frame on screen was right, what landed was not.
-    /// </summary>
-    private (double X, double Y, double W, double H) FromDisplay(
+    // Invert ToDisplay, including its final orientation: the pipeline crops AFTER orientation.
+    private (double X, double Y, double W, double H)? FromDisplay(
         (double X, double Y, double W, double H) rect)
     {
-        if (_previewMargin is not { } box) return rect;   // ordinary frame: already oriented
+        if (!CropRebase.TryNormalizeUnit(rect, out var valid)) return null;
+        if (_previewMargin is not { } box) return valid;
         FrameParams p = BuildParams();
-        // Undo the orientation in reverse order: the forward direction is turns then flips.
-        if (p.FlipV) rect = FlipCropV(rect);
-        if (p.FlipH) rect = FlipCropH(rect);
-        for (int i = 0; i < (((p.QuarterTurns % 4) + 4) % 4); i++) rect = RotateCropCcw(rect);
-        return OrientRect(Absolute(rect, box), p)!.Value;
+        var stored = OrientRect(Absolute(UnorientRect(valid, p)!.Value, box), p)!.Value;
+        return CropRebase.TryNormalizeUnit(stored, out var clean) ? clean : null;
     }
 
     /// <summary>The stored crop, so re-entering the crop tool ADJUSTS the existing frame instead
@@ -2168,8 +2137,13 @@ public partial class MainViewModel : ViewModelBase, IDisposable
 
     private void ApplyCrop((double X, double Y, double W, double H) rect, bool finishEditing)
     {
+        if (FromDisplay(rect) is not { } stored)
+        {
+            if (finishEditing) CropEditing = false;
+            return;
+        }
         _sprocketOverlayDirty = true;
-        _cropRect = FromDisplay(rect);
+        _cropRect = stored;
         SyncPreviewFrameRect();
         if (finishEditing && _cropEditing)
         {
@@ -2179,8 +2153,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         ClearAutoCropReviewAfterManualEdit();
         OnPropertyChanged(nameof(CanSyncReferenceCrop));
         OnPropertyChanged(nameof(CanResetCropToSplitCell));
-        var s = _cropRect.Value;
-        StatusText = Loc.F($"裁切 {s.X:F2},{s.Y:F2},{s.W:F2},{s.H:F2}");
+        StatusText = Loc.F($"裁切 {stored.X:F2},{stored.Y:F2},{stored.W:F2},{stored.H:F2}");
         // Expanding beyond the cell can require a larger decode. Edits within the cell reuse it.
         if (!ResyncSplitPreview()) ScheduleRender();
     }
@@ -2521,7 +2494,13 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     };
 
     // ── Sampling view: show the NEGATIVE while picking the film base ─────────────
-    public void ShowNegativeView()
+    private void RunSynchronousRender(Action render)
+    {
+        try { render(); }
+        catch (Exception ex) when (ex is not OutOfMemoryException) { ReportRenderFailure(ex); }
+    }
+
+    public void ShowNegativeView() => RunSynchronousRender(() =>
     {
         CancelPreviewWarmup();
         _renderCts?.Cancel();
@@ -2540,7 +2519,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
             _savedPositiveRenderedFrame = _previewRenderedFrame;
             PublishCompletePreview(preview, refreshSprocketMask: true);
         });
-    }
+    });
 
     /// <summary>
     /// (Re)draw the negative into <see cref="PreviewImage"/>.
@@ -2550,7 +2529,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     /// <see cref="ScheduleRender"/> rather than through arming the tool again. Only the drawing is
     /// shared — the flag, the saved positive and the patch are entry-time concerns.
     /// </summary>
-    private void RefreshNegativeView()
+    private void RefreshNegativeView() => RunSynchronousRender(() =>
     {
         if (_previewLinear is not { } neg) return;
         PreparedPreview preview = PrepareNegativePreview(neg);
@@ -2559,7 +2538,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
             ClearSharpPatch();
             PublishCompletePreview(preview, refreshSprocketMask: true);
         });
-    }
+    });
 
     private PreparedPreview PrepareNegativePreview(ImageBuffer neg)
     {
@@ -2742,7 +2721,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     }
 
     // ── Before/after compare: show the positive WITHOUT Stage-2 (scene) edits ─────
-    public void ShowBeforeEdits()
+    public void ShowBeforeEdits() => RunSynchronousRender(() =>
     {
         CancelPreviewWarmup();
         _renderCts?.Cancel();
@@ -2762,7 +2741,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
             ClearSharpPatch();   // patch was rendered WITH the Stage-2 edits this view strips
             PublishCompletePreview(preview, refreshSprocketMask: true);
         });
-    }
+    });
 
     public void ShowAfterEdits()
     {

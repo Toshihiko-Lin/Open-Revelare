@@ -17,7 +17,6 @@ namespace OpenRevelare.Gui.ViewModels;
 public partial class MainViewModel
 {
     // ── Film-strip thumbnails ───────────────────────────────────────────────────
-    private const int ThumbMaxEdge = 256;
 
     /// <summary>
     /// Regenerate missing thumbnails. Decodes ONLY for frames that have neither a resident sheet
@@ -89,34 +88,31 @@ public partial class MainViewModel
         stamp.RequireCurrent();
         FrameParams p = ForRegion(f.Params.Clone(), f, margin, preview.Pixels);
         ColorPipelineVersion pipelineVersion = _colorPipelineVersion;
-        Bitmap bmp = await Task.Run(() =>
-        {
-            WorkingFrame small = preview.WithPixels(Resample.Box(preview.Pixels, ThumbMaxEdge));
-            RenderedFrame rendered = Pipeline.RenderSdrRendition(small, p, pipelineVersion, ColorManagement);
-            return BuildFallbackBitmap(rendered);
-        }, ct);
-        await Dispatcher.UIThread.InvokeAsync(() =>
+        Bitmap bmp = await Task.Run(() => BuildFallbackBitmap(
+            ThumbnailRenderer.Render(preview, p, pipelineVersion, ColorManagement)), ct);
+        void Apply()
         {
             if (ct.IsCancellationRequested || !stamp.IsCurrent) { bmp.Dispose(); return; }
             SetThumbnail(f, bmp);
-        });
+        }
+        if (Dispatcher.UIThread.CheckAccess()) Apply();
+        else await Dispatcher.UIThread.InvokeAsync(Apply);
     }
 
     /// <summary>Regenerate a frame's thumbnail from the in-memory preview (no re-decode).</summary>
     private void RefreshThumbnail(RollFrame frame)
     {
-        if (_previewWorking is null) return;
-        if (_previewStamp is { IsCurrent: false }) return;
-        // _previewLinear may be a region decode — same rule as RenderPreviewAsync.
-        FrameParams p = ForRegion(frame.Params.Clone(), frame, _previewMargin, _previewWorking.Pixels);
-        WorkingFrame preview = _previewWorking.WithPixels(
-            Resample.Box(_previewWorking.Pixels, ThumbMaxEdge));
-        RenderedFrame rendered = Pipeline.RenderSdrRendition(
-            preview,
-            p,
-            _colorPipelineVersion,
-            ColorManagement);
-        SetThumbnail(frame, BuildFallbackBitmap(rendered));
+        try
+        {
+            if (_previewWorking is null || _previewStamp is { IsCurrent: false }) return;
+            FrameParams p = ForRegion(frame.Params.Clone(), frame, _previewMargin, _previewWorking.Pixels);
+            var rendered = ThumbnailRenderer.Render(_previewWorking, p, _colorPipelineVersion, ColorManagement);
+            SetThumbnail(frame, BuildFallbackBitmap(rendered));
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            Debug.WriteLine($"Keeping previous thumbnail: {ex}");
+        }
     }
 
     private void RestartThumbnails()

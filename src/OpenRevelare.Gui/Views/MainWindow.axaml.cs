@@ -15,6 +15,7 @@ using Avalonia.VisualTree;
 using OpenRevelare.Application;
 using OpenRevelare.Core;
 using OpenRevelare.Gui.Controls;
+using OpenRevelare.Gui.Models;
 using OpenRevelare.Gui.Services;
 using OpenRevelare.Gui.ViewModels;
 
@@ -298,6 +299,12 @@ public partial class MainWindow : Window
                     }
                     if (args.PropertyName == nameof(MainViewModel.HasLongTask) && !vm.HasLongTask && vm.Patch is null)
                         SyncSharpPatch();
+                    if (args.PropertyName == nameof(MainViewModel.CurrentCrop) &&
+                        _mode == SampleMode.Crop && vm.CropEditing && !_dragging)
+                    {
+                        _cropDraft = vm.CurrentCrop ?? CropDraftGeometry.CreateInitialDraft(_cropAspect, vm.CropFrameSize);
+                        RenderCropFrame();
+                    }
                     OnWindowsPresentationViewModelPropertyChanged(vm, args.PropertyName);
                 };
                 vm.Frames.CollectionChanged += (_, args) =>
@@ -703,76 +710,15 @@ public partial class MainWindow : Window
         return new Point((p.X - b.X) / b.Width, (p.Y - b.Y) / b.Height);
     }
 
-    /// <summary>The crop's locked ratio expressed in NORMALISED coords. The stored rect is
-    /// normalised over the frame, so a screen ratio r needs nw/nh = r · (frameH / frameW).</summary>
-    private double? NormAspect()
-    {
-        if (_cropAspect is not double r) return null;
-        if (Vm?.CropFrameSize is not var (fw, fh) || fw <= 0 || fh <= 0) return null;
-        return r * fh / fw;
-    }
-
-    /// <summary>Start a draft: the largest centred rectangle of the locked ratio at 90% of the
-    /// frame, or 90% of the frame itself when free. 90% rather than 100% so every handle is
-    /// grabbable instead of sitting on the image edge.</summary>
     private void BeginCropDraft()
     {
-        double cw = 0.9, ch = 0.9;
-        if (NormAspect() is double na)
-        {
-            if (cw / ch > na) cw = ch * na; else ch = cw / na;
-        }
-        _cropDraft = ((1 - cw) / 2, (1 - ch) / 2, cw, ch);
+        _cropDraft = CropDraftGeometry.CreateInitialDraft(_cropAspect, Vm?.CropFrameSize);
         RenderCropFrame();
     }
 
-    /// <summary>
-    /// Re-seed the draft at the locked ratio while KEEPING the area the user has already framed:
-    /// the new rectangle takes the current one's longest on-screen edge and grows the other side
-    /// to match the preset, staying centred on what was there.
-    ///
-    /// Switching to a ratio preset used to throw the existing frame away and drop a fresh centred
-    /// 90% box, so a carefully placed crop was lost the moment a format was picked — the user had
-    /// to re-place it every time they compared 3:2 against 4:3.
-    ///
-    /// Orientation FOLLOWS the existing frame rather than the preset's nominal one: a portrait
-    /// crop switched to 3:2 becomes 2:3, not landscape. <see cref="_cropAspect"/> is rewritten so
-    /// the subsequent handle drags stay locked to the orientation actually on screen — the same
-    /// bookkeeping <see cref="MaybeSwapCropOrientation"/> does mid-drag.
-    ///
-    /// The result is clamped back inside the frame: preserving the long edge can push the grown
-    /// side past an edge when the existing crop already sits against one.
-    /// </summary>
     private void ReseedCropDraftFromCurrent()
     {
-        if (_cropDraft is not { } c || NormAspect() is null
-            || Vm?.CropFrameSize is not var (fw, fh) || fw <= 0 || fh <= 0)
-        {
-            BeginCropDraft();
-            return;
-        }
-
-        // Work in SCREEN proportions — the stored rect is normalised over a frame that is not
-        // square, so "longest edge" is only meaningful once the frame's own aspect is folded in.
-        double sw = c.W * fw, sh = c.H * fh;
-        if (sw <= 0 || sh <= 0) { BeginCropDraft(); return; }
-
-        // Present the preset in the orientation the existing frame already has.
-        double a = _cropAspect!.Value;
-        bool wantPortrait = sh > sw;
-        if ((a < 1.0) != wantPortrait && Math.Abs(a - 1.0) > 1e-6) _cropAspect = a = 1.0 / a;
-
-        // Keep the longest side, derive the other from the ratio.
-        double nw, nh;
-        if (sw >= sh) { nw = sw; nh = sw / a; } else { nh = sh; nw = sh * a; }
-
-        // Back to normalised, centred on the old rect, then clamped into the frame.
-        double w = nw / fw, h = nh / fh;
-        double scale = Math.Min(1.0, Math.Min(w > 0 ? 1.0 / w : 1.0, h > 0 ? 1.0 / h : 1.0));
-        w *= scale; h *= scale;
-        double cxm = c.X + c.W / 2, cym = c.Y + c.H / 2;
-        _cropDraft = (Math.Clamp(cxm - w / 2, 0, Math.Max(0, 1 - w)),
-                      Math.Clamp(cym - h / 2, 0, Math.Max(0, 1 - h)), w, h);
+        _cropDraft = CropDraftGeometry.ReseedFromCurrent(_cropDraft, ref _cropAspect, Vm?.CropFrameSize);
         RenderCropFrame();
     }
 
@@ -840,96 +786,9 @@ public partial class MainWindow : Window
         _ => CropCross,
     };
 
-    /// <summary>Update the draft from the active handle drag — port of _crop_apply_drag.</summary>
-    private void ApplyCropDrag(Point m)
-    {
-        double mx = Math.Clamp(m.X, 0, 1), my = Math.Clamp(m.Y, 0, 1);
-        var (x, y, w, h) = _cropDragStartRect;
-        double x2 = x + w, y2 = y + h;
-
-        if (_cropHandle == "new")
-        {
-            double sx = _cropDragStartNorm.X, sy = _cropDragStartNorm.Y;
-            double nw = Math.Abs(mx - sx), nh = Math.Abs(my - sy);
-            // A fresh rectangle is drawn corner-to-corner, so the drag states its own orientation
-            // the same way a corner handle does — offer the same swap.
-            MaybeSwapCropOrientation(nw, nh);
-            if (NormAspect() is double a)
-            {
-                if (nw / Math.Max(nh, 1e-6) > a) nh = nw / a; else nw = nh * a;
-            }
-            _cropDraft = (mx < sx ? sx - nw : sx, my < sy ? sy - nh : sy, nw, nh);
-            return;
-        }
-        if (_cropHandle == "move")
-        {
-            double dx = mx - _cropDragStartNorm.X, dy = my - _cropDragStartNorm.Y;
-            _cropDraft = (Math.Clamp(x + dx, 0, 1 - w), Math.Clamp(y + dy, 0, 1 - h), w, h);
-            return;
-        }
-
-        // Edge / corner: the touched edges move, the opposite ones stay.
-        string hd = _cropHandle ?? "";
-        if (hd.Contains('l')) x = Math.Min(mx, x2 - 0.01);
-        if (hd.Contains('r')) x2 = Math.Max(mx, x + 0.01);
-        if (hd.Contains('t')) y = Math.Min(my, y2 - 0.01);
-        if (hd.Contains('b')) y2 = Math.Max(my, y + 0.01);
-        double rw = x2 - x, rh = y2 - y;
-        bool corner = hd is "tl" or "tr" or "bl" or "br";
-        // Only a CORNER states an orientation: it is free in both axes, so the shape the pointer
-        // traces is a direction the user is asking for. An edge handle moves one axis only, so
-        // its "shape" is an artefact of the other axis standing still and swapping on it would
-        // fire on every ordinary resize.
-        if (corner) MaybeSwapCropOrientation(rw, rh);
-        if (NormAspect() is double asp)
-        {
-            if (corner) { if (rw / Math.Max(rh, 1e-6) > asp) rh = rw / asp; else rw = rh * asp; }
-            else if (hd is "l" or "r") rh = rw / asp;
-            else rw = rh * asp;
-            // Anchor the corner OPPOSITE the dragged edge.
-            _cropDraft = (hd.Contains('l') ? x2 - rw : x, hd.Contains('t') ? y2 - rh : y, rw, rh);
-            return;
-        }
-        _cropDraft = (x, y, rw, rh);
-    }
-
-    /// <summary>
-    /// Flip the locked preset between landscape and portrait when the corner drag has clearly
-    /// asked for the other one — Lightroom's behaviour, and the only way to reach 2:3 from a 3:2
-    /// preset without reaching for the 旋转 buttons (which turn the PICTURE, not the format).
-    ///
-    /// The test runs on the RAW dragged box, before the ratio lock rewrites it: once locked, every
-    /// box matches the current orientation exactly and there is nothing left to read the intent
-    /// from. <paramref name="dw"/>/<paramref name="dh"/> are normalised, so they are compared in
-    /// the frame's own aspect via <see cref="NormAspect"/> — comparing normalised numbers directly
-    /// would call every box on a 3:2 frame "landscape".
-    ///
-    /// HYSTERESIS is what makes it usable rather than twitchy. The swap needs the drag to be a
-    /// clear <see cref="OrientSwapMargin"/> past square, not merely across it: a bare crossing
-    /// test flutters between the two formats while the pointer sits near the diagonal, and each
-    /// flutter re-shapes the frame under the cursor. Requiring the margin means the frame holds
-    /// its orientation through the ambiguous zone and only commits once the drag means it.
-    /// </summary>
-    private void MaybeSwapCropOrientation(double dw, double dh)
-    {
-        if (_cropAspect is not double a || Math.Abs(a - 1.0) < 1e-6) return;   // free, or square
-        if (Vm?.CropFrameSize is not var (fw, fh) || fw <= 0 || fh <= 0) return;
-        if (dw <= 1e-6 || dh <= 1e-6) return;
-
-        // The dragged box's TRUE (on-screen) aspect, and the two the preset can present.
-        double dragged = (dw * fw) / (dh * fh);
-        bool wantLandscape = dragged > 1.0 + OrientSwapMargin;
-        bool wantPortrait = dragged < 1.0 / (1.0 + OrientSwapMargin);
-        if (!wantLandscape && !wantPortrait) return;   // inside the dead zone: hold
-
-        bool isLandscape = a > 1.0;
-        if (wantLandscape != isLandscape) _cropAspect = 1.0 / a;
-    }
-
-    /// <summary>How far past square a corner drag must go before the locked format flips
-    /// orientation. 0.12 ≈ a 1.12:1 box — wide enough that the frame does not flutter while the
-    /// pointer tracks the diagonal, narrow enough that asking for the turn feels immediate.</summary>
-    private const double OrientSwapMargin = 0.12;
+    private void ApplyCropDrag(Point m) =>
+        _cropDraft = CropDraftGeometry.ApplyDrag(_cropHandle, _cropDragStartRect,
+            (_cropDragStartNorm.X, _cropDragStartNorm.Y), (m.X, m.Y), ref _cropAspect, Vm?.CropFrameSize);
 
     /// <summary>Draw the frame, the dim outside it, the thirds and the handles. Stroke and
     /// handle size are divided by the zoom so they stay constant on screen — this all lives
@@ -1027,9 +886,9 @@ public partial class MainWindow : Window
 
     private void CommitCrop()
     {
-        if (_cropDraft is { } c && Vm is not null && c.W > 0.005 && c.H > 0.005)
+        if (_cropDraft is { } c && Vm is not null && CropDraftGeometry.TryClampToUnit(c, minExtent: 0.005) is { } valid)
         {
-            Vm.CommitCrop(c);
+            Vm.CommitCrop(valid);
             // Back to fit, for the same reason a FRAME SWITCH resets it: the zoom and pan describe
             // a picture that no longer exists. _zoom multiplies the fit scale and _pan is in
             // absolute viewport pixels, so a crop committed while zoomed in leaves the (now much
@@ -2231,6 +2090,7 @@ public partial class MainWindow : Window
     }
     private void OnClearCropClick(object? sender, RoutedEventArgs e)
     {
+        if (_mode == SampleMode.Crop) ExitMode();
         Vm?.ClearCrop();
         // Reset the preset too. Leaving it showing "6×6" with no crop applied means the next
         // free-hand drag is still locked to 1:1 for a ratio the user can no longer see.
@@ -2505,9 +2365,15 @@ public partial class MainWindow : Window
             // the frame itself is the thing being edited and it survives the release.
             if (NormFromOverlay(_dragStart) is not { } n) return;
             _cropHandle = CropHitHandle(_dragStart) ?? "new";
+            if (!double.IsFinite(n.X) || !double.IsFinite(n.Y)) return;
+            if (_cropHandle == "new")
+            {
+                n = new Point(Math.Clamp(n.X, 0, 1), Math.Clamp(n.Y, 0, 1));
+                _cropDraft = _cropDragStartRect = (n.X, n.Y, 0, 0);
+            }
+            else if (_cropDraft is { } existing)
+                _cropDragStartRect = CropDraftGeometry.TryClampToUnit(existing) ?? default;
             _cropDragStartNorm = n;
-            _cropDragStartRect = _cropDraft ?? (n.X, n.Y, 0, 0);
-            if (_cropHandle == "new") _cropDraft = (n.X, n.Y, 0, 0);
             _dragging = true;
             CaptureOverlayPointer(e.Pointer);
             return;
@@ -2637,7 +2503,7 @@ public partial class MainWindow : Window
         {
             // A drag that produced nothing (a stray click on the background) leaves no frame,
             // rather than a degenerate sliver that cannot be grabbed again.
-            if (_cropHandle == "new" && _cropDraft is { } d && (d.W < 0.01 || d.H < 0.01))
+            if (_cropHandle == "new" && _cropDraft is { } d && (d.W < CropDraftGeometry.MinDragExtent || d.H < CropDraftGeometry.MinDragExtent))
                 _cropDraft = null;
             _cropHandle = null;
             RenderCropFrame();

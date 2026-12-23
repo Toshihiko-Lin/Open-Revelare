@@ -248,12 +248,8 @@ public partial class MainViewModel
                 if (wantThumbnail)
                 {
                     RenderedFrame thumbnailFrame = rendered.Encoding.Range == NumericRange.Extended
-                        ? Pipeline.RenderSdrRendition(
-                            source.WithPixels(Resample.Box(source.Pixels, ThumbMaxEdge)),
-                            p,
-                            pipelineVersion,
-                            ColorManagement)
-                        : rendered.WithPixels(Resample.Box(outImg, ThumbMaxEdge));
+                        ? ThumbnailRenderer.Render(source, p, pipelineVersion, ColorManagement)
+                        : rendered.WithPixels(Resample.Box(outImg, ThumbnailRenderer.MaxEdge));
                     ct.ThrowIfCancellationRequested();
                     thumbnail = BuildFallbackBitmap(thumbnailFrame);
                 }

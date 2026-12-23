@@ -36,8 +36,7 @@ public partial class MainWindow
     // fitted to the viewport is kept between snapshots, so a crop-handle or straighten-line move
     // re-rasterises only the primitives on top of it. See ComposedBaseCache.
     private readonly ComposedBaseCache _composedBase = new();
-    // The packed frame's bytes, reused across frames (PresentationBufferBuilder.Build's
-    // reusableOutput). Safe because the present is synchronous and nothing retains the frame.
+    // Only Windows drains its mailbox inline. macOS retains each buffer until a UI-thread upload.
     private byte[]? _packedFrame;
     private string _lastWindowsColorDiagnostics = "Native color presentation has not initialized.";
 
@@ -197,7 +196,15 @@ public partial class MainWindow
         lock (_windowsPresentationGate)
         {
             if (_windowsPresentationClosed) return;
-            WindowsPresentationSnapshot? snapshot = CaptureWindowsPresentationSnapshot();
+            WindowsPresentationSnapshot? snapshot;
+            try { snapshot = CaptureWindowsPresentationSnapshot(); }
+            catch (Exception ex) when (ex is not OutOfMemoryException)
+            {
+                _pendingWindowsPresentation = _newestWindowsSnapshot = null;
+                long epoch = _windowsPresentationEpoch;
+                Dispatcher.UIThread.Post(() => ReportWindowsCompositionFailure(epoch, ex), DispatcherPriority.Background);
+                return;
+            }
             _pendingWindowsPresentation = snapshot;
             _newestWindowsSnapshot = snapshot;
             if (snapshot is null) return;
@@ -236,18 +243,11 @@ public partial class MainWindow
                     snapshot.Overlays,
                     snapshot.Primitives);
                 long tCompose = trace?.ElapsedMilliseconds ?? 0;
-                PresentationBuffer buffer = snapshot.ViewModel.BuildPresentationBuffer(
-                    finalScene,
-                    snapshot.Contract,
-                    _packedFrame);
-                _packedFrame = ImmutableCollectionsMarshal.AsArray(buffer.Bytes);
+                PresentationBuffer buffer = PackPreviewFrame(snapshot.ViewModel, finalScene, snapshot.Contract,
+                    OperatingSystem.IsWindows(), ref _packedFrame);
                 if (trace is not null)
                     RenderTrace.Write($"present {snapshot.ViewportSize.Width}x{snapshot.ViewportSize.Height}: compose {tCompose} ({(_composedBase.LastComposeReusedBase ? "cached base" : "full")}, {snapshot.Overlays.Count} overlays, {snapshot.Primitives.Count} prims) | pack {trace.ElapsedMilliseconds - tCompose} | total {trace.ElapsedMilliseconds} ms");
 
-                // Straight from this worker, not via the UI thread. PresentNewest is the host's
-                // thread-safe one-slot entry (it drains inline — InlinePreviewDispatcher),
-                // so the frame reaches the screen without waiting for a UI-thread turn that a drag
-                // does not give. Only the status-badge refresh still needs the UI thread.
                 PublishWindowsPresentation(snapshot, buffer);
             }
             catch (Exception ex) when (ex is not OutOfMemoryException)
@@ -257,6 +257,14 @@ public partial class MainWindow
                     DispatcherPriority.Background);
             }
         }
+    }
+
+    internal static PresentationBuffer PackPreviewFrame(MainViewModel vm, PresentationScene scene,
+        DisplayContract contract, bool isWindows, ref byte[]? packedFrame)
+    {
+        var buffer = vm.BuildPresentationBuffer(scene, contract, reusableOutput: isWindows ? packedFrame : null);
+        if (isWindows) packedFrame = ImmutableCollectionsMarshal.AsArray(buffer.Bytes);
+        return buffer;
     }
 
     /// <summary>Runs on the composition worker. Everything it touches on the UI is posted.</summary>
@@ -421,7 +429,8 @@ public partial class MainWindow
                     clipping.WithReferenceWhiteScale(referenceWhiteScale), imageDestination));
             }
 
-            AddCropPrimitives(primitives, geometry, renderScaling);
+            if (_mode == SampleMode.Crop && _cropDraft is { } crop)
+                AddCropPrimitives(primitives, geometry, renderScaling, crop);
             AddTransientSelectionPrimitives(primitives, renderScaling);
         }
 
@@ -436,33 +445,23 @@ public partial class MainWindow
             primitives.ToArray());
     }
 
-    private void AddCropPrimitives(
-        List<PresentationRasterPrimitive> primitives,
-        PreviewViewportGeometry geometry,
-        double renderScaling)
+    internal static void AddCropPrimitives(List<PresentationRasterPrimitive> primitives,
+        PreviewViewportGeometry geometry, double renderScaling, (double X, double Y, double W, double H) crop)
     {
-        if (_mode != SampleMode.Crop || _cropDraft is not { } crop) return;
-
-        // A crop draft is legitimately degenerate for part of its life: pointer-down on a fresh
-        // rectangle seeds it as (x, y, 0, 0), and ApplyCropDrag keeps a zero side for as long as
-        // the drag stays on one axis — free aspect does not correct it, and the pointer is clamped
-        // to [0,1], so dragging along an image edge holds it at zero. OnOverlayReleased discards
-        // such a draft afterwards, which is the same admission.
-        //
-        // RenderCropFrame calls QueueWindowsPresentation unconditionally, so that state reaches
-        // here mid-drag, and PreviewRect REJECTS a non-positive side. Nothing between this method
-        // and Avalonia's pointer dispatch catches it — and per OnOverlayReleased's own comment,
-        // what escapes pointer dispatch "unwinds past the message loop and kills the process".
-        // The Avalonia renderer never had the problem: RenderCropFrame clamps with Math.Max(0, w)
-        // and a zero-sized Rectangle simply draws nothing.
-        //
-        // AddTransientSelectionPrimitives already guards its own rect this way; this is the same
-        // guard on the path that was missing it.
-        if (crop.W <= 0d || crop.H <= 0d) return;
+        // A new drag can be empty until the pointer moves. PreviewRect requires positive sides.
+        if (!CropDraftGeometry.IsFiniteRect(crop) || crop.W <= 0 || crop.H <= 0 ||
+            CropDraftGeometry.TryClampToUnit(crop) is not { } valid ||
+            !double.IsFinite(HandleScreenSize * renderScaling) || renderScaling <= 0) return;
 
         PreviewRect image = geometry.DisplayedImagePhysical;
+        if (!IsDrawable(image) || valid.W * image.Width <= 0 || valid.H * image.Height <= 0) return;
         PreviewRect frame = geometry.NormalizedToPhysical(
-            new PreviewRect(crop.X, crop.Y, crop.W, crop.H));
+            new PreviewRect(valid.X, valid.Y, valid.W, valid.H));
+        if (!IsDrawable(frame)) return;
+
+        static bool IsDrawable(PreviewRect r) => r.Width > 0 && r.Height > 0 &&
+            double.IsFinite(r.Right) && double.IsFinite(r.Bottom) &&
+            r.Width <= int.MaxValue && r.Height <= int.MaxValue;
 
         PremultipliedLinearRgba dim = SrgbPremultiplied(PreviewOverlayStyle.CropDim);
         AddSolid(primitives, image.X, image.Y, image.Width, frame.Y - image.Y, dim);
@@ -606,7 +605,8 @@ public partial class MainWindow
         double height,
         PremultipliedLinearRgba color)
     {
-        if (width <= 0d || height <= 0d) return;
+        if (width <= 0 || height <= 0 || !double.IsFinite(x) || !double.IsFinite(y) ||
+            !double.IsFinite(x + width) || !double.IsFinite(y + height)) return;
         primitives.Add(new PresentationSolidRect(new PreviewRect(x, y, width, height), color));
     }
 
