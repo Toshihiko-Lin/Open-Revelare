@@ -129,3 +129,22 @@
 | 2026-12-21 | CI | 推送 `P2-8` 全部 10 个提交至 `origin/main` 触发三平台 CI（run `50778130966`） | Windows（2m51s）/ macOS（2m49s）/ Linux（1m45s）全部一次全绿 |
 | 2026-12-21 | P3-2/3/4 | 新增合并 partial 复杂度水位守卫（`0d579ec`）、`OPENREVELARE_TEST_MEDIA_DIR` 外置测试媒体约定（`4f1ca3a`）、512 KiB 追踪大资产基线与四 RID 发布清单校验并接入 `ci.yml`/`release.yml`（`e99fe3f`），修复 Windows CI 异步删除竞态（`0e136d9`） | 三平台 CI run `50781511912` 全绿，.NET **2,216 passed** + Python **22/22 passed** |
 | 2026-12-21 | P1-5 | 将 `docs/gui-audit/preview` 与 `docs/gui-concept/stageshow` 以 `git mv` 迁至 `devtools/`（`d4436e0`），同步 `OpenRevelare.Tools.sln`、脚本与全部 72 处文档链接（路线图 100% 全部勾完） | `docs/` 零代码工程，双方案 0 警告，.NET **2,216 passed** + Python **22/22 passed** |
+
+---
+
+## 6. 后续架构改进备忘（Backlog）
+
+> 来源于 2026-12-23 macOS FFF/TIFF 裁切闪退联合诊断与热修复后的架构复盘。当前热修复已通过 `CropDraftGeometry`、`ThumbnailRenderer`、`CropRebase.TryNormalizeUnit`、`StripPlan` 约束与 macOS 呈现加固彻底止血；以下条目属于**非紧急、面向长期优雅度与画质/性能的独立重构方向**，适合日后按需单开 PR 推进。
+
+- [ ] **B1 — 强类型归一化矩形与坐标系隔离（替代裸 4 元组）**
+  - **现状**：全仓以 `(double X, double Y, double W, double H)` 混用「整文件原始轴 / 旋转翻转后轴 / 分割 margin 缓冲轴 / 屏幕显示轴」四种语义，依赖调用方和工具函数维护有限性与 `[0, 1]` 边界不变量。
+  - **方向**：在 `OpenRevelare.Core` 引入不可变值类型（如 `UnitRect` 及按语义区分的包装类型），在构造期强制有限、正宽高与 `[0, 1]` 钳制，把坐标系混用与越界值拦截前移到编译期与构造期；同时严格保持 `.ncproj` JSON v2–v5 序列化逐字节兼容。
+- [ ] **B2 — 缩略图管线重构（先几何裁切后缩放）**
+  - **现状**：`ThumbnailRenderer` / `MainViewModel.Thumbnails.cs` / HDR 缩略图路径均先将未裁切预览盒式降采样至 256px，再经 `Pipeline.RenderSdrRendition` 执行裁切（目前靠 `ThumbnailRenderer.ForSize` 保证窄裁切至少占 1px 防止塌缩崩溃）。
+  - **方向**：统一缩略图渲染管线，对大比例裁切/窄条片优先在较高分辨率完成几何裁切后再缩放到 256px（同时正确处理旋转/拉直/镜头畸变/HDR→SDR rendition 顺序与缓存复用），彻底消除降采样塌缩并显著提升大裁切帧的片夹缩略图清晰度。
+- [ ] **B3 — 跨平台原生呈现帧缓冲显式所有权模型**
+  - **现状**：`MainWindow.WindowsPresentation.cs` 通过 `PackPreviewFrame(..., OperatingSystem.IsWindows(), ref _packedFrame)` 区分 Windows 同步内联消费（可复用 `_packedFrame`）与 macOS 异步 UI 线程 `PreviewFrameMailbox` 消费（每帧新分配字节数组以消除写入竞争）。
+  - **方向**：为 `PresentationBuffer` 引入显式所有权/归还机制（如 `IMemoryOwner<byte>` 或由 `IPreviewHost` / `PreviewFrameMailbox` 管理的双缓冲池），消除平台分支假设并降低 macOS 连续拖拽时的瞬时内存分配抖动。
+- [ ] **B4 — 超大未压缩多条带 TIFF 并行读入内存预算细化**
+  - **现状**：`TiffRegionDecoder.ParallelBands` 允许未压缩 TIFF 按 CPU 核数并行开多个 `Tiff` 句柄；若扫描件为未压缩大条带（少数大 strip，如 200 MP 分 2 条带），每个独立句柄会各自缓存完整 strip，`ImageIo` 门控目前主要按输出或请求面积估算。
+  - **方向**：在 `TiffRegionDecoder.ParallelBands` 与 `ImageIo` 解码门控预算中纳入单句柄 strip 缓存大小，约束低内存机器上超大扫描件的并发读入峰值。

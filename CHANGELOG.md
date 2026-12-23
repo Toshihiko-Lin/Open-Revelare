@@ -1,5 +1,21 @@
 # OpenRevelare — 更新日志
 
+## v1.12.2（2026-12-23）
+
+**修复**
+
+- **修复裁切 FFF / TIFF 扫描底片时可能闪退的问题。** 锁定比例拖框、从画面边缘外起手裁切、调整自动分割条片，或对长条底片做细窄裁切后切帧与创建虚拟副本时，现均可顺畅操作不再报错退出。
+- **提升 macOS 裁切与窗口缩放时的预览稳定性。** 避免快速拖框或裁切提示栏弹出时出现画面错乱或意外闪退。
+- **改进软件内自动更新的国内镜像回退体验。** GitHub 访问受限时更可靠地自动切到国内镜像完成检查与校验。
+
+---
+
+**Fixed**
+
+- **Fixed crashes when cropping FFF and TIFF film scans.** Dragging with locked aspect ratios, starting a crop outside the image edge, adjusting auto-split strips, or switching frames and creating virtual copies after narrow strip crops now work reliably without crashing.
+- **Improved macOS preview stability while cropping and resizing the window.** Prevented frame glitches or unexpected exits during rapid crop dragging and crop banner transitions.
+- **Improved in-app update mirror fallback.** Updates now fall back more reliably to the mirror source when GitHub access is rate-limited.
+
 ## v1.12.1（2026-12-17）
 
 **改进**
