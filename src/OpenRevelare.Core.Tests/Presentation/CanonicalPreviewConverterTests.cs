@@ -202,6 +202,150 @@ public class CanonicalPreviewConverterTests
         Assert.Equal(0, cmm.GetDiagnostics().ActiveOperations);
     }
 
+    [Theory]
+    [InlineData("sRGB", 16384)]
+    [InlineData("P3", 16384)]
+    [InlineData("sRGB", 131073)]
+    [InlineData("P3", 131073)]
+    public void Built_in_fast_path_matches_forwarded_LittleCms_for_uniform_saturated_and_extended_values(
+        string space, int pixelCount)
+    {
+        ColorProfileRef profile = space == "P3"
+            ? BuiltInColorProfiles.DisplayP3(ProfileRole.Output)
+            : BuiltInColorProfiles.Srgb(ProfileRole.Output);
+        var rgb = new float[pixelCount * 3];
+        var random = new Random(174);
+        for (int pixel = 0; pixel < pixelCount; pixel++)
+        {
+            float v = (pixel % 4096) / 4095f;
+            for (int channel = 0; channel < 3; channel++)
+                rgb[pixel * 3 + channel] = pixel switch
+                {
+                    < 4096 => v,
+                    < 8192 => -0.1f + 1.7f * v,
+                    < 12288 => ((pixel >> channel) & 1) == 0 ? 0f : 1f,
+                    _ => -0.1f + random.NextSingle() * 1.7f,
+                };
+        }
+        var rendered = Rendered(profile, rgb);
+        using var cmm = new LittleCmsEngine();
+        using var forwarded = new ForwardingEngine(cmm);
+
+        var actual = CanonicalPreviewConverter.Convert(rendered, cmm, 1.25f);
+        var directDiagnostics = cmm.GetDiagnostics();
+        Assert.Equal(0, directDiagnostics.LeaseRequests);
+        Assert.Equal(0, directDiagnostics.TransformCalls);
+        Assert.Equal(0, directDiagnostics.ActiveOperations);
+        Assert.Equal(0, directDiagnostics.NativeErrors);
+
+        var expected = CanonicalPreviewConverter.Convert(rendered, forwarded, 1.25f);
+        Assert.Equal(1, forwarded.LeaseCalls);
+        Assert.Equal(1, cmm.GetDiagnostics().TransformCalls);
+        Assert.Equal(pixelCount, cmm.GetDiagnostics().PixelsTransformed);
+        float maxDifference = 0f;
+        for (int i = 0; i < actual.LinearExtendedSrgbRgba.Length; i++)
+        {
+            float value = (float)actual.LinearExtendedSrgbRgba[i];
+            float reference = (float)expected.LinearExtendedSrgbRgba[i];
+            Assert.True(float.IsFinite(value) && float.IsFinite(reference));
+            maxDifference = Math.Max(maxDifference, Math.Abs(value - reference));
+        }
+        Assert.InRange(maxDifference, 0f, 0.001f);
+        Assert.Equal(expected.Size, actual.Size);
+        Assert.Equal(expected.ReferenceWhiteScale, actual.ReferenceWhiteScale);
+        Assert.Equal(0, cmm.GetDiagnostics().ActiveOperations);
+        Assert.Equal(0, cmm.GetDiagnostics().NativeErrors);
+    }
+
+    [Theory]
+    [InlineData("sRGB", 4)]
+    [InlineData("P3", 4)]
+    [InlineData("sRGB", 131073)]
+    [InlineData("P3", 131073)]
+    public void Built_in_fast_path_maps_NaN_channels_to_zero_without_native_calls(string space, int pixelCount)
+    {
+        ColorProfileRef profile = space == "P3"
+            ? BuiltInColorProfiles.DisplayP3(ProfileRole.Output)
+            : BuiltInColorProfiles.Srgb(ProfileRole.Output);
+        var rgb = new float[pixelCount * 3];
+        var sanitized = new float[rgb.Length];
+        for (int pixel = 0; pixel < pixelCount; pixel++)
+            for (int channel = 0; channel < 3; channel++)
+            {
+                int i = pixel * 3 + channel;
+                bool nan = pixel % 4 == 0 || channel == pixel % 3;
+                rgb[i] = nan ? float.NaN : (channel + 1) / 4f;
+                sanitized[i] = nan ? 0f : rgb[i];
+            }
+        using var cmm = new LittleCmsEngine();
+        var actual = CanonicalPreviewConverter.Convert(Rendered(profile, rgb), cmm, 1);
+        var expected = CanonicalPreviewConverter.Convert(Rendered(profile, sanitized), cmm, 1);
+        Assert.True(expected.LinearExtendedSrgbRgba.AsSpan().SequenceEqual(actual.LinearExtendedSrgbRgba.AsSpan()));
+        Assert.All(actual.LinearExtendedSrgbRgba, value => Assert.True(Half.IsFinite(value)));
+        Assert.Equal((Half)0, actual.LinearExtendedSrgbRgba[0]);
+        Assert.Equal((Half)0, actual.LinearExtendedSrgbRgba[1]);
+        Assert.Equal((Half)0, actual.LinearExtendedSrgbRgba[2]);
+        Assert.Equal((Half)1, actual.LinearExtendedSrgbRgba[3]);
+        Assert.Equal(0, cmm.GetDiagnostics().LeaseRequests);
+        Assert.Equal(0, cmm.GetDiagnostics().ActiveOperations);
+        Assert.Equal(0, cmm.GetDiagnostics().NativeErrors);
+    }
+
+    [Theory]
+    [InlineData("AdobeRGB")]
+    [InlineData("ACEScg")]
+    public async Task Concurrent_pooled_LittleCms_conversions_match_serial_references_without_corruption(string space)
+    {
+        ColorProfileRef profile = space == "AdobeRGB"
+            ? BuiltInColorProfiles.AdobeRgb(ProfileRole.Output)
+            : BuiltInColorProfiles.LinearAcesCg(ProfileRole.Output);
+        var frames = Enumerable.Range(0, 4).Select(worker =>
+        {
+            var random = new Random(175 + worker);
+            var rgb = new float[(131073 + worker * 137) * 3];
+            for (int i = 0; i < rgb.Length; i++) rgb[i] = -0.1f + random.NextSingle() * 1.7f;
+            return Rendered(profile, rgb);
+        }).ToArray();
+        var originals = frames.Select(frame => (float[])frame.Pixels.Data.Clone()).ToArray();
+        using var cmm = new LittleCmsEngine();
+        using var serial = new ForwardingEngine(cmm);
+        var expected = frames.Select(frame => CanonicalPreviewConverter.Convert(frame, serial, 1)).ToArray();
+        Assert.Equal(frames.Length, serial.LeaseCalls);
+        var results = await Task.WhenAll(frames.Select(frame => Task.Run(() =>
+            Enumerable.Range(0, 3).Select(_ => CanonicalPreviewConverter.Convert(frame, cmm, 1)).ToArray())));
+
+        for (int worker = 0; worker < frames.Length; worker++)
+        {
+            foreach (var result in results[worker])
+            {
+                Assert.True(System.Runtime.InteropServices.MemoryMarshal.AsBytes(expected[worker].LinearExtendedSrgbRgba.AsSpan())
+                    .SequenceEqual(System.Runtime.InteropServices.MemoryMarshal.AsBytes(result.LinearExtendedSrgbRgba.AsSpan())));
+                Assert.NotSame(System.Runtime.InteropServices.ImmutableCollectionsMarshal.AsArray(expected[worker].LinearExtendedSrgbRgba),
+                    System.Runtime.InteropServices.ImmutableCollectionsMarshal.AsArray(result.LinearExtendedSrgbRgba));
+            }
+            Assert.Equal(originals[worker], frames[worker].Pixels.Data);
+        }
+        Assert.True(cmm.GetDiagnostics().TransformCalls > frames.Length);
+        Assert.Equal(0, cmm.GetDiagnostics().ActiveOperations);
+        Assert.Equal(0, cmm.GetDiagnostics().NativeErrors);
+    }
+
+    // A forwarding implementation retains the real CMM and forces the converter's lease path.
+    // It borrows the engine so disposal remains with the test that created it.
+    private sealed class ForwardingEngine(IColorManagementEngine inner) : IColorManagementEngine
+    {
+        public int LeaseCalls { get; private set; }
+        public CmmBuildIdentity Build => inner.Build;
+        public ProfileValidationResult Validate(ColorProfileRef profile) => inner.Validate(profile);
+        public IColorTransformLease Lease(ColorTransformRequest request)
+        {
+            LeaseCalls++;
+            return inner.Lease(request);
+        }
+        public CmmDiagnosticsSnapshot GetDiagnostics() => inner.GetDiagnostics();
+        public void Dispose() { }
+    }
+
     private static float[] Transform(
         IColorManagementEngine cmm,
         ColorTransformRequest request,

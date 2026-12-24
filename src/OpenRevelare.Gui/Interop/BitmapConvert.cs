@@ -3,6 +3,7 @@ using Avalonia.Media.Imaging;
 using Avalonia.Platform;
 using OpenRevelare.Core;
 using OpenRevelare.Gui.Controls;
+using OpenRevelare.Presentation;
 
 namespace OpenRevelare.Gui.Interop;
 
@@ -31,6 +32,76 @@ namespace OpenRevelare.Gui.Interop;
 /// </summary>
 public static class BitmapConvert
 {
+    /// <summary>Encodes canonical linear extended-sRGB directly into an opaque sRGB bitmap.</summary>
+    public static WriteableBitmap FromCanonicalScene(PresentationScene scene)
+    {
+        ArgumentNullException.ThrowIfNull(scene);
+        int width = scene.Size.Width, height = scene.Size.Height;
+        var bitmap = new WriteableBitmap(new Avalonia.PixelSize(width, height), new Vector(96, 96),
+            PixelFormat.Bgra8888, AlphaFormat.Opaque);
+        try
+        {
+            using (ILockedFramebuffer framebuffer = bitmap.Lock())
+            {
+                unsafe { EncodeCanonicalSceneToBgra8(scene, framebuffer.Address, framebuffer.RowBytes); }
+            }
+            ColorManagedImage.Declare(bitmap, ColorSpaces.Srgb);
+            return bitmap;
+        }
+        catch
+        {
+            bitmap.Dispose();
+            throw;
+        }
+    }
+
+    /// <summary>Encodes into caller-owned rows, leaving stride padding untouched.</summary>
+    internal static unsafe void EncodeCanonicalSceneToBgra8(PresentationScene scene, IntPtr address, int stride)
+    {
+        ArgumentNullException.ThrowIfNull(scene);
+        int width = scene.Size.Width, height = scene.Size.Height;
+        if (stride < checked(width * 4))
+            throw new ArgumentOutOfRangeException(nameof(stride));
+        if (address == IntPtr.Zero)
+            throw new ArgumentNullException(nameof(address));
+
+        // The caller keeps storage alive for the complete sweep. Each worker owns disjoint
+        // rows. Native-sized arithmetic preserves the framebuffer's stride on every platform.
+        float[] lut = Srgb.ForwardLut;
+        void EncodeRow(int y)
+        {
+            ReadOnlySpan<Half> rgba = scene.LinearExtendedSrgbRgba.AsSpan();
+            byte* row = (byte*)address + (nint)y * stride;
+            int source = y * width * 4;
+            for (int x = 0; x < width; x++, source += 4)
+            {
+                row[x * 4] = To8(lut[Srgb.LutIndex((float)rgba[source + 2])]);
+                row[x * 4 + 1] = To8(lut[Srgb.LutIndex((float)rgba[source + 1])]);
+                row[x * 4 + 2] = To8(lut[Srgb.LutIndex((float)rgba[source])]);
+                row[x * 4 + 3] = 255;
+            }
+        }
+        if (scene.Size.PixelCount >= 128 * 1024 && Environment.ProcessorCount > 1)
+            Parallel.For(0, height, EncodeRow);
+        else
+            for (int y = 0; y < height; y++) EncodeRow(y);
+    }
+
+    /// <summary>Runs the framebuffer encoder against managed storage without a display server.</summary>
+    internal static byte[] EncodeCanonicalSceneToBgra8(PresentationScene scene, int stride)
+    {
+        ArgumentNullException.ThrowIfNull(scene);
+        if (stride < checked(scene.Size.Width * 4))
+            throw new ArgumentOutOfRangeException(nameof(stride));
+        var bytes = new byte[checked(stride * scene.Size.Height)];
+        unsafe
+        {
+            fixed (byte* address = bytes)
+                EncodeCanonicalSceneToBgra8(scene, (IntPtr)address, stride);
+        }
+        return bytes;
+    }
+
     /// <summary>
     /// As <see cref="ToBitmap(ImageBuffer)"/>, additionally DECLARING the space the pixels are
     /// encoded in so <see cref="ColorManagedImage"/> can convert rather than assume.
@@ -53,7 +124,7 @@ public static class BitmapConvert
     public static WriteableBitmap ToBitmap(ImageBuffer srgb)
     {
         int w = srgb.Width, h = srgb.Height;
-        var bmp = new WriteableBitmap(new PixelSize(w, h), new Vector(96, 96),
+        var bmp = new WriteableBitmap(new Avalonia.PixelSize(w, h), new Vector(96, 96),
                                       PixelFormat.Bgra8888, AlphaFormat.Opaque);
         using ILockedFramebuffer fb = bmp.Lock();
         float[] d = srgb.Data;
@@ -84,7 +155,7 @@ public static class BitmapConvert
 
     public static WriteableBitmap ToRgbaOverlay(byte[] rgba, int width, int height)
     {
-        var bitmap = new WriteableBitmap(new PixelSize(width, height), new Vector(96, 96),
+        var bitmap = new WriteableBitmap(new Avalonia.PixelSize(width, height), new Vector(96, 96),
             PixelFormat.Rgba8888, AlphaFormat.Unpremul);
         using var framebuffer = bitmap.Lock();
         for (int y = 0; y < height; y++)
@@ -96,7 +167,7 @@ public static class BitmapConvert
     /// <summary>Boolean mask → translucent colour Bgra8888 overlay (masked = colour, else transparent).</summary>
     public static WriteableBitmap ToMaskOverlay(bool[] mask, int w, int h, byte r, byte g, byte b, byte a)
     {
-        var bmp = new WriteableBitmap(new PixelSize(w, h), new Vector(96, 96),
+        var bmp = new WriteableBitmap(new Avalonia.PixelSize(w, h), new Vector(96, 96),
                                       PixelFormat.Bgra8888, AlphaFormat.Unpremul);
         using ILockedFramebuffer fb = bmp.Lock();
         unsafe
@@ -126,7 +197,7 @@ public static class BitmapConvert
         const byte sR = 13, sG = 87, sB = 255, sA = 140;   // underexposed: blue
         const byte hR = 255, hG = 31, hB = 15, hA = 140;   // overexposed:  red
 
-        var bmp = new WriteableBitmap(new PixelSize(w, h), new Vector(96, 96),
+        var bmp = new WriteableBitmap(new Avalonia.PixelSize(w, h), new Vector(96, 96),
                                       PixelFormat.Bgra8888, AlphaFormat.Unpremul);
         using ILockedFramebuffer fb = bmp.Lock();
         unsafe

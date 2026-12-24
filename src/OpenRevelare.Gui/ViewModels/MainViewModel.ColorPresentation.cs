@@ -82,8 +82,7 @@ public partial class MainViewModel
         if (scene.Size.Width != rendered.Pixels.Width || scene.Size.Height != rendered.Pixels.Height)
             throw new ArgumentException("Canonical scene dimensions do not match the rendered frame.", nameof(scene));
 
-        ImageBuffer srgb = EncodeCanonicalFallbackSrgb(scene);
-        return (Bitmap)BitmapConvert.ToBitmap(srgb, ColorSpaces.Srgb);
+        return BitmapConvert.FromCanonicalScene(scene);
     }
 
     internal static ImageBuffer BuildFallbackSrgbPixels(
