@@ -515,8 +515,7 @@ public partial class MainWindow : Window
     // the same space the rect is stored in and you can see what is being excluded.
     private (double X, double Y, double W, double H)? _cropDraft;
     private string? _cropHandle;                 // tl t tr r br b bl l | move | new
-    private Point _cropDragStartNorm;
-    private (double X, double Y, double W, double H) _cropDragStartRect;
+    private CropDragSnapshot _cropDragStart;
     private bool _managedCropOverlay;
     private bool _restoreNativeAfterCropPresentation;
     private const double HandleScreenSize = 10.0;
@@ -787,8 +786,8 @@ public partial class MainWindow : Window
     };
 
     private void ApplyCropDrag(Point m) =>
-        _cropDraft = CropDraftGeometry.ApplyDrag(_cropHandle, _cropDragStartRect,
-            (_cropDragStartNorm.X, _cropDragStartNorm.Y), (m.X, m.Y), ref _cropAspect, Vm?.CropFrameSize);
+        _cropDraft = CropDraftGeometry.ApplyDrag(_cropHandle, _cropDragStart.StartRect,
+            _cropDragStart.StartNorm, (m.X, m.Y), ref _cropAspect, _cropDragStart.FrameSize);
 
     /// <summary>Draw the frame, the dim outside it, the thirds and the handles. Stroke and
     /// handle size are divided by the zoom so they stay constant on screen — this all lives
@@ -2056,8 +2055,18 @@ public partial class MainWindow : Window
         Vm?.ApplyCropToFrames();
     }
 
+    private void CancelActiveCropDrag()
+    {
+        if (!_dragging || _mode != SampleMode.Crop) return;
+        _dragging = false;
+        _cropHandle = null;
+        _cropDragStart = default;
+        ReleaseOverlayPointer();
+    }
+
     private void OnRotateCwClick(object? sender, RoutedEventArgs e)
     {
+        CancelActiveCropDrag();
         if (Vm is { } vm) _cropDraft = vm.RotateCw(_cropDraft);
         InvertCropAspect();
         RenderCropFrame();
@@ -2065,6 +2074,7 @@ public partial class MainWindow : Window
 
     private void OnRotateCcwClick(object? sender, RoutedEventArgs e)
     {
+        CancelActiveCropDrag();
         if (Vm is { } vm) _cropDraft = vm.RotateCcw(_cropDraft);
         InvertCropAspect();
         RenderCropFrame();
@@ -2072,12 +2082,14 @@ public partial class MainWindow : Window
 
     private void OnFlipHClick(object? sender, RoutedEventArgs e)
     {
+        CancelActiveCropDrag();
         if (Vm is { } vm) _cropDraft = vm.FlipHorizontal(_cropDraft);
         RenderCropFrame();
     }
 
     private void OnFlipVClick(object? sender, RoutedEventArgs e)
     {
+        CancelActiveCropDrag();
         if (Vm is { } vm) _cropDraft = vm.FlipVertical(_cropDraft);
         RenderCropFrame();
     }
@@ -2118,6 +2130,7 @@ public partial class MainWindow : Window
         if (sender is not ComboBox combo) return;
         int idx = combo.SelectedIndex;
         if (idx < 0 || idx >= CropAspects.Length) return;
+        CancelActiveCropDrag();
         _cropAspect = CropAspects[idx];
         if (Vm?.HasImage != true) return;
         if (_cropAspect is null)
@@ -2366,14 +2379,20 @@ public partial class MainWindow : Window
             if (NormFromOverlay(_dragStart) is not { } n) return;
             _cropHandle = CropHitHandle(_dragStart) ?? "new";
             if (!double.IsFinite(n.X) || !double.IsFinite(n.Y)) return;
+            (double X, double Y, double W, double H) startRect = default;
             if (_cropHandle == "new")
             {
                 n = new Point(Math.Clamp(n.X, 0, 1), Math.Clamp(n.Y, 0, 1));
-                _cropDraft = _cropDragStartRect = (n.X, n.Y, 0, 0);
+                _cropDraft = startRect = (n.X, n.Y, 0, 0);
             }
             else if (_cropDraft is { } existing)
-                _cropDragStartRect = CropDraftGeometry.TryClampToUnit(existing) ?? default;
-            _cropDragStartNorm = n;
+                startRect = CropDraftGeometry.TryClampToUnit(existing) ?? default;
+            // Capture the oriented frame size once at pointer-down (only for aspect-locked drags)
+            // so pointer-move never probes source file metadata on the UI thread.
+            (int W, int H)? frameSize = CropDraftGeometry.NeedsFrameSize(_cropHandle, _cropAspect)
+                ? Vm?.CropFrameSize
+                : null;
+            _cropDragStart = new((n.X, n.Y), startRect, frameSize);
             _dragging = true;
             CaptureOverlayPointer(e.Pointer);
             return;

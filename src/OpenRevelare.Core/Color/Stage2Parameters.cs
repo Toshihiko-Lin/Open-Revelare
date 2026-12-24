@@ -137,6 +137,70 @@ internal static class Stage2CurveLut
 {
     internal const int Size = 256;
 
+    /// <summary>
+    /// Fast predicate matching <see cref="Build"/>'s null/non-null contract (including NaN and
+    /// unsorted-point handling) without allocating a PCHIP spline, 256-entry LUT, or heap sort
+    /// buffer for ordinary curve sizes.
+    /// </summary>
+    internal static bool HasValidCurve(List<(double X, double Y)> points, bool hasEndpoints)
+    {
+        int n = points.Count;
+        if (n == 0) return false;
+
+        bool hasNaN = false;
+        bool sortedNonNaN = true;
+        double minNonNaN = double.PositiveInfinity;
+        double maxNonNaN = double.NegativeInfinity;
+        int nonNaNCount = 0;
+        double prevNonNaN = double.NegativeInfinity;
+
+        for (int i = 0; i < n; i++)
+        {
+            double x = points[i].X;
+            if (double.IsNaN(x))
+            {
+                hasNaN = true;
+                continue;
+            }
+            if (nonNaNCount > 0)
+            {
+                if (x == prevNonNaN) return false;
+                if (x < prevNonNaN) sortedNonNaN = false;
+            }
+            prevNonNaN = x;
+            if (x < minNonNaN) minNonNaN = x;
+            if (x > maxNonNaN) maxNonNaN = x;
+            nonNaNCount++;
+        }
+
+        if (!sortedNonNaN)
+        {
+            Span<double> buf = nonNaNCount <= 64
+                ? stackalloc double[nonNaNCount]
+                : new double[nonNaNCount];
+            int k = 0;
+            for (int i = 0; i < n; i++)
+            {
+                double x = points[i].X;
+                if (!double.IsNaN(x)) buf[k++] = x;
+            }
+            buf.Sort();
+            for (int i = 1; i < nonNaNCount; i++)
+                if (buf[i] <= buf[i - 1]) return false;
+        }
+
+        // Match Build's corner-anchor checks on OrderBy's sorted sequence [NaNs..., nonNaNs...]:
+        //   xs[0] > 0.0  iff !hasNaN && nonNaNCount > 0 && minNonNaN > 0.0
+        //   xs[^1] < 1.0 iff nonNaNCount > 0 && maxNonNaN < 1.0
+        int knots = n;
+        if (!hasEndpoints && nonNaNCount > 0)
+        {
+            if (!hasNaN && minNonNaN > 0.0) knots++;
+            if (maxNonNaN < 1.0) knots++;
+        }
+        return knots >= 2;
+    }
+
     internal static float Sample(float[] lut, float x)
     {
         float idxF = x * (Size - 1);

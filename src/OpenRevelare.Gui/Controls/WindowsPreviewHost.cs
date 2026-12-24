@@ -235,21 +235,29 @@ public sealed class WindowsPreviewHost : NativeControlHost, IPreviewHost
     /// synchronously; valid producers replace any older frame not yet dispatched to the UI thread.
     /// The current contract is checked again immediately before the native call.
     /// </summary>
-    public void PresentNewest(PresentationBuffer frame)
+    public void PresentNewest(PresentationBuffer frame, Action? onConsumed = null)
     {
         ArgumentNullException.ThrowIfNull(frame);
-        if (!OperatingSystem.IsWindows())
-            throw new PlatformNotSupportedException("The native preview host is Windows-only.");
-
         Runtime runtime;
-        lock (_lifecycleGate)
+        try
         {
-            ObjectDisposedException.ThrowIf(_disposed, this);
-            runtime = _runtime ?? throw new InvalidOperationException(
-                "The Windows preview host is not attached to an Avalonia top level.");
+            if (!OperatingSystem.IsWindows())
+                throw new PlatformNotSupportedException("The native preview host is Windows-only.");
+
+            lock (_lifecycleGate)
+            {
+                ObjectDisposedException.ThrowIf(_disposed, this);
+                runtime = _runtime ?? throw new InvalidOperationException(
+                    "The Windows preview host is not attached to an Avalonia top level.");
+            }
+        }
+        catch
+        {
+            onConsumed?.Invoke();
+            throw;
         }
 
-        runtime.Mailbox.Enqueue(frame);
+        runtime.Mailbox.Enqueue(frame, onConsumed);
     }
 
     /// <summary>

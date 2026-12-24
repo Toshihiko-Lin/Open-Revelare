@@ -157,6 +157,9 @@ internal sealed class MacOSPreviewHostBackend : IMacOSPreviewHostBackend
         recovered?.Invoke(this, EventArgs.Empty);
     }
 
+    private const int MaxConsecutiveTransientDrops = 3;
+    private int _consecutiveDroppedDrawables;
+
     public void Resize(PresentationPixelSize size, double scale)
     {
         RequireScale(scale);
@@ -165,6 +168,7 @@ internal sealed class MacOSPreviewHostBackend : IMacOSPreviewHostBackend
             ThrowIfDisposed();
             _size = size;
             _scale = scale;
+            _consecutiveDroppedDrawables = 0;
             if (_presenter is null) return;
             try
             {
@@ -183,6 +187,7 @@ internal sealed class MacOSPreviewHostBackend : IMacOSPreviewHostBackend
     public void Present(PresentationBuffer frame)
     {
         ArgumentNullException.ThrowIfNull(frame);
+        EventHandler? transientRetry = null;
         lock (_gate)
         {
             ThrowIfDisposed();
@@ -203,8 +208,28 @@ internal sealed class MacOSPreviewHostBackend : IMacOSPreviewHostBackend
             try
             {
                 _presenter.Present(frame);
+                _consecutiveDroppedDrawables = 0;
                 _presenterFailure = null;
                 TryCapturePresenterDiagnostics();
+            }
+            catch (MacOSNativePresenterException ex) when (ex.IsTransientDrawableUnavailable)
+            {
+                // CAMetalLayer can vend a previous-size texture or nil briefly while a resize or
+                // banner transition is settling. Keep the healthy presenter alive and request one
+                // fresh frame, escalating only if consecutive drops persist without a resize.
+                if (ex.Diagnostics is not null) _presenterDiagnostics = ex.Diagnostics;
+                else TryCapturePresenterDiagnostics();
+
+                if (++_consecutiveDroppedDrawables <= MaxConsecutiveTransientDrops)
+                {
+                    _presenterFailure = null;
+                    transientRetry = PresenterRecoveryRequested;
+                }
+                else
+                {
+                    InvalidatePresenter("present", ex);
+                    throw;
+                }
             }
             catch (Exception ex) when (ex is not OutOfMemoryException)
             {
@@ -212,6 +237,7 @@ internal sealed class MacOSPreviewHostBackend : IMacOSPreviewHostBackend
                 throw;
             }
         }
+        transientRetry?.Invoke(this, EventArgs.Empty);
     }
 
     public void Dispose()
@@ -302,6 +328,7 @@ internal sealed class MacOSPreviewHostBackend : IMacOSPreviewHostBackend
         _presenter = null;
         _presenterDisplayId = null;
         _presenterHeadroom = 1f;
+        _consecutiveDroppedDrawables = 0;
         _recoveryPending = true;
         try { failed?.Dispose(); }
         catch (Exception disposeError) when (disposeError is not OutOfMemoryException)

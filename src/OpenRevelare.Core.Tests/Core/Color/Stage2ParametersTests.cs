@@ -182,4 +182,85 @@ public class Stage2ParametersTests
         Assert.Equal(0.75f, Stage2CurveLut.Sample(lut, 1.25f));
         Assert.Equal(0.5f, Stage2CurveLut.Sample(lut, 0.5f));
     }
+
+    [Fact]
+    public void HasValidCurve_matches_Build_semantics_across_edge_cases()
+    {
+        (List<(double X, double Y)> Points, bool HasEndpoints)[] cases =
+        [
+            (new(), false),
+            (new(), true),
+            (new() { (0.5, 0.5) }, false),
+            (new() { (0.5, 0.5) }, true),
+            (new() { (0.0, 0.0) }, false),
+            (new() { (1.0, 1.0) }, false),
+            (new() { (0.5, 0.2), (0.5, 0.8) }, false),
+            (new() { (0.5, 0.2), (0.5, 0.8) }, true),
+            (new() { (0.8, 0.8), (0.2, 0.2) }, true),
+            (new() { (0.8, 0.8), (0.2, 0.2), (0.8, 0.9) }, true),
+            (new() { (0.2, 0.1), (0.5, 0.5), (0.8, 0.9) }, false),
+            (new() { (0.2, 0.1), (0.5, 0.5), (0.8, 0.9) }, true),
+        ];
+
+        foreach (var (points, hasEndpoints) in cases)
+        {
+            bool expected = Stage2CurveLut.Build(points, hasEndpoints) is not null;
+            Assert.Equal(expected, Stage2CurveLut.HasValidCurve(points, hasEndpoints));
+
+            var cal = new FrameParams { CurveHasEndpoints = hasEndpoints, CurvePointsM = points };
+            Assert.Equal(expected, Stage2.HasDisplayReferredAdjustments(cal));
+        }
+    }
+
+    [Fact]
+    public void HasValidCurve_matches_Build_on_nonfinite_sequences_without_heap_allocations()
+    {
+        double[] domain = [double.NaN, double.NegativeInfinity, 0.0, 0.5, 1.0, double.PositiveInfinity];
+        var points = new List<(double X, double Y)>(3);
+
+        // Exhaustively verify all length 1..3 sequences over {NaN, -Inf, 0, 0.5, 1, +Inf} for both endpoint flags.
+        foreach (bool hasEndpoints in new[] { false, true })
+        {
+            foreach (double x0 in domain)
+            {
+                points.Clear();
+                points.Add((x0, 0.2));
+                Assert.Equal(
+                    Stage2CurveLut.Build(points, hasEndpoints) is not null,
+                    Stage2CurveLut.HasValidCurve(points, hasEndpoints));
+
+                foreach (double x1 in domain)
+                {
+                    points.Clear();
+                    points.Add((x0, 0.2));
+                    points.Add((x1, 0.5));
+                    Assert.Equal(
+                        Stage2CurveLut.Build(points, hasEndpoints) is not null,
+                        Stage2CurveLut.HasValidCurve(points, hasEndpoints));
+
+                    foreach (double x2 in domain)
+                    {
+                        points.Clear();
+                        points.Add((x0, 0.2));
+                        points.Add((x1, 0.5));
+                        points.Add((x2, 0.8));
+                        Assert.Equal(
+                            Stage2CurveLut.Build(points, hasEndpoints) is not null,
+                            Stage2CurveLut.HasValidCurve(points, hasEndpoints));
+                    }
+                }
+            }
+        }
+
+        var unsorted = new FrameParams
+        {
+            CurveHasEndpoints = true,
+            CurvePointsM = new() { (0.75, 0.8), (0.25, 0.2) },
+        };
+        for (int i = 0; i < 1000; i++) _ = Stage2.HasDisplayReferredAdjustments(unsorted);
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 10_000; i++) Assert.True(Stage2.HasDisplayReferredAdjustments(unsorted));
+        long after = GC.GetAllocatedBytesForCurrentThread();
+        Assert.Equal(0, after - before);
+    }
 }

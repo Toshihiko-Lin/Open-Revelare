@@ -23,6 +23,9 @@ public sealed class MacOSNativePresenterException : Exception
     public int ResultCode { get; }
     public MacOSNativePresenterDiagnostics? Diagnostics { get; }
 
+    /// <summary>True when CAMetalLayer transiently vended no drawable or a previous-size texture during resize.</summary>
+    public bool IsTransientDrawableUnavailable => ResultCode == (int)NativePresenterResult.DrawableUnavailable;
+
     internal MacOSNativePresenterException(
         string operation,
         NativePresenterResult result,

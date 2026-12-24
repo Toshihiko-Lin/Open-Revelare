@@ -97,6 +97,7 @@ internal static class RenderTrace
         {
             try { File.AppendAllText(LogPath, $"{DateTime.Now:HH:mm:ss.fff} {line}{Environment.NewLine}"); }
             catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
         }
     }
 }

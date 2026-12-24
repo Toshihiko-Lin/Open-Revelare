@@ -121,6 +121,49 @@ public sealed class MacOSPreviewHostTests
         Assert.Same(environment, factory.Environment);
     }
 
+    [Fact]
+    public void Transient_drawable_unavailable_keeps_presenter_alive_and_escalates_only_after_limit()
+    {
+        var environment = new FakeEnvironment(Contract(revision: 2));
+        var presenter = new FakePresenter();
+        var recovered = new FakePresenter();
+        var factory = new FakePresenterFactory(presenter, recovered);
+        using var backend = new MacOSPreviewHostBackend(
+            (nint)0x222, new PresentationPixelSize(1, 1), 2d, environment, factory);
+        int recoveries = 0;
+        backend.PresenterRecoveryRequested += (_, _) => recoveries++;
+
+        var transient = new MacOSNativePresenterException("present", NativePresenterResult.DrawableUnavailable);
+        presenter.PresentError = transient;
+
+        // First three transient drops keep the healthy presenter alive and request a fresh frame.
+        for (int i = 1; i <= 3; i++)
+        {
+            backend.Present(Frame(revision: 2));
+            Assert.False(presenter.Disposed);
+            Assert.True(backend.IsPresenterAvailable);
+            Assert.Null(backend.PresenterFailure);
+            Assert.Equal(i, recoveries);
+        }
+
+        // A successful present resets the transient counter.
+        presenter.PresentError = null;
+        backend.Present(Frame(revision: 2));
+        presenter.PresentError = transient;
+        backend.Present(Frame(revision: 2));
+        Assert.False(presenter.Disposed);
+        Assert.Equal(4, recoveries);
+
+        // Exceeding the consecutive transient limit escalates to normal presenter invalidation.
+        backend.Present(Frame(revision: 2));
+        backend.Present(Frame(revision: 2));
+        MacOSNativePresenterException escalated = Assert.Throws<MacOSNativePresenterException>(() =>
+            backend.Present(Frame(revision: 2)));
+        Assert.True(escalated.IsTransientDrawableUnavailable);
+        Assert.True(presenter.Disposed);
+        Assert.False(backend.IsPresenterAvailable);
+    }
+
     private static DisplayContract Contract(long revision, float headroom = 1f) => new(
         "display-a", revision, PresentationEncoding.LinearExtendedSrgbRgba16F,
         FinalTransformOwner.SystemCompositor, null, 80f, 1f, headroom, "macOS");
@@ -169,7 +212,7 @@ public sealed class MacOSPreviewHostTests
 
     private sealed class FakePresenter : IMacOSPreviewPresenter
     {
-        internal Exception? PresentError { get; init; }
+        internal Exception? PresentError { get; set; }
         internal int FailResizeOnCall { get; init; }
         internal int ResizeCalls { get; private set; }
         internal int PresentCalls { get; private set; }

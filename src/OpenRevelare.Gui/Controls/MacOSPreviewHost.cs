@@ -162,19 +162,27 @@ public sealed class MacOSPreviewHost : NativeControlHost, IPreviewHost
         if (OperatingSystem.IsMacOS() && container is not null) EnsureRuntime(container);
     }
 
-    public void PresentNewest(PresentationBuffer frame)
+    public void PresentNewest(PresentationBuffer frame, Action? onConsumed = null)
     {
         ArgumentNullException.ThrowIfNull(frame);
-        if (!OperatingSystem.IsMacOS())
-            throw new PlatformNotSupportedException("The native preview host is macOS-only.");
-
         Runtime runtime;
-        lock (_lifecycleGate)
+        try
         {
-            ObjectDisposedException.ThrowIf(_disposed, this);
-            runtime = _runtime ?? throw new InvalidOperationException("The macOS preview host is not attached to an Avalonia top level.");
+            if (!OperatingSystem.IsMacOS())
+                throw new PlatformNotSupportedException("The native preview host is macOS-only.");
+
+            lock (_lifecycleGate)
+            {
+                ObjectDisposedException.ThrowIf(_disposed, this);
+                runtime = _runtime ?? throw new InvalidOperationException("The macOS preview host is not attached to an Avalonia top level.");
+            }
         }
-        runtime.Mailbox.Enqueue(frame);
+        catch
+        {
+            onConsumed?.Invoke();
+            throw;
+        }
+        runtime.Mailbox.Enqueue(frame, onConsumed);
     }
 
     public void RefreshDisplayState()

@@ -29,7 +29,7 @@ internal interface IPreviewHost : IDisposable
     event EventHandler? PresentationRecoveryRequested;
 
     void ConfigureColorManagement(IColorManagementEngine colorManagement);
-    void PresentNewest(PresentationBuffer frame);
+    void PresentNewest(PresentationBuffer frame, Action? onConsumed = null);
     void RefreshDisplayState();
 
     /// <summary>Platform-specific lines for the copied diagnostics; empty when there is nothing to add.</summary>
@@ -129,6 +129,66 @@ internal interface IPreviewDispatcher
 }
 
 /// <summary>
+/// Bounded exact-length buffer pool for packed preview frames.
+///
+/// <para>
+/// Windows drains its mailbox inline (1 buffer in steady state), whereas macOS posts uploads to
+/// the UI thread so up to three buffers can legitimately be live at once (one being packed on the
+/// composition worker, one waiting in the mailbox, one uploading to Metal). Pooling exact-length
+/// arrays with exclusive ownership eliminates per-frame LOH allocations (~66 MB at 4K) while
+/// preventing the worker from ever overwriting a pending or in-flight upload.
+/// </para>
+/// </summary>
+internal sealed class PackedPreviewBufferPool
+{
+    internal const int MaxBuffers = 3;
+
+    private readonly object _gate = new();
+    private readonly List<byte[]> _available = new(MaxBuffers);
+    private int _length;
+
+    internal byte[]? Rent(int requiredBytes)
+    {
+        if (requiredBytes <= 0) return null;
+        lock (_gate)
+        {
+            if (_length != requiredBytes)
+            {
+                _length = requiredBytes;
+                _available.Clear();
+                return null;
+            }
+            int last = _available.Count - 1;
+            if (last < 0) return null;
+            byte[] buffer = _available[last];
+            _available.RemoveAt(last);
+            return buffer;
+        }
+    }
+
+    internal void Return(byte[]? buffer)
+    {
+        if (buffer is null) return;
+        lock (_gate)
+        {
+            if (buffer.Length != _length || _available.Count >= MaxBuffers) return;
+            for (int i = 0; i < _available.Count; i++)
+                if (ReferenceEquals(_available[i], buffer)) return;
+            _available.Add(buffer);
+        }
+    }
+
+    internal void Clear()
+    {
+        lock (_gate)
+        {
+            _available.Clear();
+            _length = 0;
+        }
+    }
+}
+
+/// <summary>
 /// A one-slot mailbox. Producers may be on any thread; only the newest not-yet-dispatched frame
 /// is retained, and both enqueue and UI-thread drain validate against the live display contract.
 /// </summary>
@@ -139,6 +199,7 @@ internal sealed class PreviewFrameMailbox : IDisposable
     private readonly IPreviewDispatcher _dispatcher;
     private readonly Action<Exception> _onRejected;
     private PresentationBuffer? _pending;
+    private Action? _pendingRelease;
     private bool _scheduled;
     private bool _disposed;
 
@@ -155,22 +216,35 @@ internal sealed class PreviewFrameMailbox : IDisposable
         _onRejected = onRejected;
     }
 
-    internal void Enqueue(PresentationBuffer frame)
+    internal void Enqueue(PresentationBuffer frame, Action? onConsumed = null)
     {
         ArgumentNullException.ThrowIfNull(frame);
         bool post = false;
-        lock (_gate)
+        Action? superseded = null;
+        bool accepted = false;
+        try
         {
-            ThrowIfDisposed();
-            _sink.Current.Validate(frame);
-            _pending = frame;
-            if (!_scheduled)
+            lock (_gate)
             {
-                _scheduled = true;
-                post = true;
+                ThrowIfDisposed();
+                _sink.Current.Validate(frame);
+                superseded = _pendingRelease;
+                _pending = frame;
+                _pendingRelease = onConsumed;
+                accepted = true;
+                if (!_scheduled)
+                {
+                    _scheduled = true;
+                    post = true;
+                }
             }
         }
+        finally
+        {
+            if (!accepted) onConsumed?.Invoke();
+        }
 
+        superseded?.Invoke();
         if (!post) return;
         try
         {
@@ -178,43 +252,62 @@ internal sealed class PreviewFrameMailbox : IDisposable
         }
         catch
         {
+            Action? failedRelease;
             lock (_gate)
             {
                 _scheduled = false;
                 _pending = null;
+                failedRelease = _pendingRelease;
+                _pendingRelease = null;
             }
+            failedRelease?.Invoke();
             throw;
         }
     }
 
     public void Dispose()
     {
+        Action? toRelease;
         lock (_gate)
         {
             if (_disposed) return;
             _disposed = true;
             _pending = null;
+            toRelease = _pendingRelease;
+            _pendingRelease = null;
         }
+        toRelease?.Invoke();
     }
 
     private void Drain()
     {
         PresentationBuffer? frame;
+        Action? release;
         lock (_gate)
         {
             if (_disposed)
             {
                 _scheduled = false;
                 _pending = null;
-                return;
+                release = _pendingRelease;
+                _pendingRelease = null;
+                frame = null;
             }
-
-            frame = _pending;
-            _pending = null;
-            _scheduled = false;
+            else
+            {
+                frame = _pending;
+                release = _pendingRelease;
+                _pending = null;
+                _pendingRelease = null;
+                _scheduled = false;
+            }
         }
 
-        if (frame is null) return;
+        if (frame is null)
+        {
+            release?.Invoke();
+            return;
+        }
         try
         {
             var trace = Services.RenderTrace.Start();
@@ -226,6 +319,10 @@ internal sealed class PreviewFrameMailbox : IDisposable
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
             _onRejected(ex);
+        }
+        finally
+        {
+            release?.Invoke();
         }
     }
 

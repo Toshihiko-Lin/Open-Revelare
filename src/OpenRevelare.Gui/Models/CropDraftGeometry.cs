@@ -3,12 +3,20 @@ using Rect = (double X, double Y, double W, double H);
 
 namespace OpenRevelare.Gui.Models;
 
+internal readonly record struct CropDragSnapshot(
+    (double X, double Y) StartNorm,
+    Rect StartRect,
+    (int W, int H)? FrameSize);
+
 /// <summary>Drafts live in the unit square. Only an in-progress drag can have zero area.</summary>
 internal static class CropDraftGeometry
 {
     internal const double BoundarySnapEpsilon = CropRebase.BoundarySnapEpsilon;
     internal const double MinDragExtent = 0.01;
     internal const double OrientSwapMargin = 0.12;
+
+    internal static bool NeedsFrameSize(string? handle, double? cropAspect) =>
+        handle != "move" && cropAspect is not null;
 
     internal static bool IsFiniteRect(Rect r) => double.IsFinite(r.X) && double.IsFinite(r.Y)
         && double.IsFinite(r.W) && double.IsFinite(r.H);

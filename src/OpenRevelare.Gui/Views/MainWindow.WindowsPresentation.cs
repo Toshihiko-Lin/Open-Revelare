@@ -36,8 +36,9 @@ public partial class MainWindow
     // fitted to the viewport is kept between snapshots, so a crop-handle or straighten-line move
     // re-rasterises only the primitives on top of it. See ComposedBaseCache.
     private readonly ComposedBaseCache _composedBase = new();
-    // Only Windows drains its mailbox inline. macOS retains each buffer until a UI-thread upload.
-    private byte[]? _packedFrame;
+    // Ownership-safe pool of exact-length packed frames: Windows reuses 1 buffer inline,
+    // while macOS keeps distinct buffers across worker pack, pending mailbox, and UI upload.
+    private readonly PackedPreviewBufferPool _packedFrames = new();
     private string _lastWindowsColorDiagnostics = "Native color presentation has not initialized.";
 
     /// <summary>
@@ -234,6 +235,7 @@ public partial class MainWindow
                 }
             }
 
+            Action? unownedPackedRelease = null;
             try
             {
                 var trace = RenderTrace.Start();
@@ -243,15 +245,18 @@ public partial class MainWindow
                     snapshot.Overlays,
                     snapshot.Primitives);
                 long tCompose = trace?.ElapsedMilliseconds ?? 0;
-                PresentationBuffer buffer = PackPreviewFrame(snapshot.ViewModel, finalScene, snapshot.Contract,
-                    OperatingSystem.IsWindows(), ref _packedFrame);
+                var (buffer, releasePacked) = PackPreviewFrame(
+                    snapshot.ViewModel, finalScene, snapshot.Contract, _packedFrames);
+                unownedPackedRelease = releasePacked;
                 if (trace is not null)
                     RenderTrace.Write($"present {snapshot.ViewportSize.Width}x{snapshot.ViewportSize.Height}: compose {tCompose} ({(_composedBase.LastComposeReusedBase ? "cached base" : "full")}, {snapshot.Overlays.Count} overlays, {snapshot.Primitives.Count} prims) | pack {trace.ElapsedMilliseconds - tCompose} | total {trace.ElapsedMilliseconds} ms");
 
-                PublishWindowsPresentation(snapshot, buffer);
+                unownedPackedRelease = null;
+                PublishWindowsPresentation(snapshot, buffer, releasePacked);
             }
             catch (Exception ex) when (ex is not OutOfMemoryException)
             {
+                unownedPackedRelease?.Invoke();
                 Dispatcher.UIThread.Post(
                     () => ReportWindowsCompositionFailure(snapshot.Epoch, ex),
                     DispatcherPriority.Background);
@@ -259,16 +264,47 @@ public partial class MainWindow
         }
     }
 
-    internal static PresentationBuffer PackPreviewFrame(MainViewModel vm, PresentationScene scene,
-        DisplayContract contract, bool isWindows, ref byte[]? packedFrame)
+    internal static (PresentationBuffer Buffer, Action? Release) PackPreviewFrame(
+        MainViewModel vm,
+        PresentationScene scene,
+        DisplayContract contract,
+        PackedPreviewBufferPool pool)
     {
-        var buffer = vm.BuildPresentationBuffer(scene, contract, reusableOutput: isWindows ? packedFrame : null);
-        if (isWindows) packedFrame = ImmutableCollectionsMarshal.AsArray(buffer.Bytes);
-        return buffer;
+        bool systemHalf = contract.TransformOwner == FinalTransformOwner.SystemCompositor;
+        byte[]? rented = systemHalf ? pool.Rent(checked(scene.Size.Width * scene.Size.Height * 8)) : null;
+        PresentationBuffer buffer;
+        try
+        {
+            buffer = vm.BuildPresentationBuffer(scene, contract, reusableOutput: rented);
+        }
+        catch
+        {
+            pool.Return(rented);
+            throw;
+        }
+
+        byte[]? backing = systemHalf ? ImmutableCollectionsMarshal.AsArray(buffer.Bytes) : null;
+        if (rented is not null && !ReferenceEquals(rented, backing))
+            pool.Return(rented);
+
+        Action? release = null;
+        if (backing is not null)
+        {
+            int returned = 0;
+            release = () =>
+            {
+                if (Interlocked.Exchange(ref returned, 1) == 0)
+                    pool.Return(backing);
+            };
+        }
+        return (buffer, release);
     }
 
     /// <summary>Runs on the composition worker. Everything it touches on the UI is posted.</summary>
-    private void PublishWindowsPresentation(WindowsPresentationSnapshot snapshot, PresentationBuffer buffer)
+    private void PublishWindowsPresentation(
+        WindowsPresentationSnapshot snapshot,
+        PresentationBuffer buffer,
+        Action? releasePacked)
     {
         // NO epoch check here — and this was the actual cause of "the picture only updates when
         // the mouse stops". Every pointer move captures a snapshot and bumps the epoch; composing
@@ -290,6 +326,7 @@ public partial class MainWindow
         // a resize reached it. A resize always captures a new snapshot, so compare against the
         // newest one captured and let that one carry the picture instead. A removed or replaced
         // sharp patch also invalidates a frame, so a completed composition cannot bring it back.
+        bool handedOff = false;
         try
         {
             // Commit under the same gate used to capture and publish updated snapshots.
@@ -298,7 +335,8 @@ public partial class MainWindow
                 if (_windowsPresentationClosed || _newestWindowsSnapshot is not { } newest
                     || newest.ViewportSize != buffer.Size
                     || (snapshot.SharpPatch is { } patch && !ReferenceEquals(patch, newest.SharpPatch))) return;
-                ActivePreview!.PresentNewest(buffer);
+                handedOff = true;
+                ActivePreview!.PresentNewest(buffer, releasePacked);
             }
             if (Volatile.Read(ref _restoreNativeAfterCropPresentation))
                 Dispatcher.UIThread.Post(RestoreNativeAfterCropPresentation, DispatcherPriority.Render);
@@ -317,6 +355,10 @@ public partial class MainWindow
             Dispatcher.UIThread.Post(
                 () => ReportWindowsCompositionFailure(snapshot.Epoch, ex),
                 DispatcherPriority.Background);
+        }
+        finally
+        {
+            if (!handedOff) releasePacked?.Invoke();
         }
     }
 
@@ -839,6 +881,7 @@ public partial class MainWindow
             _pendingWindowsPresentation = null;
         }
         preview.Dispose();
+        _packedFrames.Clear();
     }
 
     private readonly SoftProofCache _frameSoftProof = new();

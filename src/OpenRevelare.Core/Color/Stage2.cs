@@ -329,7 +329,13 @@ public static class Stage2
     public static bool HasDisplayReferredAdjustments(FrameParams cal)
     {
         ArgumentNullException.ThrowIfNull(cal);
-        return Stage2OpPlan.From(cal).HasDisplayReferredAdjustments;
+        if ((cal.BlackPoint != 0.0 || cal.WhitePoint != 1.0) && cal.BlackPoint < cal.WhitePoint) return true;
+        if (cal.Contrast != 0.0 || cal.Highlights != 0.0 || cal.Shadows != 0.0 || cal.Saturation != 0.0) return true;
+        bool ends = cal.CurveHasEndpoints;
+        return Stage2CurveLut.HasValidCurve(cal.CurvePointsM, ends)
+            || Stage2CurveLut.HasValidCurve(cal.CurvePointsR, ends)
+            || Stage2CurveLut.HasValidCurve(cal.CurvePointsG, ends)
+            || Stage2CurveLut.HasValidCurve(cal.CurvePointsB, ends);
     }
 
     /// <summary>

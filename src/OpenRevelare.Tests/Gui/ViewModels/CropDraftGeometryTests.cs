@@ -122,4 +122,16 @@ public sealed class CropDraftGeometryTests
         double? tinyAspect = double.Epsilon;
         Contained(CropDraftGeometry.ApplyDrag("r", (.1, .1, .5, .5), default, (.9, .5), ref tinyAspect, (1000, 1000)));
     }
+
+    [Fact]
+    public void NeedsFrameSize_is_true_only_for_aspect_locked_resize_handles()
+    {
+        Assert.False(CropDraftGeometry.NeedsFrameSize("move", null));
+        Assert.False(CropDraftGeometry.NeedsFrameSize("move", 1.5));
+        Assert.False(CropDraftGeometry.NeedsFrameSize("br", null));
+        Assert.False(CropDraftGeometry.NeedsFrameSize("new", null));
+        Assert.True(CropDraftGeometry.NeedsFrameSize("br", 1.5));
+        Assert.True(CropDraftGeometry.NeedsFrameSize("r", 1.5));
+        Assert.True(CropDraftGeometry.NeedsFrameSize("new", 1.5));
+    }
 }
