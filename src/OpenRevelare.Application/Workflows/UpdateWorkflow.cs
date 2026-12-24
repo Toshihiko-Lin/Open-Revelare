@@ -1,5 +1,8 @@
 namespace OpenRevelare.Application;
 
+public enum UpdateCheckOutcomeKind { UpdateAvailable, UpToDate, NetworkUnavailable }
+public sealed record UpdateCheckOutcome<TUpdateInfo>(UpdateCheckOutcomeKind Kind, TUpdateInfo? Info = null) where TUpdateInfo : class;
+
 /// <summary>Coordinates update checks and dialog presentation on the caller's owning context.</summary>
 public sealed class UpdateWorkflow<TUpdateInfo> where TUpdateInfo : class
 {
@@ -36,6 +39,20 @@ public sealed class UpdateWorkflow<TUpdateInfo> where TUpdateInfo : class
         Func<Task<TUpdateInfo?>> checkAsync,
         Func<Task> showUpToDateAsync,
         Func<TUpdateInfo, Task> showUpdateDialogAsync)
+        => await RunManualCheckAsync(isWindowInteractive, onCheckStarted, onCheckFinished,
+            async () => await checkAsync() is { } info
+                ? new UpdateCheckOutcome<TUpdateInfo>(UpdateCheckOutcomeKind.UpdateAvailable, info)
+                : new UpdateCheckOutcome<TUpdateInfo>(UpdateCheckOutcomeKind.UpToDate),
+            showUpToDateAsync, showUpToDateAsync, showUpdateDialogAsync);
+
+    public async Task RunManualCheckAsync(
+        Func<bool> isWindowInteractive,
+        Action onCheckStarted,
+        Action onCheckFinished,
+        Func<Task<UpdateCheckOutcome<TUpdateInfo>>> checkAsync,
+        Func<Task> showUpToDateAsync,
+        Func<Task> showUnavailableAsync,
+        Func<TUpdateInfo, Task> showUpdateDialogAsync)
     {
         if (IsManualCheckPending || !CanShowDialog(isWindowInteractive())) return;
 
@@ -43,10 +60,10 @@ public sealed class UpdateWorkflow<TUpdateInfo> where TUpdateInfo : class
         onCheckStarted();
         try
         {
-            TUpdateInfo? info;
+            UpdateCheckOutcome<TUpdateInfo> outcome;
             try
             {
-                info = await checkAsync();
+                outcome = await checkAsync();
             }
             finally
             {
@@ -54,8 +71,9 @@ public sealed class UpdateWorkflow<TUpdateInfo> where TUpdateInfo : class
             }
             if (!CanShowDialog(isWindowInteractive())) return;
 
-            if (info is null) await showUpToDateAsync();
-            else await showUpdateDialogAsync(info);
+            if (outcome.Kind == UpdateCheckOutcomeKind.NetworkUnavailable) await showUnavailableAsync();
+            else if (outcome.Kind == UpdateCheckOutcomeKind.UpToDate) await showUpToDateAsync();
+            else if (outcome.Info is { } info) await showUpdateDialogAsync(info);
         }
         finally
         {

@@ -83,6 +83,7 @@ public partial class MainWindow
             },
             config => vm.AddImagesAsync(config.Paths),
             ImportConfigurationAsync,
-            ex => vm.StatusText = Loc.T("导入失败：") + ex.Message);
+            ex => vm.StatusText = Loc.T("导入失败：") + ex.Message,
+            () => new InfoDialog(Loc.T("未找到可导入图像"), Loc.T("拖入的位置未发现支持的图像或工程文件（支持 RAW、TIFF、8 位 JPEG / BMP / PNG 或工程）。")).ShowDialog(this));
     }
 }

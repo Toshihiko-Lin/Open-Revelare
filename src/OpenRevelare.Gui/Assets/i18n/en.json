@@ -1,4 +1,13 @@
 {
+  "加载原图…": "Loading full resolution…",
+  "原图细节": "Full-resolution detail",
+  "放大查看时按需渲染局部原图细节，缩放回适合窗口后自动释放。": "Full-resolution detail is rendered on demand while zoomed in and released when fitted to the window.",
+  "无法连接到 GitHub 或 Gitee 更新源，请检查网络或代理设置后重试。": "Unable to connect to the GitHub or Gitee update sources. Check your network or proxy settings and try again.",
+  "刷新 LUT 列表": "Refresh LUT list",
+  "已刷新 LUT 列表。": "LUT list refreshed.",
+  "把 .cube 复制进 {0}，重新展开【外观 LUT】下拉列表即可生效。": "Copy .cube files to {0}, then reopen the Look LUT dropdown to use them.",
+  "未找到可导入图像": "No importable images found",
+  "拖入的位置未发现支持的图像或工程文件（支持 RAW、TIFF、8 位 JPEG / BMP / PNG 或工程）。": "No supported image or project files were found in the dropped location (RAW, TIFF, 8-bit JPEG / BMP / PNG, or project files).",
   "爱普生 VueScan DNG：支持未压缩的 16 位线性 RGB/RGBI，自动读取完整扫描图。建议关闭 Raw save film；红外通道不参与颜色计算；RGBI 文件可使用红外除尘。其他扫描 DNG 请先输出 48 位 RGB 原始 TIFF。": "Epson VueScan DNG: supports uncompressed 16-bit linear RGB/RGBI and selects the full scan automatically. Disable Raw save film. Infrared is excluded from colour calculations; RGBI files support infrared dust removal. For other scanner DNGs, export a 48-bit RGB raw TIFF first.",
   "此扫描仪 DNG 未找到受支持的完整线性 RGB 图像。请用 VueScan 输出 48 位 RGB 原始 TIFF 后导入。": "No supported full-resolution linear RGB image was found in this scanner DNG. Export a 48-bit RGB raw TIFF from VueScan and import it.",
   "此扫描仪 DNG 的编码或校正标签暂不支持。请用 VueScan 输出未压缩的 48 位 RGB 原始 TIFF 后导入。": "This scanner DNG encoding or its correction tags are not supported yet. Export an uncompressed 48-bit RGB raw TIFF from VueScan and import it.",

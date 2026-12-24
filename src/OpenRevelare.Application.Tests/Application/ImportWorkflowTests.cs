@@ -5,6 +5,17 @@ namespace OpenRevelare.Tests;
 
 public sealed class ImportWorkflowTests
 {
+    [Theory]
+    [InlineData(0, "empty")]
+    [InlineData(1, "rejected:notes.txt")]
+    [InlineData(2, "rejected:notes.txt,prompt:scan.tiff")]
+    public async Task Empty_rejected_and_mixed_drops_have_distinct_feedback(int scenario, string expected)
+    {
+        var files = new CollectedImportFiles(scenario == 2 ? ["scan.tiff"] : [], [], scenario == 0 ? [] : ["notes.txt"]);
+        var drop = new DropScenario(files);
+        await drop.RunWithEmptyNotificationAsync();
+        Assert.Equal("collect," + expected, string.Join(',', drop.Calls));
+    }
     [Fact]
     public async Task Single_project_opens_directly()
     {
@@ -131,6 +142,14 @@ public sealed class ImportWorkflowTests
         public ImportWorkflow Workflow { get; } = new();
         public List<string> Calls { get; } = [];
         public Exception? Error { get; private set; }
+
+        public Task RunWithEmptyNotificationAsync() => Workflow.HandleDropAsync<string>(
+            ["drop"], () => true, _ => { Calls.Add("collect"); return Task.FromResult(files); },
+            () => Record("mixed"), path => Record($"open:{path}"),
+            paths => Record($"rejected:{string.Join(',', paths)}"),
+            paths => { Calls.Add($"prompt:{string.Join(',', paths)}"); return Task.FromResult(new DropImportChoice<string>(false, false, null)); },
+            config => Record($"add:{config}"), config => Record($"new:{config}"),
+            ex => { Error = ex; Calls.Add("error"); }, () => Record("empty"));
 
         public Task RunAsync(Task<CollectedImportFiles>? collection = null) => Workflow.HandleDropAsync<string>(
             ["drop"], () => true,

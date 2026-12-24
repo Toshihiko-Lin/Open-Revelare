@@ -110,7 +110,18 @@ public partial class MainViewModel
         if (!ReferenceEquals(oldValue?.Image, newValue?.Image)) Retire(oldValue?.Image);
     }
 
-    partial void OnPatchChanged(SharpPatch? value) => InvalidatePresentation();
+    public bool IsSharpPatchLoading => _patchRunning;
+    public void RefreshPrintLuts() => RebuildPrintLutList(HasPrintLut ? _printLutPaths[_printLutIndex] : "", true);
+    internal void RefreshPrintLuts(string folder) => RebuildPrintLutList(HasPrintLut ? _printLutPaths[_printLutIndex] : "", true, folder);
+    public bool HasZoomDetailStatus => _patchRunning || (Patch is not null && ShouldPresentSharpPatch(ShowClipping, ShowSprocketMask));
+    public string ZoomDetailStatusText => _patchRunning ? Loc.T("加载原图…") : (Patch is not null && ShouldPresentSharpPatch(ShowClipping, ShowSprocketMask) ? Loc.T("原图细节") : "");
+    private void NotifyZoomDetailStatusChanged()
+    {
+        OnPropertyChanged(nameof(IsSharpPatchLoading));
+        OnPropertyChanged(nameof(HasZoomDetailStatus));
+        OnPropertyChanged(nameof(ZoomDetailStatusText));
+    }
+    partial void OnPatchChanged(SharpPatch? value) { InvalidatePresentation(); NotifyZoomDetailStatusChanged(); }
 
     /// <summary>
     /// Preview-resolution diagnostic masks cannot truthfully describe the full-resolution patch.
@@ -425,6 +436,7 @@ public partial class MainViewModel
         // One at a time; the newest request wins the queue slot.
         if (_patchRunning) { _patchQueued = roi; return; }
         _patchRunning = true;
+        NotifyZoomDetailStatusChanged();
 
         _patchCts?.Cancel();
         var cts = new CancellationTokenSource();
@@ -532,6 +544,7 @@ public partial class MainViewModel
         finally
         {
             _patchRunning = false;
+            NotifyZoomDetailStatusChanged();
             _patchExportWait?.TrySetResult();
             if (needsDecode) ReportBackground("");
 

@@ -997,7 +997,7 @@ public partial class MainViewModel
     /// to the roll's SDR/HDR state (see the section comment above): a list that offered an SDR
     /// print stock under HDR would offer something the render will stand aside from.
     /// </summary>
-    private void RebuildPrintLutList(string active)
+    private void RebuildPrintLutList(string active, bool refresh = false, string? folder = null)
     {
         // Selecting an EXISTING entry must not touch the collection. Clearing an ObservableCollection
         // that a ComboBox is bound to drives its SelectedIndex to -1, and -1 renders as an empty
@@ -1008,7 +1008,7 @@ public partial class MainViewModel
         // lookup starts at 1 — that includes the BUNDLED rows, whose sentinels are perfectly
         // findable paths. The trailing "choose a file" verb is excluded as before.
         //
-        int existing = _printLutPaths.Count == 0 || _printLutListForHdr != _hdrEnabled ? -1
+        int existing = refresh || _printLutPaths.Count == 0 || _printLutListForHdr != _hdrEnabled ? -1
             : string.IsNullOrWhiteSpace(active) ? 0
             : _printLutPaths.FindIndex(1, Math.Max(_printLutPaths.Count - 2, 0),
                                        p => p.Equals(active, StringComparison.OrdinalIgnoreCase));
@@ -1051,8 +1051,8 @@ public partial class MainViewModel
         // tell which was which. A file worth keeping belongs in the LUT folder, which is one copy
         // away and says so in the menu.
         var paths = new List<string>();
-        foreach (string p in PrintLuts.InFolder(Settings.LutDir))
-            if (OfferedInCurrentState(HeaderOutput(p))) paths.Add(p);
+        foreach (string p in PrintLuts.InFolder(folder ?? Settings.LutDir))
+            if (OfferedInCurrentState(PrintLutMetadata.Read(p)?.OutputEncoding ?? LutOutputEncoding.Unknown)) paths.Add(p);
 
         // A roll can still name a cube that is in neither place — a project from another machine,
         // a file picked before it was moved, a pre-D-033 project's :kodak-2383 sentinel, or a
@@ -1069,7 +1069,7 @@ public partial class MainViewModel
             // The cube's own TITLE when it loads, so the vendor name on screen is the user's file
             // describing itself. A file that has gone missing is still listed, marked, so the user
             // can see WHY the roll stopped looking right instead of finding 无 selected.
-            string label = PrintLuts.Resolve(p)?.Title
+            string label = PrintLutMetadata.Read(p)?.Title
                 ?? Loc.F($"{Path.GetFileNameWithoutExtension(p)}（文件缺失）");
             names.Add(label);
             ids.Add(p);

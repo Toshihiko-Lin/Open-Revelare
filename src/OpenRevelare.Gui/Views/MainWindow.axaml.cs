@@ -3242,9 +3242,7 @@ public partial class MainWindow : Window
     /// about to put a file in it. Creating it here also means the reveal never fails on a missing
     /// path, which is the one way this silently did nothing when it was tried the other way round.
     ///
-    /// The picker reads the folder at startup, so a cube copied in now appears after a restart —
-    /// which is what the confirmation below says, rather than leaving the user to wonder why the
-    /// list did not change.
+    /// The picker refreshes when opened after files are copied into the folder.
     /// </summary>
     private void OnOpenLutFolderClick(object? sender, RoutedEventArgs e)
     {
@@ -3256,7 +3254,7 @@ public partial class MainWindow : Window
             Process.Start(ShellFolderLauncher.Create(dir));
 
             if (Vm is { } vm)
-                vm.StatusText = Loc.F($"把 .cube 复制进 {dir}，重启后出现在【胶片风格】里。");
+                vm.StatusText = Loc.F($"把 .cube 复制进 {dir}，重新展开【外观 LUT】下拉列表即可生效。");
         }
         // A machine with no file manager is not worth a dialog, but the path still has to reach
         // the user — otherwise the menu item looks broken. The status bar carries it either way.
@@ -3266,6 +3264,14 @@ public partial class MainWindow : Window
             if (Vm is { } vm)
                 vm.StatusText = Loc.F($"LUT 文件夹：{dir}");
         }
+    }
+
+    private void OnLookLutDropDownOpened(object? sender, EventArgs e) => Vm?.RefreshPrintLuts();
+    private void OnRefreshLutListClick(object? sender, RoutedEventArgs e)
+    {
+        if (Vm is not { } vm) return;
+        vm.RefreshPrintLuts();
+        vm.StatusText = Loc.T("已刷新 LUT 列表。");
     }
 
     private static string AppVersion => Services.AppInfo.Version;
@@ -3303,8 +3309,19 @@ public partial class MainWindow : Window
                 IsWindowInteractive,
                 () => { if (Vm is { } vm) vm.StatusText = Loc.T("正在检查更新 …"); },
                 () => { if (Vm is { } vm && vm.StatusText == Loc.T("正在检查更新 …")) vm.StatusText = ""; },
-                () => Updater.CheckAsync(AppVersion, 8),
+                async () =>
+                {
+                    var result = await Updater.CheckDetailedAsync(AppVersion, 8);
+                    var kind = result.Status switch
+                    {
+                        UpdateCheckStatus.UpdateAvailable => UpdateCheckOutcomeKind.UpdateAvailable,
+                        UpdateCheckStatus.UpToDate => UpdateCheckOutcomeKind.UpToDate,
+                        _ => UpdateCheckOutcomeKind.NetworkUnavailable,
+                    };
+                    return new UpdateCheckOutcome<Updater.UpdateInfo>(kind, result.Info);
+                },
                 () => new InfoDialog(Loc.T("检查更新"), Loc.F($"当前已是最新版本（{AppVersion}）。")).ShowDialog(this),
+                () => new InfoDialog(Loc.T("检查更新"), Loc.T("无法连接到 GitHub 或 Gitee 更新源，请检查网络或代理设置后重试。")).ShowDialog(this),
                 ShowUpdateDialogAsync);
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)

@@ -186,6 +186,7 @@
                         <Separator />
                         <MenuItem Header="{i18n:T '资源与文件夹'}">
                             <MenuItem Header="{i18n:T '打开 LUT 文件夹'}" Click="OnOpenLutFolderClick" />
+                            <MenuItem Header="{i18n:T '刷新 LUT 列表'}" Click="OnRefreshLutListClick" />
                         </MenuItem>
                     </MenuItem>
 
@@ -759,6 +760,9 @@
                             <!-- Monospace: this number changes on every wheel notch, and a
                                  proportional 1 is narrower than a 9 — set as body text the
                                  whole readout twitches sideways while you zoom. -->
+                            <TextBlock Name="ZoomDetailLabel" Classes="readout" VerticalAlignment="Center" Margin="0,0,6,0"
+                                       Text="{Binding ZoomDetailStatusText}" IsVisible="{Binding HasZoomDetailStatus}"
+                                       ToolTip.Tip="{i18n:T '放大查看时按需渲染局部原图细节，缩放回适合窗口后自动释放。'}" />
                             <TextBlock Name="ZoomLabel" Text="100%" Classes="readout"
                                        VerticalAlignment="Center"
                                        Margin="0,0,6,0" MinWidth="36" TextAlignment="Right" />
@@ -1103,7 +1107,7 @@
                                         </Grid>
                                         <Grid ColumnDefinitions="100,*" IsVisible="{Binding IsNegativeFilm}">
                                             <TextBlock Classes="fieldLabel" Text="{i18n:T '外观 LUT'}" />
-                                            <ComboBox Grid.Column="1" Name="LookLutPicker" ItemsSource="{Binding PrintLutNames}"
+                                            <ComboBox Grid.Column="1" Name="LookLutPicker" ItemsSource="{Binding PrintLutNames}" DropDownOpened="OnLookLutDropDownOpened"
                                                       SelectedIndex="{Binding PrintLutIndex}" HorizontalAlignment="Stretch" />
                                         </Grid>
                                         <Grid ColumnDefinitions="100,*" IsVisible="{Binding CanEditPrintLutContract}">

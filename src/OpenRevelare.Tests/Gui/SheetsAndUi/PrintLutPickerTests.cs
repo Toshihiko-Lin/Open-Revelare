@@ -11,6 +11,28 @@ namespace OpenRevelare.Tests;
 public sealed class PrintLutPickerTests
 {
     [Fact]
+    public void Refresh_detects_folder_changes_and_preserves_active_selection()
+    {
+        string dir = Path.Combine(Path.GetTempPath(), "openrevelare-luts-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            using var vm = new MainViewModel();
+            vm.PrintLutIndex = 1;
+            string selected = vm.PrintLutNames[vm.PrintLutIndex];
+            string path = Path.Combine(dir, "custom.cube");
+            File.WriteAllText(path, "TITLE \"Custom LUT\"\nLUT_3D_SIZE 2\n" + string.Join("\n", Enumerable.Repeat("0 0 0", 8)));
+            vm.RefreshPrintLuts(dir);
+            Assert.Contains("Custom LUT", vm.PrintLutNames);
+            Assert.Equal(selected, vm.PrintLutNames[vm.PrintLutIndex]);
+            File.Delete(path);
+            vm.RefreshPrintLuts(dir);
+            Assert.DoesNotContain("Custom LUT", vm.PrintLutNames);
+            Assert.Equal(selected, vm.PrintLutNames[vm.PrintLutIndex]);
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+    [Fact]
     public void The_picker_is_populated_at_construction_with_the_standard_rendering_selected()
     {
         using var vm = new MainViewModel();

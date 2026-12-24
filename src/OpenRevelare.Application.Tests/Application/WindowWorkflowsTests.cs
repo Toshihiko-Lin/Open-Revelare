@@ -5,6 +5,39 @@ namespace OpenRevelare.Tests;
 
 public sealed class WindowWorkflowsTests
 {
+    [Theory]
+    [InlineData(UpdateCheckOutcomeKind.UpdateAvailable, "update")]
+    [InlineData(UpdateCheckOutcomeKind.UpToDate, "current")]
+    [InlineData(UpdateCheckOutcomeKind.NetworkUnavailable, "unavailable")]
+    public async Task Detailed_manual_check_selects_the_correct_dialog(UpdateCheckOutcomeKind kind, string expected)
+    {
+        var workflow = new UpdateWorkflow<string>(new ExitSaveWorkflow());
+        var calls = new List<string>();
+        await workflow.RunManualCheckAsync(() => true, () => calls.Add("start"), () => calls.Add("finish"),
+            () => Task.FromResult(new UpdateCheckOutcome<string>(kind, kind == UpdateCheckOutcomeKind.UpdateAvailable ? "version" : null)),
+            () => { calls.Add("current"); return Task.CompletedTask; },
+            () => { calls.Add("unavailable"); return Task.CompletedTask; },
+            _ => { calls.Add("update"); return Task.CompletedTask; });
+        Assert.Equal(["start", "finish", expected], calls);
+        Assert.False(workflow.IsManualCheckPending);
+    }
+
+    [Fact]
+    public async Task Detailed_manual_check_releases_guard_on_cancellation_and_blocks_reentry()
+    {
+        var workflow = new UpdateWorkflow<string>(new ExitSaveWorkflow());
+        var pending = new TaskCompletionSource<UpdateCheckOutcome<string>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        int starts = 0, finishes = 0;
+        Task Run() => workflow.RunManualCheckAsync(() => true, () => starts++, () => finishes++, () => pending.Task,
+            () => Task.CompletedTask, () => Task.CompletedTask, _ => Task.CompletedTask);
+        Task first = Run();
+        await Run();
+        Assert.Equal(1, starts);
+        pending.SetCanceled();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => first);
+        Assert.Equal(1, finishes);
+        Assert.False(workflow.IsManualCheckPending);
+    }
     [Fact]
     public async Task Successful_save_skips_the_failure_prompt()
     {

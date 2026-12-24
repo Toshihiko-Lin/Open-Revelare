@@ -11,6 +11,29 @@ namespace OpenRevelare.Tests;
 
 public sealed class UpdaterTests : IDisposable
 {
+    [Theory]
+    [InlineData("failed", UpdateCheckStatus.NetworkUnavailable)]
+    [InlineData("gitee", UpdateCheckStatus.UpToDate)]
+    [InlineData("fallback", UpdateCheckStatus.UpToDate)]
+    [InlineData("newer", UpdateCheckStatus.UpdateAvailable)]
+    public async Task Detailed_check_reports_mirror_reachability(string scenario, UpdateCheckStatus expected)
+    {
+        using var http = Client((request, _) =>
+        {
+            if (request.RequestUri!.Host == "gitee.com" && scenario == "gitee") return Release("1.0.0", false, false);
+            if (request.RequestUri.Host == "api.github.com" && scenario == "newer") return Release("2.0.0", false, false);
+            if (request.RequestUri.Host == "github.com" && scenario == "fallback")
+            {
+                var response = new HttpResponseMessage(HttpStatusCode.Redirect);
+                response.Headers.Location = new Uri($"https://github.com/{Updater.Repo}/releases/tag/v1.0.0");
+                return response;
+            }
+            return new HttpResponseMessage(HttpStatusCode.ServiceUnavailable);
+        });
+        var result = await Updater.CheckDetailedAsync("1.0.0", http);
+        Assert.Equal(expected, result.Status);
+        Assert.Equal(expected == UpdateCheckStatus.UpdateAvailable, result.Info is not null);
+    }
     private const string AssetName = "OpenRevelare-2.0.0.AppImage";
     private const string GitHubTagPage = $"https://github.com/{Updater.Repo}/releases/tag/v2.0.0";
     private const string GitHubDownloadBase = $"https://github.com/{Updater.Repo}/releases/download/v2.0.0";

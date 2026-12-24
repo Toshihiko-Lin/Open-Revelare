@@ -21,7 +21,8 @@ public sealed class ImportWorkflow
         Func<string[], Task<DropImportChoice<TConfig>>> promptDropImportAsync,
         Func<TConfig, Task> addToCurrentAsync,
         Func<TConfig, Task> importNewRollAsync,
-        Action<Exception> onError) where TConfig : class
+        Action<Exception> onError,
+        Func<Task>? notifyNoSupportedImagesAsync = null) where TConfig : class
     {
         if (IsDropPending || !canAcceptDrop() || rawPaths.Count == 0) return;
 
@@ -38,7 +39,13 @@ public sealed class ImportWorkflow
                 return;
             }
 
-            if (files.Rejected.Length > 0 || files.Images.Length == 0)
+            if (files.Images.Length == 0 && files.Rejected.Length == 0)
+            {
+                if (notifyNoSupportedImagesAsync is not null) await notifyNoSupportedImagesAsync();
+                else await notifyRejectedFilesAsync(files.Rejected);
+                return;
+            }
+            if (files.Rejected.Length > 0)
                 await notifyRejectedFilesAsync(files.Rejected);
             if (files.Images.Length == 0) return;
 

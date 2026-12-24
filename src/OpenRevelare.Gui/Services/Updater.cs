@@ -4,6 +4,9 @@ using System.Text.RegularExpressions;
 
 namespace OpenRevelare.Gui.Services;
 
+public enum UpdateCheckStatus { UpdateAvailable, UpToDate, NetworkUnavailable }
+public sealed record UpdateCheckResult(UpdateCheckStatus Status, Updater.UpdateInfo? Info = null);
+
 /// <summary>
 /// Best-effort update check. Returns the newest advertised release only when it is ahead of the
 /// running build. Network, parse, and rate-limit failures stay silent so a failed update check
@@ -96,24 +99,36 @@ public static partial class Updater
     /// the same deadline, so a blocked API cannot extend the check by another timeout.
     /// </summary>
     public static async Task<UpdateInfo?> CheckAsync(string currentVersion, int timeoutSec = 6)
+        => (await CheckDetailedAsync(currentVersion, timeoutSec).ConfigureAwait(false)).Info;
+
+    public static async Task<UpdateCheckResult> CheckDetailedAsync(string currentVersion, int timeoutSec = 8)
     {
         using var budget = new CancellationTokenSource(TimeSpan.FromSeconds(timeoutSec));
         using var http = new HttpClient { Timeout = Timeout.InfiniteTimeSpan };
         // GitHub rejects requests without a User-Agent outright; Gitee does not mind one.
         http.DefaultRequestHeaders.UserAgent.ParseAdd($"OpenRevelare/{currentVersion}");
         http.DefaultRequestHeaders.Accept.ParseAdd("application/json");
-        return await CheckAsync(currentVersion, http, budget.Token).ConfigureAwait(false);
+        return await CheckDetailedAsync(currentVersion, http, budget.Token).ConfigureAwait(false);
     }
 
     internal static async Task<UpdateInfo?> CheckAsync(string currentVersion, HttpClient http, CancellationToken ct = default)
+        => (await CheckDetailedAsync(currentVersion, http, ct).ConfigureAwait(false)).Info;
+
+    internal static async Task<UpdateCheckResult> CheckDetailedAsync(string currentVersion, HttpClient http, CancellationToken ct = default)
     {
-        if (ct.IsCancellationRequested) return null;
+        if (ct.IsCancellationRequested) return new(UpdateCheckStatus.NetworkUnavailable);
 
         var githubTask = FromGitHubAsync(http, currentVersion, ct);
-        var (_, gitee) = await FromApiAsync(http, "Gitee", GiteeLatestReleaseUrl, GiteeReleasesPageUrl,
+        var (reachedGitee, _, gitee) = await FromApiAsync(http, "Gitee", GiteeLatestReleaseUrl, GiteeReleasesPageUrl,
             currentVersion, ct).ConfigureAwait(false);
-        var github = await githubTask.ConfigureAwait(false);
+        var (reachedGitHub, github) = await githubTask.ConfigureAwait(false);
+        var merged = Merge(github, gitee);
+        return merged is not null ? new(UpdateCheckStatus.UpdateAvailable, merged)
+            : new(reachedGitHub || reachedGitee ? UpdateCheckStatus.UpToDate : UpdateCheckStatus.NetworkUnavailable);
+    }
 
+    private static UpdateInfo? Merge(UpdateInfo? github, UpdateInfo? gitee)
+    {
         // GitHub is canonical, so its release notes and version are the ones shown when both
         // answered; Gitee rides along as the second button. Where only Gitee answered it becomes
         // the whole notice, with no second button to offer.
@@ -146,19 +161,21 @@ public static partial class Updater
     /// carries nothing for this platform — a landing page still beats a dead button, and it is
     /// also what a source-only release should hand back.
     /// </summary>
-    private static async Task<(bool ReachedApi, UpdateInfo? Info)> FromApiAsync(
+    private static async Task<(bool Reached, bool ParsedObject, UpdateInfo? Info)> FromApiAsync(
         HttpClient http, string sourceName, string apiUrl, string pageUrl, string currentVersion, CancellationToken ct)
     {
         bool reachedApi = false;
+        bool parsedObject = false;
         try
         {
             string json = await http.GetStringAsync(apiUrl, ct).ConfigureAwait(false);
-            if (JsonNode.Parse(json) is not JsonObject d) return (false, null);
-            reachedApi = true;
-
+            if (JsonNode.Parse(json) is not JsonObject d) return (false, false, null);
+            parsedObject = true;
             // GitHub tags are "v1.2.3", Gitee's are "1.2.3"; the comparison wants bare numbers.
             string remote = (d["tag_name"]?.GetValue<string>() ?? "").TrimStart('v', 'V');
-            if (remote.Length == 0 || Compare(remote, currentVersion) <= 0) return (true, null);
+            if (remote.Length == 0 || !char.IsAsciiDigit(remote[0])) return (false, true, null);
+            reachedApi = true;
+            if (Compare(remote, currentVersion) <= 0) return (true, true, null);
 
             // published_at is GitHub's, created_at is Gitee's.
             string date = d["published_at"]?.GetValue<string>()
@@ -170,17 +187,17 @@ public static partial class Updater
             if (IsHttpUrl(htmlUrl)) pageUrl = htmlUrl;
             var (extension, arch) = CurrentPlatform();
             var source = ReadSource(d["assets"] as JsonArray, sourceName, pageUrl, extension, arch);
-            return (true, new UpdateInfo(remote, date, source.AssetUrl.Length > 0 ? source.AssetUrl : source.PageUrl,
+            return (true, true, new UpdateInfo(remote, date, source.AssetUrl.Length > 0 ? source.AssetUrl : source.PageUrl,
                 MarkdownToText(d["body"]?.GetValue<string>() ?? ""), PrimarySource: source));
         }
-        catch { return (reachedApi, null); }
+        catch { return (reachedApi, parsedObject, null); }
     }
 
-    private static async Task<UpdateInfo?> FromGitHubAsync(HttpClient http, string currentVersion, CancellationToken ct)
+    private static async Task<(bool Reached, UpdateInfo? Info)> FromGitHubAsync(HttpClient http, string currentVersion, CancellationToken ct)
     {
-        var (reachedApi, info) = await FromApiAsync(http, "GitHub", LatestReleaseUrl, ReleasesPageUrl,
+        var (reachedApi, parsedObject, info) = await FromApiAsync(http, "GitHub", LatestReleaseUrl, ReleasesPageUrl,
             currentVersion, ct).ConfigureAwait(false);
-        return reachedApi || ct.IsCancellationRequested ? info
+        return parsedObject || ct.IsCancellationRequested ? (reachedApi, info)
             : await FromGitHubWebFallbackAsync(http, currentVersion, ct).ConfigureAwait(false);
     }
 
@@ -188,7 +205,7 @@ public static partial class Updater
     /// The release redirect gives us the tag when the API is unavailable. The checksum manifest
     /// doubles as the asset list so the fallback only offers installers it can verify.
     /// </summary>
-    private static async Task<UpdateInfo?> FromGitHubWebFallbackAsync(
+    private static async Task<(bool Reached, UpdateInfo? Info)> FromGitHubWebFallbackAsync(
         HttpClient http, string currentVersion, CancellationToken ct)
     {
         try
@@ -202,10 +219,11 @@ public static partial class Updater
                 tagUri = new Uri(latest, location);
             else if (response.IsSuccessStatusCode)
                 tagUri = response.RequestMessage?.RequestUri;
-            if (!TryExtractGitHubReleaseTag(tagUri, out string tag)) return null;
+            if (!TryExtractGitHubReleaseTag(tagUri, out string tag)) return (false, null);
 
             string remote = tag.TrimStart('v', 'V');
-            if (remote.Length == 0 || Compare(remote, currentVersion) <= 0) return null;
+            if (remote.Length == 0 || !char.IsAsciiDigit(remote[0])) return (false, null);
+            if (Compare(remote, currentVersion) <= 0) return (true, null);
 
             string escapedTag = Uri.EscapeDataString(tag);
             string tagPageUrl = $"https://github.com/{Repo}/releases/tag/{escapedTag}";
@@ -221,16 +239,16 @@ public static partial class Updater
                 if (assetName is not null)
                 {
                     string assetUrl = $"{downloadBase}/{Uri.EscapeDataString(assetName)}";
-                    return new UpdateInfo(remote, "", assetUrl, "",
-                        PrimarySource: new UpdateSource("GitHub", assetUrl, assetName, null, checksumUrl, tagPageUrl));
+                    return (true, new UpdateInfo(remote, "", assetUrl, "",
+                        PrimarySource: new UpdateSource("GitHub", assetUrl, assetName, null, checksumUrl, tagPageUrl)));
                 }
             }
             catch (Exception ex) when (ex is HttpRequestException or IOException or InvalidDataException or OperationCanceledException) { }
 
-            return new UpdateInfo(remote, "", tagPageUrl, "",
-                PrimarySource: new UpdateSource("GitHub", "", "", null, "", tagPageUrl));
+            return (true, new UpdateInfo(remote, "", tagPageUrl, "",
+                PrimarySource: new UpdateSource("GitHub", "", "", null, "", tagPageUrl)));
         }
-        catch { return null; }
+        catch { return (false, null); }
     }
 
     internal static bool TryExtractGitHubReleaseTag(Uri? uri, out string tag)

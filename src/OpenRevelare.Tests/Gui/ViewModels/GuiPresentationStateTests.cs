@@ -1,12 +1,47 @@
 using OpenRevelare.ColorManagement;
 using OpenRevelare.Core;
 using OpenRevelare.Gui.ViewModels;
+using OpenRevelare.Gui.Services;
+using Avalonia.Platform;
+using System.Text.Json;
 using Xunit;
 
 namespace OpenRevelare.Tests;
 
+[Collection("Standalone Avalonia input")]
 public sealed class GuiPresentationStateTests
 {
+    [Fact]
+    public void Zoom_detail_tracks_patch_diagnostics_and_language_changes()
+    {
+        string language = Loc.Current;
+        try
+        {
+            Loc.Apply("zh-CN");
+            using var vm = new MainViewModel();
+            Assert.False(vm.HasZoomDetailStatus);
+            Assert.Equal("", vm.ZoomDetailStatusText);
+            vm.Patch = new MainViewModel.SharpPatch(null!, null!, null!, 0, 0, 1, 1);
+            Assert.True(vm.HasZoomDetailStatus);
+            Assert.Equal("原图细节", vm.ZoomDetailStatusText);
+            vm.ShowClipping = true;
+            Assert.False(vm.HasZoomDetailStatus);
+            vm.ShowClipping = false;
+            vm.ShowSprocketMask = true;
+            Assert.False(vm.HasZoomDetailStatus);
+            vm.ShowSprocketMask = false;
+            var changes = new List<string?>();
+            vm.PropertyChanged += (_, e) => changes.Add(e.PropertyName);
+            Loc.Apply("en");
+            var loader = new StandardAssetLoader(typeof(MainViewModel).Assembly);
+            using var stream = loader.Open(new Uri("avares://OpenRevelare/Assets/i18n/en.json"));
+            typeof(Loc).GetField("_table", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!
+                .SetValue(null, JsonSerializer.Deserialize<Dictionary<string, string>>(stream));
+            Assert.Equal("Full-resolution detail", vm.ZoomDetailStatusText);
+            Assert.Contains(nameof(vm.ZoomDetailStatusText), changes);
+        }
+        finally { Loc.Apply(language == "en" ? "zh" : "en"); Loc.Apply(language); }
+    }
     [Fact]
     public void Presentation_revision_coalesces_nested_component_changes()
     {

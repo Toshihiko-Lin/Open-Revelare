@@ -1198,6 +1198,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     }
     partial void OnShowSprocketMaskChanged(bool value)
     {
+        NotifyZoomDetailStatusChanged();
         _sprocketOverlayDirty = true;
         UpdatePresentation(() =>
         {
@@ -1729,6 +1730,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
 
     partial void OnShowClippingChanged(bool value)
     {
+        NotifyZoomDetailStatusChanged();
         UpdatePresentation(() =>
         {
             if (value && _previewRenderedFrame is { } rendered)
@@ -5321,6 +5323,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     /// </summary>
     private void RetranslateText()
     {
+        NotifyZoomDetailStatusChanged();
         OnPropertyChanged(nameof(AutoCropOutputHint));
         OnPropertyChanged(nameof(AutoCropSplitHintText));
         OnPropertyChanged(nameof(CropBatchDetectionLabel));
