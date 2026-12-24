@@ -128,6 +128,7 @@ public static class PhotoExportService
                 return Pipeline.RenderHdrWithSdrBase(working, ep, colorManagement, baseSpace, ct);
 
             // The benchmark already supplied a master. The SDR rendition is already colour-matched.
+            CheckSources(verifySourcesCurrent, ct);
             return (preRenderedMaster, Pipeline.RenderSdrRendition(working, ep, version, colorManagement, baseSpace));
         }
 

@@ -127,7 +127,7 @@ OpenRevelare 的价值主张清楚：在本地完成整卷负片反转，把可�
 
 因此，“载入参考 → 关闭 LCC → 保存 → 重开”不能恢复用户关闭校正的选择。影响不只是开关外观，而是处理像素和标定依据。
 
-**证据：** `src/OpenRevelare.Core/Project.cs:401`、`:506`；`src/OpenRevelare.Gui/ViewModels/MainViewModel.Project.cs:450`、`:458`。
+**证据：** `src/OpenRevelare.Core/Projects/Project.cs:401`、`:506`；`src/OpenRevelare.Gui/ViewModels/MainViewModel.Project.cs:450`、`:458`。
 
 **建议：** 将“参考可用”和“用户启用”作为两个独立持久化状态。明确卷级或帧级的模型语义；旧工程缺少字段时采用有文档说明的兼容默认值。
 
@@ -181,7 +181,7 @@ OpenRevelare 的价值主张清楚：在本地完成整卷负片反转，把可�
 
 `Project.Relink()` 在用户选择的目录中找到同名文件就替换路径，没有核对尺寸、设备信息或内容指纹。相机跨卷重复文件编号时，选择错误目录可能把旧调整绑定到另一张照片，并将路径自动保存。
 
-**证据：** `src/OpenRevelare.Core/Project.cs:212`；`src/OpenRevelare.Gui/ViewModels/MainViewModel.cs:4821`。
+**证据：** `src/OpenRevelare.Core/Projects/Project.cs:212`；`src/OpenRevelare.Gui/ViewModels/MainViewModel.cs:4821`。
 
 **建议：** 保存轻量源指纹及尺寸，重定位时给出匹配置信度；不一致项先预览并确认。整文件哈希可按需计算，避免每次加载大扫描件都完整读盘。
 

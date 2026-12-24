@@ -47,7 +47,7 @@ flowchart TD
 
 ### 2.1 RAW 解码与采集数值
 
-证据：[原生桥 or_raw_process](../../packaging/libraw/bridge.cpp)、[RawDecode](../../src/OpenRevelare.Core/RawDecode.cs)、[RawColorMetadata](../../src/OpenRevelare.Core/RawColorMetadata.cs)。
+证据：[原生桥 or_raw_process](../../packaging/libraw/bridge.cpp)、[RawDecode](../../src/OpenRevelare.Core/Input/Raw/RawDecode.cs)、[RawColorMetadata](../../src/OpenRevelare.Core/Input/Raw/RawColorMetadata.cs)。
 
 | 项目 | 当前执行行为 | 测量边界 |
 | --- | --- | --- |
@@ -63,13 +63,13 @@ flowchart TD
 
 ### 2.2 TIFF、扫描 FFF 与扫描 DNG
 
-这是独立输入分支，不能套用 RAW 原生域结论。[TiffIO](../../src/OpenRevelare.Core/TiffIO.cs) 按输入契约解释 ICC／文件声明及回退策略；[ScannerDng](../../src/OpenRevelare.Core/ScannerDng.cs) 和 FFF 内容判断参与路由。
+这是独立输入分支，不能套用 RAW 原生域结论。[TiffIO](../../src/OpenRevelare.Core/Input/Tiff/TiffIO.cs) 按输入契约解释 ICC／文件声明及回退策略；[ScannerDng](../../src/OpenRevelare.Core/Input/Tiff/ScannerDng.cs) 和 FFF 内容判断参与路由。
 
 扫描软件是否已施加黑电平、曲线、锐化和颜色调整，不能仅由扩展名判定。后续参考数据需附导出设置及来源配置；现有 ICC 管理仍保留，但“已按 ICC 解释”不等于负片密度已标定。
 
 ### 2.3 反相前校正和采样入口
 
-证据：[Pipeline.ProcessFrame](../../src/OpenRevelare.Core/Pipeline.cs)、[RegionRender](../../src/OpenRevelare.Core/RegionRender.cs)、[MainViewModel.Stage1Source / BuildParams](../../src/OpenRevelare.Gui/ViewModels/MainViewModel.cs)。
+证据：[Pipeline.ProcessFrame](../../src/OpenRevelare.Core/Rendering/Pipeline.cs)、[RegionRender](../../src/OpenRevelare.Core/Rendering/RegionRender.cs)、[MainViewModel.Stage1Source / BuildParams](../../src/OpenRevelare.Gui/ViewModels/MainViewModel.cs)。
 
 整图路径依次执行：自动灰尘修补（启用时）、内嵌镜头或 Lensfun 校正、手动畸变、条件性 LCC、手动暗角、手动灰尘修补、齿孔阈值掩码检测、可选输入变换、解耦、黑白折叠，再交给 `Inversion`。几何方向／拉直／裁切位于反相后。
 
@@ -85,7 +85,7 @@ flowchart TD
 
 ### 2.4 LCC 和分光解耦
 
-证据：[Lcc](../../src/OpenRevelare.Core/Lcc.cs)、[Decouple](../../src/OpenRevelare.Core/Decouple.cs)、[DecoupleCalibration](../../src/OpenRevelare.Core/DecoupleCalibration.cs)。
+证据：[Lcc](../../src/OpenRevelare.Core/Calibration/Lcc.cs)、[Decouple](../../src/OpenRevelare.Core/Calibration/Decouple.cs)、[DecoupleCalibration](../../src/OpenRevelare.Core/Calibration/DecoupleCalibration.cs)。
 
 LCC 参考被缩小、平滑、逐通道除以均值，再作为空间除数应用；低值受 `1e-3` 保护。它保留空间亮度／颜色不均匀的形状，移除了各通道平均曝光与色比。因此不能把它当作 `(sample-dark)/(open-dark)` 的完整实现，未来引入 open-gate 时需避免重复消除空间响应。
 
@@ -93,7 +93,7 @@ Path A 默认在 log 前乘解耦矩阵。当结果接近非正值时，代码�
 
 ## 3. 参数所有权与密度表达
 
-证据：[FrameParams](../../src/OpenRevelare.Core/FrameParams.cs)、[Inversion](../../src/OpenRevelare.Core/Inversion.cs)、[DensityEndpoints](../../src/OpenRevelare.Core/DensityEndpoints.cs)、[FilmBase](../../src/OpenRevelare.Core/FilmBase.cs)。
+证据：[FrameParams](../../src/OpenRevelare.Core/Rendering/FrameParams.cs)、[Inversion](../../src/OpenRevelare.Core/Film/Inversion.cs)、[DensityEndpoints](../../src/OpenRevelare.Core/Calibration/DensityEndpoints.cs)、[FilmBase](../../src/OpenRevelare.Core/Calibration/FilmBase.cs)。
 
 | 参数／对象 | 当前来源和用途 | 后续应保存的依据 |
 | --- | --- | --- |

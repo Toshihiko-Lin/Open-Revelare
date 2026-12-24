@@ -43,8 +43,15 @@ public sealed class UpdateWorkflow<TUpdateInfo> where TUpdateInfo : class
         onCheckStarted();
         try
         {
-            var info = await checkAsync();
-            onCheckFinished();
+            TUpdateInfo? info;
+            try
+            {
+                info = await checkAsync();
+            }
+            finally
+            {
+                onCheckFinished();
+            }
             if (!CanShowDialog(isWindowInteractive())) return;
 
             if (info is null) await showUpToDateAsync();

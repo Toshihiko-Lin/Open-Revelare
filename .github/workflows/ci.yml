@@ -35,6 +35,7 @@ jobs:
       - run: python3 -m unittest discover -s packaging/ci -p "test_*.py" -v
       - run: python3 packaging/ci/check-complexity-watermarks.py
       - run: python3 packaging/ci/check-repo-assets.py
+      - run: python3 packaging/ci/check-doc-links.py
       - run: python3 packaging/ci/verify-release-manifest.py --check-schema
       # 回归测试。整套约 10 秒，而它守的是这个项目的核心承诺 ——「同一卷底片任何时候、
       # 任何机器上处理，结果都一样」。测试里每一条都对应一个已经踩过一次的坑（有色高光
@@ -72,6 +73,7 @@ jobs:
       - run: python -m unittest discover -s packaging/ci -p "test_*.py" -v
       - run: python packaging/ci/check-complexity-watermarks.py
       - run: python packaging/ci/check-repo-assets.py
+      - run: python packaging/ci/check-doc-links.py
       - run: python packaging/ci/verify-release-manifest.py --check-schema
       - run: dotnet test OpenRevelare.sln -c Release --no-build --nologo
       - name: Publish and stage native assets
@@ -113,6 +115,7 @@ jobs:
       - run: python3 -m unittest discover -s packaging/ci -p "test_*.py" -v
       - run: python3 packaging/ci/check-complexity-watermarks.py
       - run: python3 packaging/ci/check-repo-assets.py
+      - run: python3 packaging/ci/check-doc-links.py
       - run: python3 packaging/ci/verify-release-manifest.py --check-schema
       # 同一套回归测试也在 macOS 上跑一遍：这里的测试有相当一部分在验数值结果，
       # 而浮点行为、文化相关的数字解析、路径大小写都是跨平台会分岔的地方。

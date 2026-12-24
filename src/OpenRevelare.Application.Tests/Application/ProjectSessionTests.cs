@@ -108,6 +108,48 @@ public sealed class ProjectSessionTests
     }
 
     [Fact]
+    public async Task Failed_in_flight_flush_after_discard_keeps_autosave_clean()
+    {
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var autosave = new AutoSaveCoordinator(() => gate.Task, idleMs: 0);
+        autosave.MarkDirty();
+        var write = Assert.IsAssignableFrom<Task<bool>>(autosave.TryStartIdleFlush());
+        Assert.True(autosave.IsSaving);
+
+        autosave.Discard();
+        gate.SetException(new IOException("locked"));
+
+        Assert.False(await write);
+        Assert.False(autosave.IsDirty);
+        Assert.False(autosave.IsSaving);
+        Assert.Null(autosave.TryStartIdleFlush());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task In_flight_flush_preserves_edits_made_after_discard(bool fail)
+    {
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        int writes = 0;
+        var autosave = new AutoSaveCoordinator(() => ++writes == 1 ? gate.Task : Task.CompletedTask, idleMs: 0);
+        autosave.MarkDirty();
+        var write = Assert.IsAssignableFrom<Task<bool>>(autosave.TryStartIdleFlush());
+
+        autosave.Discard();
+        autosave.MarkDirty();
+        if (fail) gate.SetException(new IOException("locked"));
+        else gate.SetResult();
+
+        Assert.Equal(!fail, await write);
+        Assert.True(autosave.IsDirty);
+        Assert.False(autosave.IsSaving);
+        Assert.True(await autosave.FlushAsync());
+        Assert.Equal(2, writes);
+        Assert.False(autosave.IsDirty);
+    }
+
+    [Fact]
     public void AdoptLoaded_clears_dirty_flags_and_publishes_the_saved_state()
     {
         var session = new ProjectSession(now: () => SavedAt);

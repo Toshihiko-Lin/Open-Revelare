@@ -244,6 +244,31 @@ public sealed class PhotoExportServiceTests : IDisposable
     }
 
     [Fact]
+    public void Pre_rendered_hdr_master_checks_sources_before_rendering_the_sdr_base()
+    {
+        var request = Request(PhotoExportContainer.Jpeg, "output.jpg", peak: 812);
+        request.Parameters.PrintLut = ":kodak-2383";
+        var master = Pipeline.Render(request.Working, request.Parameters, request.PipelineVersion, _colorManagement);
+        long renderCalls = _colorManagement.GetDiagnostics().TransformCalls;
+        Assert.True(renderCalls > 0);
+        int checks = 0;
+        var changed = new IOException("Source changed before SDR rendering.");
+        request = request with
+        {
+            PreRenderedMaster = master,
+            VerifySourcesCurrent = () =>
+            {
+                Assert.Equal(renderCalls, _colorManagement.GetDiagnostics().TransformCalls);
+                if (++checks == 2) throw changed;
+            },
+        };
+
+        Assert.Same(changed, Assert.Throws<IOException>(() => PhotoExportService.Export(request, _colorManagement)));
+        Assert.Equal(2, checks);
+        Assert.False(File.Exists(request.OutputPath));
+    }
+
+    [Fact]
     public void Cancellation_at_the_final_checkpoint_prevents_writing()
     {
         using var cancellation = new CancellationTokenSource();

@@ -1,4 +1,4 @@
-﻿using System.Diagnostics;
+using System.Diagnostics;
 using System.Collections.Specialized;
 using System.Runtime.InteropServices;
 using Avalonia;
@@ -3279,21 +3279,39 @@ public partial class MainWindow : Window
     /// startup, and silent unless one of the two channels advertises something newer.
     /// </summary>
     private async void StartBackgroundUpdateCheck()
-        => await _updateWorkflow.RunBackgroundCheckAsync(
-            () => _ = Task.Run(() => Updater.CleanupOldDownloads(AppVersion)),
-            () => Task.Delay(3000),
-            () => IsVisible,
-            () => Updater.CheckAsync(AppVersion),
-            ShowUpdateDialogAsync);
+    {
+        try
+        {
+            await _updateWorkflow.RunBackgroundCheckAsync(
+                () => _ = Task.Run(() => Updater.CleanupOldDownloads(AppVersion)),
+                () => Task.Delay(3000),
+                () => IsVisible,
+                () => Updater.CheckAsync(AppVersion),
+                ShowUpdateDialogAsync);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            Debug.WriteLine($"[update-background] {ex}");
+        }
+    }
 
     private async void OnCheckUpdateClick(object? sender, RoutedEventArgs e)
-        => await _updateWorkflow.RunManualCheckAsync(
-            IsWindowInteractive,
-            () => { if (Vm is { } vm) vm.StatusText = Loc.T("正在检查更新 …"); },
-            () => { if (Vm is { } vm && vm.StatusText == Loc.T("正在检查更新 …")) vm.StatusText = ""; },
-            () => Updater.CheckAsync(AppVersion, 8),
-            () => new InfoDialog(Loc.T("检查更新"), Loc.F($"当前已是最新版本（{AppVersion}）。")).ShowDialog(this),
-            ShowUpdateDialogAsync);
+    {
+        try
+        {
+            await _updateWorkflow.RunManualCheckAsync(
+                IsWindowInteractive,
+                () => { if (Vm is { } vm) vm.StatusText = Loc.T("正在检查更新 …"); },
+                () => { if (Vm is { } vm && vm.StatusText == Loc.T("正在检查更新 …")) vm.StatusText = ""; },
+                () => Updater.CheckAsync(AppVersion, 8),
+                () => new InfoDialog(Loc.T("检查更新"), Loc.F($"当前已是最新版本（{AppVersion}）。")).ShowDialog(this),
+                ShowUpdateDialogAsync);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            Debug.WriteLine($"[update-manual] {ex}");
+        }
+    }
 
     private Task ShowUpdateDialogAsync(Updater.UpdateInfo info)
         => _updateWorkflow.ShowDialogAsync(

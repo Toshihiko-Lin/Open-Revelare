@@ -363,6 +363,30 @@ public sealed class WindowWorkflowsTests
     }
 
     [Fact]
+    public async Task Failed_manual_check_notifies_finished_once_before_clearing_pending_state()
+    {
+        var updates = new UpdateWorkflow<string>(new ExitSaveWorkflow());
+        var result = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var error = new IOException("Update check failed.");
+        int finished = 0;
+
+        var manualCheck = updates.RunManualCheckAsync(
+            () => true, () => { },
+            () =>
+            {
+                Assert.True(updates.IsManualCheckPending);
+                finished++;
+            },
+            () => result.Task, () => throw UnexpectedCall(), _ => throw UnexpectedCall());
+        Assert.True(updates.IsManualCheckPending);
+
+        result.SetException(error);
+        Assert.Same(error, await Assert.ThrowsAsync<IOException>(() => manualCheck));
+        Assert.Equal(1, finished);
+        Assert.False(updates.IsManualCheckPending);
+    }
+
+    [Fact]
     public async Task Inactive_window_skips_manual_check_and_modal()
     {
         var updates = new UpdateWorkflow<string>(new ExitSaveWorkflow());

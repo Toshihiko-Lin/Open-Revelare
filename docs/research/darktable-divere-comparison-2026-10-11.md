@@ -97,7 +97,7 @@ flowchart TD
 | 旧项目 | 原版 v2 负片参数迁移成新默认值 | LegacyV1 / ManagedV2 分离，保留输出语义 | 本项目更重视旧效果稳定；仍需持续回归验证 |
 | 齿孔处理 | 此处的数字 mask 不承担空间识别 | 独立空间检测和用户开关，当前修改默认关闭 | 对方不是该问题的直接参考实现 |
 
-本项目依据：[Pipeline.cs](../../src/OpenRevelare.Core/Pipeline.cs)、[Inversion.cs](../../src/OpenRevelare.Core/Inversion.cs)、[FilmBase.cs](../../src/OpenRevelare.Core/FilmBase.cs)、[DensityEndpoints.cs](../../src/OpenRevelare.Core/DensityEndpoints.cs)、[ColorPipeline.cs](../../src/OpenRevelare.Core/ColorPipeline.cs)、[MainViewModel.cs](../../src/OpenRevelare.Gui/ViewModels/MainViewModel.cs)。
+本项目依据：[Pipeline.cs](../../src/OpenRevelare.Core/Rendering/Pipeline.cs)、[Inversion.cs](../../src/OpenRevelare.Core/Film/Inversion.cs)、[FilmBase.cs](../../src/OpenRevelare.Core/Calibration/FilmBase.cs)、[DensityEndpoints.cs](../../src/OpenRevelare.Core/Calibration/DensityEndpoints.cs)、[ColorPipeline.cs](../../src/OpenRevelare.Core/Color/ColorPipeline.cs)、[MainViewModel.cs](../../src/OpenRevelare.Gui/ViewModels/MainViewModel.cs)。
 
 ## 5. 反相数学：差异主要在约束，而不是有没有取对数
 
@@ -231,7 +231,7 @@ Deep-WB 原始工作针对已渲染照片的白平衡编辑，官方训练说明
 
 **OpenRevelare 同样不能宣称输入问题已经解决。**当前 RAW 的 `AdmitRawWorking` 明确记录为相机原生、未标定、兼容透传；`InputPrimaries` 支持转换，但常规 RAW 路径并未自动填写设备标定。ICC TIFF 的转换、输出 ICC 的准确性，也不能补出 RAW 设备本来没有提供的负片测量标定。
 
-这比增加一种相纸预设更接近底层颜色准确性的瓶颈。建议增加真实的输入标定选择、来源提示及独立验证样本；研究时同时比较无配置、相机配置和胶片翻拍专用标定，不预设哪种对所有光源与胶片都更好。[RawDecode.cs](../../src/OpenRevelare.Core/RawDecode.cs)、[InputTransform.cs](../../src/OpenRevelare.Core/InputTransform.cs)。
+这比增加一种相纸预设更接近底层颜色准确性的瓶颈。建议增加真实的输入标定选择、来源提示及独立验证样本；研究时同时比较无配置、相机配置和胶片翻拍专用标定，不预设哪种对所有光源与胶片都更好。[RawDecode.cs](../../src/OpenRevelare.Core/Input/Raw/RawDecode.cs)、[InputTransform.cs](../../src/OpenRevelare.Core/Color/InputTransform.cs)。
 
 ### 7.6 兼容与执行策略
 
@@ -297,12 +297,12 @@ python docs/research/audit_darktable_divere.py --source-dir C:/path/to/DARKTABLE
 
 本项目比较入口：
 
-- [FilmBase.cs](../../src/OpenRevelare.Core/FilmBase.cs)：物理片基证据与内容推断。
-- [DensityEndpoints.cs](../../src/OpenRevelare.Core/DensityEndpoints.cs)：双端点映射。
-- [Inversion.cs](../../src/OpenRevelare.Core/Inversion.cs)：片基归一化与密度色度处理。
-- [Pipeline.cs](../../src/OpenRevelare.Core/Pipeline.cs)：处理顺序及版本化输出。
-- [RawDecode.cs](../../src/OpenRevelare.Core/RawDecode.cs)：RAW 来源与未标定兼容路径。
-- [ColorPipeline.cs](../../src/OpenRevelare.Core/ColorPipeline.cs)：Cineon、LUT 及输出约定。
+- [FilmBase.cs](../../src/OpenRevelare.Core/Calibration/FilmBase.cs)：物理片基证据与内容推断。
+- [DensityEndpoints.cs](../../src/OpenRevelare.Core/Calibration/DensityEndpoints.cs)：双端点映射。
+- [Inversion.cs](../../src/OpenRevelare.Core/Film/Inversion.cs)：片基归一化与密度色度处理。
+- [Pipeline.cs](../../src/OpenRevelare.Core/Rendering/Pipeline.cs)：处理顺序及版本化输出。
+- [RawDecode.cs](../../src/OpenRevelare.Core/Input/Raw/RawDecode.cs)：RAW 来源与未标定兼容路径。
+- [ColorPipeline.cs](../../src/OpenRevelare.Core/Color/ColorPipeline.cs)：Cineon、LUT 及输出约定。
 - [MainViewModel.cs](../../src/OpenRevelare.Gui/ViewModels/MainViewModel.cs)：标准 AI 正片与闭环控制。
 - [OnnxDeepWbCorrector.cs](../../src/OpenRevelare.DeepWb.Onnx/OnnxDeepWbCorrector.cs)：模型边界与运行库差异说明。
 - [校准实验记录](../calibration/README.md)：矩阵、输入基色及相纸混淆因素。

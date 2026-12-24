@@ -25,7 +25,7 @@ model provenance notices, and the license for the runtime from nodejs.org.
 The optional platform download includes FibreNet inference, the native detector
 and runtime dependencies: CoreML on macOS, ONNX Runtime on Windows/Linux.
 The adapted inference host and model conversion sources are in
-src/OpenRevelare.PureNeg.ModelHost and packaging/pureneg in the OpenRevelare
+src/OpenRevelare.PureNeg.ModelHost/Program.cs and packaging/pureneg in the OpenRevelare
 source repository; OpenRevelare-owned code remains under GPL-3.0.
 PURE Neg and film-dust retain their upstream MIT licenses. Model provenance,
 torchvision/scikit-image BSD notices, and runtime licenses remain in the
@@ -36,7 +36,7 @@ used to identify this optional component. Artwork belongs to its original
 rights holders and is not automatically covered by the software MIT license.
 See Assets/pureneg/NOTICE.txt in the GUI source for the supplied artwork origin.
 The OpenRevelare analysis adapter includes the candidate attribution rules
-from PURE Neg's MIT-licensed src/review.cjs.
+from PURE Neg's MIT-licensed review.cjs in its upstream src directory.
 Windows distributions built with the optional CPU accelerator include the
 Node-API build of film-dust at that same revision, with the accompanying MIT
 licenses and notices in optional/pureneg. The MSVC build substitutes its
@@ -194,12 +194,19 @@ and bridge sources; see licenses/raw/ in the distribution for license texts.
                ("Rec709 Kodak 2383 D55/D60/D65.cube",
                 "Rec709 Fujifilm 3513DI D55/D60/D65.cube")
 
-    src/OpenRevelare.Core/Assets/Luts/Rec709 *.cube are these files, copied
+    The following source files are copied
     unmodified into the luts/ folder of every build (the two D65 files are
     additionally embedded in the OpenRevelare.Core assembly so projects written
     before 2026-09-13 still resolve their :kodak-2383 / :fujifilm-3513di
     sentinels). The two D65 files carry an added TITLE line; the lattice data
     of all six is unmodified.
+
+    "src/OpenRevelare.Core/Assets/Luts/Rec709 Kodak 2383 D55.cube"
+    "src/OpenRevelare.Core/Assets/Luts/Rec709 Kodak 2383 D60.cube"
+    "src/OpenRevelare.Core/Assets/Luts/Rec709 Kodak 2383 D65.cube"
+    "src/OpenRevelare.Core/Assets/Luts/Rec709 Fujifilm 3513DI D55.cube"
+    "src/OpenRevelare.Core/Assets/Luts/Rec709 Fujifilm 3513DI D60.cube"
+    "src/OpenRevelare.Core/Assets/Luts/Rec709 Fujifilm 3513DI D65.cube"
 
     These are a third-party asset shipped alongside OpenRevelare, not a part of
     it. OpenRevelare's own GPL-3.0 grant does not extend to them and could not:
@@ -207,7 +214,7 @@ and bridge sources; see licenses/raw/ in the distribution for license texts.
     Design under the DaVinci Resolve licence terms, which do not grant a general
     right of redistribution; anyone redistributing OpenRevelare — and especially
     anyone doing so commercially — should satisfy themselves of their own
-    position, or delete src/OpenRevelare.Core/Assets/Luts/Rec709 *.cube and
+    position, or delete the six source LUT files listed above and
     rebuild. Everything except those six 胶片风格 entries works without them,
     and the picker still accepts any .cube the user supplies.
 
@@ -295,7 +302,7 @@ ACKNOWLEDGEMENTS (no code incorporated)
 
   rawspeed camera colour matrices — rawspeed contributors (LGPL-2.1)
     https://github.com/darktable-org/rawspeed
-    src/OpenRevelare.Core/CameraMatrixFallback.cs carries the per-camera
+    src/OpenRevelare.Core/Input/Raw/CameraMatrixFallback.cs carries the per-camera
     ColorMatrix values from rawspeed's cameras.xml, used when the bundled
     LibRaw has no colorimetry for a body. These are the camera manufacturers'
     published DNG ColorMatrix figures — the same data Adobe ships in DNG

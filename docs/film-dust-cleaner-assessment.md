@@ -86,4 +86,4 @@ LaMa 项目代码采用 Apache-2.0：<https://github.com/advimman/lama/blob/main
 - 第三方说明：<https://gitee.com/filmdust/film-dust-cleaner/blob/130340ccd803238a1466554654e1f0b6e8430abd/NOTICE>
 - 算法与 CLI：<https://gitee.com/filmdust/film-dust-cleaner/blob/130340ccd803238a1466554654e1f0b6e8430abd/film_dust.py>
 - 权重下载：<https://gitee.com/filmdust/film-dust-cleaner/blob/130340ccd803238a1466554654e1f0b6e8430abd/download_lama.py>
-- 本地对应：`src/OpenRevelare.Core/DustRemoval.cs`、`Pipeline.cs`、`RegionRender.cs`、`FrameParams.cs`、`Project.cs`、`src/OpenRevelare.Tests/DustRemovalTests.cs`。
+- 本地对应：`src/OpenRevelare.Core/Imaging/DustRemoval.cs`、`Pipeline.cs`、`RegionRender.cs`、`FrameParams.cs`、`Project.cs`、`src/OpenRevelare.Tests/DustRemovalTests.cs`。

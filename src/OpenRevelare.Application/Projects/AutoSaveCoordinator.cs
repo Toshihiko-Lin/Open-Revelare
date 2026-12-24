@@ -7,6 +7,7 @@ public sealed class AutoSaveCoordinator
     private readonly int _idleMs;
     private readonly Func<long> _clockMs;
     private long _lastEdit;
+    private long _generation;
     private bool _dirty;
     private bool _saving;
     private Task<bool>? _inFlight;
@@ -27,7 +28,11 @@ public sealed class AutoSaveCoordinator
         _dirty = true;
     }
 
-    public void Discard() => _dirty = false;
+    public void Discard()
+    {
+        _generation++;
+        _dirty = false;
+    }
 
     public async Task<bool> FlushAsync()
     {
@@ -56,6 +61,7 @@ public sealed class AutoSaveCoordinator
         // Clear before the write so an edit made during the await stays dirty.
         _dirty = false;
         _saving = true;
+        long writeGeneration = _generation;
         try
         {
             await _flush();
@@ -63,7 +69,7 @@ public sealed class AutoSaveCoordinator
         }
         catch
         {
-            _dirty = true;
+            if (_generation == writeGeneration) _dirty = true;
             return false;
         }
         finally

@@ -291,9 +291,9 @@ M0 后如确认核心渲染占主要等待，再建立可替换后端接口，�
 - [既有产品审查及多轮修复](../product-review-2026-10-17.md)
 - [当前渲染调度](../../src/OpenRevelare.Gui/ViewModels/MainViewModel.Render.cs)
 - [邻帧准备与缓存身份](../../src/OpenRevelare.Gui/ViewModels/MainViewModel.PreviewWarmup.cs)
-- [已有 GPU 算子与收益判断](../../src/OpenRevelare.Core/GpuAcceleration.cs)
-- [现有融合创作链](../../src/OpenRevelare.Core/Stage2.cs)
-- [串扰修正边界](../../src/OpenRevelare.Core/C41Crosstalk.cs)
+- [已有 GPU 算子与收益判断](../../src/OpenRevelare.Core/Runtime/GpuAcceleration.cs)
+- [现有融合创作链](../../src/OpenRevelare.Core/Color/Stage2.cs)
+- [串扰修正边界](../../src/OpenRevelare.Core/Calibration/C41Crosstalk.cs)
 - [当前主界面](../../src/OpenRevelare.Gui/Views/MainWindow.axaml)
 
 下一次复审应基于 M0 原始数据、真实首卷任务和失败样片更新优先级，而不是继续扩大功能清单。
