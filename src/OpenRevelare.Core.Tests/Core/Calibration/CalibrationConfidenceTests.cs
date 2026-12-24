@@ -228,6 +228,107 @@ public class CalibrationConfidenceTests
         Assert.True(estimate.Density.All(x => x < FrameParams.RealDensityCeiling));
     }
 
+    [Fact]
+    public void Boardless_wide_uniwb_rebate_with_thin_top_light_leak_recovers_rebate_instead_of_leak()
+    {
+        // Models DSC00013.ARW: 120 film with wide 4-sided UniWB C-41 bare margins (G > R > B,
+        // R/B = 2.22), darker interior picture, and a razor-thin graded backlight strip along
+        // the very top rows (~0.6% area) that misses the board detector (cut == null).
+        const int width = 200, height = 140;
+        var image = Solid(width, height, 0.045f, 0.060f, 0.025f);
+        for (int y = 0; y < height; y++)
+            for (int x = 0; x < width; x++)
+            {
+                int i = (y * width + x) * 3;
+                if (y < 2)
+                {
+                    // Direct backlight leak on the outer 2 rows (neutral/green-blue biased, R/B < 1).
+                    float scale = y == 0 ? 1.0f : 0.72f;
+                    image.Data[i] = 0.28f * scale;
+                    image.Data[i + 1] = 0.70f * scale;
+                    image.Data[i + 2] = 0.41f * scale;
+                }
+                else if (y < 10 || y >= height - 8 || x < 16 || x >= width - 16)
+                {
+                    // Clean bare UniWB Kodak 200 rebate on all four sides (>10% area).
+                    image.Data[i] = 0.113f;
+                    image.Data[i + 1] = 0.149f;
+                    image.Data[i + 2] = 0.051f;
+                }
+            }
+
+        double[]? detected = FilmBase.EstimateTBaseFromEdgeSliver(image, allowNeutralCarrier: false, upperLumaCut: null);
+
+        Assert.NotNull(detected);
+        Assert.InRange(detected![0], 0.109, 0.117);
+        Assert.InRange(detected[1], 0.144, 0.154);
+        Assert.InRange(detected[2], 0.048, 0.054);
+
+        FilmBaseEstimate detailed = FilmBase.EstimateTBaseFromRollDetailed(new[] { image });
+        Assert.Equal(FilmBaseEvidence.PhysicalEdgeSliver, detailed.Evidence);
+        Assert.InRange(detailed.TBase[0], 0.109, 0.117);
+        Assert.InRange(detailed.TBase[1], 0.144, 0.154);
+        Assert.InRange(detailed.TBase[2], 0.048, 0.054);
+    }
+
+    [Fact]
+    public void Boardless_full_bleed_negative_with_bright_interior_does_not_trigger_border_mode()
+    {
+        // Full-bleed picture whose border sits at midtones while the central picture is brighter:
+        // border mode must reject it so boardless full-bleed frames still fall back to p99.99.
+        const int width = 200, height = 140;
+        var image = Solid(width, height, 0.24f, 0.19f, 0.08f);
+        for (int y = 0; y < height; y++)
+            for (int x = 0; x < width; x++)
+            {
+                if (y < 12 || y >= height - 12 || x < 16 || x >= width - 16)
+                {
+                    int i = (y * width + x) * 3;
+                    image.Data[i] = 0.15f;
+                    image.Data[i + 1] = 0.12f;
+                    image.Data[i + 2] = 0.05f;
+                }
+            }
+
+        Assert.Null(FilmBase.EstimateTBaseFromEdgeSliver(image, allowNeutralCarrier: false, upperLumaCut: null));
+        FilmBaseEstimate detailed = FilmBase.EstimateTBaseFromRollDetailed(new[] { image });
+        Assert.Equal(FilmBaseEvidence.ContentInference, detailed.Evidence);
+    }
+
+    [Fact]
+    public void Boardless_smooth_full_bleed_vignette_is_rejected_as_physical_evidence()
+    {
+        // A full-bleed negative with dark positive surroundings / smooth optical vignette produces
+        // a bright negative perimeter without a sharp mechanical gate step. It must stay
+        // ContentInference rather than claiming physical film-base evidence.
+        const int width = 400, height = 300;
+        foreach (bool uniwb in new[] { false, true })
+        {
+            var image = new ImageBuffer(width, height);
+            for (int y = 0; y < height; y++)
+            {
+                double ny = (y + 0.5) / height;
+                double dy = Math.Min(ny, 1.0 - ny);
+                for (int x = 0; x < width; x++)
+                {
+                    double nx = (x + 0.5) / width;
+                    double dx = Math.Min(nx, 1.0 - nx);
+                    double d = Math.Min(dx, dy);
+                    double t = 1.0 / (1.0 + Math.Exp((d - 0.075) * 120.0));
+                    float v = (float)(0.03 + 0.11 * t);
+                    int i = (y * width + x) * 3;
+                    image.Data[i] = uniwb ? v : 1.3f * v;
+                    image.Data[i + 1] = uniwb ? 1.3f * v : v;
+                    image.Data[i + 2] = 0.43f * v;
+                }
+            }
+
+            Assert.Null(FilmBase.EstimateTBaseFromEdgeSliver(image, allowNeutralCarrier: false, upperLumaCut: null));
+            FilmBaseEstimate detailed = FilmBase.EstimateTBaseFromRollDetailed(new[] { image });
+            Assert.Equal(FilmBaseEvidence.ContentInference, detailed.Evidence);
+        }
+    }
+
     private static ImageBuffer Solid(int width, int height, float r, float g, float b)
     {
         var image = new ImageBuffer(width, height);

@@ -49,8 +49,6 @@ internal static class FilmBaseRollEstimator
         const double MinEdgeShare = 0.70;
         // Width of that band, per side.
         const double EdgeBand = 0.10;
-        // Least R:B ratio for the cluster to be a C-41 mask rather than a neutral highlight.
-        const double MinOrangeRatio = 1.35;
 
         int w = image.Width, h = image.Height, n = w * h;
         if (n < 400) return null;
@@ -76,7 +74,49 @@ internal static class FilmBaseRollEstimator
         // Walk down from the top for the first populated bin, then keep walking while the
         // histogram is still falling away from that cluster. Where it turns back up, the cluster
         // has ended and the picture below has begun — that turning point is the cut.
-        int top = Bins - 1;
+        double[]? sliver = TryExtractNarrowEdgeSliver(
+            luma, hist, v, w, h, n, upperLumaCut, allowNeutralCarrier, MinShare, MaxShare, MinEdgeShare, EdgeBand);
+        if (sliver is not null) return sliver;
+
+        // When no board cut was detected (e.g. a 120 copy-stand negative whose bare margins cover
+        // >8% of the frame, or one with a razor-thin graded light-leak slit that Sprocket missed),
+        // the narrow-sliver top walk either exceeds MaxShare or catches only the tiny leak tip.
+        // Look for a broad, spatially validated bare-rebate mode concentrated in the outer border
+        // at the bright ceiling of the central picture.
+        if (upperLumaCut is null)
+            return EstimateTBaseFromBorderMode(luma, v, w, h, allowNeutralCarrier);
+
+        return null;
+    }
+
+    private static bool PassesCarrierColorGate(double m0, double m1, double m2, bool allowNeutralCarrier)
+    {
+        // Colour-negative mode needs the orange-mask test to reject a bright scene stripe or bare
+        // copy lamp. A C-41 orange mask always suppresses blue below both red and green — true in
+        // balanced scanner RGB (R > G > B) and in camera-native UniWB RAW where Bayer green
+        // sensitivity makes bare orange base read G > R > B (e.g. R/B ≈ 2.2 while G > R).
+        // A monochrome carrier waives only this colour test; topology requirements stay intact.
+        const double MinOrangeRatio = 1.35;
+        if (allowNeutralCarrier) return true;
+        return m0 > m2 && m1 > m2 && m0 / Math.Max(m2, 1e-6) >= MinOrangeRatio;
+    }
+
+    private static double[]? TryExtractNarrowEdgeSliver(
+        double[] luma,
+        int[] hist,
+        float[] v,
+        int w,
+        int h,
+        int n,
+        double? upperLumaCut,
+        bool allowNeutralCarrier,
+        double minShare,
+        double maxShare,
+        double minEdgeShare,
+        double edgeBand)
+    {
+        int bins = hist.Length;
+        int top = bins - 1;
         while (top > 0 && hist[top] == 0) top--;
         if (top <= 1) return null;
 
@@ -85,10 +125,10 @@ internal static class FilmBaseRollEstimator
         while (cut > 1 && hist[cut - 1] <= hist[cut]) cut--;   // across the valley floor
         if (cut <= 1) return null;
 
-        double cutLuma = (double)cut / Bins;
+        double cutLuma = (double)cut / bins;
 
         long count = 0, edge = 0;
-        int bx = Math.Max(1, (int)(w * EdgeBand)), by = Math.Max(1, (int)(h * EdgeBand));
+        int bx = Math.Max(1, (int)(w * edgeBand)), by = Math.Max(1, (int)(h * edgeBand));
         double a0 = 0, a1 = 0, a2 = 0;
         for (int y = 0; y < h; y++)
         {
@@ -107,24 +147,206 @@ internal static class FilmBaseRollEstimator
         if (count == 0) return null;
 
         double share = (double)count / n;
-        if (share < MinShare || share > MaxShare) return null;
-        if ((double)edge / count < MinEdgeShare) return null;
+        if (share < minShare || share > maxShare) return null;
+        if ((double)edge / count < minEdgeShare) return null;
 
         double m0 = a0 / count, m1 = a1 / count, m2 = a2 / count;
-        // Colour-negative mode needs the orange-mask test to reject a bright scene stripe.
-        // A monochrome carrier has no dye mask and, after Stage1Source folds it, is neutral by
-        // definition. Its physical evidence is the same separated edge topology, so callers may
-        // explicitly waive only the colour test; cluster/share/edge requirements stay intact.
-        if (!allowNeutralCarrier)
-        {
-            if (!(m0 > m1 && m1 > m2)) return null;
-            if (m0 / Math.Max(m2, 1e-6) < MinOrangeRatio) return null;
-        }
+        if (!PassesCarrierColorGate(m0, m1, m2, allowNeutralCarrier)) return null;
 
         var tb = new[] { m0, m1, m2 };
         FilmBaseSampling.Quantise(tb);
         FilmBaseSampling.ClampToPhysicalBase(tb);
         return tb.Any(x => x <= 0) ? null : tb;
+    }
+
+    /// <summary>
+    /// Boardless bare-rebate mode estimator. Unlike <see cref="EstimateTBaseByMode"/>, this runs
+    /// when no light-board cut was found, so it must prove the brightest qualifying dense mode is
+    /// physical film margin rather than picture content:
+    ///   1. Concentrates heavily in the outer 15% border/inter-frame band (&gt;= 80% of mode pixels);
+    ///   2. Sits at the bright ceiling of the central 70%×70% picture (&lt;= 1.5% of interior pixels
+    ///      brighter than the mode window), rejecting midtone picture modes on borderless scans;
+    ///   3. Spans at least two border sides (or a strong full-edge strip) and passes the carrier
+    ///      colour gate.
+    /// Small bright stray-light clusters (&lt; 8% of the frame, such as a thin unmasked copy-stand
+    /// light-leak strip — smeared or clipped) that fail the carrier gates are stepped past so the
+    /// underlying bare rebate peak can be evaluated without an exposure-dependent luma threshold.
+    /// </summary>
+    private static double[]? EstimateTBaseFromBorderMode(
+        double[] luma,
+        float[] v,
+        int w,
+        int h,
+        bool allowNeutralCarrier)
+    {
+        const int FineBins = 1024;
+        const double SmoothModeFloor = 0.0025;
+        const double HalfWindow = 0.06;
+        const double BorderBand = 0.15;
+        const double MinModeShare = 0.015;
+        const double MaxModeShare = 0.45;
+        const double MaxSkippableTailShare = 0.08;
+        const double MinBorderShare = 0.80;
+        const double MaxInteriorAboveRate = 0.015;
+        const double MaxInteriorModeRate = 0.08;
+        const double MinSideShare = 0.003;
+        // Scale-invariant gate-step sharpness test: a physical camera-gate rebate boundary drops
+        // abruptly across ~0.25% of the short edge, whereas a smooth full-bleed optical vignette
+        // rolls off continuously (measured 0% sharp boundary pixels vs 18-44% on real scans and
+        // 100% on crisp rebates).
+        const double MinGateDropRatio = 0.08;
+        const double MinSharpBoundaryShare = 0.08;
+        const int MaxAttempts = 4;
+
+        int n = w * h;
+        double maxLuma = 0.0;
+        for (int p = 0; p < n; p++)
+            if (luma[p] > maxLuma) maxLuma = luma[p];
+        if (maxLuma <= 1e-6) return null;
+
+        var fine = new int[FineBins];
+        double fineScale = (FineBins - 1) / maxLuma;
+        for (int p = 0; p < n; p++)
+            fine[Math.Clamp((int)(luma[p] * fineScale), 0, FineBins - 1)]++;
+
+        int bx = Math.Max(1, (int)(w * BorderBand));
+        int by = Math.Max(1, (int)(h * BorderBand));
+        if (w <= bx * 2 || h <= by * 2) return null;
+        int gateStep = Math.Max(1, Math.Min(w, h) / 400);
+
+        static int Smooth3(int[] hist, int idx)
+        {
+            int sum = hist[idx];
+            if (idx > 0) sum += hist[idx - 1];
+            if (idx + 1 < hist.Length) sum += hist[idx + 1];
+            return sum;
+        }
+
+        double threshold = n * SmoothModeFloor;
+        int searchTop = FineBins - 1;
+        for (int attempt = 0; attempt < MaxAttempts && searchTop > 0; attempt++)
+        {
+            int peak = -1;
+            for (int b = searchTop; b > 0; b--)
+            {
+                if (Smooth3(fine, b) > threshold) { peak = b; break; }
+            }
+            if (peak <= 0) return null;
+
+            // Step off the upper shoulder onto the nearby local ridge (capped to 5% of peak index)
+            // so the averaging window centers on the rebate population rather than its bright flank.
+            int minPeak = Math.Max(1, peak - Math.Max(2, (int)(peak * 0.05)));
+            while (peak > minPeak && Smooth3(fine, peak - 1) > Smooth3(fine, peak))
+                peak--;
+
+            double peakLuma = (peak + 0.5) / FineBins * maxLuma;
+            double low = peakLuma * (1.0 - HalfWindow);
+            double high = peakLuma * (1.0 + HalfWindow);
+            double minDrop = peakLuma * MinGateDropRatio;
+
+            long count = 0, borderCount = 0;
+            long boundaryCount = 0, sharpBoundaryCount = 0;
+            long topCount = 0, bottomCount = 0, leftCount = 0, rightCount = 0;
+            long interiorTotal = 0, interiorModeCount = 0, interiorAboveHigh = 0;
+            double a0 = 0, a1 = 0, a2 = 0;
+
+            for (int y = 0; y < h; y++)
+            {
+                bool isTop = y < by;
+                bool isBottom = y >= h - by;
+                bool borderRow = isTop || isBottom;
+                int rowOffset = y * w;
+                for (int x = 0; x < w; x++)
+                {
+                    bool isLeft = x < bx;
+                    bool isRight = x >= w - bx;
+                    bool inBorder = borderRow || isLeft || isRight;
+                    int p = rowOffset + x;
+                    double l = luma[p];
+
+                    if (!inBorder)
+                    {
+                        interiorTotal++;
+                        if (l > high) interiorAboveHigh++;
+                    }
+
+                    if (l < low || l > high) continue;
+                    count++;
+                    if (inBorder)
+                    {
+                        borderCount++;
+                        if (isTop) topCount++;
+                        if (isBottom) bottomCount++;
+                        if (isLeft) leftCount++;
+                        if (isRight) rightCount++;
+                        int i = p * 3;
+                        a0 += v[i]; a1 += v[i + 1]; a2 += v[i + 2];
+
+                        bool touchesDarker =
+                            (y > 0 && luma[p - w] < low)
+                            || (y + 1 < h && luma[p + w] < low)
+                            || (x > 0 && luma[p - 1] < low)
+                            || (x + 1 < w && luma[p + 1] < low);
+                        if (touchesDarker)
+                        {
+                            boundaryCount++;
+                            double drop = 0.0;
+                            if (y >= gateStep) drop = Math.Max(drop, l - luma[p - gateStep * w]);
+                            if (y + gateStep < h) drop = Math.Max(drop, l - luma[p + gateStep * w]);
+                            if (x >= gateStep) drop = Math.Max(drop, l - luma[p - gateStep]);
+                            if (x + gateStep < w) drop = Math.Max(drop, l - luma[p + gateStep]);
+                            if (drop >= minDrop) sharpBoundaryCount++;
+                        }
+                    }
+                    else
+                    {
+                        interiorModeCount++;
+                    }
+                }
+            }
+
+            if (count == 0 || interiorTotal == 0) return null;
+            double modeShare = (double)count / n;
+
+            if (borderCount > 0 && modeShare >= MinModeShare && modeShare <= MaxModeShare)
+            {
+                double borderShare = (double)borderCount / count;
+                long sideFloor = (long)Math.Ceiling(n * MinSideShare);
+                int sidesPresent = (topCount >= sideFloor ? 1 : 0)
+                                 + (bottomCount >= sideFloor ? 1 : 0)
+                                 + (leftCount >= sideFloor ? 1 : 0)
+                                 + (rightCount >= sideFloor ? 1 : 0);
+                long maxSide = Math.Max(Math.Max(topCount, bottomCount), Math.Max(leftCount, rightCount));
+                bool sharpGate = boundaryCount > 0
+                              && (double)sharpBoundaryCount / boundaryCount >= MinSharpBoundaryShare;
+                bool geometryOk = sharpGate
+                               && borderShare >= MinBorderShare
+                               && (double)interiorAboveHigh / interiorTotal <= MaxInteriorAboveRate
+                               && (double)interiorModeCount / interiorTotal <= MaxInteriorModeRate
+                               && (sidesPresent >= 2
+                                   || (maxSide >= (long)Math.Ceiling(n * MinModeShare) && borderShare >= 0.90));
+                if (geometryOk)
+                {
+                    double m0 = a0 / borderCount, m1 = a1 / borderCount, m2 = a2 / borderCount;
+                    if (PassesCarrierColorGate(m0, m1, m2, allowNeutralCarrier))
+                    {
+                        var tb = new[] { m0, m1, m2 };
+                        FilmBaseSampling.Quantise(tb);
+                        FilmBaseSampling.ClampToPhysicalBase(tb);
+                        if (tb.All(x => x > 0)) return tb;
+                    }
+                }
+            }
+
+            // Only step past a small bright stray-light/highlight tail; never walk past a broad
+            // population into darker interior picture tones.
+            if (modeShare >= MaxSkippableTailShare) return null;
+            int nextTop = Math.Clamp((int)(low * fineScale) - 1, 0, peak - 1);
+            if (nextTop >= searchTop) return null;
+            searchTop = nextTop;
+        }
+
+        return null;
     }
 
     /// <summary>
