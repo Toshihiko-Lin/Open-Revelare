@@ -1,5 +1,33 @@
 # OpenRevelare — 更新日志
 
+## v1.12.3（2026-12-24）
+
+**改进**
+
+- **全面提升三平台预览流畅度。** 拖动参数滑条、平移缩放与调整裁切时的预览响应更快、内存波动更小，Windows、macOS 与 Linux 均能更跟手地实时查看调色变化。
+- **优化放大查看与自定义 LUT 体验。** 放大检视时会在缩放倍率旁提示「加载原图… / 原图细节」，方便确认当前是否已显示全分辨率细节；向 LUT 文件夹增删 `.cube` 文件后，重新展开「外观 LUT」下拉框或点击菜单中的「刷新 LUT 列表」即可立即生效，无需重启软件。
+- **让更新检查与拖放导入的反馈更清晰。** 手动「检查更新」在无法连接 GitHub 与 Gitee 时会明确提示检查网络或代理，不再误报「已是最新版本」；拖入不含受支持图像的空文件夹时会直接提示未找到可导入图像。
+
+**修复**
+
+- **修复 v1.12.2 引入的交互卡顿与掉帧问题（重点改善 macOS 高分屏体验）。** 解决了拖动滑条、缩放窗口或切换提示栏时的卡顿与闪断，以及在外接硬盘或网盘目录中拖框裁切不跟手的问题，同时修复拖框时旋转、翻转或切换比例导致的裁切框错位。
+- **修复无灯板或边缘带细微漏光时单张自动片基识别偏色的问题。** 宽片基留边（如 120 负片）、相机 RAW 翻拍及边缘混入细微漏光条的底片现可更准确识别裸片基，减少反相发灰偏青，同时避免把无边照片的暗角误判为片基。
+- **提升后台更新、自动保存与 HDR 导出的稳定性。** 避免更新检查异常后状态栏提示残留、切换工程时自动保存状态错乱，以及导出前源文件改动漏检。
+
+---
+
+**Improved**
+
+- **Smoother, faster interactive preview across Windows, macOS, and Linux.** Adjusting sliders, panning, zooming, and cropping now respond faster with steadier memory usage across all three platforms.
+- **Better zoom inspection and instant custom LUT refresh.** Zooming in now displays a subtle loading/ready detail indicator beside the zoom readout so you know when full-resolution detail is on screen. Adding or removing `.cube` files in the LUT folder now takes effect immediately when reopening the **Look LUT** menu or clicking **Refresh LUT list**, with no restart required.
+- **Clearer update check and drag-and-drop feedback.** Manual **Check for Updates** now reports when GitHub and Gitee cannot be reached instead of claiming you are already up to date, and dropping an empty folder shows a clear message when no supported images are found.
+
+**Fixed**
+
+- **Fixed interactive stuttering and frame drops introduced in v1.12.2 (especially on high-DPI macOS displays).** Eliminated pauses and flickers while dragging sliders, resizing the window, or toggling banners, removed crop-drag lag on external or cloud-synced drives, and fixed crop misalignment when rotating, flipping, or switching aspect ratios mid-drag.
+- **Fixed inaccurate single-frame automatic film-base detection on boardless or edge-leaked negatives.** Wide-rebate scans (such as 120 film), camera RAW captures, and frames with a thin stray backlight edge now lock onto the true film base more reliably—reducing washed-out cyan casts—while avoiding false film-base detection on full-bleed vignettes.
+- **Improved reliability of update checks, auto-save, and HDR export.** Prevented stuck status messages after failed update checks, avoided stale auto-save warnings after discarding a session, and ensured source-file changes are checked before HDR export.
+
 ## v1.12.2（2026-12-23）
 
 **修复**
