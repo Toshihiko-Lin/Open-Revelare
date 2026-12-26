@@ -617,7 +617,7 @@ public sealed class FrameParams
         SprocketEnabled = SprocketEnabled,
         SprocketThreshold = SprocketThreshold,
         DustEnabled = DustEnabled,
-        DustSpots = new List<DustSpot>(DustSpots),
+        DustSpots = DustSpots.ConvertAll(s => s with { Path = s.Path?.ToArray() }),
         AutomaticDustMask = AutomaticDustMask,
         WbGains = (double[])WbGains.Clone(),
         ExposureEv = ExposureEv,

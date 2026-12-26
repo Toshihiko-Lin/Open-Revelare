@@ -267,29 +267,9 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         _previewMargin is { } box ? _previewStripSize ?? RegionFullSize(_previewKey, box, _previewLinear)
         : _previewLinear is { } raw ? (raw.Width, raw.Height) : default;
 
-    private static List<DustSpot> DustSpotsRelativeTo(
-        IReadOnlyList<DustSpot> spots, (double X, double Y, double W, double H) box,
-        (double W, double H) fullSize)
-    {
-        double width = box.W * fullSize.W, height = box.H * fullSize.H;
-        if (spots.Count == 0 || width <= 0 || height <= 0) return [];
-        double fullMin = Math.Min(fullSize.W, fullSize.H);
-        double boxMin = Math.Min(width, height);
-        var local = new List<DustSpot>(spots.Count);
-        foreach (DustSpot s in spots)
-        {
-            double x = (s.X - box.X) / box.W, y = (s.Y - box.Y) / box.H;
-            // Test the distance to the nearest point in the box in source pixels.
-            // Retain the sampling halo, but never move the actual repair centre.
-            double dx = (x - Math.Clamp(x, 0, 1)) * width;
-            double dy = (y - Math.Clamp(y, 0, 1)) * height;
-            double radius = s.Radius * fullMin;
-            double halo = 2.5 * Math.Max(1.25, radius);
-            if (dx * dx + dy * dy <= halo * halo)
-                local.Add(s with { X = x, Y = y, Radius = radius / boxMin });
-        }
-        return local;
-    }
+    private static List<DustSpot> DustSpotsRelativeTo(IReadOnlyList<DustSpot> spots,
+        (double X, double Y, double W, double H) box, (double W, double H) fullSize) =>
+        DustOverlayGeometry.RelativeTo(spots, box, fullSize);
 
     /// <summary>The inverse of <see cref="OrientRect"/>: an oriented-frame rect back into the raw
     /// file's axes. Undoes the flips first, then the turns, because the forward order is turns
@@ -737,7 +717,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     /// <summary>Hand a no-longer-displayed bitmap to the delayed-disposal queue, and drain whatever
     /// has since aged out. Null-safe; never retires the negative-view stash, which
     /// <see cref="ShowPositiveView"/> still owns.</summary>
-    private void Retire(Bitmap? displaced)
+    internal void Retire(Bitmap? displaced)
     {
         if (displaced is not null && !ReferenceEquals(displaced, _savedPositive))
             _retired.Enqueue((displaced, Environment.TickCount64));
@@ -1277,8 +1257,10 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         if (DisplayPointToDustSource(displayedX, displayedY) is not { } p) return false;
         if (erase)
         {
+            var brush = new ManualDustController();
+            brush.SetSize(DustSourceSize);
             int removed = _dustSpots.RemoveAll(s =>
-                PhysicalSourceDistance(p, (s.X, s.Y)) <= DustBrushSize + s.Radius * 0.5);
+                brush.DistanceToSpot(s, p) <= DustBrushSize + s.Radius * 0.5);
             return removed > 0;
         }
 
@@ -1294,8 +1276,8 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     public void CommitDustStroke(bool added)
     {
         if (added && !DustEnabled) DustEnabled = true;
-        MarkEdit();
-        DustChanged(render: true);
+        else DustChanged(render: true);
+        CommitUndo();
     }
 
     /// <summary>Brush radius in local overlay pixels at a displayed point. Mapping two one-pixel
@@ -1348,25 +1330,27 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         DustChanged(render: true);
     }
 
-    private (double X, double Y)? DisplayPointToDustSource(double x, double y)
+    internal ImageBuffer? DustPositive => _previewRenderedFrame?.Pixels;
+    internal IReadOnlyList<DustSpot> ManualSpots => _dustSpots;
+    internal (double W, double H) DustSourceSize => CurrentPreviewFullSize;
+    internal DustOverlayGeometry? DustGeometry => CurrentDustReviewGeometry() is { } key ? new(key) : null;
+    private (double X, double Y)? DisplayPointToDustSource(double x, double y) => DustGeometry?.Source(x, y);
+
+    internal void EraseManualDust(ManualDustController tool, IEnumerable<(double X, double Y)> points)
     {
-        const double Epsilon = 0.0005;
-        var rect = (Math.Clamp(x - Epsilon, 0, 1), Math.Clamp(y - Epsilon, 0, 1),
-                    Epsilon * 2, Epsilon * 2);
-        FrameParams p = ForPreview(BuildParams());
-        if (p.CropRect is { } c)
-            rect = (c.X + rect.Item1 * c.W, c.Y + rect.Item2 * c.H,
-                    rect.Item3 * c.W, rect.Item4 * c.H);
-        if (p.Rotation != 0.0 && CropFrameSize is { } size)
-            rect = UnrotateRect(rect, p.Rotation, size.W, size.H);
-        rect = UnorientRect(rect, p)!.Value;
-        double px = rect.Item1 + rect.Item3 / 2, py = rect.Item2 + rect.Item4 / 2;
-        if (_previewMargin is { } box)
-        {
-            px = box.X + px * box.W;
-            py = box.Y + py * box.H;
-        }
-        return (Math.Clamp(px, 0, 1), Math.Clamp(py, 0, 1));
+        CommitUndo();
+        bool removed = false;
+        foreach (var point in points)
+            removed |= _dustSpots.RemoveAll(s => tool.DistanceToSpot(s, point) <= DustBrushSize + s.Radius * .5) > 0;
+        if (removed) CommitDustStroke(added: false);
+    }
+
+    internal void EditManualDust(ManualDustController tool, DustSpot? add, bool delete = false)
+    {
+        CommitUndo();
+        if (add is { } spot) _dustSpots.Add(spot);
+        else if (!delete || !tool.DeleteSelected(_dustSpots)) return;
+        CommitDustStroke(added: add.HasValue);
     }
 
     /// <summary>

@@ -425,7 +425,7 @@ public partial class MainWindow
         float contentHeadroom = vm.PreviewHighlightHeadroom;
         float displayHeadroom = contract.ExtendedHeadroom;
         if (vm.PreviewScene is { } previewScene &&
-            _frameSoftProof.Fit(previewScene, contentHeadroom, displayHeadroom)
+            (_manualDust.Preview.Scene ?? _frameSoftProof.Fit(previewScene, contentHeadroom, displayHeadroom))
                 .WithReferenceWhiteScale(referenceWhiteScale) is { } baseScene)
         {
             var geometry = new PreviewViewportGeometry(
@@ -443,7 +443,7 @@ public partial class MainWindow
                 sharpPatch = patch;
                 var normalized = new PreviewRect(patch.X, patch.Y, patch.W, patch.H);
                 overlays.Add(new PresentationOverlay(
-                    _patchSoftProof.Fit(patch.Scene, contentHeadroom, displayHeadroom)
+                    (_manualDust.Patch.Scene ?? _patchSoftProof.Fit(patch.Scene, contentHeadroom, displayHeadroom))
                         .WithReferenceWhiteScale(referenceWhiteScale),
                     RoundUnclipped(geometry.NormalizedToPhysical(normalized))));
             }
@@ -572,6 +572,10 @@ public partial class MainWindow
                 PreviewOverlayStyle.StraightenStrokeThickness * renderScaling,
                 SrgbPremultiplied(PreviewOverlayStyle.Straighten)));
         }
+
+        foreach (var line in DustMarkers.Lines)
+            primitives.Add(new PresentationLine(TransformOverlayPoint(line.A, renderScaling),
+                TransformOverlayPoint(line.B, renderScaling), 1.4 * renderScaling, SrgbPremultiplied(line.Color)));
 
         if (_dustStrokeTrail.Count > 0)
         {

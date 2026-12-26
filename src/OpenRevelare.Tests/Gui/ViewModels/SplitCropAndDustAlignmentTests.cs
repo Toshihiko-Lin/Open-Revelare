@@ -172,6 +172,34 @@ public sealed class SplitCropAndDustAlignmentTests
     }
 
     [Fact]
+    public async Task Rapid_manual_strokes_and_deletion_get_independent_undo_steps()
+    {
+        using var strip = new TestStrip(0);
+        await strip.Load();
+        var vm = strip.Vm;
+        var tool = new ManualDustController { Mode = DustSpotMode.Clone };
+        tool.SetSize(vm.DustSourceSize);
+        tool.PickSource((.9, .4));
+        tool.BeginStroke((.8, .5), .01);
+        tool.AppendStrokePoint((.85, .55));
+        vm.EditManualDust(tool, tool.CompleteStroke());
+        tool.BeginStroke((.85, .6), .01);
+        vm.EditManualDust(tool, tool.CompleteStroke());
+        tool.Select(0);
+        vm.EditManualDust(tool, null, delete: true);
+        Assert.Null(Assert.Single(vm.ManualSpots).Path);
+        vm.Undo();
+        Assert.Equal(2, vm.DustSpotCount);
+        vm.Undo();
+        Assert.NotNull(Assert.Single(vm.ManualSpots).Path);
+        vm.Undo();
+        Assert.Empty(vm.ManualSpots);
+        vm.Redo();
+        Assert.Equal(.9, Assert.Single(vm.ManualSpots).SourceX);
+        await vm.ScheduledRenderTask.WaitAsync(TimeSpan.FromSeconds(10));
+    }
+
+    [Fact]
     public async Task Undo_and_redo_sync_crop_geometry_with_and_without_a_region_reload()
     {
         using var strip = new TestStrip(.15);
