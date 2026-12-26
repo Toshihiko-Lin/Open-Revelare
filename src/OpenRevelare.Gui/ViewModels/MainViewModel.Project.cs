@@ -200,6 +200,8 @@ public partial class MainViewModel
         Project.Data migration = BuildProjectData();
         Project.MigrateColorPipelineToV3(migration);
         _renderWorkflow = migration.Frames.FirstOrDefault()?.Params.RenderWorkflow ?? RenderWorkflowMode.Native;
+        _rollCalibration = migration.Meta.RollCalibration?.Clone() ?? new()
+        { Baseline = FilmCalibrationSnapshot.From(Frames[0].Params) };
         foreach (RollFrame frame in Frames) frame.Params.RenderWorkflow = _renderWorkflow;
         SetColorPipelineVersion(migration.ColorPipelineVersion);
         // A missing v1 override now means auto-detect, just as it will on reopening the v3 file.
@@ -377,6 +379,7 @@ public partial class MainViewModel
         // which would dirty the roll being LEFT and then carry that flag into the one being
         // opened, so that merely looking at an old roll rewrote its .ncproj and bumped its
         // 修改时间. Opening is not an edit; the relink above is the only change a load can make.
+        Observe(PreviewObservationMode.Normal);
         _roll = null;
         _autoSave.Discard();
         _projectSession.Reset();
@@ -455,12 +458,27 @@ public partial class MainViewModel
             foreach (string lut in data.Frames.Select(f => f.Params.PrintLut).Distinct())
                 if (!string.IsNullOrEmpty(lut) && !PrintLuts.IsBuiltin(lut)) PrintLuts.Forget(lut);
             Frames.Clear();
+            _renderWorkflow = data.Meta.RollWorkflow ?? data.Frames[0].Params.RenderWorkflow;
+            if (_renderWorkflow == RenderWorkflowMode.Darkroom) _renderWorkflow = RenderWorkflowMode.Modern;
+            bool isolated = incomingPipelineVersion == ColorPipelineVersion.DiV3 && !data.Frames[0].Params.IsPositiveFilm;
+            var first = data.Frames.FirstOrDefault(f => f.CalibrationOverride is null && f.Params.CalibrationOverride is null);
+            _rollCalibration = !isolated ? new() : data.Meta.RollCalibration?.Clone() ?? new()
+            { Baseline = FilmCalibrationSnapshot.From((first ?? data.Frames[0]).Params) };
             foreach (Project.Frame pf in data.Frames)
             {
                 FrameParams fp = pf.Params;
+                if (isolated)
+                {
+                    fp.RenderWorkflow = _renderWorkflow;
+                    fp.CalibrationOverride = pf.CalibrationOverride?.Clone() ?? fp.CalibrationOverride?.Clone();
+                    if (fp.CalibrationOverride != null || data.Meta.RollCalibration != null)
+                        Project.ResolveEffectiveCalibration(data.Meta, pf).ApplyTo(fp);
+                    else if (DiffersFromBaseline(fp))
+                        fp.CalibrationOverride = Rescue(fp, "pre_baseline");
+                }
                 fp.DecoupleMatrix = dm; fp.DecoupleMode = DecoupleMode.Linear; fp.DecoupleChromaMatrix = cm;
                 fp.LccFlatField = incomingLccEnabled ? lcc : null;
-                Frames.Add(new RollFrame(pf.SourcePath, pf.IsVirtual)
+                Frames.Add(new RollFrame(pf.SourcePath, pf.IsVirtual, pf.PhysicalFrameId)
                     { Params = fp, SourceFingerprint = pf.SourceFingerprint });
             }
             CurrentFrame = null;   // so the assignment below is a real change, not a no-op
@@ -865,7 +883,10 @@ public partial class MainViewModel
         _autoSave.Discard();
         // Detach from the outgoing roll BEFORE its frames are replaced: anything that dirties the
         // roll between here and RegisterRoll would otherwise be pointed at the old entry.
+        Observe(PreviewObservationMode.Normal);
         _roll = null;
+        _rollCalibration = new();
+        NotifyCalibrationState();
         _renderWorkflow = RenderWorkflowMode.Native;
         SetColorPipelineVersion(NewRollPipeline);
         _useRelativeProjectPaths = false;
@@ -1087,6 +1108,10 @@ public partial class MainViewModel
     /// <summary>Push a frame's stored FrameParams into all the UI controls (suppressing renders).</summary>
     private void LoadParams(FrameParams p)
     {
+        _modernSettings = p.ModernSettings.Clone();
+        _cinemaDiSettings = p.CinemaDiSettings.Clone();
+        _darkroomSettings = p.DarkroomSettings.Clone();
+        _currentCalibrationOverride = p.CalibrationOverride?.Clone();
         _positiveCalibrated = p.PositiveCalibrated;
         _positiveWhiteReferenceSet = p.PositiveWhiteReferenceSet;
         _positiveBlackReferenceSet = p.PositiveBlackReferenceSet;
@@ -1127,6 +1152,10 @@ public partial class MainViewModel
         else if (!HasPrintLut || _printLutPaths[_printLutIndex] != _storedPrintLut) _printLutIndex = 0;
         NotifyDiControls();
         // Stage 1 — film base
+        ChromaScaleR = p.ChromaChannelScale[0];
+        ChromaScaleG = p.ChromaChannelScale[1];
+        ChromaScaleB = p.ChromaChannelScale[2];
+        _useC41Crosstalk = p.UseC41Crosstalk;
         TBaseR = p.TBase[0]; TBaseG = p.TBase[1]; TBaseB = p.TBase[2];
         DMinPerChannel = (double[])p.DMinPerChannel.Clone();
         DMaxPerChannel = (double[])p.DMaxPerChannel.Clone();
@@ -1145,18 +1174,20 @@ public partial class MainViewModel
         Tint = Math.Clamp(tint, -WbMath.WbRange, WbMath.WbRange);
         _loadedWbGains = (double[])p.WbGains.Clone();
         _displayReferredStage2 = p.DisplayReferredStage2;
-        LoadDiPrintGrade(p.PrintExposureEv, p.PrinterLights);
+        Vibrance = p.Vibrance;
+        LoadDiPrintGrade(p.PrintExposureEv, p.PrinterLights, p.PrintContrast);
         ExposureEv = p.ExposureEv;
-        Black = WbMath.BlackPointToSlider(p.BlackPoint);
-        White = WbMath.WhitePointToSlider(p.WhitePoint);
-        Contrast = p.Contrast; Highlights = p.Highlights; Shadows = p.Shadows; Saturation = p.Saturation;
-        _curveM = new List<(double, double)>(p.CurvePointsM);
-        _curveR = new List<(double, double)>(p.CurvePointsR);
-        _curveG = new List<(double, double)>(p.CurvePointsG);
-        _curveB = new List<(double, double)>(p.CurvePointsB);
-        _curvePreserveHue = p.CurvePreserveHue;
+        var finish = CanChooseRenderWorkflow ? p.ActiveFinish : p.ModernSettings.Finish;
+        Black = WbMath.BlackPointToSlider(finish.BlackPoint);
+        White = WbMath.WhitePointToSlider(finish.WhitePoint);
+        Contrast = p.Contrast; Highlights = finish.Highlights; Shadows = finish.Shadows; Saturation = finish.Saturation;
+        _curveM = new List<(double, double)>(finish.CurvePointsM);
+        _curveR = new List<(double, double)>(finish.CurvePointsR);
+        _curveG = new List<(double, double)>(finish.CurvePointsG);
+        _curveB = new List<(double, double)>(finish.CurvePointsB);
+        _curvePreserveHue = finish.CurvePreserveHue;
         // Carried, not assumed: a legacy curve stays legacy until the user edits it.
-        _curveHasEndpoints = p.CurveHasEndpoints;
+        _curveHasEndpoints = finish.CurveHasEndpoints;
         // Geometry
         Rotation = p.Rotation; _quarterTurns = p.QuarterTurns; _flipH = p.FlipH; _flipV = p.FlipV;
         _cropRect = p.CropRect is { } r && CropRebase.TryNormalizeUnit(r, out var clean) ? clean : null;
@@ -1176,7 +1207,7 @@ public partial class MainViewModel
         SyncPreviewFrameRect();
 
         FrameParamsLoaded?.Invoke(p);   // view syncs the curve editor
-        if (!_paramsLoaded || !ResyncSplitPreview()) ScheduleRender();
+        if (!_paramsLoaded || !ResyncSplitPreview()) ScheduleRender(markEdit: false);
     }
 
 }

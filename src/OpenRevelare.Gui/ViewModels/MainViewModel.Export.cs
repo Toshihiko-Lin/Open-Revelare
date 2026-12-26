@@ -20,7 +20,7 @@ public partial class MainViewModel
     public async Task ExportAsync(string path, ExportOptions opt)
     {
         if (CurrentFrame is not { } frame || !HasImage) return;
-        if (!CanExportProject()) return;
+        if (!CanExportProject([frame], opt)) return;
         if (!TryBeginLongTask(Loc.T("正在导出 …"), out var owner)) return;
         CancellationToken ct = owner.Token;
         try
@@ -383,7 +383,7 @@ public partial class MainViewModel
         // The before-edits view strips Stage 2 from a chain the region renderer applies whole, so
         // there is no matching patch to render and the (soft) preview stands in. The NEGATIVE view
         // does have one — see the negative flag threaded below.
-        if (_showingBeforeEdits) return;
+        if (_showingBeforeEdits || ShowLogView) return;
         bool negative = _showingNegative;
         // Read on the UI thread, where CurrentFrame is safe to touch, and captured for the
         // background render — the patch must carry the same gain as the preview it lands on.

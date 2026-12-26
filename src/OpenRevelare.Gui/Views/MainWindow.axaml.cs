@@ -346,6 +346,7 @@ public partial class MainWindow : Window
         // update notice behind a modal document window.
         Opened += async (_, _) =>
         {
+            Vm?.CheckOnboardingOnStartup();
             await MaybeShowOnboarding();
             StartBackgroundUpdateCheck();
         };
@@ -1527,6 +1528,13 @@ public partial class MainWindow : Window
                 _dustComparisonKeyDown = true;
                 ShowDustComparison();
             }
+            e.Handled = true;
+        }
+        else if (bare && !typing && e.Key == Key.L && img && Vm is { CanToggleLogView: true } logVm)
+        {
+            ViewNegBtn.IsChecked = false;
+            _negativeShown = false;
+            logVm.ToggleLogView();
             e.Handled = true;
         }
         else if (bare && !typing && e.Key == Key.N && img) { ToggleNegative(); e.Handled = true; }
@@ -2952,7 +2960,7 @@ public partial class MainWindow : Window
         using var file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
         {
             Title = Loc.T("导出正片"),
-            DefaultExtension = opt.Extension,
+            DefaultExtension = opt.Extension.TrimStart('.'),
             // The name a roll export would have given this frame: one frame done by hand then sits
             // next to the batch instead of standing out. Still editable in the dialog.
             SuggestedFileName = vm.SuggestedExportName(opt),

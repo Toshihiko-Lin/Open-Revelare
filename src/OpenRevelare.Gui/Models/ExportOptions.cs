@@ -49,8 +49,10 @@ public static class ExportIccUiPolicy
         bool exportLinear,
         bool requestedEmbedIcc,
         bool hdrMaster = false,
-        bool isDiNegativeHandoff = false)
+        bool isDiNegativeHandoff = false, ExportDeliveryIntent deliveryIntent = ExportDeliveryIntent.Finished)
     {
+        if (deliveryIntent == ExportDeliveryIntent.SceneLinearDng) return new(true, false);
+        if (deliveryIntent is ExportDeliveryIntent.CineonBase or ExportDeliveryIntent.CineonGraded) return new(false, false);
         if (exportLinear && isDiNegativeHandoff) return new(EmbedIcc: false, CanChange: false);
         // Full record equality is intentional. A space merely named "sRGB" is not proof that its
         // primaries, white point and transfer function are the exact built-in sRGB definition.
@@ -133,6 +135,15 @@ public sealed class ExportOptions
     [JsonIgnore]
     public bool ExportLinear { get; set; }
 
+    [JsonIgnore] public ExportDeliveryIntent DeliveryIntent { get; set; } = ExportDeliveryIntent.Finished;
+    public bool IncludeDiPrintGradeInHandoff { get; set; } = true;
+
+    internal ExportDeliveryIntent ResolveIntent(ColorPipelineVersion version, FrameParams p) =>
+        DeliveryIntent != ExportDeliveryIntent.Finished || !ExportLinear || version != ColorPipelineVersion.DiV3 || p.IsPositiveFilm
+            ? DeliveryIntent
+            : IncludeDiPrintGradeInHandoff && p.RenderWorkflow == RenderWorkflowMode.CinemaDi
+                ? ExportDeliveryIntent.CineonGraded : ExportDeliveryIntent.CineonBase;
+
     [JsonIgnore]
     public bool IsDiNegativeHandoff { get; set; }
 
@@ -171,7 +182,7 @@ public sealed class ExportOptions
 
     /// <summary>An HDR JPEG or Adaptive HDR HEIC: SDR base plus gain map.</summary>
     [JsonIgnore]
-    public bool WritesGainMap => IsHdr && (Format == ExportFormat.Jpeg || (Format == ExportFormat.Heic && HeicAdaptiveHdr)) && !ExportLinear;
+    public bool WritesGainMap => DeliveryIntent == ExportDeliveryIntent.Finished && IsHdr && (Format == ExportFormat.Jpeg || (Format == ExportFormat.Heic && HeicAdaptiveHdr)) && !ExportLinear;
 
     /// <summary>
     /// The colour space of a gain-map JPEG's SDR base, by name — the file's container primaries.
@@ -237,7 +248,7 @@ public sealed class ExportOptions
     /// TIFF and JPEG — is exactly the case output sharpening exists for.
     /// </summary>
     [JsonIgnore]
-    public bool SharpenApplies => !ExportLinear && !IsDng && !IsHdr;
+    public bool SharpenApplies => DeliveryIntent == ExportDeliveryIntent.Finished && !IsDng && !ExportLinear && !IsHdr;
 
     /// <summary>
     /// The filename template a ROLL export names its files with; see <see cref="ExportNaming"/>.
@@ -258,7 +269,7 @@ public sealed class ExportOptions
     /// <summary>The complete-file byte ceiling for JPEG/HEIC, null when none applies.</summary>
     [JsonIgnore]
     public long? MaxFileBytes =>
-        LimitFileSize && Format is (ExportFormat.Jpeg or ExportFormat.Heic) && !ExportLinear && MaxFileSizeMb > 0d
+        DeliveryIntent == ExportDeliveryIntent.Finished && LimitFileSize && Format is (ExportFormat.Jpeg or ExportFormat.Heic) && !ExportLinear && MaxFileSizeMb > 0d
             ? (long)Math.Round(MaxFileSizeMb * 1024d * 1024d)
             : null;
 
@@ -267,7 +278,9 @@ public sealed class ExportOptions
     [JsonConverter(typeof(JsonStringEnumConverter))]
     public ExportFile.ConflictPolicy Conflict { get; set; } = ExportFile.ConflictPolicy.Unique;
 
-    public string Extension => Format switch
+    public string Extension => DeliveryIntent == ExportDeliveryIntent.SceneLinearDng ? "dng"
+        : DeliveryIntent is ExportDeliveryIntent.CineonBase or ExportDeliveryIntent.CineonGraded ? "tif"
+        : Format switch
     {
         ExportFormat.Jpeg => "jpg",
         ExportFormat.Dng => "dng",
@@ -280,7 +293,8 @@ public sealed class ExportOptions
     /// profile, so the two options that describe a display-referred file do not apply to it.
     /// </summary>
     [JsonIgnore]
-    public bool IsDng => Format == ExportFormat.Dng;
+    public bool IsDng => DeliveryIntent == ExportDeliveryIntent.SceneLinearDng ||
+        (DeliveryIntent == ExportDeliveryIntent.Finished && Format == ExportFormat.Dng);
 
     public ExportOptions Clone()
     {
@@ -356,6 +370,14 @@ public sealed class ExportOptions
         string size = Downsample
             ? Loc.F($"长边 {MaxLongEdge}px") + (AllowUpscale ? Loc.T("（含放大）") : "")
             : Loc.T("原始尺寸");
+        if (DeliveryIntent == ExportDeliveryIntent.SceneLinearDng) return Loc.F($"场景线性 DNG · {size} · DNG 色度标签");
+        if (DeliveryIntent is ExportDeliveryIntent.CineonBase or ExportDeliveryIntent.CineonGraded || (ExportLinear && IsDiNegativeHandoff))
+        {
+            bool graded = DeliveryIntent == ExportDeliveryIntent.CineonGraded ||
+                (DeliveryIntent == ExportDeliveryIntent.Finished && IncludeDiPrintGradeInHandoff && RenderWorkflow == RenderWorkflowMode.CinemaDi);
+            return $"32-bit float TIFF · {size} · " + (graded ? Loc.T("电影 DI · Cineon 对数 · 含印片调光 · 无 ICC")
+                : Loc.T("原生光转数 · Cineon 对数 · 未调色 · 无 ICC"));
+        }
         if (SharpenApplies && Sharpen != OutputSharpen.Level.None)
             size += " · " + Loc.F($"锐化{SharpenName(Sharpen)}");
         string compression = TiffCompression switch
@@ -383,11 +405,7 @@ public sealed class ExportOptions
             : Loc.F($"16-bit TIFF · {compression}");
         if (MaxFileBytes is not null) size += " · " + Loc.F($"≤ {MaxFileSizeMb:0.#} MB");
         if (ExportLinear)
-            return $"{format} · {size} · " + (IsDiNegativeHandoff
-                ? RenderWorkflow == RenderWorkflowMode.CinemaDi
-                    ? Loc.T("电影 DI · Cineon 对数 · 含印片调光 · 无 ICC")
-                    : Loc.T("原生光转数 · Cineon 对数 · 未调色 · 无 ICC")
-                : Loc.T("场景线性 ACEScg · 嵌入 ICC"));
+            return $"{format} · {size} · " + Loc.T("场景线性 ACEScg · 嵌入 ICC");
         if (IsHdr && Format != ExportFormat.Jpeg)
         {
             // The master: the carrier itself, which only its own profile describes.

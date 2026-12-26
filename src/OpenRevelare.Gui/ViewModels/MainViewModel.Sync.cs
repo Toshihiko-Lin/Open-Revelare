@@ -17,7 +17,8 @@ public partial class MainViewModel
 {
     // ── Broadcast / copy-paste (fields gated by SyncOptions) ────────────────────
     public SyncOptions Sync { get; } = new();
-    private FrameParams? _calClipboard, _sceneClipboard;
+    private FrameParams? _calClipboard;
+    private (FrameParams Params, RenderWorkflowMode Workflow, ColorPipelineVersion Pipeline)? _sceneClipboardEntry;
     [ObservableProperty] private bool _hasCalClipboard;
     [ObservableProperty] private bool _hasSceneClipboard;
 
@@ -39,8 +40,9 @@ public partial class MainViewModel
         RollBroadcastHint + "\n" + Loc.T("同步：") + (string.Join("、", new[]
         {
             SyncDiPrintGrade ? Loc.T("印片调光（LUT 前 · DI）") : "",
-            Sync.SceneWb ? Loc.T("白平衡") : "",
-            Sync.SceneExposure ? Loc.T("曝光") : "",
+        IsCinemaDiWorkflow && Sync.DiPrintLut ? Loc.T("印片 LUT") : "",
+            !IsCinemaDiWorkflow && Sync.SceneWb ? Loc.T("白平衡") : "",
+            !IsCinemaDiWorkflow && Sync.SceneExposure ? Loc.T("曝光") : "",
             Sync.SceneTone ? Loc.T("影调") : "",
             Sync.SceneCurves ? Loc.T("曲线") : "",
         }.Where(s => s.Length > 0)) is { Length: > 0 } selected ? selected : Loc.T("未选择同步项"));
@@ -57,7 +59,16 @@ public partial class MainViewModel
             nameof(CropBatchDetectionLabel), nameof(CanSyncReferenceCrop), nameof(CropSyncLabel), nameof(GeometrySyncLabel), nameof(SprocketSyncLabel) }) OnPropertyChanged(property);
     }
     private bool SyncDiPrintGrade => HasDiPreLutControls && Sync.DiPrintGrade;
-    private bool HasSceneSyncGroups => SyncDiPrintGrade || Sync.SceneWb || Sync.SceneExposure || Sync.SceneTone || Sync.SceneCurves;
+    private bool HasSceneSyncGroups => Sync.SceneTone || Sync.SceneCurves ||
+        (IsCinemaDiWorkflow ? Sync.DiPrintGrade || Sync.DiPrintLut : Sync.SceneWb || Sync.SceneExposure);
+
+    private bool CanPaste(bool cal)
+    {
+        if (cal) return CanMutateCalibration();
+        if (!CanChooseRenderWorkflow || _sceneClipboardEntry is not { } entry || entry.Workflow == RenderWorkflow) return true;
+        StatusText = Loc.T("剪贴板来自其他渲染模式，请切换到原模式后粘贴。");
+        return false;
+    }
     private bool CheckSceneSyncGroups(bool scene)
     {
         if (!scene || HasSceneSyncGroups) return true;
@@ -82,6 +93,7 @@ public partial class MainViewModel
     /// <summary>Explicit mask broadcast; never part of Cineon or Display copy/paste.</summary>
     public void ApplySprocketToFrames()
     {
+        if (!CanMutateCalibration()) return;
         if (CurrentFrame is null) return;
         bool hadSelection = Frames.Any(f => f.IsSelected);
         FrameParams source = CurrentParamsForStorage();
@@ -90,6 +102,7 @@ public partial class MainViewModel
         {
             d.SprocketEnabled = source.SprocketEnabled;
             d.SprocketThreshold = source.SprocketThreshold;
+            SyncTargetCalibration(d);
         }, CurrentFrame)) return;
         if (hadSelection) ClearStripSelection();
         StatusText = hadSelection
@@ -99,11 +112,16 @@ public partial class MainViewModel
     }
 
     public void CopyCalibration() { _calClipboard = CurrentParamsForStorage(); HasCalClipboard = true; StatusText = Loc.T("已复制底片校准"); }
-    public void CopyScene() { _sceneClipboard = CurrentParamsForStorage(); HasSceneClipboard = true; StatusText = Loc.T("已复制成片调整"); }
+    public void CopyScene()
+    {
+        _sceneClipboardEntry = (CurrentParamsForStorage(), RenderWorkflow, _colorPipelineVersion);
+        HasSceneClipboard = true;
+        StatusText = Loc.T("已复制成片调整");
+    }
 
     /// <summary>Paste the copied calibration onto the ticked frames.</summary>
     public void PasteCalibrationToSelected() => Paste(_calClipboard, cal: true, scene: false, Loc.T("标定"));
-    public void PasteSceneToSelected() => Paste(_sceneClipboard, cal: false, scene: true, Loc.T("场景"));
+    public void PasteSceneToSelected() => Paste(_sceneClipboardEntry?.Params, cal: false, scene: true, Loc.T("场景"));
 
     /// <summary>
     /// Paste onto the CURRENT frame only — the one-to-one case the roll-wide broadcasts could not
@@ -111,10 +129,11 @@ public partial class MainViewModel
     /// to "selected"; successful batch actions clear their one-shot selection themselves.
     /// </summary>
     public void PasteCalibrationToCurrent() => PasteToCurrent(_calClipboard, cal: true, scene: false, Loc.T("标定"));
-    public void PasteSceneToCurrent() => PasteToCurrent(_sceneClipboard, cal: false, scene: true, Loc.T("场景"));
+    public void PasteSceneToCurrent() => PasteToCurrent(_sceneClipboardEntry?.Params, cal: false, scene: true, Loc.T("场景"));
 
     private void PasteToCurrent(FrameParams? clip, bool cal, bool scene, string what)
     {
+        if (!CanPaste(cal)) return;
         if (CurrentFrame is null) return;
         if (clip is null) { StatusText = Loc.F($"尚未复制{what}"); return; }
         if (!CheckSceneSyncGroups(scene)) return;
@@ -125,12 +144,18 @@ public partial class MainViewModel
         // group the paste does not cover. Restore render-only suppressions before storing.
         FrameParams target = CurrentParamsForStorage();
         CopyGroups(clip, target, cal, scene);
+        if (cal && CanChooseRenderWorkflow)
+        {
+            if (target.CalibrationOverride is null) SetBaseline(FilmCalibrationSnapshot.From(target), "paste");
+            else target.CalibrationOverride.Calibration = FilmCalibrationSnapshot.From(target);
+        }
         CurrentFrame.Params = target;
         LoadParams(target);          // push the result back into the controls
         SetThumbnail(CurrentFrame, null);
         StatusText = Loc.F($"已粘贴{what}到当前帧");
         MarkEdit();
-        ScheduleRender();
+        CommitUndo();
+        NotifyProjectDependencies();
         RestartThumbnails();
     }
 
@@ -195,11 +220,16 @@ public partial class MainViewModel
 
     private void Broadcast(bool cal, bool scene, bool onlySelected, string what)
     {
+        if (cal && !CanMutateCalibration()) return;
         if (CurrentFrame is null) return;
         if (!CheckSceneSyncGroups(scene)) return;
         FrameParams src = LiveParams.ForStorage(BuildParams(), _cropEditing, _cropRect);   // never store a suppressed crop
         var targets = FrameScope.OtherFrames(Frames, CurrentFrame, onlySelected);
-        if (!TryApplyBatch(targets, d => CopyGroups(src, d, cal, scene), CurrentFrame)) return;
+        if (!TryApplyBatch(targets, d =>
+        {
+            CopyGroups(src, d, cal, scene);
+            if (cal) SyncTargetCalibration(d);
+        }, CurrentFrame)) return;
         int n = targets.Count;
         StatusText = onlySelected ? Loc.F($"已把{what}应用到选中 {n} 帧") : Loc.F($"已应用{what}到整卷（{n} 帧）");
         RestartThumbnails();
@@ -207,10 +237,15 @@ public partial class MainViewModel
 
     private void Paste(FrameParams? clip, bool cal, bool scene, string what)
     {
+        if (!CanPaste(cal)) return;
         if (clip is null) { StatusText = Loc.F($"尚未复制{what}"); return; }
         if (!CheckSceneSyncGroups(scene)) return;
         var targets = FrameScope.OtherFrames(Frames, CurrentFrame, selectedOnly: true);
-        if (!TryApplyBatch(targets, d => CopyGroups(clip, d, cal, scene))) return;
+        if (!TryApplyBatch(targets, d =>
+        {
+            CopyGroups(clip, d, cal, scene);
+            if (cal) SyncTargetCalibration(d);
+        })) return;
         int n = targets.Count;
         StatusText = n == 0 ? Loc.F($"没有选中的目标帧（在胶片条勾选帧）") : Loc.F($"已把{what}粘贴到 {n} 帧");
         if (n > 0) ClearStripSelection();
@@ -241,12 +276,31 @@ public partial class MainViewModel
             frame.Params = next;
             SetThumbnail(frame, null);
         }
+        NotifyCalibrationState();
+        NotifyProjectDependencies();
         MarkEdit();
         CommitUndo();
         return true;
     }
 
-    /// <summary>Copy the SyncOptions-enabled field groups from s into d.</summary>
+    // A subset paste must survive baseline resolution at the next project load.
+    private void SyncTargetCalibration(FrameParams target)
+    {
+        if (!CanChooseRenderWorkflow) return;
+        if (target.CalibrationOverride is { } rescue) rescue.Calibration = FilmCalibrationSnapshot.From(target);
+        else if (DiffersFromBaseline(target)) target.CalibrationOverride = Rescue(target, "sync");
+    }
+
+    private bool DiffersFromBaseline(FrameParams target)
+    {
+        var b = _rollCalibration.Baseline;
+        return !b.TBase.SequenceEqual(target.TBase) || !b.DMinPerChannel.SequenceEqual(target.DMinPerChannel) ||
+            !b.DMaxPerChannel.SequenceEqual(target.DMaxPerChannel) || !b.ChromaChannelScale.SequenceEqual(target.ChromaChannelScale) ||
+            b.UseC41Crosstalk != target.UseC41Crosstalk || b.SprocketEnabled != target.SprocketEnabled ||
+            (b.SprocketThreshold ?? .9) != (target.SprocketThreshold ?? .9);
+    }
+
+    /// <summary>Copy only the enabled groups, preserving dormant workflow settings.</summary>
     private void CopyGroups(FrameParams s, FrameParams d, bool cal, bool scene)
     {
         if (cal)
@@ -264,6 +318,7 @@ public partial class MainViewModel
                 d.DMaxPerChannel = (double[])s.DMaxPerChannel.Clone();
             }
             if (Sync.CalChroma) { d.ChromaChannelScale = (double[])s.ChromaChannelScale.Clone(); }
+            if (CanChooseRenderWorkflow && Sync.CalChroma) d.UseC41Crosstalk = s.UseC41Crosstalk;
             if (Sync.CalLens) { d.LensCorrectionDiagnostic = s.LensCorrectionDiagnostic; d.EmbeddedLens = s.EmbeddedLens?.Copy(); d.LensCorrectionOrigin = s.LensCorrectionOrigin; d.LensCorrectionHasVignette = s.LensCorrectionHasVignette; d.DistortionK1 = s.DistortionK1; d.VignetteAmount = s.VignetteAmount; d.VignetteFalloff = s.VignetteFalloff; d.LccFlatField = s.LccFlatField; d.Lensfun = s.Lensfun; d.LensfunEnabled = s.LensfunEnabled; }
             d.OutputIntent = s.OutputIntent;   // intent is roll-uniform
         }
@@ -273,12 +328,20 @@ public partial class MainViewModel
             {
                 d.PrintExposureEv = s.PrintExposureEv;
                 d.PrinterLights = (double[])s.PrinterLights.Clone();
+                d.PrintContrast = s.PrintContrast;
             }
-            if (Sync.SceneWb) d.WbGains = (double[])s.WbGains.Clone();
-            if (Sync.SceneExposure) d.ExposureEv = s.ExposureEv;
+            if (IsCinemaDiWorkflow && Sync.DiPrintLut)
+            {
+                d.PrintLut = s.PrintLut;
+                d.PrintLutOutput = s.PrintLutOutput;
+            }
+            if (!IsCinemaDiWorkflow && Sync.SceneWb) d.WbGains = [.. s.WbGains];
+            if (!IsCinemaDiWorkflow && Sync.SceneExposure) d.ExposureEv = s.ExposureEv;
             if (Sync.SceneTone)
             {
-                d.BlackPoint = s.BlackPoint; d.WhitePoint = s.WhitePoint; d.Contrast = s.Contrast;
+                d.BlackPoint = s.BlackPoint; d.WhitePoint = s.WhitePoint;
+                if (!IsCinemaDiWorkflow) d.Contrast = s.Contrast;
+                if (IsModernWorkflow) d.Vibrance = s.Vibrance;
                 d.Highlights = s.Highlights; d.Shadows = s.Shadows; d.Saturation = s.Saturation;
             }
             if (Sync.SceneCurves)

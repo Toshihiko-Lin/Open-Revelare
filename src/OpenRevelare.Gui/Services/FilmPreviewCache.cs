@@ -7,7 +7,7 @@ namespace OpenRevelare.Gui.Services;
 /// ownership stays with the decode cache; weak references here cannot pin evicted RAW pixels.</summary>
 internal sealed class FilmPreviewCache(Func<long?> availableBytes, long byteLimit = 32L << 20, int countLimit = 2)
 {
-    private sealed record Entry(WeakReference<WorkingFrame> Source, SourceStamp? Stamp, string Parameters,
+    private sealed record Entry(WeakReference<WorkingFrame> Source, SourceStamp? Stamp, FilmCacheKey Parameters,
         ColorPipelineVersion Version, PreparedFilmFrame Film);
     private readonly object _gate = new();
     private readonly List<Entry> _entries = new();
@@ -19,13 +19,31 @@ internal sealed class FilmPreviewCache(Func<long?> availableBytes, long byteLimi
     internal RenderedFrame Render(WorkingFrame source, FrameParams parameters, ColorPipelineVersion version,
         IColorManagementEngine cmm, CancellationToken ct, SourceStamp? stamp = null)
     {
+        stamp ??= DecodedSources.For(source);
+        var film = Prepare(source, parameters, version, ct, stamp, allowBypass: true);
+        ct.ThrowIfCancellationRequested();
+        var rendered = film is null ? Pipeline.Render(source, parameters, version, cmm)
+            : Pipeline.RenderPreparedFilm(film, parameters, version, cmm);
+        ct.ThrowIfCancellationRequested();
+        stamp?.RequireCurrent();
+        CalibrationSources.RequireCurrent(parameters);
+        return rendered;
+    }
+
+    internal PreparedFilmFrame? GetOrPrepareFilm(WorkingFrame source, FrameParams parameters,
+        ColorPipelineVersion version, CancellationToken ct, SourceStamp? stamp = null)
+        => Prepare(source, parameters, version, ct, stamp, allowBypass: false);
+
+    private PreparedFilmFrame? Prepare(WorkingFrame source, FrameParams parameters,
+        ColorPipelineVersion version, CancellationToken ct, SourceStamp? stamp, bool allowBypass)
+    {
         ct.ThrowIfCancellationRequested();
         if (!Enum.IsDefined(version))
             throw new ArgumentOutOfRangeException(nameof(version));
         stamp ??= DecodedSources.For(source);
         stamp?.RequireCurrent();
         CalibrationSources.RequireCurrent(parameters);
-        string key = PreviewParametersKey.CreateFilm(parameters);
+        var key = PreviewParametersKey.Film(parameters, version);
         PreparedFilmFrame? film = null;
         long generation;
         bool mayRetain;
@@ -48,17 +66,13 @@ internal sealed class FilmPreviewCache(Func<long?> availableBytes, long byteLimi
             generation = _generation;
         }
         ct.ThrowIfCancellationRequested();
-        if (!mayRetain)
+        if (!mayRetain && allowBypass)
         {
             // Under pressure use the normal one-shot path: do not allocate a preparation plus
             // an extra finish copy that will never be reused.
             RenderTrace.Count("preview.film.bypass");
             Interlocked.Increment(ref _preparations);
-            var fresh = Pipeline.Render(source, parameters, version, cmm);
-            ct.ThrowIfCancellationRequested();
-            stamp?.RequireCurrent();
-            CalibrationSources.RequireCurrent(parameters);
-            return fresh;
+            return null;
         }
         if (film is null)
         {
@@ -84,12 +98,7 @@ internal sealed class FilmPreviewCache(Func<long?> availableBytes, long byteLimi
             RenderTrace.Count("preview.film.hit");
             Interlocked.Increment(ref _hits);
         }
-        ct.ThrowIfCancellationRequested();
-        var rendered = Pipeline.RenderPreparedFilm(film, parameters, version, cmm);
-        ct.ThrowIfCancellationRequested();
-        stamp?.RequireCurrent();
-        CalibrationSources.RequireCurrent(parameters);
-        return rendered;
+        return film;
     }
 
     internal void Clear() { lock (_gate) { _generation++; _entries.Clear(); } }

@@ -115,13 +115,7 @@ public static class StripReconciler
     public static void ResetStage2(FrameParams p)
     {
         p.WbGains = [1, 1, 1];
-        p.ExposureEv = p.BlackPoint = p.Contrast = p.Highlights = p.Shadows = p.Saturation = 0;
-        p.WhitePoint = 1;
-        p.CurvePointsM = [];
-        p.CurvePointsR = [];
-        p.CurvePointsG = [];
-        p.CurvePointsB = [];
-        p.CurvePreserveHue = true;
-        p.CurveHasEndpoints = false;
+        p.ExposureEv = p.Contrast = p.Vibrance = p.PrintContrast = 0;
+        p.ActiveFinish.Reset();
     }
 }

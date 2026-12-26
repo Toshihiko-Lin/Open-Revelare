@@ -8,8 +8,8 @@ public partial class MainViewModel
     private readonly HashSet<RollFrame> _scopeFrames = new();
     public string CurrentFrameIdentity => CurrentFrame?.Label ?? Loc.T("未选择底片");
     public string CurrentFramePosition => CurrentFrame is { } frame ? $"{Frames.IndexOf(frame) + 1:00} / {Frames.Count:00}" : "";
-    public int SelectedFrameCount => Frames.Count(f => f.IsSelected);
-    public bool HasFrameSelection => SelectedFrameCount > 0;
+    public int SelectedFrameCount => FilmstripSelection.CheckedCount;
+    public bool HasFrameSelection => FilmstripSelection.HasChecks;
     public string SelectionContext => HasFrameSelection ? Loc.F($"已选 {SelectedFrameCount} 帧") : "";
     public string FrameCountText => Frames.Count == 1 ? Loc.T("共 1 帧") : Loc.F($"共 {Frames.Count} 帧");
     public bool HasOtherFrames => CurrentFrame is not null && Frames.Count > 1;

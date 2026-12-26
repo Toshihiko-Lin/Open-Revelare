@@ -11,6 +11,7 @@ public partial class MainViewModel
 
     public async Task AutoInvertFramesInRollAsync()
     {
+        if (!CanMutateCalibration()) return;
         if (IsPositiveFilm || !HasImage || !_paramsLoaded || CurrentFrame is null || Frames.Count == 0) return;
         if (RollAnalysisProgress.Length > 0)
         {
@@ -118,6 +119,7 @@ public partial class MainViewModel
                 }
             }
 
+            if (!CanMutateCalibration()) return;
             if (results.Count > 0)
             {
                 CommitUndo();
@@ -127,12 +129,17 @@ public partial class MainViewModel
                     FrameParams p = frame.Params.Clone();
                     p.DMinPerChannel = result.DMin;
                     p.DMaxPerChannel = result.DMax;
-                    p.BlackPoint = WbMath.BlackSliderToPoint(0);
-                    p.WhitePoint = WbMath.WhiteSliderToPoint(0);
+                    if (CanChooseRenderWorkflow) p.CalibrationOverride = Rescue(p, "per_frame_auto");
+                    else
+                    {
+                        p.BlackPoint = WbMath.BlackSliderToPoint(0);
+                        p.WhitePoint = WbMath.WhiteSliderToPoint(0);
+                    }
                     frame.Params = p;
                     SetThumbnail(frame, null);
                     if (ReferenceEquals(frame, CurrentFrame) && _paramsLoaded) ApplyCurrentFrameAutoResult(result);
                 }
+                NotifyCalibrationState();
                 MarkEdit();
                 CommitUndo();
                 ScheduleRender(markEdit: false);
@@ -178,8 +185,8 @@ public partial class MainViewModel
         {
             DMinPerChannel = result.DMin;
             DMaxPerChannel = result.DMax;
-            Black = 0;
-            White = 0;
+            if (CanChooseRenderWorkflow) _currentCalibrationOverride = CurrentFrame?.Params.CalibrationOverride?.Clone();
+            else { Black = 0; White = 0; }
         }
         finally { _suppressRender = false; }
         _filmBaseSampled = true;

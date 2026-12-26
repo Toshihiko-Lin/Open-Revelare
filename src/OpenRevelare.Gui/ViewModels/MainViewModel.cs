@@ -851,6 +851,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     [NotifyPropertyChangedFor(nameof(CanAutoCrop), nameof(CanAutoCropCurrent), nameof(CanAutoCropBatch))]
     [NotifyPropertyChangedFor(nameof(CanResetCropToSplitCell), nameof(ShowAutoCropSplitHint))]
     [NotifyPropertyChangedFor(nameof(CanSyncReferenceCrop))]
+    [NotifyPropertyChangedFor(nameof(CanToggleLogView))]
     private bool _hasImage;
     [ObservableProperty] private string _fileName = "";
     [ObservableProperty] private HistogramData? _histogram;   // RGB histogram of the rendered positive
@@ -887,6 +888,8 @@ public partial class MainViewModel : ViewModelBase, IDisposable
 
     partial void OnCurrentFrameChanged(RollFrame? value)
     {
+        FilmstripSelection.SetCurrent(value);
+        NotifyCalibrationState();
         _lensCorrectionGeneration++;
         LensCorrectionStatusText = "";
         NotifyRollBroadcastHints();
@@ -924,7 +927,8 @@ public partial class MainViewModel : ViewModelBase, IDisposable
 
     // ══ Undo / redo (full-roll snapshots, coalesced) ════════════════════════════
     private sealed record RollSnapshot(RollFrame[] Frames, FrameParams[] Params, bool[] Selection,
-        int Index, bool LccEnabled, ImageBuffer? LccField, string? LccPath, double Margin);
+        int Index, bool LccEnabled, ImageBuffer? LccField, string? LccPath, double Margin,
+        RollCalibration? RollCalibration, RenderWorkflowMode RollWorkflow, string[] PhysicalFrameIds);
     private readonly List<RollSnapshot> _undo = new();
     private readonly List<RollSnapshot> _redo = new();
     private RollSnapshot? _committed;
@@ -949,7 +953,8 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         var arr = new FrameParams[Frames.Count];
         for (int i = 0; i < Frames.Count; i++) arr[i] = Frames[i].Params.Clone();
         return new RollSnapshot(Frames.ToArray(), arr, Frames.Select(f => f.IsSelected).ToArray(),
-            owner is null ? 0 : Frames.IndexOf(owner), LccEnabled, _lccFlatField, _lccSourcePath, SplitMargin);
+            owner is null ? 0 : Frames.IndexOf(owner), LccEnabled, _lccFlatField, _lccSourcePath, SplitMargin,
+            _rollCalibration.Clone(), _renderWorkflow, Frames.Select(f => f.PhysicalFrameId).ToArray());
     }
 
     /// <summary>Establish the current state as the undo baseline (no history entry).</summary>
@@ -1014,6 +1019,9 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         _restoring = true;
         try
         {
+            _rollCalibration = snap.RollCalibration?.Clone() ?? new();
+            _renderWorkflow = snap.RollWorkflow;
+            _editVersion++;
             bool structureChanged = !Frames.SequenceEqual(snap.Frames);
             if (structureChanged)
             {
@@ -1033,9 +1041,11 @@ public partial class MainViewModel : ViewModelBase, IDisposable
             }
             for (int i = 0; i < snap.Params.Length && i < Frames.Count; i++)
             {
+                Frames[i].PhysicalFrameId = snap.PhysicalFrameIds[i];
                 Frames[i].Params = snap.Params[i].Clone();
                 Frames[i].IsSelected = snap.Selection[i];
             }
+            NotifyCalibrationState();
             RefreshSplitPaths();
             SplitMargin = snap.Margin;
             int idx = Math.Clamp(snap.Index, 0, Math.Max(0, Frames.Count - 1));
@@ -1201,13 +1211,17 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     [ObservableProperty] private Bitmap? _sprocketMaskOverlay;
     [ObservableProperty] private Bitmap? _dustMaskOverlay;
     private bool _sprocketOverlayDirty = true;
-    partial void OnSprocketEnabledChanged(bool value)
+    partial void OnSprocketEnabledChanged(bool oldValue, bool newValue)
     {
+        if (!CanMutateCalibration()) { _sprocketEnabled = oldValue; OnPropertyChanged(nameof(SprocketEnabled)); return; }
+        SprocketEdited();
         _sprocketOverlayDirty = true;
         InvalidateOpticalCalibration();
     }
-    partial void OnSprocketThresholdChanged(double value)
+    partial void OnSprocketThresholdChanged(double oldValue, double newValue)
     {
+        if (!CanMutateCalibration()) { _sprocketThreshold = oldValue; OnPropertyChanged(nameof(SprocketThreshold)); return; }
+        SprocketEdited();
         _sprocketOverlayDirty = true;
         // An inactive fill threshold is not a change to the calibration's sampling domain.
         if (SprocketEnabled) InvalidateOpticalCalibration();
@@ -1527,25 +1541,70 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     [ObservableProperty] private double _tBaseR = 1.0;
     [ObservableProperty] private double _tBaseG = 1.0;
     [ObservableProperty] private double _tBaseB = 1.0;
-    partial void OnTBaseRChanged(double value) { InvalidateBaseEndpointDiagnostics(); ScheduleRender(); }
-    partial void OnTBaseGChanged(double value) { InvalidateBaseEndpointDiagnostics(); ScheduleRender(); }
-    partial void OnTBaseBChanged(double value) { InvalidateBaseEndpointDiagnostics(); ScheduleRender(); }
+    partial void OnTBaseRChanged(double oldValue, double newValue)
+    {
+        if (!CanMutateCalibration()) { _tBaseR = oldValue; OnPropertyChanged(nameof(TBaseR)); return; }
+        CalibrationEdited();
+        InvalidateBaseEndpointDiagnostics(); ScheduleRender();
+    }
+    partial void OnTBaseGChanged(double oldValue, double newValue)
+    {
+        if (!CanMutateCalibration()) { _tBaseG = oldValue; OnPropertyChanged(nameof(TBaseG)); return; }
+        CalibrationEdited();
+        InvalidateBaseEndpointDiagnostics(); ScheduleRender();
+    }
+    partial void OnTBaseBChanged(double oldValue, double newValue)
+    {
+        if (!CanMutateCalibration()) { _tBaseB = oldValue; OnPropertyChanged(nameof(TBaseB)); return; }
+        CalibrationEdited();
+        InvalidateBaseEndpointDiagnostics(); ScheduleRender();
+    }
 
     /// <summary>暗端：逐通道黑点密度（对 T=1 的绝对值）。橙色片基必然 R&lt;G&lt;B。</summary>
     [ObservableProperty] private double _dMinR;
     [ObservableProperty] private double _dMinG;
     [ObservableProperty] private double _dMinB;
-    partial void OnDMinRChanged(double value) { MarkSlideCalibration(true); InvalidateBaseEndpointDiagnostics(); SyncScalarsFromEndpoints(); ScheduleRender(); }
-    partial void OnDMinGChanged(double value) { MarkSlideCalibration(true); InvalidateBaseEndpointDiagnostics(); SyncScalarsFromEndpoints(); ScheduleRender(); }
-    partial void OnDMinBChanged(double value) { MarkSlideCalibration(true); InvalidateBaseEndpointDiagnostics(); SyncScalarsFromEndpoints(); ScheduleRender(); }
+    partial void OnDMinRChanged(double oldValue, double newValue)
+    {
+        if (!CanMutateCalibration()) { _dMinR = oldValue; OnPropertyChanged(nameof(DMinR)); return; }
+        CalibrationEdited();
+        MarkSlideCalibration(true); InvalidateBaseEndpointDiagnostics(); SyncScalarsFromEndpoints(); ScheduleRender();
+    }
+    partial void OnDMinGChanged(double oldValue, double newValue)
+    {
+        if (!CanMutateCalibration()) { _dMinG = oldValue; OnPropertyChanged(nameof(DMinG)); return; }
+        CalibrationEdited();
+        MarkSlideCalibration(true); InvalidateBaseEndpointDiagnostics(); SyncScalarsFromEndpoints(); ScheduleRender();
+    }
+    partial void OnDMinBChanged(double oldValue, double newValue)
+    {
+        if (!CanMutateCalibration()) { _dMinB = oldValue; OnPropertyChanged(nameof(DMinB)); return; }
+        CalibrationEdited();
+        MarkSlideCalibration(true); InvalidateBaseEndpointDiagnostics(); SyncScalarsFromEndpoints(); ScheduleRender();
+    }
 
     /// <summary>亮端：逐通道白点密度（典型 1.8–2.4）。高光白平衡就是这三个数。</summary>
     [ObservableProperty] private double _dMaxR = 2.0;
     [ObservableProperty] private double _dMaxG = 2.0;
     [ObservableProperty] private double _dMaxB = 2.0;
-    partial void OnDMaxRChanged(double value) { MarkSlideCalibration(false); InvalidateHighlightEndpointDiagnostics(); SyncScalarsFromEndpoints(); ScheduleRender(); }
-    partial void OnDMaxGChanged(double value) { MarkSlideCalibration(false); InvalidateHighlightEndpointDiagnostics(); SyncScalarsFromEndpoints(); ScheduleRender(); }
-    partial void OnDMaxBChanged(double value) { MarkSlideCalibration(false); InvalidateHighlightEndpointDiagnostics(); SyncScalarsFromEndpoints(); ScheduleRender(); }
+    partial void OnDMaxRChanged(double oldValue, double newValue)
+    {
+        if (!CanMutateCalibration()) { _dMaxR = oldValue; OnPropertyChanged(nameof(DMaxR)); return; }
+        CalibrationEdited();
+        MarkSlideCalibration(false); InvalidateHighlightEndpointDiagnostics(); SyncScalarsFromEndpoints(); ScheduleRender();
+    }
+    partial void OnDMaxGChanged(double oldValue, double newValue)
+    {
+        if (!CanMutateCalibration()) { _dMaxG = oldValue; OnPropertyChanged(nameof(DMaxG)); return; }
+        CalibrationEdited();
+        MarkSlideCalibration(false); InvalidateHighlightEndpointDiagnostics(); SyncScalarsFromEndpoints(); ScheduleRender();
+    }
+    partial void OnDMaxBChanged(double oldValue, double newValue)
+    {
+        if (!CanMutateCalibration()) { _dMaxB = oldValue; OnPropertyChanged(nameof(DMaxB)); return; }
+        CalibrationEdited();
+        MarkSlideCalibration(false); InvalidateHighlightEndpointDiagnostics(); SyncScalarsFromEndpoints(); ScheduleRender();
+    }
 
     /// <summary>暗端三个分量的数组视图。同一份数据，不是第二个字段。</summary>
     public double[] DMinPerChannel
@@ -1576,13 +1635,15 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     /// <summary>亮端位置（三个亮端密度的均值）。与 D_min 的距离即反差。</summary>
     [ObservableProperty] private double _dMaxLevel = 2.0;
 
-    partial void OnDMinLevelChanged(double value)
+    partial void OnDMinLevelChanged(double oldValue, double newValue)
     {
+        if (!CanMutateCalibration()) { _dMinLevel = oldValue; OnPropertyChanged(nameof(DMinLevel)); return; }
         if (!_syncingEndpointView) InvalidateBaseEndpointDiagnostics();
         PushLevel(shadow: true);
     }
-    partial void OnDMaxLevelChanged(double value)
+    partial void OnDMaxLevelChanged(double oldValue, double newValue)
     {
+        if (!CanMutateCalibration()) { _dMaxLevel = oldValue; OnPropertyChanged(nameof(DMaxLevel)); return; }
         if (!_syncingEndpointView) InvalidateHighlightEndpointDiagnostics();
         PushLevel(shadow: false);
     }
@@ -1656,6 +1717,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
             _syncingEndpointView = false;
             _suppressRender = wasSuppressed;
         }
+        CalibrationEdited();
         ScheduleRender();
     }
 
@@ -1668,6 +1730,8 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         {
             DMinLevel = Mean(DMinPerChannel);
             DMaxLevel = Mean(DMaxPerChannel);
+            OnPropertyChanged(nameof(EndpointTemp));
+            OnPropertyChanged(nameof(EndpointTint));
         }
         finally { _syncingEndpointView = false; }
     }
@@ -2442,10 +2506,14 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     public bool HasDiPreLutControls => IsCinemaDiWorkflow;
     public bool HasDiPrinterLights => HasDiPreLutControls && IsColourRoll;
     public bool HasNonNeutralDiPrintGrade =>
+        Math.Abs(_printContrast) > 1e-6 ||
         Math.Abs(_printExposureEv) > 1e-6 || _printerLights.Any(v => Math.Abs(v) > 1e-6);
 
     private void NotifyDiControls()
     {
+        NotifyCalibrationState();
+        OnPropertyChanged(nameof(IsModernWorkflow));
+        OnPropertyChanged(nameof(CanToggleLogView));
         OnPropertyChanged(nameof(RenderWorkflow));
         OnPropertyChanged(nameof(RenderWorkflowIndex));
         OnPropertyChanged(nameof(CanChooseRenderWorkflow));
@@ -2458,6 +2526,30 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         OnPropertyChanged(nameof(HasDiPreLutControls));
         OnPropertyChanged(nameof(HasDiPrinterLights));
         NotifyRollBroadcastHints();
+    }
+
+    private double _printContrast, _vibrance;
+    public double Vibrance
+    {
+        get => _vibrance;
+        set { if (double.IsFinite(value) && SetProperty(ref _vibrance, Math.Clamp(value, -1, 1))) ScheduleRender(); }
+    }
+    public double PrintContrast
+    {
+        get => _printContrast;
+        set => SetPrintValue(ref _printContrast, value, 1, nameof(PrintContrast));
+    }
+    public void StepPrinterLight(int channel, double deltaPts)
+    {
+        if (channel is < 0 or > 2 || !HasDiPrinterLights || !double.IsFinite(deltaPts)) return;
+        double next = Math.Clamp(_printerLights[channel] + deltaPts, -24, 24);
+        if (_printerLights[channel] == next) return;
+        CommitUndo();
+        _printerLights[channel] = next;
+        LoadDiPrintGrade(_printExposureEv, _printerLights, _printContrast);
+        MarkEdit();
+        CommitUndo();
+        ScheduleRender(markEdit: false);
     }
 
     public double PrintExposureEv
@@ -2492,8 +2584,10 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     }
 
     // Preserve stored precision and values outside the interactive slider range on load.
-    private void LoadDiPrintGrade(double exposure, double[] lights)
+    private void LoadDiPrintGrade(double exposure, double[] lights, double contrast = 0)
     {
+        _printContrast = contrast;
+        OnPropertyChanged(nameof(PrintContrast));
         _printExposureEv = exposure;
         _printerLights = (double[])lights.Clone();
         OnPropertyChanged(nameof(PrintExposureEv));
@@ -2512,6 +2606,20 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         CommitUndo();
     }
 
+    private FinishAdjustments LiveFinish() => new()
+    {
+        BlackPoint = WbMath.BlackSliderToPoint(Black),
+        WhitePoint = WbMath.WhiteSliderToPoint(White),
+        Highlights = Highlights,
+        Shadows = Shadows,
+        Saturation = Saturation,
+        CurvePointsM = [.. _curveM], CurvePointsR = [.. _curveR],
+        CurvePointsG = [.. _curveG], CurvePointsB = [.. _curveB],
+        CurvePreserveHue = _curvePreserveHue,
+        CurveHasEndpoints = _curveHasEndpoints,
+        // Geometry
+    };
+
     /// <summary>Snapshot the current state into a FrameParams for a render/export.</summary>
     private FrameParams BuildParams() => new()
     {
@@ -2528,10 +2636,22 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         // the preview, the thumbnails and an export all have to agree on.
         HdrPeakNits = HdrPeakNits,
         RenderWorkflow = _renderWorkflow,
-        PrintLut = _storedPrintLut,
-        PrintLutOutput = _storedPrintLutOutput,
-        PrintExposureEv = _printExposureEv,
-        PrinterLights = (double[])_printerLights.Clone(),
+        ModernSettings = IsCinemaDiWorkflow ? _modernSettings.Clone() : new ModernModeSettings
+        {
+            WbGains = _loadedWbGains is { } gains ? [.. gains] : WbMath.TempTintToGains(Temp, Tint),
+            ExposureEv = ExposureEv, Contrast = Contrast, Vibrance = Vibrance,
+            Finish = LiveFinish(),
+        },
+        CinemaDiSettings = IsModernWorkflow ? _cinemaDiSettings.Clone() : new CinemaDiModeSettings
+        {
+            PrintLut = _storedPrintLut, PrintLutOutput = _storedPrintLutOutput,
+            PrintExposureEv = _printExposureEv, PrinterLights = [.. _printerLights], PrintContrast = _printContrast,
+            Finish = IsCinemaDiWorkflow ? LiveFinish() : _cinemaDiSettings.Finish.Clone(),
+        },
+        DarkroomSettings = _darkroomSettings.Clone(),
+        CalibrationOverride = _currentCalibrationOverride?.Clone(),
+        ChromaChannelScale = [ChromaScaleR, ChromaScaleG, ChromaScaleB],
+        UseC41Crosstalk = _useC41Crosstalk,
         // Stage 1 — lens corrections (pre-inversion, linear domain)
         DistortionK1 = DistortionK1,
         LensCorrectionDiagnostic = _lensCorrectionDiagnostic,
@@ -2562,21 +2682,6 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         DMaxPerChannel = DMaxPerChannel,
         // Stage 2 — 色温/色调 → geomean-1 gains; 黑/白场 → levels
         DisplayReferredStage2 = _displayReferredStage2,
-        WbGains = _loadedWbGains is { } gains ? (double[])gains.Clone() : WbMath.TempTintToGains(Temp, Tint),
-        ExposureEv = ExposureEv,
-        BlackPoint = WbMath.BlackSliderToPoint(Black),
-        WhitePoint = WbMath.WhiteSliderToPoint(White),
-        Contrast = Contrast,
-        Highlights = Highlights,
-        Shadows = Shadows,
-        Saturation = Saturation,
-        CurvePointsM = _curveM,
-        CurvePointsR = _curveR,
-        CurvePointsG = _curveG,
-        CurvePointsB = _curveB,
-        CurvePreserveHue = _curvePreserveHue,
-        CurveHasEndpoints = _curveHasEndpoints,
-        // Geometry
         Rotation = Rotation,
         QuarterTurns = _quarterTurns,
         FlipH = _flipH,
@@ -2605,17 +2710,22 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         _renderCts?.Cancel();
         if (!EnsureCurrentPreviewSource()) return;
         if (_previewLinear is not { } negative) return;
+        if (_showingNegative) { RefreshNegativeView(); return; }
+        bool savePositive = ObservationMode == PreviewObservationMode.Normal;
+        Observe(PreviewObservationMode.Negative);
         PreparedPreview preview = PrepareNegativePreview(negative);
         UpdatePresentation(() =>
         {
             // The patch on screen holds POSITIVE pixels, so it goes; the flag makes the NEXT one
             // render as a negative instead. Dropping it without the flag is not enough, because
             // zooming in here asks for another one immediately.
-            _showingNegative = true;
             ClearSharpPatch();
-            _savedPositive = PreviewImage;
-            _savedPositiveScene = PreviewScene;
-            _savedPositiveRenderedFrame = _previewRenderedFrame;
+            if (savePositive)
+            {
+                _savedPositive = PreviewImage;
+                _savedPositiveScene = PreviewScene;
+                _savedPositiveRenderedFrame = _previewRenderedFrame;
+            }
             PublishCompletePreview(preview, refreshSprocketMask: true);
         });
     });
@@ -2795,6 +2905,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
 
     public void ShowPositiveView()
     {
+        if (!_showingNegative) return;
         PreparedPreview? saved = null;
         if (_savedPositive is { } fallback &&
             _savedPositiveScene is { } scene &&
@@ -2807,7 +2918,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
 
         UpdatePresentation(() =>
         {
-            _showingNegative = false;
+            Observe(PreviewObservationMode.Normal);
             // The patch up now belongs to the negative view being left.
             ClearSharpPatch();
             if (saved is not null)
@@ -2816,7 +2927,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
             _savedPositiveScene = null;
             _savedPositiveRenderedFrame = null;
         });
-        ScheduleRender();
+        ScheduleRender(markEdit: false);
     }
 
     // ── Before/after compare: show the positive WITHOUT Stage-2 (scene) edits ─────
@@ -2826,6 +2937,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         _renderCts?.Cancel();
         if (!EnsureCurrentPreviewSource()) return;
         if (_previewWorking is null) return;
+        Observe(PreviewObservationMode.BeforeEdits);
         FrameParams p = BuildParams();
         RollFrame.ResetScene(p);   // strip every Stage-2 adjustment
         RenderedFrame rendered = Pipeline.Render(
@@ -2836,7 +2948,6 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         PreparedPreview preview = PreparePreview(rendered, ShowClipping);
         UpdatePresentation(() =>
         {
-            _showingBeforeEdits = true;
             ClearSharpPatch();   // patch was rendered WITH the Stage-2 edits this view strips
             PublishCompletePreview(preview, refreshSprocketMask: true);
         });
@@ -2844,8 +2955,9 @@ public partial class MainViewModel : ViewModelBase, IDisposable
 
     public void ShowAfterEdits()
     {
-        _showingBeforeEdits = false;
-        ScheduleRender();   // re-render the fully edited positive
+        if (!_showingBeforeEdits) return;
+        Observe(PreviewObservationMode.Normal);
+        ScheduleRender(markEdit: false);
     }
 
     // ══ Stage-1 sampling (reads the linear negative) ═══════════════════════════
@@ -2945,6 +3057,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     /// </summary>
     public void SampleFilmBase((double X, double Y, double W, double H) rect) => TrySample(FilmBaseBtnText, () =>
     {
+        if (!CanMutateCalibration()) return;
         if (Stage1Source(_previewLinear) is not { } src) return;
         double[] tb = FilmBase.SampleTBase(src, rect);
         if (IsPositiveFilm) { _positiveCalibrated = true; _positiveWhiteReferenceSet = true; }
@@ -3043,6 +3156,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     /// </summary>
     public void SampleDMax((double X, double Y, double W, double H) rect) => TrySample(DMaxBtnText, () =>
     {
+        if (!CanMutateCalibration()) return;
         if (Stage1Source(_previewLinear) is not { } src) return;
         if (IsPositiveFilm)
         {
@@ -3081,6 +3195,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     /// </summary>
     public void SampleNeutralGrey((double X, double Y, double W, double H) rect) => TrySample(Loc.T("中性灰采样"), () =>
     {
+        if (!CanMutateCalibration()) return;
         if (IsPositiveFilm) return;
         if (Stage1Source(_previewLinear) is not { } src) return;
         // 同一个 RectMeanDensity、同一个 T=1 参考：与高光采样、片基采样写出同一量纲的绝对密度。
@@ -3119,9 +3234,8 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     /// </summary>
     public async Task PrepareImportedRollAsync()
     {
-        if (Frames.Count == 0) return;
-        // Manual import promises no automatic measurements, including this full-resolution pass.
-        SprocketEnabled = false;
+        if (Frames.Count == 0 || !CanMutateCalibration()) return;
+        if (!CanChooseRenderWorkflow) SprocketEnabled = false;
         if (!_cfgAutoInvert || IsPositiveFilm) { StartRollWarmUp(); return; }
 
         RollFrame[] importedFrames = Frames.ToArray();
@@ -3167,14 +3281,30 @@ public partial class MainViewModel : ViewModelBase, IDisposable
             cts.Token.ThrowIfCancellationRequested();
             if (!Frames.SequenceEqual(importedFrames)) return;
 
-            SprocketThreshold = threshold ?? 0.9;
-            foreach (RollFrame f in Frames)
+            if (!CanMutateCalibration()) return;
+            if (CanChooseRenderWorkflow)
             {
-                f.Params.SprocketEnabled = false;
-                f.Params.SprocketThreshold = SprocketThreshold;
+                var baseline = _rollCalibration.Baseline.Clone();
+                baseline.SprocketEnabled = false;
+                baseline.SprocketThreshold = threshold ?? .9;
+                if (!IsCurrentFrameCalibrationOverridden)
+                {
+                    _suppressRender = true;
+                    try { SprocketEnabled = false; SprocketThreshold = baseline.SprocketThreshold.Value; }
+                    finally { _suppressRender = false; }
+                }
+                SetBaseline(baseline, "import");
             }
-            // On the staged path, let each analysis decode also produce its thumbnails.
-            // Two whole-roll walks can outrun one another and evict still-needed previews.
+            else
+            {
+                SprocketThreshold = threshold ?? 0.9;
+                foreach (RollFrame f in Frames)
+                {
+                    f.Params.SprocketEnabled = false;
+                    f.Params.SprocketThreshold = SprocketThreshold;
+                }
+            }
+
             if (!warmupStarted)
             {
                 _warmCts?.Cancel();
@@ -3288,7 +3418,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
             // Only broadcast to the whole roll when invoked from the roll-wide chain. Per-frame
             // buttons (自动黑点/自动白点, 自动单张) pass broadcastToRoll: false so the other frames keep
             // whatever they already hold — overwriting their d_min is the bug those callers fix.
-            if (broadcastToRoll)
+        if (broadcastToRoll && !CanChooseRenderWorkflow)
             {
                 double[] dmin = DMinPerChannel;
                 foreach (RollFrame f in Frames) f.Params.DMinPerChannel = (double[])dmin.Clone();
@@ -3674,6 +3804,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     /// </summary>
     private async Task AutoInvertRollAsync(BoardCutResult? measuredBoardCut = null, bool warmPreviews = false)
     {
+        if (!CanMutateCalibration()) return;
         if (IsPositiveFilm) return;
         var progressOwner = new object();
         _rollProgressOwner = progressOwner;
@@ -3740,7 +3871,12 @@ public partial class MainViewModel : ViewModelBase, IDisposable
             if (ReferenceEquals(_autoInvertCts, cts)) _autoInvertCts = null;
             return;
         }
-        if (!AutoFilmBaseFromRoll(cut, useMode: true))
+        if (!CanMutateCalibration()) return;
+        if (CanChooseRenderWorkflow) _suppressRender = true;
+        bool measuredBase;
+        try { measuredBase = AutoFilmBaseFromRoll(cut, useMode: true); }
+        finally { _suppressRender = false; }
+        if (!measuredBase)
         {
             if (ReferenceEquals(_autoInvertCts, cts)) _autoInvertCts = null;
             return;   // AutoFilmBaseFromRoll already reported why; a base-less chain is meaningless
@@ -3762,7 +3898,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
             // whose toe and shoulder are its look: a rendering that has placed its own ends should
             // not then be renormalised. The 自动色阶 button stays available for a scan that really
             // does need it.
-            Black = 0.0; White = 0.0;
+            if (!CanChooseRenderWorkflow) { Black = 0.0; White = 0.0; }
             // Reuse the full-resolution board measurement made above. Measuring it again here
             // decoded the same three roll samples a second time before highlight detection even
             // began; on a 60 MP roll that was the longest part of the provisional pass and also
@@ -3782,7 +3918,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         // Thumbnails are already stale at this point — every frame just took the current frame's
         // parameters — so drop them now rather than only at the end of stage 2. Otherwise the
         // strip shows raw negatives for the whole length of the roll analysis.
-        foreach (RollFrame f in Frames) SetThumbnail(f, null);
+        if (!CanChooseRenderWorkflow) foreach (RollFrame f in Frames) SetThumbnail(f, null);
         StatusText = IsPositiveFilm
             ? Loc.T("正片校准（当前帧）完成，正在分析整卷 …")
             : Loc.T("去色罩（当前帧）完成，正在分析整卷 …");
@@ -4102,6 +4238,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
             analysisSources.RequireCurrent();
             CalibrationSources.RequireCurrent(BuildParams());
 
+        if (!CanMutateCalibration()) return;
             _suppressRender = true;
             try
             {
@@ -4129,7 +4266,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
                 // (the colour balance) and where the picture sits.
                 // Levels stay neutral — the display rendering has already placed both ends; see
                 // the note in AutoInvertRollAsync's stage 1.
-                Black = 0.0; White = 0.0;
+                if (!CanChooseRenderWorkflow) { Black = 0.0; White = 0.0; }
             }
             finally { _suppressRender = false; }
 
@@ -4209,6 +4346,27 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     /// </summary>
     private void ApplyAutoChainToRoll()
     {
+        if (CanChooseRenderWorkflow)
+        {
+            if (!CanMutateCalibration()) return;
+            var baseline = _rollCalibration.Baseline.Clone();
+            baseline.TBase = TBaseArr();
+            baseline.DMinPerChannel = DMinPerChannel;
+            baseline.DMaxPerChannel = DMaxPerChannel;
+            SetBaseline(baseline, "roll_auto");
+            if (IsCurrentFrameCalibrationOverridden && _currentCalibrationOverride is { } rescue)
+            {
+                _suppressRender = true;
+                try
+                {
+                    DMinPerChannel = rescue.Calibration.DMinPerChannel;
+                    DMaxPerChannel = rescue.Calibration.DMaxPerChannel;
+                }
+                finally { _suppressRender = false; }
+            }
+            MarkRollDirty();
+            return;
+        }
         double[] tb = TBaseArr(), dmc = DMaxPerChannel, dmn = DMinPerChannel;
         double black = WbMath.BlackSliderToPoint(Black), white = WbMath.WhiteSliderToPoint(White);
         foreach (RollFrame f in Frames)
@@ -4336,7 +4494,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         // RestartThumbnails on its own is a no-op here and the strip would keep showing the
         // pre-inversion render for the rest of the roll's life. Same invalidate-then-restart
         // pair OnSplitMarginChanged uses, and for the same reason.
-        foreach (RollFrame f in Frames) SetThumbnail(f, null);
+        if (!CanChooseRenderWorkflow) foreach (RollFrame f in Frames) SetThumbnail(f, null);
         RestartThumbnails();
     }
 
@@ -4379,7 +4537,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     private bool _lastHighlightMeasured;
 
     /// <summary>Auto-detect D-max = 99.9th density percentile of the T_norm (T / t_base) frame.</summary>
-    public void AutoDetectDMax() => AutoDetectDMax(AutoBoardCut());
+    public void AutoDetectDMax() { if (CanMutateCalibration()) AutoDetectDMax(AutoBoardCut()); }
 
     /// <summary>Highlight solve with an already-resolved board cut. A null value here is a real
     /// "no board detected" result, not a request to measure again; this distinction lets the
@@ -4488,6 +4646,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     /// </summary>
     public void AutoInvertCurrentFrame()
     {
+        if (!CanMutateCalibration()) return;
         if (IsPositiveFilm || _frameAutoBatch is not null) return;
         if (_previewLinear is null) return;
 
@@ -4495,6 +4654,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         // frame contains a usable endpoint. Keep the whole operation transactional: a missing
         // highlight must not leave a new black end paired with an old white end, nor silently
         // clear the user's black/white offsets.
+        if (CanChooseRenderWorkflow) CommitUndo();
         var before = new SingleFrameAutoSnapshot(
             DMinPerChannel, DMaxPerChannel, Black, White,
             FilmBaseText, HighlightConfidenceText,
@@ -4517,7 +4677,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
                     // Neutral start, for the reasons given in AutoInvertRollAsync: stale levels
                     // would clip the positive the meter reads. These values become real only if
                     // the highlight endpoint is measured too.
-                    Black = 0.0; White = 0.0;
+                    if (!CanChooseRenderWorkflow) { Black = 0.0; White = 0.0; }
                     AutoDetectDMax(cut);
                     return highlightMeasured = _lastHighlightMeasured;
                 },
@@ -4539,10 +4699,12 @@ public partial class MainViewModel : ViewModelBase, IDisposable
             return;
         }
 
+        if (CanChooseRenderWorkflow && CurrentFrame is { } target) SetCurrentRescue(target, "single_frame_auto");
         CommitLiveParams(CurrentFrame);
         MarkRollDirty();
 
         ScheduleRender();
+        if (CanChooseRenderWorkflow) CommitUndo();
         // Only this frame's thumbnail changed — the other frames were untouched.
         if (CurrentFrame is not null) { SetThumbnail(CurrentFrame, null); RestartThumbnails(); }
         StatusText = IsPositiveFilm
@@ -4601,7 +4763,12 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     private static (int X0, int Y0, int X1, int Y1) PixelBounds(
         ImageBuffer img, (double X, double Y, double W, double H) rect)
     {
-        int w = img.Width, h = img.Height;
+        return PixelBounds(img.Width, img.Height, rect);
+    }
+
+    private static (int X0, int Y0, int X1, int Y1) PixelBounds(
+        int w, int h, (double X, double Y, double W, double H) rect)
+    {
         int x0 = Math.Clamp((int)(rect.X * w), 0, w - 1), y0 = Math.Clamp((int)(rect.Y * h), 0, h - 1);
         int x1 = Math.Clamp((int)((rect.X + rect.W) * w), x0 + 1, w);
         int y1 = Math.Clamp((int)((rect.Y + rect.H) * h), y0 + 1, h);
@@ -4621,6 +4788,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     /// </summary>
     public void AutoFilmBase()
     {
+        if (!CanMutateCalibration()) return;
         if (IsPositiveFilm) return;
         if (_previewLinear is null) return;
         if (!AutoFilmBaseFromRoll(AutoBoardCut(), useMode: true, broadcastToRoll: false)) return;
@@ -4642,6 +4810,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     /// </summary>
     public void AutoWbHigh()
     {
+        if (!CanMutateCalibration()) return;
         if (IsPositiveFilm) return;
         // Two-buffer contract (same as AutoFilmBaseFromRoll): the luma masks — sprocket/light-board
         // cut and dark valley — key off the RAW region, which is where those thresholds are
@@ -4811,6 +4980,13 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     /// </summary>
     public async Task AutoWbAiAsync()
     {
+        if (CanChooseRenderWorkflow)
+        {
+            if (IsFilmCalibrationOpen) await AutoRollSlopeAiAsync();
+            else if (IsCinemaDiWorkflow) await AutoDiPrinterLightsAiAsync();
+            else await AutoModernWbAiAsync();
+            return;
+        }
         // This solver assumes the negative print response; a slide must use measured references.
         if (!CanUseDeepWb) return;
         RefreshDeepWbAvailability();
@@ -5079,6 +5255,12 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     public void SampleDisplayNeutral((double X, double Y, double W, double H) rect) =>
         TrySample(Loc.T("白平衡吸管"), () =>
         {
+            if (CanChooseRenderWorkflow)
+            {
+                if (IsCinemaDiWorkflow) SampleDiNeutral(rect);
+                else SampleFilmNeutral(rect, di: false);
+                return;
+            }
             if (_previewWorking is null) return;
             FrameParams p = BuildParams();
             StripReconciler.ResetStage2(p);    // measure at Stage 2's door: the gains are its first op
@@ -5285,9 +5467,20 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         if (!HasImage || CurrentFrame is null || !_paramsLoaded || IsBusy || HasLongTask) return;
         var current = CurrentParamsForStorage();
         var reset = current.Clone();
-        if (HasDiPreLutControls) RollFrame.ResetScene(reset);
+        if (IsModernWorkflow) reset.ModernSettings = new();
+        else if (IsCinemaDiWorkflow) reset.CinemaDiSettings = new()
+        { PrintLut = current.PrintLut, PrintLutOutput = current.PrintLutOutput };
         else StripReconciler.ResetStage2(reset);
-        if (PreviewParametersKey.Create(current) == PreviewParametersKey.Create(reset)) return;
+        if (PreviewParametersKey.Render(current, _colorPipelineVersion) == PreviewParametersKey.Render(reset, _colorPipelineVersion)) return;
+        if (CanChooseRenderWorkflow)
+        {
+            CommitUndo();
+            CurrentFrame.Params = reset;
+            LoadParams(reset);
+            MarkEdit();
+            CommitUndo();
+            return;
+        }
         CommitUndo();
         _renderCts?.Cancel();
         bool suppressed = _suppressRender;
@@ -5331,6 +5524,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
 
     internal MainViewModel(Func<long?>? previewAvailableBytes)
     {
+        FilmstripSelection = new(Frames, frame => CurrentFrame = frame);
         _previewAvailableBytes = previewAvailableBytes ?? (() =>
             SystemMemory.TryGetAvailableBytes(out long free) ? free : null);
         _previews = new PreviewCache(_previewAvailableBytes);
@@ -5344,6 +5538,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
             availableMemoryBytes: _previewAvailableBytes);
         Frames.CollectionChanged += (_, _) =>
         {
+            OnPropertyChanged(nameof(OverriddenFrameCount));
             RefreshSplitPaths();
             RefreshScopeSubscriptions();
             NotifyRollBroadcastHints();
@@ -5472,7 +5667,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     /// no roll is a dead end the user cannot get out of except by importing.</summary>
     public void EnterDevelop()
     {
-        if (Frames.Count > 0) IsLibraryMode = false;
+        if (Frames.Count > 0) ActiveWorkbenchView = WorkbenchView.Develop;
     }
 
     /// <summary>Something about the open roll changed — schedule the write. The cover is derived
@@ -5548,6 +5743,8 @@ public partial class MainViewModel : ViewModelBase, IDisposable
             ColorPipelineVersion = _colorPipelineVersion,
             Meta = new Project.RollMeta
             {
+                RollWorkflow = CanChooseRenderWorkflow ? _renderWorkflow : null,
+                RollCalibration = CanChooseRenderWorkflow ? _rollCalibration.Clone() : null,
                 CaptureWorkflow = _captureWorkflow,
                 InputType = RollIsRaw ? "raw" : "tiff",
                 SourcePath = _declaredPathA ? "A" : "B",
@@ -5577,6 +5774,8 @@ public partial class MainViewModel : ViewModelBase, IDisposable
             data.Frames.Add(new Project.Frame
             {
                 SourcePath = f.Path, IsVirtual = f.IsVirtual, Params = f.Params.Clone(),
+                PhysicalFrameId = f.PhysicalFrameId,
+                CalibrationOverride = CanChooseRenderWorkflow ? f.Params.CalibrationOverride?.Clone() : null,
                 SourceFingerprint = f.SourceFingerprint,
             });
         return data;

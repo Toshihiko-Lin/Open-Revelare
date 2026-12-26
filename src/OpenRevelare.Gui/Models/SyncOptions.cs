@@ -16,6 +16,7 @@ public sealed partial class SyncOptions : ObservableObject
 
     // Finishing groups
     [ObservableProperty] private bool _diPrintGrade = true;
+    [ObservableProperty] private bool _diPrintLut = true;
     [ObservableProperty] private bool _sceneWb = true;
     [ObservableProperty] private bool _sceneExposure = true;
     [ObservableProperty] private bool _sceneTone = true;

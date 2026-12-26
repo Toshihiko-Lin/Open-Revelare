@@ -1,89 +1,144 @@
-using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Text;
-using System.Text.Json;
-using System.Text.Json.Serialization;
 using OpenRevelare.Core;
 
 namespace OpenRevelare.Gui.Services;
 
-/// <summary>A detached key covering every writable parameter, including curves, matrices and
-/// dust edits. Large LCC buffers are immutable loaded snapshots, so identity replaces a pixel hash.</summary>
+internal readonly record struct FilmCacheKey(ColorPipelineVersion Version, string Physical);
+internal readonly record struct RenderCacheKey(FilmCacheKey Film, string Controls)
+{
+    public static implicit operator RenderCacheKey(string key) => new(default, key);
+}
+internal readonly record struct PresentationCacheKey(RenderCacheKey Render, bool ShowClipping,
+    double ClipShadowThreshold, double ClipHighlightThreshold, bool ShowSprocketMask, string DisplayMode = "");
+
 internal static class PreviewParametersKey
 {
-    private static readonly PropertyInfo[] Properties = typeof(FrameParams).GetProperties()
-        .Where(p => p.CanRead && p.CanWrite).OrderBy(p => p.Name, StringComparer.Ordinal).ToArray();
-    // Exclude only known downstream controls. New parameters conservatively invalidate film
-    // preparation until their stage is reviewed; never infer scope from UI grouping.
-    private static readonly HashSet<string> DownstreamProperties = new(StringComparer.Ordinal)
-    {
-        nameof(FrameParams.WbGains), nameof(FrameParams.ExposureEv), nameof(FrameParams.BlackPoint),
-        nameof(FrameParams.WhitePoint), nameof(FrameParams.Contrast), nameof(FrameParams.Highlights),
-        nameof(FrameParams.Shadows), nameof(FrameParams.Saturation), nameof(FrameParams.CurvePointsM),
-        nameof(FrameParams.CurvePointsR), nameof(FrameParams.CurvePointsG), nameof(FrameParams.CurvePointsB),
-        nameof(FrameParams.CurvePreserveHue), nameof(FrameParams.CurveHasEndpoints),
-        nameof(FrameParams.OutputIntent), nameof(FrameParams.OutputSpace), nameof(FrameParams.HdrPeakNits),
-        nameof(FrameParams.ModernSettings), nameof(FrameParams.CinemaDiSettings), nameof(FrameParams.DarkroomSettings),
-        nameof(FrameParams.PrintContrast), nameof(FrameParams.Vibrance),
-        nameof(FrameParams.RenderWorkflow), nameof(FrameParams.PrintExposureEv), nameof(FrameParams.PrinterLights),
-        nameof(FrameParams.PrintLut), nameof(FrameParams.PrintLutOutput), nameof(FrameParams.DisplayReferredStage2),
-    };
-    private static readonly JsonSerializerOptions Options = new()
-    {
-        IncludeFields = true,
-        NumberHandling = JsonNumberHandling.AllowNamedFloatingPointLiterals,
-        Converters = { new MatrixConverter(), new FieldConverter(), new NumberConverter() },
-    };
     private sealed record Identity(long Value);
     private static long _nextIdentity;
     private static readonly ConditionalWeakTable<ImageBuffer, Identity> Fields = new();
 
-    internal static string Create(FrameParams parameters) => Create(parameters, filmOnly: false);
-    internal static string CreateFilm(FrameParams parameters) => Create(parameters, filmOnly: true);
-
-    private static string Create(FrameParams parameters, bool filmOnly)
+    // Freeze arrays and matrices by value. Length prefixes disambiguate variable-sized fields.
+    private sealed class Key
     {
-        var key = new StringBuilder();
-        foreach (var property in Properties)
+        private readonly StringBuilder _data = new(192);
+        public void Bits(long value)
         {
-            if (filmOnly && DownstreamProperties.Contains(property.Name)) continue;
-            key.Append(property.Name).Append(':');
-            key.Append(JsonSerializer.Serialize(property.GetValue(parameters), property.PropertyType, Options));
-            key.Append(';');
+            for (int i = 0; i < 64; i += 16) _data.Append(unchecked((char)(value >> i)));
         }
-        return key.ToString();
+        public void Add(double v) => Bits(BitConverter.DoubleToInt64Bits(v == 0 ? 0 : double.IsNaN(v) ? double.NaN : v));
+        public void Add(bool v) => _data.Append(v ? '1' : '0');
+        public void Add(string? s) { Bits(s?.Length ?? -1); _data.Append(s); }
+        public void Optional(double? v) { Add(v.HasValue); if (v.HasValue) Add(v.Value); }
+        public void Array(double[]? values)
+        {
+            Bits(values?.Length ?? -1);
+            if (values != null) foreach (double value in values) Add(value);
+        }
+        public void Matrix(double[,]? values)
+        {
+            Bits(values?.GetLength(0) ?? -1);
+            if (values == null) return;
+            Bits(values.GetLength(1));
+            foreach (double value in values) Add(value);
+        }
+        public void Points(IReadOnlyList<(double X, double Y)>? points)
+        {
+            Bits(points?.Count ?? -1);
+            if (points != null) foreach (var (x, y) in points) { Add(x); Add(y); }
+        }
+        public void Rect((double X, double Y, double W, double H)? rect)
+        {
+            Add(rect.HasValue);
+            if (rect is { } r) { Add(r.X); Add(r.Y); Add(r.W); Add(r.H); }
+        }
+        public override string ToString() => _data.ToString();
     }
 
-    private sealed class MatrixConverter : JsonConverter<double[,]>
+    internal static FilmCacheKey Film(FrameParams p, ColorPipelineVersion version)
     {
-        public override double[,] Read(ref Utf8JsonReader reader, Type type, JsonSerializerOptions options)
-            => throw new NotSupportedException();
-        public override void Write(Utf8JsonWriter writer, double[,] value, JsonSerializerOptions options)
+        var k = new Key();
+        k.Add(p.IsPositiveFilm); k.Add(p.Monochrome);
+        k.Array(p.TBase); k.Array(p.DMinPerChannel); k.Array(p.DMaxPerChannel); k.Array(p.ChromaChannelScale);
+        k.Add(p.UseC41Crosstalk); k.Add(p.SprocketEnabled); k.Optional(p.SprocketThreshold);
+        var rescue = version == ColorPipelineVersion.DiV3 && !p.IsPositiveFilm ? p.CalibrationOverride?.Calibration : null;
+        k.Add(rescue != null);
+        if (rescue is { } o)
         {
-            writer.WriteStartArray();
-            writer.WriteNumberValue(value.GetLength(0)); writer.WriteNumberValue(value.GetLength(1));
-            foreach (double cell in value) JsonSerializer.Serialize(writer, cell, options);
-            writer.WriteEndArray();
+            k.Array(o.TBase); k.Array(o.DMinPerChannel); k.Array(o.DMaxPerChannel); k.Array(o.ChromaChannelScale);
+            k.Add(o.UseC41Crosstalk); k.Add(o.SprocketEnabled); k.Optional(o.SprocketThreshold);
         }
+        k.Add(p.DistortionK1); k.Add(p.VignetteAmount); k.Add(p.VignetteFalloff);
+        k.Add(p.EmbeddedLens != null);
+        if (p.EmbeddedLens is { } e)
+        {
+            k.Add(e.Source); k.Bits(e.Warp?.Length ?? -1);
+            if (e.Warp != null) foreach (var row in e.Warp) k.Array(row);
+            k.Array(e.DistortionKnots); k.Array(e.VignetteKnots); k.Array(e.VignettePolynomial);
+            k.Add(e.CenterX); k.Add(e.CenterY); k.Add(e.VignetteCenterX); k.Add(e.VignetteCenterY);
+        }
+        k.Add(p.LensfunEnabled); k.Add(p.Lensfun != null);
+        if (p.Lensfun is { } l)
+        {
+            k.Add(l.Profile); k.Add(l.Camera); k.Add(l.FocalLength); k.Optional(l.Aperture);
+            k.Add(l.CameraCropFactor); k.Add(l.FocusDistance); k.Add(l.CenterX); k.Add(l.CenterY);
+            k.Add(l.Distortion != null); k.Add(l.Vignetting != null);
+            if (l.Distortion is { } d)
+            { k.Add(d.Model); k.Add(d.A); k.Add(d.B); k.Add(d.C); k.Add(d.CropFactor); k.Add(d.AspectRatio); }
+            if (l.Vignetting is { } v) { k.Add(v.K1); k.Add(v.K2); k.Add(v.K3); k.Add(v.CropFactor); }
+        }
+        k.Bits(p.LccFlatField is { } field ? Fields.GetValue(field, static _ => new(Interlocked.Increment(ref _nextIdentity))).Value : 0);
+        k.Matrix(p.DecoupleMatrix); k.Bits((int)p.DecoupleMode); k.Matrix(p.DecoupleChromaMatrix); k.Array(p.DecoupleChromaAmp);
+        k.Matrix(p.InputPrimaries); k.Array(p.InputWhitePoint);
+        k.Add(p.DustEnabled); k.Bits(p.DustSpots.Count);
+        foreach (var s in p.DustSpots)
+        {
+            k.Add(s.X); k.Add(s.Y); k.Add(s.Radius); k.Add(s.Automatic); k.Add(s.Confidence); k.Bits((int)s.Mode);
+            k.Optional(s.SourceX); k.Optional(s.SourceY); k.Add(s.Feather); k.Add(s.Opacity); k.Points(s.Path);
+        }
+        k.Add(p.AutomaticDustMask?.ContentHash);
+        if (p.AutomaticDustMask is { } mask) { k.Bits(mask.Width); k.Bits(mask.Height); k.Rect(mask.Bounds); }
+        k.Add(p.Rotation); k.Bits(p.QuarterTurns); k.Add(p.FlipH); k.Add(p.FlipV); k.Rect(p.CropRect);
+        k.Add(p.PositiveCalibrated); k.Add(p.PositiveWhiteReferenceSet); k.Add(p.PositiveBlackReferenceSet);
+        k.Matrix(p.PositiveCameraToWorking); k.Array(p.PositiveCameraWhiteBalance); k.Matrix(p.NegativeCameraToWorking);
+        return new(version, k.ToString());
     }
 
-    private sealed class NumberConverter : JsonConverter<double>
+    internal static RenderCacheKey Render(FrameParams p, ColorPipelineVersion version)
     {
-        public override double Read(ref Utf8JsonReader reader, Type type, JsonSerializerOptions options)
-            => throw new NotSupportedException();
-        public override void Write(Utf8JsonWriter writer, double value, JsonSerializerOptions options)
+        var k = new Key();
+        k.Bits((int)p.OutputIntent); k.Add(p.OutputSpace); k.Add(p.HdrPeakNits);
+        k.Bits((int)p.RenderWorkflow); k.Add(p.DisplayReferredStage2);
+        bool isolated = version == ColorPipelineVersion.DiV3 && !p.IsPositiveFilm;
+        if (isolated && p.RenderWorkflow == RenderWorkflowMode.CinemaDi)
         {
-            // Slider round trips legitimately produce -0, whose rendered meaning is identical.
-            if (double.IsFinite(value)) writer.WriteNumberValue(value == 0 ? 0 : value);
-            else writer.WriteStringValue(value.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            k.Add(p.PrintExposureEv); k.Array(p.PrinterLights); k.Add(p.PrintContrast);
+            k.Add(p.PrintLut); k.Add(p.PrintLutOutput);
         }
+        else if (isolated && p.RenderWorkflow == RenderWorkflowMode.Darkroom)
+        {
+            var d = p.DarkroomSettings;
+            k.Add(d.PaperStock); k.Add(d.PaperSurfaceMatte); k.Add(d.PaperGrade); k.Add(d.PaperPreflash);
+            k.Array(d.EnlargerLogExposure); k.Add(d.BwToning);
+        }
+        else
+        {
+            k.Array(p.WbGains); k.Add(p.ExposureEv); k.Add(p.Contrast);
+            if (isolated) k.Add(p.Vibrance);
+            else { k.Add(p.PrintLut); k.Add(p.PrintLutOutput); }
+        }
+        var f = isolated ? p.ActiveFinish : p.ModernSettings.Finish;
+        k.Add(f.BlackPoint); k.Add(f.WhitePoint); k.Add(f.Highlights); k.Add(f.Shadows); k.Add(f.Saturation);
+        k.Points(f.CurvePointsM); k.Points(f.CurvePointsR); k.Points(f.CurvePointsG); k.Points(f.CurvePointsB);
+        k.Add(f.CurveHasEndpoints); k.Add(f.CurvePreserveHue);
+        return new(Film(p, version), k.ToString());
     }
 
-    private sealed class FieldConverter : JsonConverter<ImageBuffer>
+    internal static string CreateFilm(FrameParams p, ColorPipelineVersion version = ColorPipelineVersion.DiV3)
+        => (char)version + Film(p, version).Physical;
+    internal static string Create(FrameParams p, ColorPipelineVersion version = ColorPipelineVersion.DiV3)
     {
-        public override ImageBuffer Read(ref Utf8JsonReader reader, Type type, JsonSerializerOptions options)
-            => throw new NotSupportedException();
-        public override void Write(Utf8JsonWriter writer, ImageBuffer value, JsonSerializerOptions options)
-            => writer.WriteNumberValue(Fields.GetValue(value, _ => new(Interlocked.Increment(ref _nextIdentity))).Value);
+        var key = Render(p, version);
+        return $"{(int)version}/{key.Film.Physical.Length}/{key.Film.Physical}{key.Controls}";
     }
 }

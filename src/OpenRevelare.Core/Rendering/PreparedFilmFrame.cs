@@ -10,6 +10,11 @@ public sealed class PreparedFilmFrame
     public ColorPipelineVersion PipelineVersion { get; }
     internal ImageBuffer Pixels { get; }
     internal bool[]? Fill { get; }
+    // Diagnostic consumers may inspect the cached film but cannot edit it in place.
+    public int Width => Pixels.Width;
+    public int Height => Pixels.Height;
+    public ReadOnlySpan<float> Density => Pixels.Data;
+    public ReadOnlySpan<bool> FillMask => Fill;
     public long ResidentBytes => (long)Pixels.Data.Length * sizeof(float) + (Fill?.LongLength ?? 0);
 
     internal PreparedFilmFrame(ImageBuffer pixels, bool[]? fill, ColorPipelineVersion version)

@@ -41,11 +41,25 @@ public partial class MainViewModel
     public bool ShowScope => AnalysisPlotIndex == ScopePlot;
     public bool ShowVectorscope => AnalysisPlotIndex == VectorscopePlot;
 
+    public float LogUnderflowPercent => ShowLogView ? Waveform?.UnderflowPercent ?? 0 : 0;
+    public float LogOverflowPercent => ShowLogView ? Waveform?.OverflowPercent ?? 0 : 0;
+    public string LogSignalSummaryText => ShowLogView
+        ? Loc.F($"Cineon · <0 {LogUnderflowPercent:F2}% · >1023 {LogOverflowPercent:F2}%") : "";
+    private void NotifyLogSignal()
+    {
+        OnPropertyChanged(nameof(LogUnderflowPercent));
+        OnPropertyChanged(nameof(LogOverflowPercent));
+        OnPropertyChanged(nameof(LogSignalSummaryText));
+    }
+
     private void UpdateAnalysisScopes(PresentationScene? scene)
     {
-        Waveform = (ShowWaveform || ShowScope) && _previewRenderedFrame is { } frame
+        Waveform = ShowLogView && _previewLogRaw != null
+            ? WaveformData.FromCineonLog(_previewLogRaw, includeLuma: ShowScope)
+            : (ShowWaveform || ShowScope) && _previewRenderedFrame is { } frame
             ? WaveformData.FromBuffer(frame.Pixels, includeLuma: ShowScope)
             : null;
+        NotifyLogSignal();
         Vectorscope = ShowVectorscope && scene is not null ? VectorscopeData.FromScene(scene) : null;
     }
 }

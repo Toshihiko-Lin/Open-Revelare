@@ -182,6 +182,7 @@ public partial class MainViewModel
     {
         if (_isPositiveFilm == isPositive && _monochrome == monochrome) return;
         CancelRollAnalysis();
+        if (isPositive && ShowLogView) Observe(PreviewObservationMode.Normal);
         _isPositiveFilm = isPositive;
         _monochrome = monochrome;
         if (ShowPrintLutPicker) SyncPrintLut();
@@ -758,6 +759,7 @@ public partial class MainViewModel
 
     private RenderWorkflowMode _renderWorkflow = RenderWorkflowMode.Native;
     public bool CanChooseRenderWorkflow => _colorPipelineVersion == ColorPipelineVersion.DiV3 && IsNegativeFilm;
+    public bool IsModernWorkflow => CanChooseRenderWorkflow && _renderWorkflow == RenderWorkflowMode.Modern;
     public bool IsCinemaDiWorkflow => CanChooseRenderWorkflow && _renderWorkflow == RenderWorkflowMode.CinemaDi;
     public bool ShowPrintLutPicker => IsNegativeFilm && (_colorPipelineVersion != ColorPipelineVersion.DiV3 || IsCinemaDiWorkflow);
 
@@ -766,7 +768,14 @@ public partial class MainViewModel
         get => _renderWorkflow;
         set
         {
+            if (value == RenderWorkflowMode.Darkroom)
+            {
+                StatusText = Loc.T("暗房放大模式将在后续版本启用。");
+                OnPropertyChanged(nameof(RenderWorkflowIndex));
+                return;
+            }
             if (!CanChooseRenderWorkflow || !Enum.IsDefined(value) || _renderWorkflow == value) return;
+            CommitLiveParams(CurrentFrame);
             if (Frames.Count > 0) BeginStructuralEdit();
             _renderWorkflow = value;
             foreach (RollFrame frame in Frames)
@@ -774,11 +783,12 @@ public partial class MainViewModel
                 frame.Params.RenderWorkflow = value;
                 SetThumbnail(frame, null);
             }
-            if (ShowPrintLutPicker) SyncPrintLut();
+            if (_paramsLoaded && CurrentFrame is { } current) LoadParams(current.Params);
+            else if (ShowPrintLutPicker) SyncPrintLut();
             NotifyDiControls();
             NotifyProjectDependencies();
             RestartThumbnails();
-            ScheduleRender();
+            _editVersion++;
             if (Frames.Count > 0) ResetUndoAfterStructural();
         }
     }
@@ -983,6 +993,14 @@ public partial class MainViewModel
     /// </summary>
     private void WritePrintLutContract()
     {
+        if (IsCinemaDiWorkflow)
+        {
+            CommitUndo();
+            _storedPrintLutOutput = PrintLutOutputName;
+            StoreCurrentLut();
+            NotifyPrintLutContract();
+            return;
+        }
         _storedPrintLutOutput = PrintLutOutputName;
         foreach (RollFrame f in Frames) f.Params.PrintLutOutput = _storedPrintLutOutput;
         if (Frames.Count > 0) MarkRollDirty();
@@ -1021,12 +1039,16 @@ public partial class MainViewModel
         LutOutputEncoding output = PrefillOutput(path, roll: null);
         _storedPrintLut = path;
         _storedPrintLutOutput = string.IsNullOrEmpty(path) ? "" : output.ToString();
-        foreach (RollFrame f in Frames)
+        if (IsCinemaDiWorkflow) StoreCurrentLut();
+        else
         {
-            f.Params.PrintLut = path;
-            f.Params.PrintLutOutput = _storedPrintLutOutput;
+            foreach (RollFrame f in Frames)
+            {
+                f.Params.PrintLut = path;
+                f.Params.PrintLutOutput = _storedPrintLutOutput;
+            }
+            if (Frames.Count > 0) MarkRollDirty();
         }
-        if (Frames.Count > 0) MarkRollDirty();
         SetContractOutput(output);
         NotifyProjectDependencies();
 
@@ -1036,9 +1058,41 @@ public partial class MainViewModel
         NotifyPrintLutContract();
 
         // Thumbnails change too — this alters what each frame IS, not how it is shown.
+        if (IsCinemaDiWorkflow) return;
         foreach (RollFrame f in Frames) SetThumbnail(f, null);
         RestartThumbnails();
         ScheduleRender();
+    }
+
+    private void StoreCurrentLut()
+    {
+        _cinemaDiSettings.PrintLut = _storedPrintLut;
+        _cinemaDiSettings.PrintLutOutput = _storedPrintLutOutput;
+        if (CurrentFrame is not { } frame) return;
+        frame.Params.PrintLut = _storedPrintLut;
+        frame.Params.PrintLutOutput = _storedPrintLutOutput;
+        SetThumbnail(frame, null);
+        MarkEdit();
+        CommitUndo();
+        NotifyProjectDependencies();
+        ScheduleRender(markEdit: false);
+    }
+
+    public void ApplyPrintLutToRoll() => CopyPrintLut(false);
+    public void ApplyPrintLutToTargets() => CopyPrintLut(HasFrameSelection);
+    private void CopyPrintLut(bool selected)
+    {
+        if (!IsCinemaDiWorkflow || CurrentFrame is null) return;
+        var targets = FrameScope.OtherFrames(Frames, CurrentFrame, selected)
+            .Where(f => f.Params.PrintLut != _storedPrintLut || f.Params.PrintLutOutput != _storedPrintLutOutput).ToArray();
+        if (targets.Length == 0) { StatusText = Loc.T("没有需要更新的 LUT。"); return; }
+        if (!TryApplyBatch(targets, p =>
+        {
+            p.PrintLut = _storedPrintLut;
+            p.PrintLutOutput = _storedPrintLutOutput;
+        }, CurrentFrame)) return;
+        RestartThumbnails();
+        StatusText = Loc.F($"已同步 LUT 到 {targets.Length} 帧。");
     }
 
     /// <summary>The SDR/HDR state the picker's rows were last filtered for; null = never built.</summary>
@@ -1191,6 +1245,7 @@ public partial class MainViewModel
 
         var p = parameters ?? CurrentFrame?.Params ?? new FrameParams { PrintLutOutput = _storedPrintLutOutput };
         LutOutputEncoding o = PrefillOutput(path, p);
+        if (_colorPipelineVersion == ColorPipelineVersion.DiV3) { SetContractOutput(o); return; }
         bool undeclared = PrintLuts.Resolve(path) is { } lut
                           && p.LutContractFor(lut).Output == LutOutputEncoding.Unknown;
         if (undeclared && Frames.Count > 0)
@@ -1211,7 +1266,16 @@ public partial class MainViewModel
     public async Task PickPrintLutAsync()
     {
         if (!ShowPrintLutPicker || PickFileAsync is null) return;
+        var targetFrameId = CurrentFrame?.FrameId;
+        var rollBefore = _roll;
+        var workflowBefore = _renderWorkflow;
+        var pipelineBefore = _colorPipelineVersion;
         string? path = await PickFileAsync();
+        if (_disposed || !ReferenceEquals(_roll, rollBefore) || _renderWorkflow != workflowBefore || _colorPipelineVersion != pipelineBefore)
+        {
+            StatusText = Loc.T("胶卷或流程已更改，未应用 LUT。");
+            return;
+        }
         if (!ShowPrintLutPicker || string.IsNullOrWhiteSpace(path)) return;
 
         CubeLut lut;
@@ -1238,6 +1302,21 @@ public partial class MainViewModel
             return;
         }
         LutOutputEncoding prefill = PrefillOutput(path, roll: null);
+        if (IsCinemaDiWorkflow && (targetFrameId != CurrentFrame?.FrameId || !Frames.Any(f => f.FrameId == targetFrameId)))
+        {
+            var target = Frames.FirstOrDefault(f => f.FrameId == targetFrameId);
+            if (target is null) { StatusText = Loc.T("目标帧已移除，未应用 LUT。"); return; }
+            CommitUndo();
+            target.Params.PrintLut = path;
+            target.Params.PrintLutOutput = prefill.ToString();
+            SetThumbnail(target, null);
+            MarkEdit();
+            CommitUndo();
+            NotifyProjectDependencies();
+            RestartThumbnails();
+            StatusText = Loc.F($"已将 LUT 应用到原帧 {target.FileName}。");
+            return;
+        }
         StatusText = header == LutOutputEncoding.Unknown
             ? (_hdrEnabled
                 ? Loc.F($"已载入胶片风格：{lut.Title}（{lut.Size}³）。文件头未声明输出，已按 Rec.709 2.4 采用——若它是 Resolve 以 Rec.2100 ST2084 输出生成的 HDR LUT，请在「输出」按钮里改成 Rec.2100 PQ。")
@@ -1331,6 +1410,15 @@ public partial class MainViewModel
         CommitLiveParams(CurrentFrame);
         FrameParams template = (CurrentFrame?.Params ?? new FrameParams()).Clone();
         RollFrame.ResetScene(template);
+        if (CanChooseRenderWorkflow)
+        {
+            template.CalibrationOverride = null;
+            _rollCalibration.Baseline.ApplyTo(template);
+            template.RenderWorkflow = _renderWorkflow;
+            template.ModernSettings = new();
+            template.CinemaDiSettings = new();
+            template.DarkroomSettings = new();
+        }
         // The new source owns its own geometry and dust edits.
         template.CropRect = template.SplitCell = null; template.Rotation = template.QuarterTurns = 0;
         template.FlipH = template.FlipV = false;
@@ -1376,14 +1464,14 @@ public partial class MainViewModel
     /// <summary>Finish a one-shot batch selection after its command has run.</summary>
     private void ClearStripSelection()
     {
-        foreach (RollFrame frame in Frames) frame.IsSelected = false;
+        FilmstripSelection.ClearChecks();
     }
 
     /// <summary>Select every frame as a batch target for the next strip operation.</summary>
     public void SelectAllFrames()
     {
         if (Frames.Count == 0) return;
-        foreach (RollFrame frame in Frames) frame.IsSelected = true;
+        FilmstripSelection.SelectAll();
         StatusText = Loc.F($"已选择全部 {Frames.Count} 帧");
     }
 
@@ -1761,7 +1849,8 @@ public partial class MainViewModel
         SourceStamp sourceStamp = DecodedSources.For(working) ?? SourceStamp.Capture(sourcePath);
         sourceStamp.RequireCurrent();
         CalibrationSources.RequireCurrent(ep);
-        if (ep.AllowsPrintLut(pipelineVersion)) PrintLuts.RequireCurrent(ep.PrintLut);
+        var intent = opt.ResolveIntent(pipelineVersion, ep);
+        if (ExportDependencyCheck.RequiresPrintLut(ep, pipelineVersion, intent)) PrintLuts.RequireCurrent(ep.PrintLut);
         SourceExif? inputExif = opt.KeepSourceExif ? SourceExif.Read(sourcePath) : null;
         SourceExif? sourceExif = SourceExif.ForExport(inputExif, opt.KeepSourceExif, opt.FilmCapture);
         string? cameraModel = opt.PhotoLabCompatibleDng ? inputExif?.CameraModel?.Trim() : null;
@@ -1770,7 +1859,11 @@ public partial class MainViewModel
             Working = working,
             Parameters = ep,
             OutputPath = path,
-            Container = opt.Format switch
+            DeliveryIntent = opt.ExportLinear && intent == ExportDeliveryIntent.Finished ? null : intent,
+            IncludeDiPrintGradeInHandoff = opt.IncludeDiPrintGradeInHandoff,
+            Container = intent == ExportDeliveryIntent.SceneLinearDng ? PhotoExportContainer.Dng
+                : intent is ExportDeliveryIntent.CineonBase or ExportDeliveryIntent.CineonGraded ? PhotoExportContainer.Tiff
+                : opt.Format switch
             {
                 ExportFormat.Jpeg => PhotoExportContainer.Jpeg,
                 ExportFormat.Dng => PhotoExportContainer.Dng,
@@ -1878,7 +1971,7 @@ public partial class MainViewModel
     /// <summary>Reserve the whole job once; retries keep these exact paths and render inputs.</summary>
     public async Task ExportRollAsync(string folder, ExportOptions opt)
     {
-        if (Frames.Count == 0 || !CanExportProject()) return;
+        if (Frames.Count == 0 || !CanExportProject(Frames, opt)) return;
         if (_roll is not null && !await FlushRollAsync()) return;
         if (!TryBeginLongTask(Loc.T("正在导出 …"), out var owner)) return;
         LastBatchExportJob = null;
@@ -1906,10 +1999,10 @@ public partial class MainViewModel
                     owner.Token.ThrowIfCancellationRequested();
                     string name = frame.Name;
                     for (int dup = 2; !usedNames.Add(name); dup++) name = Loc.F($"{frame.Name}_副本{dup - 1}");
-                    string? output = ExportFile.Reserve(folder, name, opt.Extension, opt.Conflict, reserved);
+                    string? output = ExportFile.Reserve(folder, name, opt.Extension.TrimStart('.'), opt.Conflict, reserved);
                     var frameOptions = opt.ForFrame(frame.Index);
                     FrameParams ep = ForExport(frame.Params, frameOptions);
-                    SourceStamp? lutSource = !ep.AllowsPrintLut(pipelineVersion) || PrintLuts.IsBuiltin(ep.PrintLut) || string.IsNullOrEmpty(ep.PrintLut)
+                    SourceStamp? lutSource = !ExportDependencyCheck.RequiresPrintLut(ep, pipelineVersion, frameOptions.ResolveIntent(pipelineVersion, ep)) || PrintLuts.IsBuiltin(ep.PrintLut) || string.IsNullOrEmpty(ep.PrintLut)
                         ? null : SourceStamp.TryCapture(ep.PrintLut);
                     planned.Add(CreateBatchItem(frame.Path, output, frame.Box, ep, frameOptions,
                         pipelineVersion, tiffInputAssumption, lutSource));
@@ -1956,6 +2049,8 @@ public partial class MainViewModel
         if (found is null) return false;
         var (saved, snapshot, blocked) = found.Value;
         var opt = saved.Options;
+        opt.DeliveryIntent = saved.DeliveryIntent;
+        opt.IncludeDiPrintGradeInHandoff = saved.IncludeDiPrintGradeInHandoff;
         opt.FrameFilmCaptures = saved.FrameFilmCaptures;
         opt.FilmCapture = saved.FilmCapture; opt.ExportLinear = saved.ExportLinear;
         opt.ColorSpace = saved.ColorSpace; opt.HdrLimitStops = saved.HdrLimitStops;
@@ -1973,7 +2068,7 @@ public partial class MainViewModel
                 : ((double, double, double, double)?)null;
             var frameOptions = opt.ForFrame(i);
             var ep = ForExport(fp, frameOptions);
-            SourceStamp? lutSource = !ep.AllowsPrintLut(saved.PipelineVersion) || PrintLuts.IsBuiltin(ep.PrintLut) || string.IsNullOrEmpty(ep.PrintLut)
+            SourceStamp? lutSource = !ExportDependencyCheck.RequiresPrintLut(ep, saved.PipelineVersion, frameOptions.ResolveIntent(saved.PipelineVersion, ep)) || PrintLuts.IsBuiltin(ep.PrintLut) || string.IsNullOrEmpty(ep.PrintLut)
                 ? null : SourceStamp.TryCapture(ep.PrintLut);
             var item = CreateBatchItem(source.SourcePath, source.OutputPath, box, ep, frameOptions,
                 saved.PipelineVersion, saved.TiffAssumption, lutSource);

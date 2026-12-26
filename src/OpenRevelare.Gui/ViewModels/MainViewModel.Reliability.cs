@@ -1,6 +1,7 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using OpenRevelare.Application;
 using OpenRevelare.Core;
+using OpenRevelare.Gui.Models;
 using OpenRevelare.Gui.Services;
 
 namespace OpenRevelare.Gui.ViewModels;
@@ -38,24 +39,25 @@ public partial class MainViewModel
         OnPropertyChanged(nameof(TaskCenterSummary));
     }
 
-    public string ProjectDependencyWarning
+    public string ProjectDependencyWarning => DependencyWarning(Frames, null);
+
+    private string DependencyWarning(IReadOnlyList<RollFrame> targets, ExportDeliveryIntent? intent)
     {
-        get
-        {
-            var missing = new List<string>();
-            int absent = Frames.Select(f => f.Path).Distinct().Count(p => !File.Exists(p));
-            if (absent > 0) missing.Add(Loc.F($"{absent} 个原片不可用"));
-            if (_declaredPathA && (_decoupleMatrix is null || !CalibrationSources.IsCurrent(_decoupleMatrix)
-                || _calRgbPaths is not { Length: 3 } || _calRgbPaths.Any(p => !File.Exists(p))))
-                missing.Add(Loc.T("Path A 校正参考不可用"));
-            if (LccEnabled && (!LccAvailable || !File.Exists(_lccSourcePath) || !CalibrationSources.IsCurrent(_lccFlatField)))
-                missing.Add(Loc.T("已启用的 LCC 平场参考不可用"));
-            foreach (string path in Frames.Where(f => f.Params.AllowsPrintLut(_colorPipelineVersion))
-                         .Select(f => f.Params.PrintLut).Where(p => !string.IsNullOrEmpty(p)).Distinct())
-                if (!PrintLuts.IsCurrent(path))
-                    missing.Add(Loc.T("LUT 不可用：") + Path.GetFileName(path));
-            return string.Join("；", missing);
-        }
+        var missing = new List<string>();
+        int absent = targets.Select(f => f.Path).Distinct().Count(p => !File.Exists(p));
+        if (absent > 0) missing.Add(Loc.F($"{absent} 个原片不可用"));
+        if (_declaredPathA && (_decoupleMatrix is null || !CalibrationSources.IsCurrent(_decoupleMatrix)
+            || _calRgbPaths is not { Length: 3 } || _calRgbPaths.Any(p => !File.Exists(p))))
+            missing.Add(Loc.T("Path A 校正参考不可用"));
+        if (LccEnabled && (!LccAvailable || !File.Exists(_lccSourcePath) || !CalibrationSources.IsCurrent(_lccFlatField)))
+            missing.Add(Loc.T("已启用的 LCC 平场参考不可用"));
+        foreach (string path in targets.Where(f => intent is { } delivery
+            ? ExportDependencyCheck.RequiresPrintLut(f.Params, _colorPipelineVersion, delivery)
+            : f.Params.AllowsPrintLut(_colorPipelineVersion))
+                     .Select(f => f.Params.PrintLut).Where(p => !string.IsNullOrEmpty(p)).Distinct())
+            if (!PrintLuts.IsCurrent(path))
+                missing.Add(Loc.T("LUT 不可用：") + Path.GetFileName(path));
+        return string.Join("；", missing);
     }
     public bool HasProjectDependencyWarning => ProjectDependencyWarning.Length > 0;
     public bool CanRestoreProjectReferences => HasProjectDependencyWarning && !HasLongTask;
@@ -111,12 +113,28 @@ public partial class MainViewModel
                 frame.SourceFingerprint = fingerprint;
     }
 
+    internal bool CanExportTargets(IReadOnlyList<RollFrame> targets, ExportDeliveryIntent intent, out string warning)
+    {
+        warning = DependencyWarning(targets, intent);
+        return warning.Length == 0;
+    }
+
     private bool CanExportProject()
     {
         CommitLiveParams(CurrentFrame);
         NotifyProjectDependencies();
         if (!HasProjectDependencyWarning) return true;
         StatusText = Loc.T("导出前请恢复工程参考：") + ProjectDependencyWarning;
+        return false;
+    }
+
+    private bool CanExportProject(IReadOnlyList<RollFrame> targets, ExportOptions opt)
+    {
+        CommitLiveParams(CurrentFrame);
+        if (targets.Count == 0) return false;
+        var intent = opt.ResolveIntent(_colorPipelineVersion, targets[0].Params);
+        if (CanExportTargets(targets, intent, out string warning)) return true;
+        StatusText = Loc.T("导出前请恢复工程参考：") + warning;
         return false;
     }
 

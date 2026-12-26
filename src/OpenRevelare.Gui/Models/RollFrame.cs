@@ -17,6 +17,16 @@ namespace OpenRevelare.Gui.Models;
 /// </summary>
 public sealed partial class RollFrame : ObservableObject
 {
+    public Guid FrameId { get; } = Guid.NewGuid();
+    public string PhysicalFrameId { get; set; }
+    public bool HasFrameOverride => Params.CalibrationOverride is not null;
+    public void NotifyCalibrationStateChanged()
+    {
+        OnPropertyChanged(nameof(HasFrameOverride));
+        OnPropertyChanged(nameof(HasCalibration));
+        OnPropertyChanged(nameof(IsUntouched));
+        OnPropertyChanged(nameof(IsCalibrationOnly));
+    }
     public string Path { get; }
     public string? SourceFingerprint { get; set; }
     public string FileName => System.IO.Path.GetFileName(Path);
@@ -45,6 +55,7 @@ public sealed partial class RollFrame : ObservableObject
             if (ReferenceEquals(_params, value)) return;
             _params = value;
             OnPropertyChanged();
+            OnPropertyChanged(nameof(HasFrameOverride));
             OnPropertyChanged(nameof(HasCalibration));
             OnPropertyChanged(nameof(HasSceneEdits));
             OnPropertyChanged(nameof(IsUntouched));
@@ -60,17 +71,19 @@ public sealed partial class RollFrame : ObservableObject
 
     public bool HasSceneEdits =>
         Params.WbGains.Any(v => Math.Abs(v - 1.0) > 1e-6)
+        || Math.Abs(Params.PrintContrast) > 1e-6 || Math.Abs(Params.Vibrance) > 1e-6
         || Math.Abs(Params.PrintExposureEv) > 1e-6
         || Params.PrinterLights.Any(v => Math.Abs(v) > 1e-6)
         || Math.Abs(Params.ExposureEv) > 1e-6
-        || Math.Abs(Params.BlackPoint) > 1e-6
-        || Math.Abs(Params.WhitePoint - 1.0) > 1e-6
         || Math.Abs(Params.Contrast) > 1e-6
-        || Math.Abs(Params.Highlights) > 1e-6
-        || Math.Abs(Params.Shadows) > 1e-6
-        || Math.Abs(Params.Saturation) > 1e-6
-        || Params.CurvePointsM.Count + Params.CurvePointsR.Count
-           + Params.CurvePointsG.Count + Params.CurvePointsB.Count > 0;
+        || HasFinish(Params.ModernSettings.Finish) || HasFinish(Params.CinemaDiSettings.Finish)
+        || (Params.RenderWorkflow == RenderWorkflowMode.Darkroom && HasFinish(Params.DarkroomSettings.Finish));
+
+    private static bool HasFinish(FinishAdjustments finish) =>
+        Math.Abs(finish.BlackPoint) > 1e-6 || Math.Abs(finish.WhitePoint - 1) > 1e-6
+        || Math.Abs(finish.Highlights) > 1e-6 || Math.Abs(finish.Shadows) > 1e-6
+        || Math.Abs(finish.Saturation) > 1e-6
+        || finish.CurvePointsM.Count + finish.CurvePointsR.Count + finish.CurvePointsG.Count + finish.CurvePointsB.Count > 0;
 
     public bool IsSourceMissing => !File.Exists(Path);
     public bool IsUntouched => !IsSourceMissing && !HasCalibration && !HasSceneEdits;
@@ -93,8 +106,9 @@ public sealed partial class RollFrame : ObservableObject
 
     [ObservableProperty] private bool _isSelected;   // ticked in the film strip → paste target
 
-    public RollFrame(string path, bool isVirtual = false)
+    public RollFrame(string path, bool isVirtual = false, string? physicalFrameId = null)
     {
+        PhysicalFrameId = physicalFrameId ?? Guid.NewGuid().ToString("N");
         Path = path;
         IsVirtual = isVirtual;
     }
@@ -110,7 +124,8 @@ public sealed partial class RollFrame : ObservableObject
     /// </summary>
     public static RollFrame MakeVirtualCopy(RollFrame parent)
         // Thumbnail left null so the strip renders it from this copy's own params.
-        => new(parent.Path, isVirtual: true) { Params = parent.Params.Clone(), SourceFingerprint = parent.SourceFingerprint };
+        => new(parent.Path, isVirtual: true, physicalFrameId: parent.PhysicalFrameId)
+        { Params = parent.Params.Clone(), SourceFingerprint = parent.SourceFingerprint };
 
     /// <summary>Reset every Stage-2 (SceneBase) field of <paramref name="p"/> to its neutral default.</summary>
     public static void ResetScene(FrameParams p) => OpenRevelare.Application.StripReconciler.ResetScene(p);

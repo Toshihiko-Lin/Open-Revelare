@@ -28,7 +28,7 @@ public partial class MainViewModel
         {
             lut = SourceStamp.TryCapture(path);
         }
-        return new(frame, source, region, PreviewParametersKey.Create(p), _colorPipelineVersion, lut);
+        return new(frame, source, region, PreviewParametersKey.Render(p, _colorPipelineVersion), _colorPipelineVersion, lut);
     }
 
     private CachedPreviewData PrepareDisplayData(WorkingFrame source, FrameParams p,
@@ -51,7 +51,7 @@ public partial class MainViewModel
 
     private static readonly bool FilmPreviewCacheEnabled = Environment.GetEnvironmentVariable("OPENREVELARE_FILM_CACHE") != "0";
     private static readonly bool PreviewWarmupEnabled = Environment.GetEnvironmentVariable("OPENREVELARE_PREVIEW_WARMUP") != "0";
-    private bool MayWarmPreview => PreviewWarmupEnabled && !_disposed && !_interacting && !_showingNegative && !_showingBeforeEdits
+    private bool MayWarmPreview => PreviewWarmupEnabled && !_disposed && !_interacting && !_showingNegative && !_showingBeforeEdits && !ShowLogView
         && !_cropEditing && !RollAnalysisPending && !ShowProgress && _paramsLoaded
         && _previewAvailableBytes() is not (>= 0 and < (1L << 30));
 

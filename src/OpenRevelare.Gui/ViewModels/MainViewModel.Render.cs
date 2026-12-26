@@ -103,6 +103,7 @@ public partial class MainViewModel
         // with the finished picture. It is re-derived rather than skipped because the view follows
         // the whole GEOMETRY chain: a turn, a straighten or a crop applied while it is up has to
         // move the negative with it, or the two views stop agreeing the moment one is toggled.
+        if (ShowLogView) { RefreshLogView(); return; }
         if (_showingNegative) { RefreshNegativeView(); return; }
         if (_showingBeforeEdits) { ShowBeforeEdits(); return; }
         // Any edit invalidates the sharp patch — it was rendered under the OLD parameters, and
@@ -135,6 +136,7 @@ public partial class MainViewModel
         CancelPreviewWarmup();
         if (_suppressRender || _previewLinear is null) return;
         if (!EnsureCurrentPreviewSource()) return;
+        if (ShowLogView) { RefreshLogView(); return; }
         if (_showingNegative) { RefreshNegativeView(); return; }
         if (_showingBeforeEdits) { ShowBeforeEdits(); return; }
         ClearSharpPatch();
@@ -149,6 +151,7 @@ public partial class MainViewModel
     /// <summary>Render the latest drag parameters with bounded background work.</summary>
     private void RenderInteractive()
     {
+        if (ShowLogView) { RefreshLogView(); return; }
         _interactivePending = true;
         if (_interactiveRunning || _previewWorking is null) return;
         InteractiveRenderTask = RunInteractiveAsync();
@@ -170,7 +173,7 @@ public partial class MainViewModel
             _dragSmall = small;
             _dragSource = source;
             while (_interacting && _interactivePending && !cts.IsCancellationRequested
-                   && !_showingNegative && !_showingBeforeEdits)
+                   && !_showingNegative && !_showingBeforeEdits && !ShowLogView)
             {
                 _interactivePending = false;
                 using var dragTrace = RenderTrace.Scope("drag.total");
@@ -184,7 +187,7 @@ public partial class MainViewModel
             _interactiveRunning = false;
             // A new drag may start while a cancelled pass is draining. It still gets its
             // own source and token; the old pass must never publish over the settling frame.
-            if (_interacting && _interactivePending && !_disposed && !_showingNegative && !_showingBeforeEdits)
+            if (_interacting && _interactivePending && !_disposed && !_showingNegative && !_showingBeforeEdits && !ShowLogView)
                 RenderInteractive();
         }
     }
@@ -203,7 +206,10 @@ public partial class MainViewModel
         PreparedPreviewKey? preparedKey = interactiveSource is null ? PreparedKey(frame, sourceStamp, _previewKey, p) : null;
         long preparedGeneration = _preparedPreviews.Generation;
 
-        bool wantClipping = ShowClipping;
+        PresentationCacheKey PresentationKey() => new(preparedKey?.Parameters ?? default, ShowClipping,
+            ClipShadowLevel, ClipHighlightLevel, ShowSprocketMask);
+        var presentation = PresentationKey();
+        bool wantClipping = presentation.ShowClipping;
 
         bool wantThumbnail = interactiveSource is null && frame is not null && !RollAnalysisPending
             && !HasDustPreviewOverride;
@@ -277,10 +283,16 @@ public partial class MainViewModel
         void Apply()
         {
             using var publishTrace = RenderTrace.Scope("preview.publish");
-            if (ct.IsCancellationRequested || !ReferenceEquals(frame, CurrentFrame)
+            if (ShowLogView || ct.IsCancellationRequested || !ReferenceEquals(frame, CurrentFrame)
                 || (interactiveSource is not null && (!_interacting || _showingNegative || _showingBeforeEdits))
                 || sourceStamp is { IsCurrent: false })
             { RenderTrace.Count("preview.publish.stale"); bmp.Dispose(); thumb?.Dispose(); clip?.Dispose(); return; }
+            if (presentation != PresentationKey())
+            {
+                bmp.Dispose(); thumb?.Dispose(); clip?.Dispose();
+                ScheduleRender(markEdit: false);
+                return;
+            }
             PublishCompletePreview(
                 rendered,
                 scene,

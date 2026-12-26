@@ -48,6 +48,8 @@ internal static class BatchExportStore
         public ExportOptions Options { get; set; } = new();
         public FilmCaptureMetadata? FilmCapture { get; set; }
         public FilmCaptureMetadata[]? FrameFilmCaptures { get; set; }
+        public ExportDeliveryIntent DeliveryIntent { get; set; }
+        public bool IncludeDiPrintGradeInHandoff { get; set; } = true;
         public bool ExportLinear { get; set; }
         public string ColorSpace { get; set; } = "sRGB";
         public double HdrLimitStops { get; set; }
@@ -71,10 +73,11 @@ internal static class BatchExportStore
     }
     private static string HashProject(string path) =>
         Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path)));
-    private static Dictionary<string, string?> References(Project.Data data)
+    private static Dictionary<string, string?> References(Project.Data data, ExportDeliveryIntent intent)
     {
         var comparison = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
         return ProjectDependencies.Inspect(data).Where(e => !e.IsDirectory &&
+            (intent == ExportDeliveryIntent.Finished || e.Roles.Any(role => role != ProjectDependencies.Kind.PrintLut)) &&
             !e.Roles.Contains(ProjectDependencies.Kind.Original)).ToDictionary(e => e.Path,
             e => SourceFingerprint.TryCapture(e.Path), comparison);
     }
@@ -92,9 +95,11 @@ internal static class BatchExportStore
             Folder = job.Folder, RollTitle = job.RollTitle, OptionsSummary = job.OptionsSummary,
             StartedAt = job.StartedAt, Options = opt.Clone(), FilmCapture = opt.FilmCapture,
             FrameFilmCaptures = opt.FrameFilmCaptures?.ToArray(),
+            DeliveryIntent = opt.ResolveIntent(pipeline, snapshot.Frames[0].Params),
+            IncludeDiPrintGradeInHandoff = opt.IncludeDiPrintGradeInHandoff,
             ExportLinear = opt.ExportLinear, ColorSpace = opt.ColorSpace, HdrLimitStops = opt.HdrLimitStops,
             PipelineVersion = pipeline, TiffAssumption = assumption,
-            ReferenceFingerprints = References(snapshot),
+            ReferenceFingerprints = References(snapshot, opt.ResolveIntent(pipeline, snapshot.Frames[0].Params)),
             Items = job.Items.Select((item, i) => new SavedItem
             {
                 SourcePath = item.SourcePath, OutputPath = item.OutputPath,
@@ -171,7 +176,7 @@ internal static class BatchExportStore
         {
             if (!File.Exists(state.ProjectPath) || HashProject(state.ProjectPath) != state.ProjectHash)
                 return Loc.T("工程在任务创建后已改变，请重新创建批量导出任务。");
-            var references = References(snapshot);
+            var references = References(snapshot, state.DeliveryIntent);
             if (references.Count != state.ReferenceFingerprints.Count ||
                 references.Any(pair => !state.ReferenceFingerprints.TryGetValue(pair.Key, out var previous)
                     || pair.Value != previous))

@@ -14,6 +14,14 @@ public static class Settings
 {
     public sealed class Model
     {
+        public int OnboardingVersion { get; set; }
+        private double _diTimelineHeight = 108;
+        public double DiTimelineHeight
+        {
+            get => _diTimelineHeight;
+            set => _diTimelineHeight = double.IsFinite(value) ? Math.Clamp(value, 80, 160) : 108;
+        }
+        public bool DiTimelineCollapsed { get; set; }
         [JsonConverter(typeof(JsonStringEnumConverter))]
         public RawDecode.RawBackend DecodeBackend { get; set; } = RawDecode.RawBackend.Auto;
         [JsonConverter(typeof(JsonStringEnumConverter))]

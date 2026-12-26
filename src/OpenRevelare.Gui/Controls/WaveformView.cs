@@ -24,6 +24,47 @@ namespace OpenRevelare.Gui.Controls;
 /// </summary>
 public sealed class WaveformData
 {
+    public bool IsCineonLog { get; init; }
+    public int UnderflowCount { get; init; }
+    public int OverflowCount { get; init; }
+    public int TotalSamples { get; init; }
+    public float UnderflowPercent => TotalSamples > 0 ? UnderflowCount * 100f / TotalSamples : 0;
+    public float OverflowPercent => TotalSamples > 0 ? OverflowCount * 100f / TotalSamples : 0;
+
+    public static WaveformData FromCineonLog(ImageBuffer rawLog, int columns = DefaultColumns,
+        int levels = DefaultLevels, bool includeLuma = false)
+    {
+        columns = Math.Clamp(columns, 1, Math.Min(DefaultColumns, rawLog.Width));
+        levels = Math.Max(2, levels);
+        var channels = new[] { new float[columns * levels], new float[columns * levels], new float[columns * levels] };
+        var luma = includeLuma ? new float[columns * levels] : null;
+        int under = 0, over = 0, total = 0;
+        var data = rawLog.Data;
+        for (int y = 0; y < rawLog.Height; ++y)
+        for (int x = 0; x < rawLog.Width; ++x)
+        {
+            int i = (y * rawLog.Width + x) * 3;
+            int cell = (int)(((long)(x + 1) * columns - 1) / rawLog.Width) * levels;
+            for (int c = 0; c < 3; ++c)
+            {
+                float v = data[i + c];
+                if (!float.IsFinite(v)) continue;
+                total++;
+                if (v < 0) under++;
+                if (v > 1) over++;
+                channels[c][cell + Level(v, levels)]++;
+            }
+            if (luma != null && float.IsFinite(data[i] + data[i + 1] + data[i + 2]))
+                luma[cell + Level((float)Luma(data[i], data[i + 1], data[i + 2]), levels)]++;
+        }
+        return new()
+        {
+            R = channels[0], G = channels[1], B = channels[2], L = luma, Columns = columns, Levels = levels,
+            ColumnSamples = Math.Max(1f, (float)rawLog.PixelCount / columns), IsCineonLog = true,
+            UnderflowCount = under, OverflowCount = over, TotalSamples = total,
+        };
+    }
+
     /// <summary>Cells, column-major: <c>channel[column * Levels + level]</c>.</summary>
     public required float[] R { get; init; }
     public required float[] G { get; init; }
@@ -186,6 +227,19 @@ public sealed class WaveformView : Control
             ctx.DrawImage(bitmap, new Rect(0, 0, bitmap.PixelSize.Width, bitmap.PixelSize.Height), plot);
         }
 
+        if (Data?.IsCineonLog == true)
+        {
+            var guide = new Pen(ReferenceBrush, 1, DashStyle.Dash);
+            foreach (int code in new[] { 95, 470, 685, 1023 })
+            {
+                double y = plot.Bottom - plot.Height * code / 1023d;
+                ctx.DrawLine(guide, new Point(plot.Left, y), new Point(plot.Right, y));
+                var label = ScopeLabel(code.ToString(), AxisBrush);
+                ctx.DrawText(label, new Point(left - label.Width - 4, y - label.Height / 2));
+            }
+            if (parade) DrawChannelLabels(ctx, plot);
+            return;
+        }
         var grid = parade ? ParadeGrid : new Pen(GridBrush, 1);
         for (int percent = 0; percent <= 100; percent += 25)
         {
