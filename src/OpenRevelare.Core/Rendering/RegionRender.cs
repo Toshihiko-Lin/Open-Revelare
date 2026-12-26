@@ -559,14 +559,8 @@ public static class RegionRender
             if (py < sy0) sy0 = py; if (py > sy1) sy1 = py;
         }
 
-        // Dust repair copies a nearby texture patch. Keep that patch inside a regional decode so
-        // the sharp preview makes the same source choice as the whole-frame render.
-        int dustHalo = cal.DustEnabled ? DustRemoval.RequiredHalo(cal.DustSpots, srcW, srcH) : 0;
-        if (dustHalo > 0)
-        {
-            sx0 -= dustHalo; sy0 -= dustHalo;
-            sx1 += dustHalo; sy1 += dustHalo;
-        }
+        if (cal.DustEnabled && cal.DustSpots.Count > 0)
+            DustRemoval.ExpandSourceBounds(cal.DustSpots, srcW, srcH, ref sx0, ref sy0, ref sx1, ref sy1);
 
         // Distortion pulls its samples in from further out; ask it how far.
         if (cal.DistortionK1 != 0.0)

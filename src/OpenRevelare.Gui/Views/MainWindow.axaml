@@ -625,6 +625,15 @@
                                             <TextBlock Classes="toolCaption" Text="{i18n:T '恢复'}" />
                                         </StackPanel>
                                     </ToggleButton>
+                                    <StackPanel Name="ManualModes" Orientation="Horizontal" Spacing="1"
+                                                ToolTip.Tip="{i18n:T '拖动修复划痕，Alt+单击取样，Ctrl+单击选择，Delete 删除，H 隐藏标记。'}">
+                                        <ToggleButton Name="DustHeal" Classes="dustView" Content="{i18n:T '修复'}" />
+                                        <ToggleButton Name="DustClone" Classes="dustView" Content="{i18n:T '仿制'}" />
+                                    </StackPanel>
+                                    <ToggleButton Name="DustVisualizeBtn" Classes="viewMode" Content="{i18n:T '污点检视'}"
+                                                  ToolTip.Tip="{i18n:T '污点检视（A）'}" />
+                                    <Slider Name="DustThreshold" Width="72" Minimum="0" Maximum="1" Value="0.5"
+                                            IsVisible="False" ToolTip.Tip="{i18n:T '灵敏度'}" AutomationProperties.Name="{i18n:T '灵敏度'}" />
                                     <StackPanel Name="DustRadiusControl" Orientation="Horizontal" Spacing="4"
                                                 VerticalAlignment="Center" Margin="2,0"
                                                 ToolTip.Tip="{i18n:T '笔刷大小（[ / ]）'}">
@@ -666,7 +675,7 @@
                                     </Grid>
                                     <Button Name="InfraredDustButton" Click="OnInfraredDustClick" Padding="8,4"
                                             Content="{i18n:T '红外除尘'}"
-                                            ToolTip.Tip="{i18n:T '使用 VueScan RGBI DNG 的红外通道检测灰尘；传统银盐黑白胶片不适用。'}" />
+                                            ToolTip.Tip="{i18n:T '支持 VueScan RGBI DNG 和 SilverFast/VueScan 多页红外 TIFF，传统银盐黑白胶片不适用。'}" />
                                     <Border Width="1" Margin="4,4" Background="{DynamicResource BorderSoftBrush}" />
                                     <Border Name="DustViewSelector" Padding="1">
                                         <StackPanel Orientation="Horizontal" Spacing="1">
@@ -689,6 +698,19 @@
                                             <Flyout Placement="BottomEdgeAlignedRight">
                                                 <ScrollViewer MaxHeight="420" HorizontalScrollBarVisibility="Disabled">
                                                     <StackPanel Name="DustSettingsPanel" Width="300" Spacing="6">
+                                                        <StackPanel Name="ManualOptions" Spacing="4">
+                                                            <Grid ColumnDefinitions="90,*">
+                                                                <TextBlock Text="{i18n:T '羽化'}" VerticalAlignment="Center" />
+                                                                <Slider Name="DustFeather" Grid.Column="1" Minimum="0.05" Maximum="1" Value="0.22"
+                                                                        ToolTip.Tip="{i18n:T '羽化（Shift + [ / ]）'}" AutomationProperties.Name="{i18n:T '羽化'}" />
+                                                            </Grid>
+                                                            <Grid ColumnDefinitions="90,*">
+                                                                <TextBlock Text="{i18n:T '不透明度'}" VerticalAlignment="Center" />
+                                                                <Slider Name="DustOpacity" Grid.Column="1" Minimum="0.05" Maximum="1" Value="1"
+                                                                        AutomationProperties.Name="{i18n:T '不透明度'}" />
+                                                            </Grid>
+                                                            <CheckBox Name="DustSticky" Content="{i18n:T '仿制粘性源点'}" IsChecked="True" />
+                                                        </StackPanel>
                                                         <Grid ColumnDefinitions="*,Auto" Margin="0,0,0,4">
                                                             <Border Background="#1B1D20" CornerRadius="{DynamicResource RadiusMd}"
                                                                     Padding="6,4" HorizontalAlignment="Left" VerticalAlignment="Center"
@@ -984,6 +1006,7 @@
                                  Controls/ColorManagedImage.cs. -->
                             <ctl:ColorManagedImage Name="PreviewImg" Source="{Binding PreviewImage}" Stretch="Uniform"
                                    HorizontalAlignment="Stretch" VerticalAlignment="Stretch" />
+                            <Image Name="DustDetail" Stretch="Uniform" IsHitTestVisible="False" />
                             <!-- Sharp patch: the visible slice re-rendered from the ORIGINAL
                                  pixels, laid over the (6x downsampled) preview. Positioned in
                                  code from the letterbox rect, so it rides the same zoom/pan
@@ -1013,6 +1036,7 @@
                             <Image Source="{Binding ClippingOverlay}" Stretch="Uniform"
                                    IsVisible="{Binding ShowClipping}" IsHitTestVisible="False"
                                    HorizontalAlignment="Stretch" VerticalAlignment="Stretch" />
+                            <ctl:DustMarkerLayer Name="DustMarkers" IsHitTestVisible="False" />
                             <Canvas Name="Overlay" Background="Transparent"
                                     HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
                                     PointerPressed="OnOverlayPressed"

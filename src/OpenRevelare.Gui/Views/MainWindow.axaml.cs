@@ -157,6 +157,8 @@ public partial class MainWindow : Window
             () => Settings.Current.DustTrainingRetentionEnabled, UpdateDustToolbar,
             status => { if (Vm is { } vm) vm.StatusText = status; });
         InitializeComponent();
+        _manualDust = new(this, () => EnterMode(SampleMode.DustAdd, Loc.T("添加除尘"), false, manual: true),
+            UpdatePatchLayout, QueueDustPresentation);
         ApplyScopeHeight();
         InspectorWorkspace.SizeChanged += (_, _) => ApplyScopeHeight();
         ScopeCollapseBtn.IsCheckedChanged += (_, _) => ApplyScopeHeight();
@@ -270,6 +272,10 @@ public partial class MainWindow : Window
                 };
                 vm.PropertyChanged += (_, args) =>
                 {
+                    if (DustToolbar.IsVisible && args.PropertyName == nameof(MainViewModel.DustSpotCount))
+                        _manualDust.SpotsChanged();
+                    if (DustToolbar.IsVisible && args.PropertyName is nameof(MainViewModel.PreviewScene) or nameof(MainViewModel.Patch))
+                        _manualDust.UpdateDetail();
                     if (args.PropertyName == nameof(MainViewModel.HasImage)) UpdateWorkspaceLayout();
                     if (args.PropertyName == nameof(MainViewModel.Histogram))
                         Curves.SetHistogram(vm.Histogram);
@@ -469,7 +475,7 @@ public partial class MainWindow : Window
     private Point _dragStart;
     private bool _dragging;
     private Point? _dustStrokeLast;
-    private bool _dustStrokeChanged;
+    private readonly ManualDustView _manualDust;
     private readonly List<(Point Centre, double Radius)> _dustStrokeTrail = new();
     private readonly List<Point> _dustStrokeSamples = new();
     private bool _dustAnimationFramePending;
@@ -977,6 +983,7 @@ public partial class MainWindow : Window
     /// ZoomGrid, so the shared render transform then scales and pans it with the photo.</summary>
     private void UpdatePatchLayout()
     {
+        if (DustToolbar.IsVisible) _manualDust.Layout(LetterboxRect(), _zoom);
         MainViewModel.SharpPatch? patch = Vm?.Patch;
         if (patch is null ||
             !MainViewModel.ShouldPresentSharpPatch(Vm?.ShowClipping == true, Vm?.ShowSprocketMask == true) ||
@@ -986,7 +993,7 @@ public partial class MainWindow : Window
             PatchImg.IsVisible = false;
             return;
         }
-        PatchImg.Source = patch.Image;
+        PatchImg.Source = _manualDust.Patch.Bitmap ?? patch.Image;
         PatchImg.IsVisible = true;
         PatchImg.Width = patch.W * box.Width;
         PatchImg.Height = patch.H * box.Height;
@@ -1124,7 +1131,7 @@ public partial class MainWindow : Window
         StraightenVBtn.IsChecked = _mode == SampleMode.StraightenV;
     }
 
-    private void EnterMode(SampleMode mode, string banner, bool useNegative)
+    private void EnterMode(SampleMode mode, string banner, bool useNegative, bool manual = false)
     {
         EndOverlayGesture();
         if (mode is not (SampleMode.DustAdd or SampleMode.DustErase)) CloseDustToolbar();
@@ -1139,10 +1146,15 @@ public partial class MainWindow : Window
         UpdateModeButtons();
         if (IsDustMode)
         {
-            if (!TryRestoreStashedDustDraft(DustView.Mask)) BeginAppliedDustReview();
+            if (!manual && !TryRestoreStashedDustDraft(DustView.Mask)) BeginAppliedDustReview();
             DustToolBtn.IsChecked = true;
             DustToolbar.IsVisible = true;
-            SetDustView(DustView.Mask);
+            if (_dustReviewDraft is null && mode == SampleMode.DustAdd)
+            {
+                _dustView = DustView.After;
+                UpdateDustReviewDisplay();
+            }
+            else SetDustView(DustView.Mask);
         }
         if (leavingCrop) DiscardCropDraft();   // after _mode, so the frame actually hides
         else if (leavingDust)
@@ -1495,6 +1507,7 @@ public partial class MainWindow : Window
         // A bare letter must not fire while the user is typing in 卷注释 / a numeric field.
         bool typing = IsTextEditing(FocusManager?.GetFocusedElement());
 
+        if (!typing && img && DustToolbar.IsVisible && _manualDust.KeyDown(e)) { e.Handled = true; return; }
         if (e.Key == Key.Escape && IsDustComparing) { EndDustComparison(); e.Handled = true; }
         else if (e.Key == Key.Escape && _mode == SampleMode.Crop) { CancelCropDraft(); e.Handled = true; }
         else if (e.Key == Key.Escape && IsDustMode)
@@ -2242,6 +2255,7 @@ public partial class MainWindow : Window
 
         double radius = vm.DustBrushRadiusOnDisplay(n.X, n.Y, box.Width, box.Height);
         if (radius <= 0) return;
+        _manualDust.Cursor(n);
         Canvas.SetLeft(DustBrushRing, overlayPoint.X - radius);
         Canvas.SetTop(DustBrushRing, overlayPoint.Y - radius);
         DustBrushRing.Width = radius * 2;
@@ -2286,6 +2300,7 @@ public partial class MainWindow : Window
                 }
             }
         }
+        _manualDust.Append(normal);
         _dustStrokeLast = normal;
         QueueDustPresentation();
     }
@@ -2294,14 +2309,7 @@ public partial class MainWindow : Window
     {
         if (_dustReviewDraft is not null && _dustStrokeSamples.Count > 0)
             EditDustReviewStroke(_dustStrokeSamples, restore: _mode == SampleMode.DustErase);
-        else
-        {
-            foreach (Point sample in _dustStrokeSamples)
-                _dustStrokeChanged |= Vm?.PaintDustAt(sample.X, sample.Y, erase: _mode == SampleMode.DustErase) == true;
-            if (_dustStrokeChanged && Vm is { } vm)
-                vm.CommitDustStroke(added: _mode == SampleMode.DustAdd);
-        }
-        _dustStrokeChanged = false;
+        else _manualDust.Finish(_dustStrokeSamples, _mode == SampleMode.DustErase);
         _dustStrokeLast = null;
         _dustStrokeSamples.Clear();
         _dustStrokeTrail.Clear();
@@ -2315,6 +2323,7 @@ public partial class MainWindow : Window
     {
         if (!_dragging)
         {
+            _manualDust.Cursor(null);
             DustBrushRing.IsVisible = false;
             QueueDustPresentation();
         }
@@ -2400,12 +2409,14 @@ public partial class MainWindow : Window
 
         if (_mode is SampleMode.DustAdd or SampleMode.DustErase)
         {
-            if (_dustView != DustView.Mask) SetDustView(DustView.Mask);
+            if (!props.IsLeftButtonPressed || _dustReviewOperation is not null) return;
+            if (_dustReviewDraft is not null && _dustView != DustView.Mask) SetDustView(DustView.Mask);
             if (NormFromOverlay(_dragStart) is not { } normal ||
                 normal.X < 0 || normal.X > 1 || normal.Y < 0 || normal.Y > 1) return;
+            if (_dustReviewDraft is null && _mode == SampleMode.DustAdd && _manualDust.Press(normal, e.KeyModifiers))
+            { e.Handled = true; return; }
             _dragging = true;
             _dustStrokeLast = null;
-            _dustStrokeChanged = false;
             PaintDustSegment(normal);
             UpdateDustBrushRing(_dragStart);
             CaptureOverlayPointer(e.Pointer);

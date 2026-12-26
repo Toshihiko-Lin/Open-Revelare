@@ -437,7 +437,42 @@ internal static class ProjectCodec
         => new(pts.Select(p => (JsonNode)new JsonArray(p.X, p.Y)).ToArray());
 
     private static JsonArray DustSpots(List<DustSpot> spots) => new(spots.Select(s =>
-        (JsonNode)new JsonArray(s.X, s.Y, s.Radius, s.Automatic, s.Confidence)).ToArray());
+    {
+        var row = new JsonArray(s.X, s.Y, s.Radius, s.Automatic, s.Confidence);
+        var options = new JsonObject();
+        if (s.Mode == DustSpotMode.Clone) options["mode"] = "clone";
+        if (s.SourceX is double x && s.SourceY is double y)
+        {
+            options["sx"] = x;
+            options["sy"] = y;
+        }
+        if (Math.Abs(s.Feather - .22) >= 1e-6) options["feather"] = s.Feather;
+        if (Math.Abs(s.Opacity - 1) >= 1e-6) options["opacity"] = s.Opacity;
+        if (s.Path is { Count: >= 2 } path) options["path"] = Pts(path.ToList());
+        if (options.Count > 0) row.Add(options);
+        return (JsonNode)row;
+    }).ToArray());
+
+    private static DustSpot ReadDustOptions(DustSpot spot, JsonObject options)
+    {
+        static double? Number(JsonNode? node) => node is JsonValue value &&
+            value.TryGetValue<double>(out double n) && double.IsFinite(n) ? n : null;
+
+        if (options["mode"] is JsonValue mode && mode.TryGetValue<string>(out var name) && name == "clone")
+            spot = spot with { Mode = DustSpotMode.Clone };
+        if (Number(options["sx"]) is double sx && Number(options["sy"]) is double sy)
+            spot = spot with { SourceX = sx, SourceY = sy };
+        List<(double, double)>? path = null;
+        if (options["path"] is JsonArray points)
+        {
+            path = [];
+            foreach (var node in points)
+                if (node is JsonArray { Count: 2 } pair && Number(pair[0]) is double x && Number(pair[1]) is double y)
+                    path.Add((x, y));
+        }
+        return spot with { Feather = Number(options["feather"]) ?? .22,
+            Opacity = Number(options["opacity"]) ?? 1, Path = path };
+    }
 
     private static DustMask? ReadAutomaticDustMask(JsonNode? node)
     {
@@ -463,8 +498,9 @@ internal static class ProjectCodec
                     a[1]!.GetValue<double>(),
                     a[2]!.GetValue<double>(),
                     a.Count > 3 && a[3]!.GetValue<bool>(),
-                    a.Count > 4 ? a[4]!.GetValue<double>() : 1.0).Clamped();
-                result.Add(spot);
+                    a.Count > 4 ? a[4]!.GetValue<double>() : 1.0);
+                if (a.Count > 5 && a[5] is JsonObject options) spot = ReadDustOptions(spot, options);
+                result.Add(spot.Clamped());
             }
             catch (Exception ex) when (ex is InvalidOperationException or FormatException)
             {

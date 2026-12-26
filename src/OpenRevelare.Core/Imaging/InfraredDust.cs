@@ -18,24 +18,60 @@ public static class InfraredDust
     {
         try
         {
-            if (!ScannerDng.IsScannerDng(path)) return Support.UnsupportedSource;
-            using var tif = TiffIO.OpenInput(path);
-            return tif is null ? Support.UnsupportedSource : InspectScan(tif, path, region, out _);
+            if (!SupportedExtension(path)) return Support.UnsupportedSource;
+            using var tif = TiffIO.OpenRead(path);
+            return tif is null ? Support.UnsupportedSource : InspectScan(tif, path, region, out _, out _);
         }
         catch (Exception ex) when (ex is not OutOfMemoryException) { return Support.UnsupportedSource; }
     }
 
+    private static bool SupportedExtension(string path) =>
+        Path.GetExtension(path).ToLowerInvariant() is ".dng" or ".tif" or ".tiff";
+
     private static Support InspectScan(Tiff tif, string path, (double X, double Y, double W, double H)? region,
-        out SourceRegion window)
+        out SourceRegion main, out SourceRegion window)
     {
-        window = default;
-        if (tif.GetField(TiffTag.SAMPLESPERPIXEL)?[0].ToInt() != 4 || !ScannerDng.HasKnownInfrared(path))
-            return Support.NoInfraredChannel;
-        int width = tif.GetField(TiffTag.IMAGEWIDTH)[0].ToInt();
-        int height = tif.GetField(TiffTag.IMAGELENGTH)[0].ToInt();
-        window = SourceRegion.Resolve(region ?? (0, 0, 1, 1), width, height);
-        return (long)window.Pixels.Width * window.Pixels.Height > 100_000_000
+        main = window = default;
+        int Field(TiffTag tag, int fallback = 0) => tif.GetField(tag)?[0].ToInt() ?? fallback;
+        bool scanner = ScannerDng.IsScannerDng(path);
+        bool interleaved = scanner && ScannerDng.HasKnownInfrared(path);
+        if (interleaved) ScannerDng.SelectImage(tif);
+        else if (Field(TiffTag.SAMPLESPERPIXEL) is not (3 or 4) || Field(TiffTag.PHOTOMETRIC) != (int)Photometric.RGB)
+            return scanner ? Support.NoInfraredChannel : Support.UnsupportedSource;
+
+        int w = Field(TiffTag.IMAGEWIDTH), h = Field(TiffTag.IMAGELENGTH);
+        main = SourceRegion.Resolve(region ?? (0, 0, 1, 1), w, h);
+        if (interleaved) window = main;
+        else
+        {
+            for (short page = 1; page <= 7 && tif.SetDirectory(page); page++)
+            {
+                if ((Field(TiffTag.SUBFILETYPE) & 1) != 0 || Field(TiffTag.SAMPLESPERPIXEL, 1) != 1 ||
+                    Field(TiffTag.BITSPERSAMPLE) != 16 || Field(TiffTag.SAMPLEFORMAT, 1) != (int)SampleFormat.UINT ||
+                    Field(TiffTag.PHOTOMETRIC) != (int)Photometric.MINISBLACK) continue;
+                int iw = Field(TiffTag.IMAGEWIDTH), ih = Field(TiffTag.IMAGELENGTH);
+                if (!MatchesScale(w, h, iw, ih)) continue;
+                // Include partially covered IR pixels at both edges of an odd-sized cell.
+                var r = main.Pixels;
+                window = new(Rectangle.FromLTRB((int)((long)r.Left * iw / w), (int)((long)r.Top * ih / h),
+                    (int)(((long)r.Right * iw + w - 1) / w), (int)(((long)r.Bottom * ih + h - 1) / h)), iw, ih);
+                break;
+            }
+            if (window == default) return Support.NoInfraredChannel;
+        }
+        return (long)window.Pixels.Width * window.Pixels.Height > 100_000_000 ||
+               (long)main.Pixels.Width * main.Pixels.Height > 100_000_000
             ? Support.RegionTooLarge : Support.Supported;
+    }
+
+    private static bool MatchesScale(int w, int h, int iw, int ih)
+    {
+        if (iw <= 0 || ih <= 0 || 4L * iw < w || 4L * ih < h ||
+            Math.Abs((double)iw * h / ((double)ih * w) - 1) > .01) return false;
+        if (iw < w) (w, h, iw, ih) = (iw, ih, w, h);
+        int scale = (int)Math.Round((double)iw / w);
+        return scale >= 1 && Math.Abs((long)w * scale - iw) <= scale / 2 &&
+            Math.Abs((long)h * scale - ih) <= scale / 2;
     }
 
     public static DustMask Detect(string path, CancellationToken ct = default)
@@ -46,10 +82,10 @@ public static class InfraredDust
     {
         ct.ThrowIfCancellationRequested();
         // Four TIFF samples alone are not evidence of infrared: the fourth may be alpha.
-        if (!ScannerDng.IsScannerDng(path))
-            throw new NotSupportedException(CoreText.T("红外除尘需要 VueScan 的 16 位 RGBI DNG 文件。"));
-        using var tif = TiffIO.OpenInput(path) ?? throw new IOException("Cannot open scanner image.");
-        var support = InspectScan(tif, path, region, out var window);
+        if (!SupportedExtension(path))
+            throw new NotSupportedException(CoreText.T("红外除尘需要 VueScan RGBI DNG 或带独立红外页的 TIFF 文件。"));
+        using var tif = TiffIO.OpenRead(path) ?? throw new IOException("Cannot open scanner image.");
+        var support = InspectScan(tif, path, region, out var main, out var window);
         if (support == Support.RegionTooLarge)
             throw new NotSupportedException(CoreText.T("当前图像或区域超过红外除尘的 1 亿像素上限。"));
         if (support != Support.Supported)
@@ -62,16 +98,52 @@ public static class InfraredDust
         int width = (int)Math.Min(window.FullWidth, (long)cell.Right + pad) - left;
         int height = (int)Math.Min(window.FullHeight, (long)cell.Bottom + pad) - top;
         var plane = new float[checked(width * height)];
+        ReadPlane(tif, new Rectangle(left, top, width, height), plane, ct);
+        cell.Offset(-left, -top);
+        var mask = DetectWindow(plane, width, height, radius, cell, window.Bounds, ct);
+        if (main == window) return mask;
+
+        // Project before clipping so odd crop edges do not shift a half-resolution scan.
+        var rgb = main.Pixels;
+        var covered = new bool[checked(rgb.Width * rgb.Height)];
+        mask.RelativeTo(main.Bounds).AddTo(covered, rgb.Width, rgb.Height);
+        return CollectRuns(covered, rgb.Width, new Rectangle(0, 0, rgb.Width, rgb.Height), main.Bounds, ct);
+    }
+
+    private static void ReadPlane(Tiff tif, Rectangle area, float[] plane, CancellationToken ct)
+    {
+        int stride = (tif.GetField(TiffTag.SAMPLESPERPIXEL)?[0].ToInt() ?? 1) * sizeof(ushort);
+        if (tif.IsTiled())
+        {
+            int tw = tif.GetField(TiffTag.TILEWIDTH)[0].ToInt();
+            int th = tif.GetField(TiffTag.TILELENGTH)[0].ToInt();
+            var tile = new byte[tif.TileSize()];
+            for (int ty = area.Top / th * th; ty < area.Bottom; ty += th)
+            for (int tx = area.Left / tw * tw; tx < area.Right; tx += tw)
+            {
+                ct.ThrowIfCancellationRequested();
+                if (tif.ReadTile(tile, 0, tx, ty, 0, 0) < 0) throw new IOException("Cannot read infrared tile.");
+                var part = Rectangle.Intersect(area, new Rectangle(tx, ty, tw, th));
+                for (int y = part.Top; y < part.Bottom; y++)
+                for (int x = part.Left; x < part.Right; x++)
+                    plane[(y - area.Top) * area.Width + x - area.Left] =
+                        BitConverter.ToUInt16(tile, ((y - ty) * tw + x - tx) * 2) / 65535f;
+            }
+            return;
+        }
         var row = new byte[tif.ScanlineSize()];
-        for (int y = 0; y < height; y++)
+        // Compressed strips may require sequential decoding from their first row.
+        int first = TiffRuntime.CompressionOf(tif) == Compression.NONE ? area.Top
+            : area.Top - area.Top % TiffRuntime.RowsPerStrip(tif);
+        for (int y = first; y < area.Bottom; y++)
         {
             ct.ThrowIfCancellationRequested();
-            if (!tif.ReadScanline(row, top + y)) throw new IOException("Cannot read infrared scanline.");
-            for (int x = 0; x < width; x++)
-                plane[y * width + x] = BitConverter.ToUInt16(row, (left + x) * 8 + 6) / 65535f;
+            if (!tif.ReadScanline(row, y)) throw new IOException("Cannot read infrared scanline.");
+            if (y < area.Top) continue;
+            for (int x = area.Left; x < area.Right; x++)
+                plane[(y - area.Top) * area.Width + x - area.Left] =
+                    BitConverter.ToUInt16(row, (x + 1) * stride - 2) / 65535f;
         }
-        cell.Offset(-left, -top);
-        return DetectWindow(plane, width, height, radius, cell, window.Bounds, ct);
     }
 
     private static int Radius(int width, int height) => Math.Clamp(Math.Min(width, height) / 100, 4, 32);
@@ -125,6 +197,14 @@ public static class InfraredDust
                             detected[yy * width + xx] = true;
             }
         }
+        return CollectRuns(detected, width, cell, bounds, ct);
+
+        float Sample(int i) => float.IsFinite(plane[i]) ? Math.Clamp(plane[i], 0, 1) : 0;
+    }
+
+    private static DustMask CollectRuns(bool[] detected, int width, Rectangle cell,
+        (double X, double Y, double W, double H) bounds, CancellationToken ct)
+    {
         var runs = new List<DustMask.Run>();
         int pixels = 0;
         for (int y = cell.Top; y < cell.Bottom; y++)
@@ -142,7 +222,5 @@ public static class InfraredDust
             }
         }
         return new DustMask(cell.Width, cell.Height, bounds, runs);
-
-        float Sample(int i) => float.IsFinite(plane[i]) ? Math.Clamp(plane[i], 0, 1) : 0;
     }
 }

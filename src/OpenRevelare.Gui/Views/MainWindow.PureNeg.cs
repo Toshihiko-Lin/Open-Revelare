@@ -259,9 +259,9 @@ public partial class MainWindow
         ToolTip.SetShowOnDisabled(InfraredDustButton, true);
         ToolTip.SetTip(InfraredDustButton, support switch
         {
-            InfraredDust.Support.Supported => Loc.T("使用 VueScan RGBI DNG 的红外通道检测灰尘；传统银盐黑白胶片不适用。"),
+            InfraredDust.Support.Supported => Loc.T("支持 VueScan RGBI DNG 和 SilverFast/VueScan 多页红外 TIFF，传统银盐黑白胶片不适用。"),
             InfraredDust.Support.RegionTooLarge => Loc.T("当前图像或区域超过红外除尘的 1 亿像素上限。"),
-            _ => Loc.T("红外除尘需要带红外通道的 VueScan 16 位 RGBI DNG 文件。"),
+            _ => Loc.T("红外除尘需要 VueScan RGBI DNG 或带独立红外页的 TIFF 文件。"),
         });
         PreviewNormalTools.IsVisible = !open;
         RenderSummaryButton.IsVisible = !open;
@@ -272,6 +272,7 @@ public partial class MainWindow
             vm.DustHistory = !idle ? (false, false) : _dustReviewDraft is { } draft
                 ? (draft.Editor.CanUndo, draft.Editor.CanRedo) : null;
         DustAddBtn.IsEnabled = DustEraseBtn.IsEnabled = idle && Vm?.IsDustReviewFrameReady == true;
+        _manualDust.Sync(open, !HasDustReview, _mode == SampleMode.DustAdd, IsDustComparing, LetterboxRect(), _zoom);
         DustRadiusControl.IsEnabled = idle;
         DustOptionsBtn.IsEnabled = idle;
         bool hasTrainingSamples = _dustReviewDraft?.Sample is not null || _dustTraining.SampleCount > 0;
@@ -499,6 +500,8 @@ public partial class MainWindow
         _ when IsDustComparing => Loc.T("正在显示除尘前，松开预览修复"),
         _ when _dustView == DustView.After && _dustReviewDraft is not null =>
             Loc.T("修复预览，满意后点击应用修复"),
+        SampleMode.DustAdd when _dustReviewDraft is null =>
+            Loc.T("拖动修复划痕，Alt+单击取样，Ctrl+单击选择，Delete 删除，H 隐藏标记。"),
         SampleMode.DustAdd => Loc.T("拖动补画漏检，松开鼠标完成一笔"),
         SampleMode.DustErase => Loc.T("拖动恢复原图，松开鼠标完成一笔"),
         _ when _dustReviewDraft is not null => Loc.T("拖动画面，使用画笔增减除尘范围"),
