@@ -40,15 +40,19 @@ public partial class MainViewModel
         RollBroadcastHint + "\n" + Loc.T("同步：") + (string.Join("、", new[]
         {
             SyncDiPrintGrade ? Loc.T("印片调光（LUT 前 · DI）") : "",
-        IsCinemaDiWorkflow && Sync.DiPrintLut ? Loc.T("印片 LUT") : "",
-            !IsCinemaDiWorkflow && Sync.SceneWb ? Loc.T("白平衡") : "",
-            !IsCinemaDiWorkflow && Sync.SceneExposure ? Loc.T("曝光") : "",
+            IsDarkroomWorkflow && Sync.DarkroomPaper ? Loc.T("相纸与纸面") : "",
+            IsDarkroomWorkflow && Sync.DarkroomEnlarger ? Loc.T("放大机曝光与滤色") : "",
+            IsCinemaDiWorkflow && Sync.DiPrintLut ? Loc.T("印片 LUT") : "",
+            ShowStandardFinish && Sync.SceneWb ? Loc.T("白平衡") : "",
+            ShowStandardFinish && Sync.SceneExposure ? Loc.T("曝光") : "",
             Sync.SceneTone ? Loc.T("影调") : "",
             Sync.SceneCurves ? Loc.T("曲线") : "",
         }.Where(s => s.Length > 0)) is { Length: > 0 } selected ? selected : Loc.T("未选择同步项"));
 
     private void NotifyRollBroadcastHints()
     {
+        OnPropertyChanged(nameof(DarkroomCarrierText));
+        OnPropertyChanged(nameof(ApplyPaperLabel));
         OnPropertyChanged(nameof(CalibrationBroadcastHint));
         OnPropertyChanged(nameof(SceneBroadcastHint));
         foreach (string property in new[] { nameof(CurrentFrameIdentity), nameof(CurrentFramePosition),
@@ -60,7 +64,8 @@ public partial class MainViewModel
     }
     private bool SyncDiPrintGrade => HasDiPreLutControls && Sync.DiPrintGrade;
     private bool HasSceneSyncGroups => Sync.SceneTone || Sync.SceneCurves ||
-        (IsCinemaDiWorkflow ? Sync.DiPrintGrade || Sync.DiPrintLut : Sync.SceneWb || Sync.SceneExposure);
+        (IsDarkroomWorkflow ? Sync.DarkroomPaper || Sync.DarkroomEnlarger :
+         IsCinemaDiWorkflow ? Sync.DiPrintGrade || Sync.DiPrintLut : Sync.SceneWb || Sync.SceneExposure);
 
     private bool CanPaste(bool cal)
     {
@@ -165,7 +170,11 @@ public partial class MainViewModel
     /// over the excluded pixels; that suppression must never leak into copy/paste storage.
     /// </summary>
     private FrameParams CurrentParamsForStorage()
-        => LiveParams.ForStorage(BuildParams(), _cropEditing, _cropRect);
+    {
+        var stored = LiveParams.ForStorage(BuildParams(), _cropEditing, _cropRect);
+        if (_ringAroundOriginalU is { } original) stored.DarkroomSettings.EnlargerLogExposure = [.. original];
+        return stored;
+    }
 
     /// <summary>
     /// The 几何 panel's own broadcast: the current frame's orientation and straighten angle onto
@@ -330,17 +339,22 @@ public partial class MainViewModel
                 d.PrinterLights = (double[])s.PrinterLights.Clone();
                 d.PrintContrast = s.PrintContrast;
             }
+            if (IsDarkroomWorkflow)
+            {
+                if (Sync.DarkroomPaper) CopyPaper(s.DarkroomSettings, d.DarkroomSettings);
+                if (Sync.DarkroomEnlarger) d.DarkroomSettings.EnlargerLogExposure = [.. s.DarkroomSettings.EnlargerLogExposure];
+            }
             if (IsCinemaDiWorkflow && Sync.DiPrintLut)
             {
                 d.PrintLut = s.PrintLut;
                 d.PrintLutOutput = s.PrintLutOutput;
             }
-            if (!IsCinemaDiWorkflow && Sync.SceneWb) d.WbGains = [.. s.WbGains];
-            if (!IsCinemaDiWorkflow && Sync.SceneExposure) d.ExposureEv = s.ExposureEv;
+            if (ShowStandardFinish && Sync.SceneWb) d.WbGains = [.. s.WbGains];
+            if (ShowStandardFinish && Sync.SceneExposure) d.ExposureEv = s.ExposureEv;
             if (Sync.SceneTone)
             {
                 d.BlackPoint = s.BlackPoint; d.WhitePoint = s.WhitePoint;
-                if (!IsCinemaDiWorkflow) d.Contrast = s.Contrast;
+                if (ShowStandardFinish) d.Contrast = s.Contrast;
                 if (IsModernWorkflow) d.Vibrance = s.Vibrance;
                 d.Highlights = s.Highlights; d.Shadows = s.Shadows; d.Saturation = s.Saturation;
             }

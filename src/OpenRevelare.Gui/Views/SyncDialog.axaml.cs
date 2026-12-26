@@ -10,11 +10,12 @@ public partial class SyncDialog : Window
 {
     public SyncDialog() => InitializeComponent();
 
-    public SyncDialog(SyncOptions options, bool hasDiPreLutControls = false) : this()
+    public SyncDialog(SyncOptions options, bool hasDiPreLutControls = false, bool darkroom = false) : this()
     {
         DataContext = options;
         DiOptions.IsVisible = hasDiPreLutControls;
-        ModernOptions.IsVisible = !hasDiPreLutControls;
+        ModernOptions.IsVisible = !hasDiPreLutControls && !darkroom;
+        DarkroomOptions.IsVisible = darkroom;
     }
 
     private void InitializeComponent() => AvaloniaXamlLoader.Load(this);

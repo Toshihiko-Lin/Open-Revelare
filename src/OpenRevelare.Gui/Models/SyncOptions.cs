@@ -15,6 +15,8 @@ public sealed partial class SyncOptions : ObservableObject
     [ObservableProperty] private bool _calLens = true;
 
     // Finishing groups
+    [ObservableProperty] private bool _darkroomPaper = true;
+    [ObservableProperty] private bool _darkroomEnlarger = true;
     [ObservableProperty] private bool _diPrintGrade = true;
     [ObservableProperty] private bool _diPrintLut = true;
     [ObservableProperty] private bool _sceneWb = true;

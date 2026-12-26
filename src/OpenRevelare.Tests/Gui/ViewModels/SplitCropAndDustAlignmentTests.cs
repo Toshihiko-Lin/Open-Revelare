@@ -589,14 +589,23 @@ public sealed class SplitCropAndDustAlignmentTests
 
 internal static class TestSkiaScope
 {
+    private static readonly object Gate = new();
+    private static bool _initialized;
+    private sealed class Noop : IDisposable { public void Dispose() { } }
+    private static readonly IDisposable Empty = new Noop();
+
     public static IDisposable Enter()
     {
-        // Provide Skia bitmaps without starting the desktop application. Restore the
-        // locator afterward so the other headless tests keep their original environment.
-        var scope = (IDisposable)typeof(AvaloniaLocator)
-            .GetMethod("EnterScope", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static)!
-            .Invoke(null, null)!;
-        SkiaPlatform.Initialize();
-        return scope;
+        // Initialize Skia rendering once without swapping global AvaloniaLocator scopes,
+        // which would race with parallel [AvaloniaFact] HeadlessUnitTestSession setup.
+        lock (Gate)
+        {
+            if (!_initialized)
+            {
+                SkiaPlatform.Initialize();
+                _initialized = true;
+            }
+        }
+        return Empty;
     }
 }

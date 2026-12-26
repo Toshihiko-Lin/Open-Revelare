@@ -300,7 +300,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         // (OnCurrentFrameChanged), and the idle autosave or the close (BuildProjectData). Nothing
         // looks wrong at the time — the tool is open, so the preview is uncropped anyway — and the
         // loss only shows on the next open.
-        frame.Params = LiveParams.ForStorage(BuildParams(), _cropEditing, _cropRect);
+        frame.Params = CurrentParamsForStorage();
     }
 
     /// <summary>
@@ -899,6 +899,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         // outgoing frame, and the re-select would re-render a frame already on screen.
         if (_reordering) return;
 
+        CloseAllDarkroomFloatingWindows();
         SetSmartCastFeedback(null);
 
         // Persist the outgoing frame's live edits before swapping in the new one.
@@ -995,6 +996,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
 
     public void Undo()
     {
+        CancelRingAroundSession();
         CommitUndo();
         if (_undo.Count == 0) { StatusText = Loc.T("没有可撤销的操作"); return; }
         _redo.Add(CaptureSnapshot());
@@ -1020,6 +1022,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         try
         {
             _rollCalibration = snap.RollCalibration?.Clone() ?? new();
+            if (_renderWorkflow != snap.RollWorkflow) CloseAllDarkroomFloatingWindows();
             _renderWorkflow = snap.RollWorkflow;
             _editVersion++;
             bool structureChanged = !Frames.SequenceEqual(snap.Frames);
@@ -2512,6 +2515,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     private void NotifyDiControls()
     {
         NotifyCalibrationState();
+        NotifyDarkroomWorkflow();
         OnPropertyChanged(nameof(IsModernWorkflow));
         OnPropertyChanged(nameof(FinishingTabTitle));
         OnPropertyChanged(nameof(CanToggleLogView));
@@ -2638,19 +2642,19 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         // the preview, the thumbnails and an export all have to agree on.
         HdrPeakNits = HdrPeakNits,
         RenderWorkflow = _renderWorkflow,
-        ModernSettings = IsCinemaDiWorkflow ? _modernSettings.Clone() : new ModernModeSettings
+        ModernSettings = IsCinemaDiWorkflow || IsDarkroomWorkflow ? _modernSettings.Clone() : new ModernModeSettings
         {
             WbGains = _loadedWbGains is { } gains ? [.. gains] : WbMath.TempTintToGains(Temp, Tint),
             ExposureEv = ExposureEv, Contrast = Contrast, Vibrance = Vibrance,
             Finish = LiveFinish(),
         },
-        CinemaDiSettings = IsModernWorkflow ? _cinemaDiSettings.Clone() : new CinemaDiModeSettings
+        CinemaDiSettings = IsModernWorkflow || IsDarkroomWorkflow ? _cinemaDiSettings.Clone() : new CinemaDiModeSettings
         {
             PrintLut = _storedPrintLut, PrintLutOutput = _storedPrintLutOutput,
             PrintExposureEv = _printExposureEv, PrinterLights = [.. _printerLights], PrintContrast = _printContrast,
             Finish = IsCinemaDiWorkflow ? LiveFinish() : _cinemaDiSettings.Finish.Clone(),
         },
-        DarkroomSettings = _darkroomSettings.Clone(),
+        DarkroomSettings = LiveDarkroomSettings(),
         CalibrationOverride = _currentCalibrationOverride?.Clone(),
         ChromaChannelScale = [ChromaScaleR, ChromaScaleG, ChromaScaleB],
         UseC41Crosstalk = _useC41Crosstalk,
@@ -4986,6 +4990,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         {
             if (IsFilmCalibrationOpen) await AutoRollSlopeAiAsync();
             else if (IsCinemaDiWorkflow) await AutoDiPrinterLightsAiAsync();
+            else if (IsDarkroomWorkflow) await AutoDarkroomFilterAiAsync();
             else await AutoModernWbAiAsync();
             return;
         }
@@ -5259,7 +5264,8 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         {
             if (CanChooseRenderWorkflow)
             {
-                if (IsCinemaDiWorkflow) SampleDiNeutral(rect);
+                if (IsDarkroomWorkflow) SampleDarkroomGrey(rect.X, rect.Y, rect.W, rect.H);
+                else if (IsCinemaDiWorkflow) SampleDiNeutral(rect);
                 else SampleFilmNeutral(rect, di: false);
                 return;
             }
@@ -5467,11 +5473,14 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     public void ResetAdjustments()
     {
         if (!HasImage || CurrentFrame is null || !_paramsLoaded || IsBusy || HasLongTask) return;
+        CancelRingAroundSession();
         var current = CurrentParamsForStorage();
         var reset = current.Clone();
         if (IsModernWorkflow) reset.ModernSettings = new();
         else if (IsCinemaDiWorkflow) reset.CinemaDiSettings = new()
         { PrintLut = current.PrintLut, PrintLutOutput = current.PrintLutOutput };
+        else if (IsDarkroomWorkflow) reset.DarkroomSettings = new()
+        { PaperStock = current.DarkroomSettings.PaperStock, PaperSurfaceMatte = current.DarkroomSettings.PaperSurfaceMatte };
         else StripReconciler.ResetStage2(reset);
         if (PreviewParametersKey.Render(current, _colorPipelineVersion) == PreviewParametersKey.Render(reset, _colorPipelineVersion)) return;
         if (CanChooseRenderWorkflow)
@@ -5573,6 +5582,9 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     {
         if (_disposed) return;
         _disposed = true;
+        ClearRing();
+        ClearStrip(TestStripTiles);
+        ClearStrip(GradeStripTiles);
         DisposeScopeSubscriptions();
         CancelAutoCrop();
         _frameAutoBatch?.Cancel();

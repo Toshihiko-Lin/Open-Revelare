@@ -18,6 +18,7 @@ public partial class MainViewModel
         {
             bool wasCalibrating = IsFilmCalibrationOpen;
             if (!SetProperty(ref _activeWorkbenchView, value)) return;
+            if (!IsDevelopOpen) CloseAllDarkroomFloatingWindows();
             IsLibraryMode = ShowLibrary;
             OnPropertyChanged(nameof(ShowLibrary));
             OnPropertyChanged(nameof(IsFilmCalibrationOpen));
@@ -64,6 +65,7 @@ public partial class MainViewModel
         preview.RenderWorkflow = RenderWorkflowMode.Modern;
         preview.ModernSettings = new();
         preview.CinemaDiSettings = new();
+        preview.DarkroomSettings = new();
         return preview;
     }
 

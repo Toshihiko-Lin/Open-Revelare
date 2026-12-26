@@ -58,6 +58,13 @@
                     <SolidColorBrush x:Key="BgBrush">#131417</SolidColorBrush>
                     <SolidColorBrush x:Key="ChromeBrush">#181A1F</SolidColorBrush>
                     <SolidColorBrush x:Key="PanelBrush">#181A1F</SolidColorBrush>
+                    <SolidColorBrush x:Key="DarkroomPanelBrush">#1C1E24</SolidColorBrush>
+                    <SolidColorBrush x:Key="DarkroomPrimaryBrush">#3B74B4</SolidColorBrush>
+                    <SolidColorBrush x:Key="TimerWellBrush">#101216</SolidColorBrush>
+                    <SolidColorBrush x:Key="TimerInkBrush">#D9A760</SolidColorBrush>
+                    <SolidColorBrush x:Key="TrackYellowBrush">#A0904E</SolidColorBrush>
+                    <SolidColorBrush x:Key="TrackMagentaBrush">#986C88</SolidColorBrush>
+                    <SolidColorBrush x:Key="TrackCyanBrush">#598D96</SolidColorBrush>
                     <LinearGradientBrush x:Key="PanelFadeBrush" StartPoint="0%,0%" EndPoint="0%,100%">
                         <GradientStop Offset="0" Color="#001F2024" />
                         <GradientStop Offset="1" Color="#F01F2024" />
@@ -165,6 +172,13 @@
                     <SolidColorBrush x:Key="BgBrush">#E3E5EA</SolidColorBrush>
                     <SolidColorBrush x:Key="ChromeBrush">#EFEFF3</SolidColorBrush>
                     <SolidColorBrush x:Key="PanelBrush">#F5F6F8</SolidColorBrush>
+                    <SolidColorBrush x:Key="DarkroomPanelBrush">#F5F6F8</SolidColorBrush>
+                    <SolidColorBrush x:Key="DarkroomPrimaryBrush">#2B62A0</SolidColorBrush>
+                    <SolidColorBrush x:Key="TimerWellBrush">#E8EAEF</SolidColorBrush>
+                    <SolidColorBrush x:Key="TimerInkBrush">#A66E1F</SolidColorBrush>
+                    <SolidColorBrush x:Key="TrackYellowBrush">#998647</SolidColorBrush>
+                    <SolidColorBrush x:Key="TrackMagentaBrush">#AA698F</SolidColorBrush>
+                    <SolidColorBrush x:Key="TrackCyanBrush">#48828B</SolidColorBrush>
                     <LinearGradientBrush x:Key="PanelFadeBrush" StartPoint="0%,0%" EndPoint="0%,100%">
                         <GradientStop Offset="0" Color="#00F6F7F9" />
                         <GradientStop Offset="1" Color="#F0F6F7F9" />

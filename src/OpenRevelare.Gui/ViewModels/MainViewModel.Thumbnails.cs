@@ -91,9 +91,10 @@ public partial class MainViewModel
         ColorPipelineVersion pipelineVersion = _colorPipelineVersion;
         Bitmap bmp = await Task.Run(() => BuildFallbackBitmap(
             ThumbnailRenderer.Render(preview, p, pipelineVersion, ColorManagement)), ct);
+        if (_disposed || ct.IsCancellationRequested || !stamp.IsCurrent) { bmp.Dispose(); return; }
         void Apply()
         {
-            if (ct.IsCancellationRequested || !stamp.IsCurrent) { bmp.Dispose(); return; }
+            if (_disposed || ct.IsCancellationRequested || !stamp.IsCurrent) { bmp.Dispose(); return; }
             SetThumbnail(f, bmp);
         }
         if (Dispatcher.UIThread.CheckAccess()) Apply();
@@ -127,6 +128,7 @@ public partial class MainViewModel
     private async Task PublishWarmThumbnailsAsync(WorkingFrame source, List<RollFrame> candidates,
         (double X, double Y, double W, double H)? margin, CancellationToken ct)
     {
+        if (_disposed || ct.IsCancellationRequested) return;
         // Use the planned group rather than rebuilding file identities on the UI thread.
         var targets = await Dispatcher.UIThread.InvokeAsync(() =>
             candidates.Where(f => !ct.IsCancellationRequested && Frames.Contains(f)
@@ -223,10 +225,12 @@ public partial class MainViewModel
                     int n = Interlocked.Increment(ref done);
                     ReportBackground(n >= total ? "" : Loc.F($"后台解码 {n}/{total} …"));
                     ReportPreviewProgress(ct, n >= total ? "" : Loc.F($"缩略图解码 {n}/{total} …"), warmup: true);
+                    if (_disposed || token.IsCancellationRequested) return;
                     // Each landed decode leaves one more tile behind, so the cover can fill in.
                     await Dispatcher.UIThread.InvokeAsync(MarkSheetDirty);
                 }
             });
+            if (_disposed || ct.IsCancellationRequested) return;
             ReportBackground("");
             // The roll is as decoded as it will get (frames that failed above stay tile-less, and
             // waiting for them would mean never). Mark once more: a cover redraw that was refused
@@ -246,6 +250,7 @@ public partial class MainViewModel
     /// frame name must not overwrite progress.</summary>
     private void ReportBackground(string text)
     {
+        if (_disposed) return;
         if (Dispatcher.UIThread.CheckAccess()) BackgroundStatus = text;
         else Dispatcher.UIThread.Post(() => BackgroundStatus = text);
     }

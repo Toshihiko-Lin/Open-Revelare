@@ -82,6 +82,8 @@ public partial class MainWindow
         double width = Bounds.Width > 0 ? Bounds.Width : Width;
         bool shortWindow = (Bounds.Height > 0 ? Bounds.Height : Height) < 650;
         bool cinema = Vm is { IsDevelopOpen: true, IsCinemaDiWorkflow: true };
+        bool darkroom = Vm is { IsDevelopOpen: true, IsDarkroomWorkflow: true };
+        DarkroomCarrierBar.IsVisible = darkroom;
         ConfigureTimeline(cinema, shortWindow);
         if (_shortWorkspace != shortWindow)
         {
@@ -95,8 +97,8 @@ public partial class MainWindow
             _shortWorkspace = shortWindow;
         }
         int mode = width < 1000 ? 0 : width < 1240 ? 1 : 2;
-        bool rail = !cinema && (mode != 0 || _compactFilmRail);
-        CompactFilmRailButton.IsVisible = !cinema && mode == 0;
+        bool rail = !cinema && !darkroom && (mode != 0 || _compactFilmRail);
+        CompactFilmRailButton.IsVisible = !cinema && !darkroom && mode == 0;
         CompactFilmRailButton.IsChecked = _compactFilmRail;
         FilmRail.IsVisible = rail && (Vm?.HasImage == true || Vm?.IsOnboardingActive == true);
         FilmRailSplitter.IsVisible = rail;

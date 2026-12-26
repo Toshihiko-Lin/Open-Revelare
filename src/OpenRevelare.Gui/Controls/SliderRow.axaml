@@ -6,6 +6,8 @@
              x:DataType="ctl:SliderRow"
              x:Name="Root">
     <UserControl.Styles>
+        <Style Selector="Border#ZeroTick"><Setter Property="Background" Value="{DynamicResource TextMuteBrush}" /></Style>
+        <Style Selector="ctl|SliderRow.enlarger Border#ZeroTick"><Setter Property="Background" Value="{DynamicResource TimerInkBrush}" /></Style>
         <!-- A row that has been moved off its default reads brighter than one that has not, so a
              glance down the panel says which parameters this frame actually carries. -->
         <Style Selector="ctl|SliderRow:modified TextBlock#LabelText">
@@ -54,8 +56,7 @@
                     Background="{DynamicResource TrackFillBrush}" />
             <Border Name="ZeroTick" IsHitTestVisible="False" IsVisible="False"
                     HorizontalAlignment="Left" VerticalAlignment="Center"
-                    Width="1" Height="7"
-                    Background="{DynamicResource TextMuteBrush}" />
+                    Width="1" Height="7" />
             <Slider Name="Sld"
                     Minimum="{Binding Minimum, ElementName=Root}"
                     Maximum="{Binding Maximum, ElementName=Root}"

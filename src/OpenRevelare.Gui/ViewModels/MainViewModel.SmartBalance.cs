@@ -50,6 +50,86 @@ public partial class MainViewModel
     public Task AutoModernWbAiAsync() => BalanceFrameAsync(di: false);
     public Task AutoDiPrinterLightsAiAsync() => BalanceFrameAsync(di: true);
 
+    public void SampleDarkroomGrey(double x, double y, double w, double h, bool anchorMidGrey = false)
+    {
+        if (!IsDarkroomColorPaper || !_paramsLoaded) return;
+        TrySample(Loc.T("灰条吸管"), () =>
+        {
+            if (CurrentFilm(ForPreview(BuildParams())) is not { } film) return;
+            var (left, top, right, bottom) = PixelBounds(film.Width, film.Height, (x, y, w, h));
+            var sample = new double[3];
+            int count = 0;
+            for (int row = top; row < bottom; row++)
+            for (int col = left; col < right; col++)
+            {
+                int i = row * film.Width + col;
+                if (!film.FillMask.IsEmpty && film.FillMask[i]) continue;
+                var v = film.Density.Slice(3 * i, 3);
+                if (!float.IsFinite(v[0] + v[1] + v[2])) continue;
+                for (int c = 0; c < 3; c++) sample[c] += v[c];
+                count++;
+            }
+            if (count < 3) { StatusText = Loc.T("有效像素不足，请选择更大的中性区域。"); return; }
+            for (int c = 0; c < 3; c++) sample[c] /= count;
+            DarkroomAction(() => SetExposure(DarkroomEnlargerMath.SolveNeutralGreyFilter(
+                sample, _darkroomSettings, ActivePaper, anchorMidGrey)));
+        });
+    }
+
+    public async Task AutoDarkroomFilterAiAsync()
+    {
+        if (!IsDarkroomColorPaper || Monochrome || !_paramsLoaded || CurrentFrame is not { } target ||
+            _previewWorking is not { } source) return;
+        CancelRingAroundSession();
+        var roll = _roll;
+        var targetId = target.FrameId;
+        var stamp = _previewStamp;
+        int edit = _editVersion, frameToken = _switchToken;
+        var p = ForPreview(BuildParams());
+        var paper = ActivePaper;
+        if (!await EnsureBalanceRunnerAsync() || !TryBeginLongTask(Loc.T("正在分析色偏 …"), out var owner)) return;
+        try
+        {
+            var ct = owner.Token;
+            var next = await Task.Run(() =>
+            {
+                var film = _filmPreviews.GetOrPrepareFilm(source, p, ColorPipelineVersion.DiV3, ct, stamp)
+                    ?? throw new InvalidOperationException(Loc.T("底片预览不可用。"));
+                p.OutputSpace = "sRGB";
+                p.HdrPeakNits = 0;
+                p.DarkroomSettings.Finish = new();
+                var u = p.DarkroomSettings.EnlargerLogExposure;
+                double previous = double.PositiveInfinity;
+                for (int round = 0; round < 8; round++)
+                {
+                    ct.ThrowIfCancellationRequested();
+                    var proxy = DarkroomPreviewHelpers.RenderPreparedTile(film, p, ColorManagement, maxLongEdge: 512).Pixels;
+                    var (input, output) = DeepWbRunnerOverride is { } run ? run(proxy) : GetDeepWb().CorrectOnce(proxy);
+                    var delta = DarkroomEnlargerMath.ComputeSmartFilterDeltaFromSrgbPair(
+                        input.Data, output.Data, p.DarkroomSettings, paper);
+                    double peak = delta.Max(v => Math.Abs(v));
+                    if (peak < .001 || previous - peak < .0003) break;
+                    previous = peak;
+                    for (int c = 0; c < 3; c++) u[c] += delta[c];
+                }
+                return u;
+            }, ct);
+            ct.ThrowIfCancellationRequested();
+            if (_disposed || !ReferenceEquals(roll, _roll) || edit != _editVersion || frameToken != _switchToken ||
+                !IsDarkroomColorPaper || CurrentFrame?.FrameId != targetId || stamp != _previewStamp ||
+                stamp is { IsCurrent: false } || IsRingAroundOpen || !ReferenceEquals(source, _previewWorking))
+            {
+                StatusText = Loc.T("照片或调整已改变，已丢弃分析结果。");
+                return;
+            }
+            DarkroomAction(() => SetExposure(next));
+            StatusText = Loc.T("智能滤色完成。");
+        }
+        catch (OperationCanceledException) { StatusText = Loc.T("分析已取消。"); }
+        catch (Exception ex) { StatusText = Loc.T("智能色偏修正失败：") + ex.Message; }
+        finally { EndLongTask(owner); }
+    }
+
     private async Task BalanceFrameAsync(bool di)
     {
         if (!(di ? IsCinemaDiWorkflow : IsModernWorkflow) || Monochrome || !_paramsLoaded ||

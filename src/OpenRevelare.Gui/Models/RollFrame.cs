@@ -71,6 +71,7 @@ public sealed partial class RollFrame : ObservableObject
             OnPropertyChanged(nameof(HasFrameOverride));
             OnPropertyChanged(nameof(HasCalibration));
             OnPropertyChanged(nameof(HasSceneEdits));
+            OnPropertyChanged(nameof(HasEdits));
             OnPropertyChanged(nameof(IsUntouched));
             OnPropertyChanged(nameof(IsCalibrationOnly));
             OnPropertyChanged(nameof(IsFinished));
@@ -90,7 +91,15 @@ public sealed partial class RollFrame : ObservableObject
         || Math.Abs(Params.ExposureEv) > 1e-6
         || Math.Abs(Params.Contrast) > 1e-6
         || HasFinish(Params.ModernSettings.Finish) || HasFinish(Params.CinemaDiSettings.Finish)
-        || (Params.RenderWorkflow == RenderWorkflowMode.Darkroom && HasFinish(Params.DarkroomSettings.Finish));
+        || (Params.RenderWorkflow == RenderWorkflowMode.Darkroom && HasDarkroomEdits(Params.DarkroomSettings));
+
+    public bool HasEdits => Params.RenderWorkflow == RenderWorkflowMode.Darkroom && !Params.IsPositiveFilm
+        ? HasDarkroomEdits(Params.DarkroomSettings) : HasSceneEdits;
+
+    private bool HasDarkroomEdits(DarkroomModeSettings paper) =>
+        DarkroomPaperCatalog.ResolvePaperId(paper.PaperStock, Params.Monochrome) != DarkroomPaperCatalog.ResolvePaperId(null, Params.Monochrome)
+        || paper.EnlargerLogExposure.Any(v => v != 0) || paper.PaperPreflash > 0 || paper.PaperSurfaceMatte > 0
+        || paper.PaperGrade != 2 || !string.IsNullOrEmpty(paper.BwToning) || HasFinish(paper.Finish);
 
     private static bool HasFinish(FinishAdjustments finish) =>
         Math.Abs(finish.BlackPoint) > 1e-6 || Math.Abs(finish.WhitePoint - 1) > 1e-6
@@ -117,6 +126,7 @@ public sealed partial class RollFrame : ObservableObject
     /// </summary>
     public bool IsPending => Thumbnail is null;
 
+    [ObservableProperty] private bool _isInCarrier;
     [ObservableProperty] private bool _isSelected;   // ticked in the film strip → paste target
 
     public RollFrame(string path, bool isVirtual = false, string? physicalFrameId = null)

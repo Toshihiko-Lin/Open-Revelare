@@ -183,6 +183,7 @@ public partial class MainViewModel
     {
         if (_isPositiveFilm == isPositive && _monochrome == monochrome) return;
         CancelRollAnalysis();
+        if (IsDarkroomWorkflow) CloseAllDarkroomFloatingWindows();
         if (isPositive && ShowLogView) Observe(PreviewObservationMode.Normal);
         _isPositiveFilm = isPositive;
         _monochrome = monochrome;
@@ -273,7 +274,7 @@ public partial class MainViewModel
 
     public bool CanEditNegativeChannels => IsNegativeFilm && IsColourRoll;
     public string CalibrationTabTitle => IsPositiveFilm ? Loc.T("翻拍校准（标签）") : Loc.T("底片校准（标签）");
-    public string FinishingTabTitle => IsCinemaDiWorkflow ? Loc.T("DI 印片") : IsPositiveFilm ? Loc.T("调色") : Loc.T("成片调整");
+    public string FinishingTabTitle => IsDarkroomWorkflow ? Loc.T("相纸放印") : IsCinemaDiWorkflow ? Loc.T("DI 印片") : IsPositiveFilm ? Loc.T("调色") : Loc.T("成片调整");
     public string OriginalViewLabel => IsPositiveFilm ? Loc.T("原图") : Loc.T("负片");
     public string OriginalViewHint => IsPositiveFilm
         ? Loc.T("查看校准与调色前的翻拍原图（N）。")
@@ -367,14 +368,14 @@ public partial class MainViewModel
     /// The peak this roll's extended render aims at, from the slider; zero while HDR is off.
     /// This is what <see cref="FrameParams.HdrPeakNits"/> stores.
     /// </summary>
-    private double HdrPeakNits => _hdrEnabled ? NitsForStops(_hdrLimitStops) : 0d;
+    public double HdrPeakNits => _hdrEnabled ? NitsForStops(_hdrLimitStops) : 0d;
 
     private static double NitsForStops(double stops) => OutputTarget.ReferenceWhiteNits * Math.Pow(2d, stops);
     private static double StopsForNits(double nits) => Math.Log2(nits / OutputTarget.ReferenceWhiteNits);
 
     /// <summary>The selected target's headroom above diffuse white (1 for SDR); see <see cref="OutputTarget.HighlightHeadroom"/>.</summary>
     private float CurrentTargetHeadroom
-        => new FrameParams { HdrPeakNits = HdrPeakNits }.ResolvedOutputTarget.HighlightHeadroom;
+        => new FrameParams { HdrPeakNits = IsEffectiveHdrEnabled ? HdrPeakNits : 0 }.ResolvedOutputTarget.HighlightHeadroom;
 
     /// <summary>
     /// Whether this roll renders above diffuse white (D-021). Off, the rendering is bit-identical
@@ -391,10 +392,12 @@ public partial class MainViewModel
         {
             // A LegacyV1 roll renders through the frozen v1 path, which never reaches the
             // parameterized terminal (D-013): a peak stored on it would be a lie the file tells.
+            if (IsDarkroomWorkflow) return;
             if (UsesLegacyColorPipeline) value = false;
             if (_hdrEnabled == value) return;
             _hdrEnabled = value;
             OnPropertyChanged(nameof(HdrEnabled));
+            OnPropertyChanged(nameof(IsEffectiveHdrEnabled));
             OnPropertyChanged(nameof(CanChooseOutputSpace));
             OnPropertyChanged(nameof(PrintLutTargetNote));
             OnPropertyChanged(nameof(RenderSettingsSummary));
@@ -431,6 +434,7 @@ public partial class MainViewModel
         get => _hdrLimitStops;
         set
         {
+            if (IsDarkroomWorkflow) return;
             double v = Math.Clamp(Math.Round(value / HdrLimitStep) * HdrLimitStep, HdrLimitMinStops, HdrLimitMaxStops);
             if (Math.Abs(_hdrLimitStops - v) < 1e-9) return;
             _hdrLimitStops = v;
@@ -446,7 +450,7 @@ public partial class MainViewModel
     /// What the export dialog carries: the limit in stops while HDR is on, zero otherwise — the
     /// same distinction <see cref="FrameParams.HdrPeakNits"/> makes with zero.
     /// </summary>
-    public double ExportHdrLimitStops => _hdrEnabled ? _hdrLimitStops : 0d;
+    public double ExportHdrLimitStops => IsEffectiveHdrEnabled ? _hdrLimitStops : 0d;
 
     /// <summary>
     /// Writes the roll's peak onto every frame and re-renders. The thumbnails are rebuilt only
@@ -501,7 +505,7 @@ public partial class MainViewModel
     }
 
     /// <summary>For the histogram's "the panel stops here" marker; one when unknown or SDR.</summary>
-    public double DisplayHdrHeadroom => _displayCapability?.Headroom ?? 1d;
+    public double DisplayHdrHeadroom => IsDarkroomWorkflow ? 1d : _displayCapability?.Headroom ?? 1d;
 
     // Windows gives nits and a ratio, macOS only the ratio (see DescribeDisplayFit); a failure to
     // read the panel leaves the hint without a verdict rather than guessing.
@@ -564,10 +568,18 @@ public partial class MainViewModel
     /// HDR output IS the extended rendering, so the picker stays, and
     /// <see cref="PrintLutTargetNote"/> says when the chosen cube stands aside instead.
     /// </summary>
-    public bool CanChooseOutputSpace => !_hdrEnabled;
+    public bool CanChooseOutputSpace => !IsEffectiveHdrEnabled;
+    public bool CanEditHdr => CanChooseHdrPeak;
+    public bool CanToggleHdr => CanEditHdr && !IsDarkroomWorkflow;
+    public bool IsEffectiveHdrEnabled
+    {
+        get => HdrEnabled && !IsDarkroomWorkflow;
+        set { if (CanToggleHdr) HdrEnabled = value; }
+    }
 
     /// <summary>The toggle's hover text: what the control is, then where the roll stands on this display.</summary>
-    public string HdrToggleTooltip =>
+    public string HdrToggleTooltip => IsDarkroomWorkflow
+        ? Loc.T("反射相纸为 SDR 动态范围，切回现代或电影 DI 后自动恢复原 HDR 设置。") :
         Loc.T("关：印相渲染，高光收进纸白，一直以来的行为；不确定就关。开：纸白之上的宽容度铺到直方图下方【HDR 上限】所设的档数，导出随之。预览在本机余量内自动软校样。")
         + "\n" + Loc.T("开启时【输出空间】不参与：扩展渲染不裁到任何色域（D-024）。【胶片风格】照常参与：印片取其颜色，影调由解析肩部打开、拐点以下与印片逐位相同（D-034）；声明为 Rec2020 PQ 输出的 LUT 则是 HDR 渲染本身（D-033）。")
         + "\n" + HdrLimitHint;
@@ -690,6 +702,7 @@ public partial class MainViewModel
         }
         _hdrEnabled = enabled;
         OnPropertyChanged(nameof(HdrEnabled));
+        OnPropertyChanged(nameof(IsEffectiveHdrEnabled));
         OnPropertyChanged(nameof(CanChooseOutputSpace));
         NotifyPrintLutContract();
         OnPropertyChanged(nameof(HdrLimitStops));
@@ -765,6 +778,10 @@ public partial class MainViewModel
     public bool CanChooseRenderWorkflow => _colorPipelineVersion == ColorPipelineVersion.DiV3 && IsNegativeFilm;
     public bool IsModernWorkflow => CanChooseRenderWorkflow && _renderWorkflow == RenderWorkflowMode.Modern;
     public bool IsCinemaDiWorkflow => CanChooseRenderWorkflow && _renderWorkflow == RenderWorkflowMode.CinemaDi;
+    public bool IsDarkroomWorkflow => CanChooseRenderWorkflow && _renderWorkflow == RenderWorkflowMode.Darkroom;
+    public bool IsDarkroomMonochromePaper => IsDarkroomWorkflow && ActivePaper.IsMonochrome;
+    public bool IsDarkroomColorPaper => IsDarkroomWorkflow && !IsDarkroomMonochromePaper;
+    public bool ShowStandardFinish => !IsCinemaDiWorkflow && !IsDarkroomWorkflow;
     public bool ShowPrintLutPicker => IsNegativeFilm && (_colorPipelineVersion != ColorPipelineVersion.DiV3 || IsCinemaDiWorkflow);
 
     public RenderWorkflowMode RenderWorkflow
@@ -772,13 +789,8 @@ public partial class MainViewModel
         get => _renderWorkflow;
         set
         {
-            if (value == RenderWorkflowMode.Darkroom)
-            {
-                StatusText = Loc.T("暗房放大模式将在后续版本启用。");
-                OnPropertyChanged(nameof(RenderWorkflowIndex));
-                return;
-            }
             if (!CanChooseRenderWorkflow || !Enum.IsDefined(value) || _renderWorkflow == value) return;
+            CloseAllDarkroomFloatingWindows();
             CommitLiveParams(CurrentFrame);
             if (Frames.Count > 0) BeginStructuralEdit();
             _renderWorkflow = value;
@@ -804,13 +816,14 @@ public partial class MainViewModel
     }
 
     public string OutputTargetSummary => CanChooseRenderWorkflow
-        ? HdrEnabled ? Loc.F($"HDR +{HdrLimitStops:0.0}") : CurrentOutputSpace.Name + " · SDR"
+        ? IsEffectiveHdrEnabled ? Loc.F($"HDR +{HdrLimitStops:0.0}") : CurrentOutputSpace.Name + " · SDR"
         : RenderSettingsSummary;
 
     public string RenderSettingsSummary
     {
         get
         {
+            if (IsDarkroomWorkflow) return Loc.F($"相纸放印 · {ActiveDarkroomPaperName} · {CurrentOutputSpace.Name}");
             string space = HdrEnabled ? Loc.T("不裁色域") : CurrentOutputSpace.Name;
             string range = HdrEnabled ? Loc.F($"HDR +{HdrLimitStops:0.0}") : "SDR";
             if (CanChooseRenderWorkflow)

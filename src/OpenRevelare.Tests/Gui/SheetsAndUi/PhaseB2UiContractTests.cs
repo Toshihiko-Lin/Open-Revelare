@@ -15,6 +15,7 @@ using OpenRevelare.Gui.Views;
 using Xunit;
 
 [assembly: AvaloniaTestApplication(typeof(OpenRevelare.Tests.WorkbenchTestApp))]
+[assembly: CollectionBehavior(DisableTestParallelization = true)]
 
 namespace OpenRevelare.Tests;
 

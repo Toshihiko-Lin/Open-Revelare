@@ -167,7 +167,8 @@ public partial class MainViewModel
         WorkingFrame? cached = ReferenceEquals(_dragSource, source) ? _dragSmall : null;
         try
         {
-            WorkingFrame small = cached ?? await Task.Run(() =>
+            // Keep the cache identity of the prepared negative throughout a Darkroom drag.
+            WorkingFrame small = IsDarkroomWorkflow ? source : cached ?? await Task.Run(() =>
                 source.WithPixels(Resample.Box(source.Pixels, DragMaxEdge)), cts.Token);
             cts.Token.ThrowIfCancellationRequested();
             _dragSmall = small;
@@ -198,6 +199,7 @@ public partial class MainViewModel
         using var totalTrace = RenderTrace.Scope("preview.total");
         WorkingFrame source = interactiveSource ?? _previewWorking!;
         p = DiagnosticPreviewParams(ForPreview(WithDustReviewPreview(p)).Clone());
+        if (IsDarkroomWorkflow) p.HdrPeakNits = 0;
         ColorPipelineVersion pipelineVersion = _colorPipelineVersion;
         // Captured now, not read at apply time: if the user switches frames while this render is
         // in flight, the thumbnail it produces still belongs to the frame it was rendered from.
@@ -308,7 +310,16 @@ public partial class MainViewModel
                 RenderTrace.Observe("frame.switch.first-publication", switchTrace.Elapsed.TotalMilliseconds);
                 _frameSwitchTrace = null;
             }
-            if (interactiveSource is null && !HasDustPreviewOverride) SchedulePreviewWarmup();
+            if (interactiveSource is null && !HasDustPreviewOverride)
+            {
+                RefreshChangedTiles(p);
+                SchedulePreviewWarmup();
+            }
+        }
+        if (_disposed || ct.IsCancellationRequested)
+        {
+            bmp.Dispose(); clip?.Dispose(); thumb?.Dispose();
+            return;
         }
         if (Dispatcher.UIThread.CheckAccess()) Apply();
         else await Dispatcher.UIThread.InvokeAsync(Apply);

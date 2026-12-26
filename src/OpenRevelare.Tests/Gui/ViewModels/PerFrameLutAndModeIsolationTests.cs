@@ -53,8 +53,20 @@ public sealed class PerFrameLutAndModeIsolationTests
         vm.ResetAdjustments();
         Assert.Equal(di.PrintLut, vm.RenderParamsForTest().PrintLut);
         Assert.False(vm.HasNonNeutralDiPrintGrade);
+        vm.Black = .15;
         vm.RenderWorkflow = RenderWorkflowMode.Darkroom;
-        Assert.True(vm.IsCinemaDiWorkflow);
+        Assert.True(vm.IsDarkroomWorkflow);
+        Assert.Equal(0, vm.Black);
+        vm.Black = -.35;
+        vm.RenderWorkflow = RenderWorkflowMode.Modern;
+        Assert.Equal(0, vm.Black);
+        vm.Black = .5;
+        vm.RenderWorkflow = RenderWorkflowMode.CinemaDi;
+        Assert.Equal(.15, vm.Black, 8);
+        vm.RenderWorkflow = RenderWorkflowMode.Darkroom;
+        Assert.Equal(-.35, vm.Black, 8);
+        vm.RenderWorkflow = RenderWorkflowMode.Modern;
+        Assert.Equal(.5, vm.Black, 8);
     }
 
     [Fact]

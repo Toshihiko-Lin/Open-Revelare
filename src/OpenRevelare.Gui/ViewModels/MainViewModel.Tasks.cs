@@ -29,6 +29,7 @@ public partial class MainViewModel
 
     private void ReportPreviewProgress(CancellationToken ct, string text, bool warmup = false)
     {
+        if (_disposed || ct.IsCancellationRequested) return;
         void Publish()
         {
             var owner = warmup ? _warmCts : _thumbCts;
@@ -64,6 +65,7 @@ public partial class MainViewModel
 
     private void ReportRollAnalysisProgress(CancellationTokenSource owner, string text)
     {
+        if (_disposed || owner.IsCancellationRequested) return;
         void Publish()
         {
             if (_rollProgressOwner is null || !ReferenceEquals(_autoInvertCts, owner) || owner.IsCancellationRequested) return;

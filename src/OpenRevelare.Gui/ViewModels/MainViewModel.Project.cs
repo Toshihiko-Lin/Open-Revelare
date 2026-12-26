@@ -61,7 +61,8 @@ public partial class MainViewModel
         (_colorPipelineVersion == ColorPipelineVersion.LegacyV1
             ? "LegacyV1 (explicit compatibility)"
             : _colorPipelineVersion == ColorPipelineVersion.DiV3
-                ? IsPositiveFilm ? "DiV3 (positive)" : IsCinemaDiWorkflow ? "DiV3 (cinema DI)" : "DiV3 (native optical)"
+                ? IsPositiveFilm ? "DiV3 (positive)" : IsCinemaDiWorkflow ? "DiV3 (cinema DI)"
+                : IsDarkroomWorkflow ? "DiV3 (darkroom SDR)" : "DiV3 (native optical)"
             : "ManagedV2 (exact ICC)") + $" · TIFF input={DescribeTiffInput()}";
 
     /// <summary>
@@ -459,7 +460,6 @@ public partial class MainViewModel
                 if (!string.IsNullOrEmpty(lut) && !PrintLuts.IsBuiltin(lut)) PrintLuts.Forget(lut);
             Frames.Clear();
             _renderWorkflow = data.Meta.RollWorkflow ?? data.Frames[0].Params.RenderWorkflow;
-            if (_renderWorkflow == RenderWorkflowMode.Darkroom) _renderWorkflow = RenderWorkflowMode.Modern;
             bool isolated = incomingPipelineVersion == ColorPipelineVersion.DiV3 && !data.Frames[0].Params.IsPositiveFilm;
             var first = data.Frames.FirstOrDefault(f => f.CalibrationOverride is null && f.Params.CalibrationOverride is null);
             _rollCalibration = !isolated ? new() : data.Meta.RollCalibration?.Clone() ?? new()
@@ -1108,6 +1108,7 @@ public partial class MainViewModel
     /// <summary>Push a frame's stored FrameParams into all the UI controls (suppressing renders).</summary>
     private void LoadParams(FrameParams p)
     {
+        CancelRingAroundSession();
         _modernSettings = p.ModernSettings.Clone();
         _cinemaDiSettings = p.CinemaDiSettings.Clone();
         _darkroomSettings = p.DarkroomSettings.Clone();
@@ -1204,6 +1205,11 @@ public partial class MainViewModel
         _filmBaseSampled = true;
         SyncEndpointViews();            // 亮度/色温/色调/黑场 读数跟上刚载入的六个端点
         _suppressRender = false;
+        if (IsDarkroomWorkflow)
+        {
+            if (!IsDarkroomMonochromePaper) IsGradeStripOpen = false;
+            RefreshDarkroomTools();
+        }
         SyncPreviewFrameRect();
 
         FrameParamsLoaded?.Invoke(p);   // view syncs the curve editor

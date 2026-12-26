@@ -36,7 +36,7 @@ public partial class MainWindow
         if (Vm is not { } vm) return;
         bool active = vm.IsOnboardingActive;
         UpdateWorkspaceLayout();
-        if (OperatingSystem.IsWindows()) WindowsPreview.SetManagedOverlayActive(active || _managedCropOverlay);
+        UpdateManagedOverlay();
         WorkspaceSurface.IsHitTestVisible = !active;
         KeyboardNavigation.SetTabNavigation(OnboardingOverlay, KeyboardNavigationMode.Cycle);
         OnboardingOverlay.IsVisible = active;
@@ -50,9 +50,9 @@ public partial class MainWindow
         (TourTitle.Text, TourBody.Text) = vm.OnboardingStep switch
         {
             1 => (Loc.T("底片建档"), Loc.T("在修片中建立整卷基准。遇到曝光异常的底片，可单独抢救一帧。")),
-            2 => (Loc.T("整卷处理管线"), Loc.T("现代适合场景线性调整，电影 DI 用印片光和胶片 LUT。切换时保留两套参数。")),
+            2 => (Loc.T("整卷处理管线"), Loc.T("现代调整场景光影，电影 DI 调印片光，相纸放印调曝光和滤色。三套参数分别保存。")),
             3 => (Loc.T("专属右侧工作台"), Loc.T("右侧工具随管线切换。构图和镜头校正沿用同一套设置。")),
-            4 => (Loc.T("底片列表与滚轮缩放"), Loc.T("在画面上滚动可缩放。移到左侧底片栏或下方时间线，滚轮就能浏览整卷。")),
+            4 => (Loc.T("底片列表与滚轮缩放"), Loc.T("滚动画面可缩放。用底片栏、时间线或片夹浏览整卷。")),
             _ => (Loc.T("成品与专业交接导出"), Loc.T("选择成品图像，或导出场景线性 DNG、Cineon 对数 TIFF 继续调色。")),
         };
         TourNext.Content = vm.IsLastOnboardingStep ? Loc.T("完成") : Loc.T("下一步");
@@ -70,7 +70,7 @@ public partial class MainWindow
             1 => FilmCalibrationEntryButton,
             2 => RollPipelineButton,
             3 => vm.IsFilmCalibrationOpen ? FilmCalibrationPanel : InspectorWorkspace,
-            4 => DiTimelineContainer.IsVisible ? DiTimelineContainer : FilmRail,
+            4 => DarkroomCarrierBar.IsVisible ? DarkroomCarrierBar : DiTimelineContainer.IsVisible ? DiTimelineContainer : FilmRail,
             _ => ExportButton,
         };
         Rect area = new(OnboardingOverlay.Bounds.Size);

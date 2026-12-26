@@ -26,6 +26,10 @@
                     <CheckBox Content="{i18n:T '白平衡'}" IsChecked="{Binding SceneWb}" />
                     <CheckBox Content="{i18n:T '曝光'}" IsChecked="{Binding SceneExposure}" />
                 </StackPanel>
+                <StackPanel Name="DarkroomOptions" Spacing="3">
+                    <CheckBox Content="{i18n:T '相纸与纸面'}" IsChecked="{Binding DarkroomPaper}" />
+                    <CheckBox Content="{i18n:T '放大机曝光与滤色'}" IsChecked="{Binding DarkroomEnlarger}" />
+                </StackPanel>
                 <StackPanel Name="DiOptions" Spacing="3" Margin="0,8,0,0">
                     <TextBlock Text="{i18n:T '电影 DI'}" FontWeight="SemiBold" />
                     <CheckBox Content="{i18n:T '印片配光'}" IsChecked="{Binding DiPrintGrade}" />

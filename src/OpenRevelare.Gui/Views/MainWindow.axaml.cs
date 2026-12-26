@@ -157,6 +157,7 @@ public partial class MainWindow : Window
             () => Settings.Current.DustTrainingRetentionEnabled, UpdateDustToolbar,
             status => { if (Vm is { } vm) vm.StatusText = status; });
         InitializeComponent();
+        SetupDarkroom();
         _manualDust = new(this, UpdatePatchLayout, QueueDustPresentation);
         ApplyScopeHeight();
         InspectorWorkspace.SizeChanged += (_, _) => ApplyScopeHeight();
@@ -268,6 +269,12 @@ public partial class MainWindow : Window
                 };
                 vm.PropertyChanged += (_, args) =>
                 {
+                    if (args.PropertyName is nameof(MainViewModel.HasAnyDarkroomFloatingWindow)) UpdateManagedOverlay();
+                    if (args.PropertyName is nameof(MainViewModel.ShowEaselBorder) or nameof(MainViewModel.IsDarkroomWorkflow)
+                        or nameof(MainViewModel.ActiveWorkbenchView) or nameof(MainViewModel.HasImage) or nameof(MainViewModel.CurrentOutputSpace)
+                        or nameof(MainViewModel.DarkroomPaperBaseDisplayRgb) or nameof(MainViewModel.PreviewImage)) UpdateEasel();
+                    if (args.PropertyName == nameof(MainViewModel.DarkroomPaperGrade))
+                        UpdateGradeButtons(vm);
                     if (DustToolbar.IsVisible && args.PropertyName == nameof(MainViewModel.DustSpotCount))
                         _manualDust.SpotsChanged();
                     if (DustToolbar.IsVisible && args.PropertyName is nameof(MainViewModel.PreviewScene) or nameof(MainViewModel.Patch))
@@ -319,6 +326,8 @@ public partial class MainWindow : Window
                     OnWindowsPresentationViewModelPropertyChanged(vm, args.PropertyName);
                 };
                 UpdateWorkbench();
+                UpdateEasel();
+                UpdateGradeButtons(vm);
                 RenumberTimeline();
                 vm.Frames.CollectionChanged += (_, args) =>
                 {
@@ -696,6 +705,7 @@ public partial class MainWindow : Window
         ClampPan();
         _scale.ScaleX = _scale.ScaleY = _zoom;
         _translate.X = _pan.X; _translate.Y = _pan.Y;
+        LayoutEasel();
         ZoomLabel.Text = $"{SourcePixelRatio() * 100:F0}%";   // screen pixels per SOURCE pixel
         UpdatePanCursor();
         UpdatePatchLayout();
@@ -891,7 +901,7 @@ public partial class MainWindow : Window
         if (!_restoreNativeAfterCropPresentation || _mode == SampleMode.Crop) return;
         _restoreNativeAfterCropPresentation = false;
         _managedCropOverlay = false;
-        WindowsPreview.SetManagedOverlayActive(Vm?.IsOnboardingActive == true);
+        UpdateManagedOverlay();
     }
 
     private void CommitCrop()
@@ -922,7 +932,7 @@ public partial class MainWindow : Window
 
     /// <summary>The image region currently visible, normalised, expanded by a pan margin.
     /// Screen → ZoomGrid is (s - pan)/zoom; ZoomGrid → normalised divides out the letterbox.</summary>
-    private RegionRender.Roi? VisibleRoiNorm()
+    private RegionRender.Roi? VisibleRoiNorm(double margin = SharpPatchMargin)
     {
         if (LetterboxRect() is not { } box || box.Width <= 0 || box.Height <= 0) return null;
         // Viewport extent read from the same element the letterbox was measured in, so the two
@@ -933,7 +943,7 @@ public partial class MainWindow : Window
         double y0 = ((0 - _pan.Y) / _zoom - box.Y) / box.Height;
         double x1 = ((vw - _pan.X) / _zoom - box.X) / box.Width;
         double y1 = ((vh - _pan.Y) / _zoom - box.Y) / box.Height;
-        double mw = (x1 - x0) * SharpPatchMargin, mh = (y1 - y0) * SharpPatchMargin;
+        double mw = (x1 - x0) * margin, mh = (y1 - y0) * margin;
         x0 = Math.Clamp(x0 - mw, 0, 1); y0 = Math.Clamp(y0 - mh, 0, 1);
         x1 = Math.Clamp(x1 + mw, 0, 1); y1 = Math.Clamp(y1 + mh, 0, 1);
         if (x1 - x0 <= 0 || y1 - y0 <= 0) return null;
@@ -1126,7 +1136,7 @@ public partial class MainWindow : Window
         CalBase.IsChecked = FilmBaseBtn.IsChecked = _mode == SampleMode.FilmBase;
         CalMax.IsChecked = DMaxBtn.IsChecked = _mode == SampleMode.DMax;
         CalGrey.IsChecked = GreyBtn.IsChecked = _mode == SampleMode.NeutralGrey;
-        DiNeutralBtn.IsChecked = NeutralBtn.IsChecked = _mode == SampleMode.DisplayNeutral;
+        DarkroomGreyBtn.IsChecked = DiNeutralBtn.IsChecked = NeutralBtn.IsChecked = _mode == SampleMode.DisplayNeutral;
         BlackBtn.IsChecked = _mode == SampleMode.Black;
         WhiteBtn.IsChecked = _mode == SampleMode.White;
         QuickCropBtn.IsChecked = CropBtn.IsChecked = _mode == SampleMode.Crop;
@@ -1510,6 +1520,7 @@ public partial class MainWindow : Window
 
     protected override void OnKeyDown(KeyEventArgs e)
     {
+        if (HandleDarkroomKey(e)) return;
         bool ctrl = e.KeyModifiers.HasFlag(Accel);
         bool shift = e.KeyModifiers.HasFlag(KeyModifiers.Shift);
         bool bare = e.KeyModifiers == KeyModifiers.None;
@@ -1779,7 +1790,7 @@ public partial class MainWindow : Window
     private async void OnSyncOptionsClick(object? sender, RoutedEventArgs e)
     {
         if (Vm is null) return;
-        await new SyncDialog(Vm.Sync, Vm.HasDiPreLutControls).ShowDialog(this);
+        await new SyncDialog(Vm.Sync, Vm.HasDiPreLutControls, Vm.IsDarkroomWorkflow).ShowDialog(this);
     }
 
     /// <summary>Seed the optional mask threshold and start the requested import calibration.</summary>

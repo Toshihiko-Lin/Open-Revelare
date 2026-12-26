@@ -100,7 +100,7 @@ public partial class ExportDialog : Window
         _filmFrames = rollMode && frames is { Count: > 0 } ? frames : null;
         _filmEditor = _filmFrames is null ? null : new RollFilmCaptureEditor(_filmFrames.Count);
         _space = space;
-        _hdrLimitStops = hdrLimitStops;
+        _hdrLimitStops = IsDiNegativeHandoff && renderWorkflow == RenderWorkflowMode.Darkroom ? 0 : hdrLimitStops;
         _namePreview = namePreview;
         InitializeComponent();
         SceneIntent.IsVisible = CineonIntent.IsVisible = IsDiNegativeHandoff;

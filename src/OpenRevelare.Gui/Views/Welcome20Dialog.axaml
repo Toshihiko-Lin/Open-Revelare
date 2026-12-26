@@ -7,8 +7,8 @@
         <TextBlock Text="{i18n:T '从底片建档到成片交付'}" />
         <TextBlock Margin="0,10,0,0" FontWeight="SemiBold" Text="{i18n:T '独立底片建档'}" />
         <TextBlock TextWrapping="Wrap" Text="{i18n:T '校正翻拍方向、遮住齿孔，建立整卷基准。单帧可独立抢救，各管线共享校准缓存。'}" />
-        <TextBlock Margin="0,10,0,0" FontWeight="SemiBold" Text="{i18n:T '双管线自由切换'}" />
-        <TextBlock TextWrapping="Wrap" Text="{i18n:T '在顶栏切换现代与电影 DI，两套参数分别保存。旧工程沿用原有流程。'}" />
+        <TextBlock Margin="0,10,0,0" FontWeight="SemiBold" Text="{i18n:T '三管线自由切换'}" />
+        <TextBlock TextWrapping="Wrap" Text="{i18n:T '在顶栏切换现代、电影 DI 和相纸放印。三套参数分别保存，旧工程沿用原有流程。'}" />
         <TextBlock Margin="0,10,0,0" FontWeight="SemiBold" Text="{i18n:T '专业软件交接'}" />
         <TextBlock TextWrapping="Wrap" Text="{i18n:T '用场景线性浮点 DNG 交给 Lightroom，用 Cineon 对数 TIFF 交给达芬奇。'}" />
         <CheckBox Name="Remember" IsChecked="True" Margin="0,10,0,0" Content="{i18n:T '下次不再自动显示'}" />
