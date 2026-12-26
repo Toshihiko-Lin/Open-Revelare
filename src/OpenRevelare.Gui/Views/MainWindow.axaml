@@ -632,15 +632,6 @@
                                             <TextBlock Classes="toolCaption" Text="{i18n:T '恢复'}" />
                                         </StackPanel>
                                     </ToggleButton>
-                                    <Border Width="1" Margin="3,4" Background="{DynamicResource BorderSoftBrush}"
-                                            IsVisible="{Binding #ManualModes.IsVisible}" />
-                                    <Border Name="ManualModes"
-                                            ToolTip.Tip="{i18n:T '拖动修复划痕，Alt+单击取样，Ctrl+单击选择，Delete 删除，H 隐藏标记。'}">
-                                        <StackPanel Orientation="Horizontal" Spacing="1">
-                                            <ToggleButton Name="DustHeal" Classes="dustView" Content="{i18n:T '修复'}" />
-                                            <ToggleButton Name="DustClone" Classes="dustView" Content="{i18n:T '仿制'}" />
-                                        </StackPanel>
-                                    </Border>
                                     <StackPanel Name="DustRadiusControl" Orientation="Horizontal" Spacing="4"
                                                 VerticalAlignment="Center" Margin="2,0"
                                                 ToolTip.Tip="{i18n:T '笔刷大小（[ / ]）'}">
@@ -732,7 +723,6 @@
                                                                 <TextBlock Name="DustOpacityReadout" Grid.Column="2" Classes="readout"
                                                                            MinWidth="36" TextAlignment="Right" VerticalAlignment="Center" />
                                                             </Grid>
-                                                            <CheckBox Name="DustSticky" Content="{i18n:T '仿制粘性源点'}" IsChecked="True" />
                                                             <Border Height="1" Margin="0,4" Background="{DynamicResource BorderSoftBrush}" />
                                                         </StackPanel>
                                                         <Grid ColumnDefinitions="*,Auto" Margin="0,0,0,4">

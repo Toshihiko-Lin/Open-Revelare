@@ -157,8 +157,7 @@ public partial class MainWindow : Window
             () => Settings.Current.DustTrainingRetentionEnabled, UpdateDustToolbar,
             status => { if (Vm is { } vm) vm.StatusText = status; });
         InitializeComponent();
-        _manualDust = new(this, () => EnterMode(SampleMode.DustAdd, Loc.T("添加除尘"), false, manual: true),
-            UpdatePatchLayout, QueueDustPresentation);
+        _manualDust = new(this, UpdatePatchLayout, QueueDustPresentation);
         ApplyScopeHeight();
         InspectorWorkspace.SizeChanged += (_, _) => ApplyScopeHeight();
         ScopeCollapseBtn.IsCheckedChanged += (_, _) => ApplyScopeHeight();

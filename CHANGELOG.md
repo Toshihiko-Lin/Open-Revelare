@@ -6,7 +6,7 @@
 
 - **全新三栏拆帧工作台，长条扫描更好切。** 拆帧弹窗提供更大画布与右侧参数栏，支持按 135/120 画幅重检、自动纠偏与微调倾角、为单格或整条预设 90° 朝向，并可一键套用到同卷其余长条，或直接导出无损 16 位 TIFF 单张；自动识别也更准确，能避开片边文字、齿孔与空白片尾。
 - **支持随时重切或恢复整条，并放开相机 RAW 拆帧。** 无论导入时还是修图过程中，都可在底片条右键重新分割或恢复原条片（扫描件与相机 RAW 均适用）；重切会保留已有调色与除尘并支持一键撤销，同条切帧更流畅。
-- **手动除尘升级，支持划痕、仿制与污点检视。** 新增「修复 / 仿制」模式、`Alt+单击` 手动取样、拖动去划痕、羽化与不透明度调节，以及按 `A` 键开启的高反差「污点检视」视图（便于快速查灰，不影响导出）；红外除尘现也兼容多页灰度红外 TIFF 扫描件。
+- **手动除尘升级，支持划痕、手动取样与污点检视。** 新增 `Alt+单击` 手动取样、拖动去划痕、羽化与不透明度调节，以及按 `A` 键开启的高反差「污点检视」视图（便于快速查灰，不影响导出）；红外除尘现也兼容多页灰度红外 TIFF 扫描件。
 
 **改进**
 
@@ -25,7 +25,7 @@
 
 - **Redesigned 3-column strip-splitting workbench.** Enjoy a larger strip canvas with a dedicated right-hand panel for 135/120 format re-detection, tilt estimation and fine adjustment, per-frame or per-strip 90° orientation, one-click layout copy across the roll, and direct lossless 16-bit TIFF subframe export. Auto-detection now better avoids film-edge lettering, sprockets, and blank ends.
 - **Re-split or restore strips anytime, including camera RAW.** Right-click any frame in the filmstrip to split, re-split, or restore a whole strip on both scans and camera RAW files—preserving existing edits and dust repairs with single-step undo and faster switching across subframes.
-- **Upgraded manual dust & scratch tools plus multi-page IR TIFF support.** Adds Heal and Clone modes, `Alt+Click` manual sampling, drag-to-remove scratches, feather and opacity controls, and a high-contrast **Visualize Spots** preview (`A`) to spot faint dust easily. Infrared dust detection now also supports multi-page grayscale infrared TIFF scans.
+- **Upgraded manual dust & scratch tools plus multi-page IR TIFF support.** Adds `Alt+Click` manual sampling, drag-to-remove scratches, feather and opacity controls, and a high-contrast **Visualize Spots** preview (`A`) to spot faint dust easily. Infrared dust detection now also supports multi-page grayscale infrared TIFF scans.
 
 **Improved**
 

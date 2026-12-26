@@ -22,7 +22,7 @@ internal sealed class ManualDustView
     public DustDetailPreview Preview { get; }
     public DustDetailPreview Patch { get; }
 
-    public ManualDustView(MainWindow view, Action arm, Action updateLayout, Action redraw)
+    public ManualDustView(MainWindow view, Action updateLayout, Action redraw)
     {
         _view = view;
         _redraw = redraw;
@@ -33,16 +33,9 @@ internal sealed class ManualDustView
         }
         Preview = new(() => { view.DustDetail.Source = Preview?.Bitmap; redraw(); }, Retire);
         Patch = new(() => { updateLayout(); redraw(); }, Retire);
-        view.DustHeal.Click += (_, _) => { _tool.Mode = DustSpotMode.Heal; arm(); };
-        view.DustClone.Click += (_, _) => { _tool.Mode = DustSpotMode.Clone; arm(); };
         BindPercent(view.DustFeather, view.DustFeatherReadout, value => _tool.Feather = value);
         BindPercent(view.DustOpacity, view.DustOpacityReadout, value => _tool.Opacity = value);
         BindPercent(view.DustThreshold, view.DustThresholdReadout, value => _tool.VisualizeThreshold = value);
-        view.DustSticky.IsCheckedChanged += (_, _) =>
-        {
-            _tool.StickyCloneSource = view.DustSticky.IsChecked == true;
-            Rebuild();
-        };
         view.DustVisualizeBtn.Click += (_, _) => Visualize(view.DustVisualizeBtn.IsChecked == true);
         view.DustThreshold.ValueChanged += (_, _) => UpdateDetail();
     }
@@ -74,11 +67,9 @@ internal sealed class ManualDustView
 
     public void Sync(bool open, bool manual, bool painting, bool comparing, Rect? box, double zoom)
     {
+        _ = painting;
         _enabled = open && manual && !comparing;
-        _view.ManualOptions.IsVisible = _view.ManualModes.IsVisible = manual;
-        _view.ManualModes.IsEnabled = _view.DustAddBtn.IsEnabled;
-        _view.DustClone.IsChecked = painting && _tool.Mode == DustSpotMode.Clone;
-        _view.DustHeal.IsChecked = painting && _tool.Mode == DustSpotMode.Heal;
+        _view.ManualOptions.IsVisible = manual;
         if (!open)
         {
             _tool.Reset();

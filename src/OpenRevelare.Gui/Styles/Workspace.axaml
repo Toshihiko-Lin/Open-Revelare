@@ -143,7 +143,7 @@
         <Setter Property="BorderBrush" Value="Transparent" />
         <Setter Property="Foreground" Value="{DynamicResource TextDimBrush}" />
     </Style>
-    <Style Selector="Border#ManualModes, Border#DustViewSelector">
+    <Style Selector="Border#DustViewSelector">
         <Setter Property="Background" Value="{DynamicResource Panel2Brush}" />
         <Setter Property="BorderBrush" Value="{DynamicResource BorderSoftBrush}" />
         <Setter Property="BorderThickness" Value="1" />
