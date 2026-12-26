@@ -98,7 +98,7 @@ public partial class MainWindow
         bool rail = !cinema && (mode != 0 || _compactFilmRail);
         CompactFilmRailButton.IsVisible = !cinema && mode == 0;
         CompactFilmRailButton.IsChecked = _compactFilmRail;
-        FilmRail.IsVisible = rail && Vm?.HasImage == true;
+        FilmRail.IsVisible = rail && (Vm?.HasImage == true || Vm?.IsOnboardingActive == true);
         FilmRailSplitter.IsVisible = rail;
         if (_workspaceLayout == (mode, rail)) return;
         int? previousMode = _workspaceLayout?.Mode;

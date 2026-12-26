@@ -1,4 +1,5 @@
 using CommunityToolkit.Mvvm.ComponentModel;
+using OpenRevelare.Gui.Models;
 using OpenRevelare.Gui.Services;
 
 namespace OpenRevelare.Gui.ViewModels;
@@ -16,10 +17,13 @@ public partial class MainViewModel
     public bool IsLastOnboardingStep => IsOnboardingActive && OnboardingStep >= TotalOnboardingSteps;
     public void CheckOnboardingOnStartup() => ShowWelcome20 = Settings.Current.OnboardingVersion < CurrentOnboardingVersion;
     private bool _rememberWelcome = true;
+    private WorkbenchView? _viewBeforeOnboarding;
     public void StartOnboardingTour(bool remember = true)
     {
         ShowWelcome20 = false;
         _rememberWelcome = remember;
+        if (!IsOnboardingActive) _viewBeforeOnboarding = ActiveWorkbenchView;
+        if (ActiveWorkbenchView == WorkbenchView.Library) ActiveWorkbenchView = WorkbenchView.Develop;
         IsOnboardingActive = true;
         OnboardingStep = 1;
     }
@@ -31,8 +35,12 @@ public partial class MainViewModel
     public void PreviousOnboardingStep() { if (CanGoBackOnboarding) OnboardingStep--; }
     public void CompleteOnboarding()
     {
+        var previousView = _viewBeforeOnboarding;
+        _viewBeforeOnboarding = null;
         ShowWelcome20 = IsOnboardingActive = false;
         OnboardingStep = 0;
+        if (previousView == WorkbenchView.Library && Frames.Count == 0)
+            ActiveWorkbenchView = WorkbenchView.Library;
         if (!_rememberWelcome) return;
         Settings.Current.OnboardingVersion = CurrentOnboardingVersion;
         Settings.Save();

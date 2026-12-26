@@ -136,6 +136,35 @@ public sealed class PhaseB2UiContractTests
     }
 
     [AvaloniaFact]
+    public void Startup_onboarding_tour_opens_real_develop_workbench_and_restores_library_when_empty()
+    {
+        int old = Settings.Current.OnboardingVersion;
+        try
+        {
+            using var vm = new MainViewModel();
+            Assert.True(vm.ShowLibrary);
+            var window = new MainWindow { DataContext = vm, Width = 1280, Height = 840 };
+            window.Show();
+            vm.StartOnboardingTour(remember: false);
+            Assert.True(vm.IsDevelopOpen);
+            Assert.False(vm.ShowLibrary);
+            window.UpdateLayout();
+            for (int step = 1; step <= 5; step++)
+            {
+                Assert.Equal(step, vm.OnboardingStep);
+                window.UpdateLayout();
+                Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+                Assert.True(window.FindControl<Border>("TourRing")!.IsVisible, $"Step {step} spotlight ring should target a visible Develop control");
+                vm.NextOnboardingStep();
+            }
+            Assert.False(vm.IsOnboardingActive);
+            Assert.True(vm.ShowLibrary);
+            window.Close();
+        }
+        finally { Settings.Current.OnboardingVersion = old; Settings.Save(); }
+    }
+
+    [AvaloniaFact]
     public void Welcome_defaults_to_once_and_the_five_steps_can_go_back_and_finish()
     {
         int old = Settings.Current.OnboardingVersion;

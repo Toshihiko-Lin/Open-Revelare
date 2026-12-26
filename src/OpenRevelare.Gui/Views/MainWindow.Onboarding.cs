@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Media;
+using Avalonia.Threading;
 
 namespace OpenRevelare.Gui.Views;
 
@@ -34,6 +35,7 @@ public partial class MainWindow
     {
         if (Vm is not { } vm) return;
         bool active = vm.IsOnboardingActive;
+        UpdateWorkspaceLayout();
         if (OperatingSystem.IsWindows()) WindowsPreview.SetManagedOverlayActive(active || _managedCropOverlay);
         WorkspaceSurface.IsHitTestVisible = !active;
         KeyboardNavigation.SetTabNavigation(OnboardingOverlay, KeyboardNavigationMode.Cycle);
@@ -56,6 +58,7 @@ public partial class MainWindow
         TourNext.Content = vm.IsLastOnboardingStep ? Loc.T("完成") : Loc.T("下一步");
         TourNext.Focus();
         PositionTour();
+        Dispatcher.UIThread.Post(PositionTour, DispatcherPriority.Render);
     }
 
     private void PositionTour()
@@ -64,7 +67,7 @@ public partial class MainWindow
             TourPopover.Bounds.Height <= 0) return;
         Control target = vm.OnboardingStep switch
         {
-            1 => vm.ShowLibrary ? WorkspaceSwitcher : FilmCalibrationEntryButton,
+            1 => FilmCalibrationEntryButton,
             2 => RollPipelineButton,
             3 => vm.IsFilmCalibrationOpen ? FilmCalibrationPanel : InspectorWorkspace,
             4 => DiTimelineContainer.IsVisible ? DiTimelineContainer : FilmRail,
