@@ -1,5 +1,13 @@
 ﻿namespace OpenRevelare.Core;
 
+public enum RenderWorkflowMode
+{
+    /// <summary>Native optical-to-digital analytic rendering without a print LUT or printer lights.</summary>
+    Native = 0,
+    /// <summary>Cineon printing density with pre-LUT exposure, printer lights and an optional print LUT.</summary>
+    CinemaDi = 1,
+}
+
 /// <summary>
 /// Per-frame parameters. Port of the Stage-1 (FilmBase) fields of Python's
 /// <c>FrameParams</c> dataclass (negative/types.py). Stage-2 (SceneBase) fields
@@ -56,7 +64,7 @@ public sealed class FrameParams
     /// 同时改亮度和反差，用户看到两个滑块做同一件事。固定之后黑位恒定，明暗与反差改由两端
     /// 端点表达（见上），语义才各归其位。
     ///
-    /// **取值 = Cineon 的 95→1032。** 这是 Stage 1 转线性**之前**的对数中间产物该有的跨度：
+    /// **v1/v2 冻结的跨度为 95→1032。** 这是 Stage 1 转线性**之前**的对数中间产物该有的跨度：
     /// Cineon 每码 0.002 密度，937 码即 1.874。用户框选的黑端落在码值 95、白端落在 1032，
     /// 与 <c>-log10</c> 域天然同构——这正是 DaVinci 把 CineonLog 交给下游 LUT 时的形状。
     ///
@@ -64,7 +72,7 @@ public sealed class FrameParams
     /// 表现为黑端落在码值 32 而非 95，即黑位过冲。
     ///
     /// 转线性（步骤 6 的 10^x）不改变基色，也不钳位——它是逐通道双射，超白与次黑都照常通过。
-    /// 所以 Stage 1 出口仍是 ACEScg，色域到步骤 4 才收敛。
+    /// DiV3 负片的指数密度不代表 ACEScg 线性光，须直接编码为印片密度。
     /// </summary>
     public const double OutputRange = (CineonWhiteCode - CineonBlackCode) * CineonDensityPerCode;
 
@@ -74,8 +82,32 @@ public sealed class FrameParams
     /// <summary>Cineon 黑端码值：用户框选为黑的位置。</summary>
     public const double CineonBlackCode = 95.0;
 
-    /// <summary>Cineon 白端码值：用户框选为白的位置。</summary>
+    /// <summary>v1/v2 冻结的白端码值。</summary>
     public const double CineonWhiteCode = 1032.0;
+    public const double CineonStandardWhiteCode = 1023.0;
+    public const double CineonDiffuseWhiteCode = 685.0;
+    public const double DiOutputRange = (CineonStandardWhiteCode - CineonBlackCode) * CineonDensityPerCode;
+    // log10(2) is constant, as is the negative's response gamma.
+    public const double CineonCodesPerStop = ColorPipeline.ResponseGamma * 0.3010299956639812 / CineonDensityPerCode;
+    public const double CineonCodesPerPrinterPoint = 7.5; // 0.025 log E per printer point
+
+    public static double OutputRangeFor(ColorPipelineVersion version) =>
+        version == ColorPipelineVersion.DiV3 ? DiOutputRange : OutputRange;
+
+    public static double CineonWhiteCodeFor(ColorPipelineVersion version) =>
+        version == ColorPipelineVersion.DiV3 ? CineonStandardWhiteCode : CineonWhiteCode;
+
+    public RenderWorkflowMode RenderWorkflow { get; set; } = RenderWorkflowMode.Native;
+
+    /// <summary>Whether the stored LUT is a rendering dependency in this pipeline (D-039).</summary>
+    public bool AllowsPrintLut(ColorPipelineVersion version) =>
+        version != ColorPipelineVersion.DiV3 || (!IsPositiveFilm && RenderWorkflow == RenderWorkflowMode.CinemaDi);
+
+    /// <summary>DiV3 negative exposure in stops, before the LUT or analytic rendering.</summary>
+    public double PrintExposureEv { get; set; }
+
+    /// <summary>DiV3 colour negative RGB offsets in cinema printer points.</summary>
+    public double[] PrinterLights { get; set; } = { 0.0, 0.0, 0.0 };
 
     /// <summary>
     /// Cineon 的 18% 标准灰码值。灰卡采样「锚定标准灰」时把灰卡钉在这里。
@@ -90,13 +122,12 @@ public sealed class FrameParams
     public const double CineonGreyCode = 470.0;
 
     /// <summary>
-    /// 密度编码域的上限——Cineon 的 1032，**不是标定点**。
+    /// 原始密度的数值上限，独立于 Cineon 码值和标定点。
     ///
     /// 它只做一件事：让 T→0 的像素得到一个有限密度。源文件里通道值为 0 的像素（LibRaw 0.21
     /// 的零填充边、齿孔的不透光芯、扫描件的黑边）取 -log10 会跑到无穷，必须夹住。
     ///
-    /// **为什么不能用 <see cref="DMaxPerChannel"/> 夹。** 那是一个**实测标定值**，等于拿
-    /// Cineon 的 685 当 1032 用：标定一改（整卷标定、高光对齐、Deep-WB 都写它），密度的合法域
+    /// **为什么不能用 <see cref="DMaxPerChannel"/> 夹。** 它是实测标定值，标定一改，密度的合法域
     /// 跟着变，而任何真实高于该端点的像素被静默截断。编码底座必须是常量，才谈得上"底座"。
     ///
     /// **为什么是 4.0 而不是更大。** 这个值要能被统计量无歧义地拒绝：真实底片密度上界约 3.0
@@ -189,7 +220,8 @@ public sealed class FrameParams
     /// <summary>Per-channel chroma compression for the RGB-decouple path (× before chroma_grade).</summary>
     public double[] ChromaChannelScale { get; set; } = { 1.0, 1.0, 1.0 };
 
-    /// <summary>"none" (linear) | "basic" (sRGB gamma).</summary>
+    /// <summary>None requests a handoff (Cineon log for DiV3 negatives).
+    /// Basic renders to the selected display target.</summary>
     public OutputIntent OutputIntent { get; set; } = OutputIntent.Basic;
 
     /// <summary>
@@ -298,12 +330,14 @@ public sealed class FrameParams
     /// the shadows and mid-tones. An HDR LUT (PQ out) has no SDR member and is dropped.
     /// </para>
     /// </summary>
-    public FrameParams SdrRendition(ColorSpaceDef? baseSpace = null)
+    public FrameParams SdrRendition(ColorSpaceDef? baseSpace = null,
+        ColorPipelineVersion version = ColorPipelineVersion.ManagedV2)
     {
         if (!ResolvedOutputTarget.IsExtended) return this;
         FrameParams q = Clone();
         q.HdrPeakNits = 0d;
         q.OutputSpace = (baseSpace ?? ColorSpaces.Srgb).Name;
+        if (!AllowsPrintLut(version)) return q;
         // Resolve rather than parse: whether the cube is an HDR LUT is a fact about the file
         // (or the roll's declaration), and an unloadable cube is dropped exactly as before so
         // the SDR surfaces still render.
@@ -359,13 +393,13 @@ public sealed class FrameParams
     /// two sources meet, so a declaration by the person who chose the file always outranks a
     /// comment in it, and a file that says nothing is not a file that says Rec709.
     /// </summary>
-    public LutContract LutContractFor(CubeLut lut)
+    public LutContract LutContractFor(CubeLut lut, ColorPipelineVersion version = ColorPipelineVersion.ManagedV2)
     {
         ArgumentNullException.ThrowIfNull(lut);
         LutOutputEncoding output = Enum.TryParse(PrintLutOutput, ignoreCase: true, out LutOutputEncoding o)
                                    && Enum.IsDefined(o)
             ? o : lut.OutputEncoding;
-        return new LutContract(lut.InputEncoding, output);
+        return new LutContract(lut.InputEncoding, output, version);
     }
 
 
@@ -594,6 +628,9 @@ public sealed class FrameParams
         DisplayReferredStage2 = DisplayReferredStage2,
         OutputSpace = OutputSpace,
         HdrPeakNits = HdrPeakNits,
+        RenderWorkflow = RenderWorkflow,
+        PrintExposureEv = PrintExposureEv,
+        PrinterLights = (double[])PrinterLights.Clone(),
         PrintLut = PrintLut,
         PrintLutOutput = PrintLutOutput,
         DistortionK1 = DistortionK1,
@@ -647,6 +684,13 @@ public sealed class FrameParams
     /// <summary>Validate the invariants Python enforces in <c>__post_init__</c>.</summary>
     public void Validate()
     {
+        if (!Enum.IsDefined(RenderWorkflow))
+            throw new ArgumentOutOfRangeException(nameof(RenderWorkflow));
+        Require3(PrinterLights, nameof(PrinterLights));
+        if (!double.IsFinite(PrintExposureEv))
+            throw new ArgumentException("Print exposure must be finite.", nameof(PrintExposureEv));
+        if (PrinterLights.Any(v => !double.IsFinite(v)))
+            throw new ArgumentException("Printer lights must be finite.", nameof(PrinterLights));
         Require3(TBase, nameof(TBase));
         Require3(DMaxPerChannel, nameof(DMaxPerChannel));
         Require3(DMinPerChannel, nameof(DMinPerChannel));

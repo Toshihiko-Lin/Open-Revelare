@@ -3,65 +3,12 @@
 namespace OpenRevelare.Core;
 
 /// <summary>
-/// The colour-managed chain, stated once so every stage agrees on what space it is in.
-///
-/// The pipeline previously declared nothing. Decoded RAW went straight into the density maths and
-/// the result was treated as sRGB because that was what got exported — an assumption, never a
-/// conversion. Every colour problem chased in this codebase traces back to that gap, and
-/// chroma_grade was the first patch over it: with no gamut to convert into, a scalar on the
-/// density chroma was the only lever available.
-///
-/// The Cineon workflow this pipeline is modelled on has no such parameter, and the reason is
-/// structural. Its four steps are:
-///
-///   1. decode to linear light with the camera profile applied
-///   2. linear → Cineon log
-///   3. invert and align the three channels IN THE LOG DOMAIN
-///   4. log → Rec709: colour space AND gamma together
-///
-/// Step 4 restores chroma as a consequence of the colour-space conversion. Step 3 needs no chroma
-/// operation at all, which is why "反相 + 三通道对齐" looks sufficient in DaVinci. This pipeline
-/// did step 4's gamma but not its colour-space half, so the chroma never arrived and had to be
-/// faked downstream.
-///
-/// Naming the spaces is therefore not bookkeeping; it is the fix:
-///
-///   input primaries  ─┐
-///                     ├─ InputTransform ──▶ WORKING SPACE = ACEScg (scene-linear)
-///   camera / scanner ─┘                         │
-///                                            −log10                    steps 1–3
-///                                               ▼
-///                                        density domain — inversion, t_base,
-///                                        wb_high/offset, grade. NO colour
-///                                        operation belongs here: log is a
-///                                        change of scale, not of primaries.
-///                                               │
-///                                             10^x
-///                                               ▼
-///                                        ACEScg (linear positive)
-///                                               │
-///                                        ToOutputSpace                 step 4
-///                                     primaries AND gamma together
-///                                               ▼
-///                                    OUTPUT SPACE (display-encoded)
-///                                               │
-///                                            Stage 2                   adjustments
-///                                    levels/contrast/curves/…
-///                                               │
-///                        ┌──────────────────────┴──────────────────────┐
-///                        ▼                                             ▼
-///                  exported file                              preview (unmanaged)
-///                                     ── same pixels, WYSIWYG ──
-///
-/// The density domain has no primaries of its own — that is worth stating because it was a real
-/// point of confusion. −log10 rescales each channel independently; it cannot change what the
-/// channels mean. Whatever primaries entered the log domain are the ones that leave it.
-///
-/// WHY TWO SPACES AND NOT ONE. They answer different questions. The working space asks "how much
-/// colour can survive the inversion", and the answer is "as much as possible", so it is the widest
-/// gamut available. The output space asks "what do the adjustment controls MEAN", and that only
-/// has an answer in a display-referred space where 0.5 is mid-grey and [0,1] are the endpoints.
-/// One space cannot be both; conflating them is what limited the pipeline to sRGB.
+/// Colour rendering after Stage 1. The calibrated negative carries exponential
+/// printing density. In DiV3 the analytic renderer and all print LUTs receive
+/// the same graded Cineon codes, with no intervening primaries conversion.
+/// The analytic exit converts linear light after decoding. A cube defines its
+/// own native output, converted by the CMM for SDR or decoded from PQ for HDR.
+/// V1/V2 retain the historical clipped Rec.709 input path for print LUTs.
 /// </summary>
 public static class ColorPipeline
 {
@@ -165,14 +112,13 @@ public static class ColorPipeline
     /// comparable only as long as both consume the same untouched Cineon signal and differ solely
     /// in what they do with it.
     ///
-    /// WHY 685 IS THE WHITE HERE BUT 1032 IS THE WHITE IN THE ENCODING. They answer different
-    /// questions. <see cref="FrameParams.DMaxPerChannel"/> is the film's density ceiling and maps
-    /// to 1032, the top of the encoding domain — a statement about the negative. 685 is where a
+    /// <see cref="FrameParams.DMaxPerChannel"/> is the film's density ceiling and maps
+    /// to 1023 in DiV3, or 1032 in v1/v2. Code 685 is where a
     /// PICTURE's white sits under the standard placement, with everything above it latitude. The
     /// encoding carries the whole negative; the rendering shows the picture.
     ///
     /// That latitude is ROLLED OFF rather than clipped — see <see cref="Shoulder"/>. It used to
-    /// clip, which silently discarded the 2.31 stops between 685 and 1032 and made every switch to
+    /// clip, which silently discarded the 3.842 exposure stops between 685 and 1032 (v1/v2) and made every switch to
     /// a print-film cube look like the cube had darkened the highlights, when in fact the cube was
     /// the only one of the two keeping them.
     ///
@@ -205,7 +151,7 @@ public static class ColorPipeline
     ///
     /// <para>
     /// ONE FAMILY, NOT TWO RENDERINGS (D-021). <see cref="HighlightRolloff"/> exists to keep the
-    /// 2.31 stops above Cineon's diffuse white from clipping, and it does that by compressing
+    /// 3.743 exposure stops from 685 to 1023 (3.842 to 1032 in v1/v2) from clipping, and it does that by compressing
     /// them asymptotically toward a ceiling. For a display-referred target that ceiling can only
     /// be <c>1.0</c>, which is what <c>shoulderAsymptote: 1.0f</c> means and what the established
     /// rendering has always done. An extended target has room above one, so it aims the SAME
@@ -254,27 +200,12 @@ public static class ColorPipeline
 
     internal static void CineonToDisplay(float[] data, float shoulderAsymptote, bool positiveFilm = false)
     {
-        double refWhite = positiveFilm ? FrameParams.CineonWhiteCode : 685.0;
-        double responseGamma = positiveFilm ? PositiveResponseGamma : ResponseGamma;
-        const double codeFullScale = 1023.0;
-
-        float scale = (float)(codeFullScale * FrameParams.CineonDensityPerCode / responseGamma);
-        float white = (float)(refWhite / codeFullScale);
-
-        // The black end, in the linear domain this function outputs. The reference white is 1 by
-        // construction (it is the exponent's zero): code 685 on a negative, code 1032 on a slide.
-        // Code 95 is where the calibrated black end lands, and normalising by it takes that end
-        // to display black.
-        float blackNorm = (float)(FrameParams.CineonBlackCode / codeFullScale);
-        float blackLin = MathF.Pow(10.0f, (blackNorm - white) * scale);
-        float span = 1.0f - blackLin;
-
+        var decode = new CineonDecoder(positiveFilm);
         ParallelSweep.Over(data.Length, (from, to) =>
         {
             for (int i = from; i < to; i++)
             {
-                float lin = MathF.Pow(10.0f, (data[i] - white) * scale);
-                float normalized = Toe(MathF.Max((lin - blackLin) / span, 0.0f));
+                float normalized = decode.BeforeShoulder(data[i]);
                 // A slide's measured hole light is the top of its captured range, not a
                 // negative's diffuse white with more scene latitude above it. Pin that finite
                 // reference to the HDR ceiling instead of approaching it through a shoulder.
@@ -283,6 +214,30 @@ public static class ColorPipeline
                     : HighlightRolloff.Of(normalized, shoulderAsymptote);
             }
         });
+    }
+
+    // D-038 computes luminance here, before the per-channel analytic shoulder.
+    private readonly struct CineonDecoder
+    {
+        private readonly float _scale, _white, _blackLin, _span;
+
+        public CineonDecoder(bool positiveFilm)
+        {
+            double refWhite = positiveFilm ? FrameParams.CineonWhiteCode : FrameParams.CineonDiffuseWhiteCode;
+            double responseGamma = positiveFilm ? PositiveResponseGamma : ResponseGamma;
+            const double codeFullScale = FrameParams.CineonStandardWhiteCode;
+            _scale = (float)(codeFullScale * FrameParams.CineonDensityPerCode / responseGamma);
+            _white = (float)(refWhite / codeFullScale);
+            float blackNorm = (float)(FrameParams.CineonBlackCode / codeFullScale);
+            _blackLin = MathF.Pow(10.0f, (blackNorm - _white) * _scale);
+            _span = 1.0f - _blackLin;
+        }
+
+        public float BeforeShoulder(float code)
+        {
+            float lin = MathF.Pow(10.0f, (code - _white) * _scale);
+            return Toe(MathF.Max((lin - _blackLin) / _span, 0.0f));
+        }
     }
 
     /// <summary>
@@ -386,11 +341,16 @@ public static class ColorPipeline
             ToOutputSpaceFor(data, cal);
             return;
         }
-        if (pipelineVersion != ColorPipelineVersion.ManagedV2)
+        if (pipelineVersion is not (ColorPipelineVersion.ManagedV2 or ColorPipelineVersion.DiV3))
             throw new ArgumentOutOfRangeException(nameof(pipelineVersion), pipelineVersion, "Unknown colour pipeline version.");
 
         ArgumentNullException.ThrowIfNull(colorManagement);
         ColorSpaceDef output = cal.ResolvedOutputSpace;
+        if (pipelineVersion == ColorPipelineVersion.DiV3)
+        {
+            ToOutputTargetFor(data, cal, OutputTarget.Sdr(output), pipelineVersion, colorManagement);
+            return;
+        }
         if (cal.IsPositiveFilm)
         {
             RenderPositive(data, cal, OutputTarget.Sdr(output));
@@ -420,18 +380,19 @@ public static class ColorPipeline
     /// a silent substitution; the exception carries the reason to whoever chose the file.
     /// </para>
     /// </summary>
-    public static (CubeLut Lut, LutContract Contract)? PrintLutFor(FrameParams cal, OutputTarget target)
+    public static (CubeLut Lut, LutContract Contract)? PrintLutFor(FrameParams cal, OutputTarget target,
+        ColorPipelineVersion version = ColorPipelineVersion.ManagedV2)
     {
         ArgumentNullException.ThrowIfNull(cal);
         ArgumentNullException.ThrowIfNull(target);
-        if (cal.IsPositiveFilm) return null;
+        if (cal.IsPositiveFilm || !cal.AllowsPrintLut(version)) return null;
         if (string.IsNullOrWhiteSpace(cal.PrintLut)) return null;
 
         CubeLut? lut = PrintLuts.Resolve(cal.PrintLut)
             ?? throw new NotSupportedException(CoreText.F(
                 $"无法载入胶片 LUT「{cal.PrintLut}」，因此无法确定它渲染到哪个色彩空间。"));
 
-        LutContract contract = cal.LutContractFor(lut);
+        LutContract contract = cal.LutContractFor(lut, version);
         if (contract.Output == LutOutputEncoding.Unknown)
         {
             throw new NotSupportedException(
@@ -463,6 +424,13 @@ public static class ColorPipeline
         ArgumentNullException.ThrowIfNull(cal);
         ArgumentNullException.ThrowIfNull(target);
 
+        if (pipelineVersion == ColorPipelineVersion.DiV3)
+        {
+            ArgumentNullException.ThrowIfNull(colorManagement);
+            if (cal.IsPositiveFilm) RenderPositive(data, cal, target);
+            else ToDiTarget(data, cal, target, colorManagement);
+            return;
+        }
         if (!target.IsExtended)
         {
             ToOutputSpaceFor(data, cal, pipelineVersion, colorManagement);
@@ -470,7 +438,7 @@ public static class ColorPipeline
         }
 
         if (pipelineVersion != ColorPipelineVersion.ManagedV2)
-            throw new ArgumentOutOfRangeException(nameof(pipelineVersion), pipelineVersion, "Extended targets exist only in ManagedV2.");
+            throw new ArgumentOutOfRangeException(nameof(pipelineVersion), pipelineVersion, "Extended targets require a managed pipeline.");
 
         if (cal.IsPositiveFilm)
         {
@@ -487,6 +455,65 @@ public static class ColorPipeline
         }
         else
             ToExtendedOutputTarget(data, target, cal.IsPositiveFilm);
+    }
+
+    private static void ToDiTarget(float[] data, FrameParams cal, OutputTarget target,
+        IColorManagementEngine colorManagement)
+    {
+        var applied = PrintLutFor(cal, target, ColorPipelineVersion.DiV3);
+        if (target.IsExtended && applied is { Contract.IsExtendedOutput: false } print)
+        {
+            ToExtendedOutputTargetViaPrintDi(data, cal, print.Lut, print.Contract, target, colorManagement);
+            return;
+        }
+
+        // Exponential density is not linear RGB. Only rotate primaries after decoding.
+        LogEncoding.ToCineonDi(data, cal);
+        if (applied is { } use)
+        {
+            use.Lut.Apply(data);
+            if (use.Contract.IsExtendedOutput)
+            {
+                Pq.DecodeToCarrier(data, OutputTarget.ReferenceWhiteNits);
+                OutputRender.Convert(data, ColorSpaces.Rec2020, target.Space, GamutMapping.PreserveExtended);
+            }
+            else
+                ConvertPrintLutNativeOutput(data, NativeSpaceOf(use.Contract.Output), target.Space, colorManagement);
+            return;
+        }
+
+        CineonToDisplay(data, target.HighlightHeadroom);
+        OutputRender.Convert(data, Working, target.Space,
+            target.IsExtended ? GamutMapping.PreserveExtended : GamutMapping.Desaturate);
+        if (!target.IsExtended) OutputRender.Encode(data, target.Space);
+    }
+
+    private static void ToExtendedOutputTargetViaPrintDi(float[] data, FrameParams cal,
+        CubeLut lut, LutContract contract, OutputTarget target, IColorManagementEngine colorManagement)
+    {
+        LogEncoding.ToCineonDi(data, cal);
+        float[] cineon = (float[])data.Clone();
+        lut.Apply(data);
+        ConvertPrintLutNativeOutput(data, NativeSpaceOf(contract.Output), target.Space, colorManagement);
+
+        // Evaluate both shoulders at one pre-shoulder luminance. A ratio of luminances
+        // *after* channel-wise shoulders can decrease as the dominant channels saturate.
+        var decode = new CineonDecoder(positiveFilm: false);
+        ParallelSweep.OverPixels(data.Length / 3, (from, to) =>
+        {
+            for (int p = from; p < to; p += 3)
+            {
+                float yLin = 0.2126f * decode.BeforeShoulder(cineon[p])
+                    + 0.7152f * decode.BeforeShoulder(cineon[p + 1])
+                    + 0.0722f * decode.BeforeShoulder(cineon[p + 2]);
+                float ySdr = HighlightRolloff.Of(yLin, 1f);
+                float yHdr = HighlightRolloff.Of(yLin, target.HighlightHeadroom);
+                float gain = ySdr > 1e-6f ? MathF.Max(yHdr / ySdr, 1f) : 1f;
+                data[p] *= gain;
+                data[p + 1] *= gain;
+                data[p + 2] *= gain;
+            }
+        });
     }
 
     private static void RenderPositive(float[] data, FrameParams cal, OutputTarget target)
@@ -773,12 +800,12 @@ public static class ColorPipeline
             ToOutputSpaceVia(data, lut, output);
             return;
         }
-        if (pipelineVersion != ColorPipelineVersion.ManagedV2)
+        if (pipelineVersion is not (ColorPipelineVersion.ManagedV2 or ColorPipelineVersion.DiV3))
             throw new ArgumentOutOfRangeException(nameof(pipelineVersion), pipelineVersion, "Unknown colour pipeline version.");
 
         ArgumentNullException.ThrowIfNull(colorManagement);
         ToOutputSpaceVia(
-            data, lut, new LutContract(lut.InputEncoding, lut.OutputEncoding), output, colorManagement);
+            data, lut, new LutContract(lut.InputEncoding, lut.OutputEncoding, pipelineVersion), output, colorManagement);
     }
 
     /// <summary>
@@ -812,7 +839,10 @@ public static class ColorPipeline
         // Render only into the cube's declared native output. The legacy overload's manual
         // primaries-only exit is intentionally not called here: it creates the hybrid
         // target-primaries/Rec709-TRC encoding that ManagedV2 exists to remove.
-        EncodeLutInput(data, contract.Input);
+        if (contract.InputSpace == LutInputSpace.PrintingDensity)
+            LogEncoding.ToCineonDi(data);
+        else
+            EncodeLutInput(data, contract.Input);
         lut.Apply(data);
 
         ConvertPrintLutNativeOutput(data, NativeSpaceOf(contract.Output), output, colorManagement);

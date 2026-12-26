@@ -26,6 +26,8 @@ public partial class MainViewModel
         try
         {
             opt = opt.Clone();
+            opt.IsDiNegativeHandoff = CanChooseRenderWorkflow;
+            opt.RenderWorkflow = RenderWorkflow;
             FrameParams p = BuildParams();
             string srcPath = frame.Path;
             // Overwrite stays the rule for a single export: the save dialog already asked, and the
@@ -111,8 +113,11 @@ public partial class MainViewModel
     }
 
     public bool IsSharpPatchLoading => _patchRunning;
-    public void RefreshPrintLuts() => RebuildPrintLutList(HasPrintLut ? _printLutPaths[_printLutIndex] : "", true);
-    internal void RefreshPrintLuts(string folder) => RebuildPrintLutList(HasPrintLut ? _printLutPaths[_printLutIndex] : "", true, folder);
+    public void RefreshPrintLuts() => RefreshPrintLuts(Settings.LutDir);
+    internal void RefreshPrintLuts(string folder)
+    {
+        if (ShowPrintLutPicker) RebuildPrintLutList(_storedPrintLut, true, folder);
+    }
     public bool HasZoomDetailStatus => _patchRunning || (Patch is not null && ShouldPresentSharpPatch(ShowClipping, ShowSprocketMask));
     public string ZoomDetailStatusText => _patchRunning ? Loc.T("加载原图…") : (Patch is not null && ShouldPresentSharpPatch(ShowClipping, ShowSprocketMask) ? Loc.T("原图细节") : "");
     private void NotifyZoomDetailStatusChanged()

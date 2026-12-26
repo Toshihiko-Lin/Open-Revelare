@@ -43,6 +43,9 @@ static int Run(string[] args)
             case "--d-min-per-channel": opts["d-min-per-channel"] = Next(args, ref i, a); break;
             case "--scan-exposure-ev": opts["scan-exposure-ev"] = Next(args, ref i, a); break;
             case "--wb-gains": opts["wb-gains"] = Next(args, ref i, a); break;
+            case "--workflow": case "--pipeline-version": case "--print-exposure": case "--printer-lights":
+                opts[a[2..]] = i + 1 < args.Length ? Next(args, ref i, a) : "";
+                break;
             case "--exposure": opts["exposure"] = Next(args, ref i, a); break;
             case "--black": opts["black"] = Next(args, ref i, a); break;
             case "--white": opts["white"] = Next(args, ref i, a); break;
@@ -107,6 +110,59 @@ static int Run(string[] args)
         }
     }
 
+    ColorPipelineVersion version = ManagedCliPipeline.PipelineVersion;
+    if (opts.TryGetValue("pipeline-version", out var pipeline))
+    {
+        switch (pipeline.ToLowerInvariant())
+        {
+            case "2": case "v2": case "managedv2": version = ColorPipelineVersion.ManagedV2; break;
+            case "3": case "v3": case "div3": version = ColorPipelineVersion.DiV3; break;
+            default:
+                Console.Error.WriteLine($"error: --pipeline-version expects v2 or v3, got '{pipeline}'.");
+                return 2;
+        }
+    }
+
+    bool hasDiFlags = opts.ContainsKey("print-lut") || opts.ContainsKey("print-exposure") || opts.ContainsKey("printer-lights");
+    var workflow = hasDiFlags ? RenderWorkflowMode.CinemaDi : RenderWorkflowMode.Native;
+    if (opts.TryGetValue("workflow", out var mode))
+    {
+        switch (mode.ToLowerInvariant())
+        {
+            case "native" when hasDiFlags:
+                Console.Error.WriteLine("error: --workflow native does not allow --print-lut, --print-exposure, or --printer-lights; use --workflow di.");
+                return 2;
+            case "native": break;
+            case "di": case "cinema-di": case "cinemadi":
+                workflow = RenderWorkflowMode.CinemaDi;
+                break;
+            default:
+                Console.Error.WriteLine($"error: --workflow expects native or di, got '{mode}'.");
+                return 2;
+        }
+    }
+
+    static bool TryFinite(string text, out double value) =>
+        double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out value) && double.IsFinite(value);
+
+    double printExposure = 0;
+    if (opts.TryGetValue("print-exposure", out var ev) && !TryFinite(ev, out printExposure))
+    {
+        Console.Error.WriteLine("error: --print-exposure requires a finite number of stops.");
+        return 2;
+    }
+    var printerLights = new double[3];
+    if (opts.TryGetValue("printer-lights", out var lights))
+    {
+        string[] rgb = lights.Split(',');
+        if (rgb.Length != 3 || !TryFinite(rgb[0], out printerLights[0])
+            || !TryFinite(rgb[1], out printerLights[1]) || !TryFinite(rgb[2], out printerLights[2]))
+        {
+            Console.Error.WriteLine("error: --printer-lights requires three comma-separated finite numbers (r,g,b).");
+            return 2;
+        }
+    }
+
     double peakNits = 0;
     if (opts.TryGetValue("hdr-peak-nits", out var peak))
     {
@@ -159,6 +215,9 @@ static int Run(string[] args)
     {
         Monochrome = flags.Contains("monochrome"),
         IsPositiveFilm = flags.Contains("positive"),
+        RenderWorkflow = workflow,
+        PrintExposureEv = printExposure,
+        PrinterLights = printerLights,
         HdrPeakNits = peakNits
     };
     if (opts.TryGetValue("t-base", out var tb)) cal.TBase = ParseTriple(tb);
@@ -249,16 +308,20 @@ static int Run(string[] args)
                     throw new ArgumentException($"--lut-output: unknown encoding '{lutOut}' (Rec709, DciP3, Srgb, Rec2020Pq).");
                 cal.PrintLutOutput = parsedOut.ToString();
             }
-            LutContract contract = cal.LutContractFor(lut);
-            if (contract.Output == LutOutputEncoding.Unknown)
-                throw new ArgumentException("the cube's header declares no output colour space; pass --lut-output (Rec709, DciP3, Srgb, Rec2020Pq).");
+            LutContract contract = cal.LutContractFor(lut, version);
             // Say WHERE each half came from, not just what it is: "assumed" is the one case a
             // batch operator can act on, by checking the cube before trusting a few hundred
             // exports to it.
             string inSource = lut.InputEncodingSource == LutInputEncodingSource.ConventionalDefault ? "assumed" : "header";
             string outSource = !string.IsNullOrEmpty(cal.PrintLutOutput) ? "--lut-output" : "header";
             Console.WriteLine(
-                $"print LUT: {lut.Title} ({lut.Size}^3, {contract.Input} in [{inSource}] -> {contract.Output} out [{outSource}])");
+                $"print LUT: {lut.Title} ({lut.Size}^3, {contract.Input} in [{inSource}, {contract.InputSpace}] -> {contract.Output} out [{outSource}])");
+            if (!lut.HasDeclaredInput)
+                Console.Error.WriteLine(contract.InputSpace == LutInputSpace.PrintingDensity
+                    ? "warning: external LUT does not declare input encoding; assuming Cineon printing density"
+                    : "warning: external LUT does not declare input encoding; assuming legacy Rec.709 Cineon");
+            if (contract.Output == LutOutputEncoding.Unknown)
+                throw new ArgumentException("the cube's header declares no output colour space; pass --lut-output (Rec709, DciP3, Srgb, Rec2020Pq).");
         }
         catch (Exception ex)
         {
@@ -363,7 +426,7 @@ static int Run(string[] args)
         // bar is that the converged wb_high lands in the same ballpark — see ref_awb.py.
         if (flags.Contains("print-awb"))
         {
-            ImageBuffer srgb = LoadAwbInput(opts["input"]);
+            ImageBuffer srgb = LoadAwbInput(opts["input"], version);
             using var onnx = new OpenRevelare.DeepWb.Onnx.OnnxDeepWbCorrector(
                 opts.TryGetValue("awb-model", out var mp) ? mp : null);
 
@@ -589,7 +652,7 @@ static int Run(string[] args)
         {
             if (tiffInputAssumption == TiffInputAssumption.Linear)
                 throw new ArgumentException(
-                    "--input-linear cannot be combined with --dump-preinv; this diagnostic preserves the frozen legacy TIFF decoder. Use the normal managed-v2 route for an explicit linear admission.");
+                    "--input-linear cannot be combined with --dump-preinv; this diagnostic preserves the frozen legacy TIFF decoder. Use the normal managed route for an explicit linear admission.");
             ImageBuffer pre = RasterInput.LoadLinear(opts["input"], flags.Contains("input-srgb"));
             if (cal.DistortionK1 != 0.0) pre = LensCorrections.ApplyDistortion(pre, cal.DistortionK1);
             if (cal.LccFlatField is not null) Lcc.Apply(pre.Data, pre.Width, pre.Height, cal.LccFlatField);
@@ -606,7 +669,7 @@ static int Run(string[] args)
         {
             if (tiffInputAssumption == TiffInputAssumption.Linear)
                 throw new ArgumentException(
-                    "--input-linear cannot be combined with --decode-only; this diagnostic preserves the frozen legacy TIFF decoder. Use the normal managed-v2 route for an explicit linear admission.");
+                    "--input-linear cannot be combined with --decode-only; this diagnostic preserves the frozen legacy TIFF decoder. Use the normal managed route for an explicit linear admission.");
             var decodeTimer = Stopwatch.StartNew();
             bool rawDiagnostic = RawDecode.IsRawExtension(opts["input"]);
             ImageBuffer decoded = LoadDiagnosticInput(
@@ -618,7 +681,7 @@ static int Run(string[] args)
             return 0;
         }
 
-        return ExportPhoto(opts, flags, cal, tiffInputAssumption);
+        return ExportPhoto(opts, flags, cal, tiffInputAssumption, version);
     }
     catch (Exception ex)
     {
@@ -628,7 +691,7 @@ static int Run(string[] args)
 }
 
 static int ExportPhoto(Dictionary<string, string> opts, HashSet<string> flags,
-    FrameParams cal, TiffInputAssumption tiffInputAssumption)
+    FrameParams cal, TiffInputAssumption tiffInputAssumption, ColorPipelineVersion version)
 {
     using var cancellation = new CancellationTokenSource();
     CancellationToken ct = cancellation.Token;
@@ -638,9 +701,12 @@ static int ExportPhoto(Dictionary<string, string> opts, HashSet<string> flags,
     {
         using var colorManagement = new LittleCmsEngine();
         var sw = Stopwatch.StartNew();
+        if (version == ColorPipelineVersion.DiV3 && !cal.IsPositiveFilm)
+            Console.WriteLine(cal.RenderWorkflow == RenderWorkflowMode.CinemaDi
+                ? "workflow: di (CinemaDi)" : "workflow: native (Native)");
         bool isRaw = RawDecode.IsRawExtension(opts["input"]);
         WorkingFrame working = ManagedCliPipeline.LoadWorking(
-            opts["input"], tiffInputAssumption, colorManagement);
+            opts["input"], tiffInputAssumption, colorManagement, version);
         double tLoad = sw.Elapsed.TotalMilliseconds;
         Console.WriteLine($"loaded {(isRaw ? "RAW" : "raster")} {working.Pixels.Width}×{working.Pixels.Height} "
                         + $"({working.Pixels.PixelCount / 1e6:F1} MP) in {tLoad:F1} ms");
@@ -658,13 +724,13 @@ static int ExportPhoto(Dictionary<string, string> opts, HashSet<string> flags,
         {
             ct.ThrowIfCancellationRequested();
             // Warm-up (JIT + first-touch), then N timed in-process runs; report min/median.
-            ManagedCliPipeline.Render(working, cal, colorManagement);
+            ManagedCliPipeline.Render(working, cal, colorManagement, version);
             var times = new double[iters];
             for (int k = 0; k < iters; k++)
             {
                 ct.ThrowIfCancellationRequested();
                 var s = Stopwatch.StartNew();
-                benchmarkMaster = ManagedCliPipeline.Render(working, cal, colorManagement);
+                benchmarkMaster = ManagedCliPipeline.Render(working, cal, colorManagement, version);
                 times[k] = s.Elapsed.TotalMilliseconds;
             }
             Array.Sort(times);
@@ -701,12 +767,16 @@ static int ExportPhoto(Dictionary<string, string> opts, HashSet<string> flags,
         };
 
         sw.Restart();
-        PhotoExportResult result = ManagedCliPipeline.Export(request, colorManagement, ct);
+        PhotoExportResult result = ManagedCliPipeline.Export(request, colorManagement, ct, version);
         string sampleStorage = result.Master.Encoding.Range == NumericRange.Extended ? "32-bit float" : "16-bit unsigned";
         string format = container switch
         {
             PhotoExportContainer.Jpeg => result.SdrBase is null ? $"JPEG q{quality}" : $"gain-map JPEG q{quality}",
             PhotoExportContainer.Heic => $"10-bit HEIC q{quality}",
+            _ when result.Master.Recipe.OmitIccOnExport =>
+                cal.RenderWorkflow == RenderWorkflowMode.CinemaDi
+                    ? "DI Cineon printing-density log (95..1023, 0.002 D/code, untagged float32 TIFF)"
+                    : "native Cineon density log (95..1023, 0.002 D/code, untagged float32 TIFF)",
             _ => $"TIFF {sampleStorage}, {compress}, exact ICC {result.Master.OutputProfile.Description}",
         };
         Console.WriteLine($"wrote {outPath} ({format}) in {sw.Elapsed.TotalMilliseconds:F1} ms");
@@ -724,14 +794,14 @@ static int ExportPhoto(Dictionary<string, string> opts, HashSet<string> flags,
 // a numeric parity signature or an explicitly unprofiled dump, never a standard image export.
 static ImageBuffer LoadDiagnosticLinear(string path) => LoadDiagnosticInput(path, inputIsSrgb: false);
 
-static ImageBuffer LoadAwbInput(string path)
+static ImageBuffer LoadAwbInput(string path, ColorPipelineVersion version)
 {
     // The AWB diagnostic's TIFF input is already encoded sRGB.
     if (!RasterInput.IsPhoto(path)) return TiffIO.LoadTiff(path, inputIsSrgb: false);
 
     using var engine = new LittleCmsEngine();
     ImageBuffer pixels = RasterInput.LoadWorkingFrame(path, TiffInputAssumption.Unspecified,
-        ColorPipelineVersion.ManagedV2, engine).Pixels;
+        version, engine).Pixels;
     using var transform = engine.Lease(new ColorTransformRequest(BuiltInColorProfiles.LinearAcesCg(),
         BuiltInColorProfiles.Srgb(), TransformPurpose.WorkingToOutput));
     transform.Apply(pixels.Data, pixels.Data, pixels.PixelCount);
@@ -866,7 +936,14 @@ static void PrintUsage()
         "                              colourless physical-carrier detection\n" +
         "  --positive                  positive (slide / reversal) film mode: D_min maps to white,\n" +
         "                              D_max maps to black\n" +
-        "  --intent <basic|none>       output intent (default: basic)\n" +
+        "  --pipeline-version <v2|v3>  managed v2 or DI v3 (default: v3)\n" +
+        "  --workflow <native|di>      v3 negatives default to native optical rendering without a LUT.\n" +
+        "                              --print-lut, --print-exposure or --printer-lights imply di.\n" +
+        "  --print-exposure <ev>       pre-LUT print exposure in stops (v3 negatives)\n" +
+        "  --printer-lights <r,g,b>    pre-LUT RGB printer points (v3 colour negatives, 12 per stop)\n" +
+        "  --intent <basic|none>       output intent (default: basic). none writes float32 TIFF:\n" +
+        "                              v3 negatives: Cineon density log (95..1023,\n" +
+        "                              0.002 D/code, untagged float32 TIFF), otherwise scene-linear ACEScg with ICC\n" +
         "  --t-base <r,g,b>            film base transmittance (e.g. 0.82,0.51,0.29)\n" +
         "  --d-max <v>                 accepted for legacy scripts; no-op in the endpoint model\n" +
         "  --d-max-per-channel <r,g,b> per-channel highlight endpoints; selects the endpoint\n" +

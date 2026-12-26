@@ -267,15 +267,14 @@
                                     <ComboBoxItem Content="{i18n:T '不压缩（最快、最大）'}" />
                                 </ComboBox>
                             </Grid>
-                            <!-- 场景线性是 TIFF 的决定 —— 它把文件变成 32-bit float 母版 ——
-                                 所以它归在格式里，不在色彩里。 -->
+                            <!-- The roll determines the encoding of the float32 TIFF handoff. -->
                             <Grid ColumnDefinitions="86,*">
                                 <StackPanel Grid.Column="1" Spacing="3">
                                     <CheckBox Name="LinearChk"
-                                              Content="{i18n:T '场景线性 ACEScg（32-bit float，不含帧编辑）'}"
-                                              IsCheckedChanged="OnAnyChanged" />
-                                    <TextBlock Classes="groupHint"
-                                               Text="{i18n:T '供外部调色使用，无输出锐化。普通查看器中可能偏暗。'}" />
+                                              IsCheckedChanged="OnAnyChanged">
+                                        <TextBlock Name="HandoffLabel" TextWrapping="Wrap" />
+                                    </CheckBox>
+                                    <TextBlock Name="HandoffHint" Classes="groupHint" TextWrapping="Wrap" />
                                 </StackPanel>
                             </Grid>
                         </StackPanel>

@@ -22,6 +22,7 @@
                 <CheckBox Content="{i18n:T '色度通道缩放'}" IsChecked="{Binding CalChroma}" />
                 <CheckBox Content="{i18n:T '镜头畸变 / 暗角 / LCC'}" IsChecked="{Binding CalLens}" />
                 <TextBlock Text="{i18n:T '成片调整'}" FontWeight="SemiBold" Margin="0,16,0,8" />
+                <CheckBox Name="DiPrintGradeChk" Content="{i18n:T '印片调光（LUT 前 · DI）'}" IsChecked="{Binding DiPrintGrade}" />
                 <CheckBox Content="{i18n:T '白平衡（色温 / 色调）'}" IsChecked="{Binding SceneWb}" />
                 <CheckBox Content="{i18n:T '曝光'}" IsChecked="{Binding SceneExposure}" />
                 <CheckBox Content="{i18n:T '影调（黑白场 / 反差 / 高光阴影 / 饱和度）'}" IsChecked="{Binding SceneTone}" />

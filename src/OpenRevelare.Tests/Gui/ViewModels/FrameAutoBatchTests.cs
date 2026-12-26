@@ -38,8 +38,11 @@ public sealed class FrameAutoBatchTests
         }
     }
 
-    [Fact]
-    public async Task RotatedCalibration_uses_the_same_raw_picture_for_single_batch_Deep_WB_and_AutoLevels()
+    [Theory]
+    [InlineData(ColorPipelineVersion.ManagedV2)]
+    [InlineData(ColorPipelineVersion.DiV3)]
+    public async Task RotatedCalibration_uses_the_same_raw_picture_for_single_batch_Deep_WB_and_AutoLevels(
+        ColorPipelineVersion version)
     {
         // Independent file paths keep the frames on the whole-file decode path. Each
         // oriented rectangle below covers x=24..143, y=16..79 of the same sensor grid.
@@ -68,7 +71,10 @@ public sealed class FrameAutoBatchTests
             var p = frames[i].Params;
             (p.QuarterTurns, p.FlipH, p.FlipV, p.CropRect) = cases[i];
         }
-        Project.Save(project, new Project.Data { Meta = new() { InputType = "tiff", TiffIsLinear = true }, Frames = frames });
+        Project.Save(project, new Project.Data
+        {
+            ColorPipelineVersion = version, Meta = new() { InputType = "tiff", TiffIsLinear = true }, Frames = frames,
+        });
         using var vm = new MainViewModel();
         await vm.OpenProjectAsync(project);
         await WaitForFrame(vm);
@@ -122,7 +128,7 @@ public sealed class FrameAutoBatchTests
             Assert.Equal(keep, Invoke<bool[]>("AutoLevelsKeepMask", source.Pixels, p));
             p.BlackPoint = 0;
             p.WhitePoint = 1;
-            var pos = Pipeline.ProcessFrame(source.Pixels, p);
+            var pos = Pipeline.ProcessFrame(source.Pixels, p, version);
             Assert.Equal((raw.Width, raw.Height), (pos.Width, pos.Height));
             var levels = ((double Black, double White))typeof(MainViewModel)
                 .GetMethod("LevelsPercentiles", BindingFlags.NonPublic | BindingFlags.Static)!
@@ -130,6 +136,36 @@ public sealed class FrameAutoBatchTests
             vm.AutoLevels();
             Assert.Equal(WbMath.BlackPointToSlider(Math.Clamp(levels.Black, 0, .5)), vm.Black, 9);
             Assert.Equal(WbMath.WhitePointToSlider(Math.Clamp(levels.White, .5, 1)), vm.White, 9);
+        }
+    }
+
+    [Fact]
+    public async Task Switching_frames_preserves_each_DI_grade_without_live_controls()
+    {
+        var (project, frames) = CreateRoll([(false, null), (false, null)]);
+        foreach (var frame in frames) frame.Params.RenderWorkflow = RenderWorkflowMode.CinemaDi;
+        frames[0].Params.PrintExposureEv = 0.5;
+        frames[0].Params.PrinterLights = [1, -2, 3];
+        frames[1].Params.PrintExposureEv = -1;
+        Project.Save(project, new Project.Data
+        {
+            ColorPipelineVersion = ColorPipelineVersion.DiV3,
+            Meta = new() { InputType = "tiff", TiffIsLinear = true }, Frames = frames,
+        });
+        using var vm = new MainViewModel();
+        await vm.OpenProjectAsync(project);
+        await WaitForFrame(vm);
+        Assert.Contains("DiV3", vm.ColorPipelineDiagnostic);
+        foreach (int i in new[] { 0, 1, 0 })
+        {
+            if (vm.CurrentFrame != vm.Frames[i])
+            {
+                vm.CurrentFrame = vm.Frames[i];
+                await WaitForFrame(vm);
+            }
+            var live = vm.RenderParamsForTest();
+            Assert.Equal(frames[i].Params.PrintExposureEv, live.PrintExposureEv);
+            Assert.Equal(frames[i].Params.PrinterLights, live.PrinterLights);
         }
     }
 

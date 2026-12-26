@@ -23,6 +23,7 @@ internal static class PreviewParametersKey
         nameof(FrameParams.CurvePointsR), nameof(FrameParams.CurvePointsG), nameof(FrameParams.CurvePointsB),
         nameof(FrameParams.CurvePreserveHue), nameof(FrameParams.CurveHasEndpoints),
         nameof(FrameParams.OutputIntent), nameof(FrameParams.OutputSpace), nameof(FrameParams.HdrPeakNits),
+        nameof(FrameParams.RenderWorkflow), nameof(FrameParams.PrintExposureEv), nameof(FrameParams.PrinterLights),
         nameof(FrameParams.PrintLut), nameof(FrameParams.PrintLutOutput), nameof(FrameParams.DisplayReferredStage2),
     };
     private static readonly JsonSerializerOptions Options = new()

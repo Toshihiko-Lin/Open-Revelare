@@ -26,7 +26,7 @@ public sealed class StripBatchTests
             Assert.Contains("f1.tif", vm.CalibrationBroadcastHint);
             Assert.Contains("其余 1 帧", vm.CalibrationBroadcastHint);
             Assert.Contains("片基与端点", vm.CalibrationBroadcastHint);
-            vm.Sync.SceneWb = vm.Sync.SceneExposure = vm.Sync.SceneTone = vm.Sync.SceneCurves = false;
+            vm.Sync.DiPrintGrade = vm.Sync.SceneWb = vm.Sync.SceneExposure = vm.Sync.SceneTone = vm.Sync.SceneCurves = false;
             Assert.Contains("未选择同步项", vm.SceneBroadcastHint);
             bool canUndo = vm.CanUndo;
             vm.ApplySceneToRoll();

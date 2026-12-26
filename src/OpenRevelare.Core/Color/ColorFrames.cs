@@ -98,6 +98,16 @@ public enum ColorPipelineVersion
 {
     LegacyV1 = 1,
     ManagedV2 = 2,
+    DiV3 = 3,
+}
+
+public enum RenderSignalKind
+{
+    LegacyOrAssumedWorking,
+    CineonPrintingDensityLog,
+    DisplayReferred,
+    ExtendedLinearCarrier,
+    PositiveSceneLinear,
 }
 
 public sealed record OutputRecipe
@@ -109,6 +119,9 @@ public sealed record OutputRecipe
     public string GamutPolicy { get; }
     public string PrintLutIdentity { get; }
     public bool PixelProfileMismatch { get; }
+    /// <summary>Authoritative sample interpretation, including non-ICC DI handoffs.</summary>
+    public RenderSignalKind SignalKind { get; init; }
+    public bool OmitIccOnExport { get; init; }
 
     public OutputRecipe(
         ColorPipelineVersion pipelineVersion,
@@ -161,7 +174,7 @@ public abstract record RenderFingerprint
     public sealed record Unavailable(FingerprintUnavailableReason Reason) : RenderFingerprint;
 
     /// <summary>
-    /// Computes the stable ManagedV2 identity of the exact rendered handoff. Integers and
+    /// Computes the stable managed identity of the exact rendered handoff. Integers and
     /// IEEE-754 sample bits are serialized little-endian so the same pixels/profile/recipe hash
     /// identically on every supported platform. Display state is deliberately absent.
     /// </summary>
@@ -173,9 +186,9 @@ public abstract record RenderFingerprint
         ArgumentNullException.ThrowIfNull(pixels);
         ArgumentNullException.ThrowIfNull(encoding);
         ArgumentNullException.ThrowIfNull(recipe);
-        if (recipe.PipelineVersion != ColorPipelineVersion.ManagedV2)
+        if (recipe.PipelineVersion is not (ColorPipelineVersion.ManagedV2 or ColorPipelineVersion.DiV3))
             throw new ArgumentException(
-                "Only ManagedV2 renders have a versioned fingerprint recipe.", nameof(recipe));
+                "Only managed renders have a versioned fingerprint recipe.", nameof(recipe));
 
         using IncrementalHash hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         hash.AppendData(SchemaMarker);
@@ -197,6 +210,11 @@ public abstract record RenderFingerprint
         AppendString(hash, recipe.GamutPolicy);
         AppendString(hash, StablePrintLutFingerprintIdentity(recipe.PrintLutIdentity));
         AppendBoolean(hash, recipe.PixelProfileMismatch);
+        if (recipe.PipelineVersion == ColorPipelineVersion.DiV3)
+        {
+            AppendInt32(hash, (int)recipe.SignalKind);
+            AppendBoolean(hash, recipe.OmitIccOnExport);
+        }
 
         return new Computed(Convert.ToHexString(hash.GetHashAndReset()).ToLowerInvariant());
     }
@@ -308,6 +326,8 @@ public sealed class RenderedFrame
 
     public ImageBuffer Pixels { get; }
     public CharacterizedPixelEncoding Encoding { get; }
+    /// <summary>Compatibility profile. When Recipe.OmitIccOnExport is true, the recipe
+    /// defines a log signal without characterized primaries and no ICC conversion applies.</summary>
     public ColorProfileRef OutputProfile => Encoding.Profile;
     public OutputRecipe Recipe { get; }
 

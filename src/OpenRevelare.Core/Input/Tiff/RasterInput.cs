@@ -88,7 +88,7 @@ public static class RasterInput
 
     private static void RequirePipelineVersion(ColorPipelineVersion version)
     {
-        if (version is not (ColorPipelineVersion.LegacyV1 or ColorPipelineVersion.ManagedV2))
+        if (!Enum.IsDefined(version))
             throw new ArgumentOutOfRangeException(nameof(version), version, "Unknown colour pipeline version.");
     }
 

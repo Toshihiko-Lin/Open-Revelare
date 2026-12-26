@@ -22,6 +22,10 @@ public partial class MainViewModel
     public bool UsesLegacyColorPipeline =>
         _colorPipelineVersion == ColorPipelineVersion.LegacyV1;
 
+    public ColorPipelineVersion CurrentPipelineVersion => _colorPipelineVersion;
+    public bool CanMigrateToDiV3 =>
+        _colorPipelineVersion is ColorPipelineVersion.LegacyV1 or ColorPipelineVersion.ManagedV2;
+
     private bool _legacyNoticeDismissed;
 
     /// <summary>
@@ -33,7 +37,7 @@ public partial class MainViewModel
     /// closing it forfeits nothing.
     /// </summary>
     public bool ShowLegacyColorPipelineNotice =>
-        UsesLegacyColorPipeline && !_legacyNoticeDismissed;
+        CanMigrateToDiV3 && !_legacyNoticeDismissed;
 
     public void DismissLegacyColorPipelineNotice()
     {
@@ -42,57 +46,22 @@ public partial class MainViewModel
         OnPropertyChanged(nameof(ShowLegacyColorPipelineNotice));
     }
 
-    /// <summary>
-    /// What migrating THIS project will actually do to the picture, worked out from the roll
-    /// rather than left for the user to guess.
-    ///
-    /// <para>
-    /// The dialog used to say only "画面和之后的导出可能变化", which is true of every project and
-    /// therefore useful for none: someone deciding whether to touch a finished roll cannot act on
-    /// "可能". The three conditions below are the complete set of things that differ between the
-    /// pipelines, measured in LegacyVersusManagedRenderTests — outside them the two renders are
-    /// bit-identical, so the honest answer is that nothing will change.
-    /// </para>
-    /// </summary>
-    private string DescribeMigrationEffect()
-    {
-        bool anyLut = false, anyCurve = false, anyLegacyStage2 = false;
-        foreach (RollFrame frame in Frames)
-        {
-            FrameParams p = frame.Params;
-            anyLut |= !string.IsNullOrWhiteSpace(p.PrintLut);
-            anyCurve |= p.CurvePointsM.Count > 0 || p.CurvePointsR.Count > 0
-                        || p.CurvePointsG.Count > 0 || p.CurvePointsB.Count > 0;
-            anyLegacyStage2 |= !p.DisplayReferredStage2;
-        }
+    public string MigrationDialogText => !CanMigrateToDiV3 ? "" :
+        (UsesLegacyColorPipeline
+            ? Loc.T("从 v1 迁移到 DI v3 会修正 TIFF 和印片 LUT 的 ICC 转换，并让第 2 阶段在目标编码中处理曲线、保留浮点余量。")
+            : Loc.T("从 v2 迁移到 DI v3 会改变负片的渲染方式。不迁移时，工程继续保留 v2 的观感。"))
+        + "\n\n" + Loc.T("迁移后，未使用 LUT 或印片调光的负片卷默认采用原生光转数。使用了 LUT 或印片调光的卷自动进入电影 DI。可随时切换，原有设置会保留。两种管线均可导出无 ICC 的 Cineon 对数浮点 TIFF。")
+        + "\n\n" + Loc.T("画面和导出可能变化。保存后不会自动回退，建议先另存工程副本。");
 
-        if (!anyLut && !anyCurve && !anyLegacyStage2)
-            return Loc.T("这一卷没有用胶片 LUT、没有曲线，迁移后画面不会有任何变化——只有导出会带上准确的 ICC。");
-
-        var reasons = new List<string>();
-        if (anyLegacyStage2) reasons.Add(Loc.T("旧的第 2 步渲染方式（变化最大）"));
-        if (anyCurve) reasons.Add(Loc.T("曲线"));
-        if (anyLut) reasons.Add(Loc.T("胶片 LUT"));
-        // The closing sentence must be true of ALL three, and "旧版贴错了 profile" is not: that
-        // describes the first two, whose PixelProfileMismatch really is set, but NOT the curve
-        // case — there v1 reports no mismatch at all and the difference is the private gamma
-        // round-trip Stage 2's comment claimed to have removed. LegacyVersusManagedRenderTests
-        // pins exactly that distinction, so the wording has to stay above it.
-        return Loc.F($"这一卷用到了：{string.Join(Loc.T("、"), reasons)}，迁移后画面会变化。")
-               + Loc.T("变的方向是修正——旧版在这些环节上做的事和它自己声称的不一致——但这是你已经调好的观感。");
-    }
-
-    /// <summary>The migration dialog's body: what it does, then what it does to THIS roll.</summary>
-    public string MigrationDialogText =>
-        Loc.T("迁移会把此工程从旧版兼容渲染切换到 v2：Display 调节会在保留浮点余量的中间结果上运行，避免提升阴影时单通道溢出；嵌入 ICC 的 TIFF 会完整转换，print LUT 会转换到所选 exact output profile，曲线在目标编码中运行。工程保存后不会自动退回 v1。")
-        + "\n\n" + DescribeMigrationEffect();
-
-    public string LegacyColorPipelineNotice => Loc.T(
-        "此工程仍使用旧版色彩管线。画面保持原样，但 Display 调节仍可能造成通道溢出；点击“迁移到色彩管理版…”可切换到保留浮点余量的新管线。");
+    public string LegacyColorPipelineNotice => !CanMigrateToDiV3 ? "" : UsesLegacyColorPipeline
+        ? Loc.T("此工程保留 v1 观感。迁移到 DI v3 可修正 ICC 和第 2 阶段处理，并启用印片调光。")
+        : Loc.T("此工程保留 v2 观感。迁移到 DI v3 可启用标准 Cineon 印片调光和单调 HDR 影调。");
 
     public string ColorPipelineDiagnostic =>
         (_colorPipelineVersion == ColorPipelineVersion.LegacyV1
             ? "LegacyV1 (explicit compatibility)"
+            : _colorPipelineVersion == ColorPipelineVersion.DiV3
+                ? IsPositiveFilm ? "DiV3 (positive)" : IsCinemaDiWorkflow ? "DiV3 (cinema DI)" : "DiV3 (native optical)"
             : "ManagedV2 (exact ICC)") + $" · TIFF input={DescribeTiffInput()}";
 
     /// <summary>
@@ -120,7 +89,7 @@ public partial class MainViewModel
     /// would train the user to dismiss the one case that matters.
     /// </summary>
     public bool ShowTiffInputNotice =>
-        _colorPipelineVersion == ColorPipelineVersion.ManagedV2
+        _colorPipelineVersion is ColorPipelineVersion.ManagedV2 or ColorPipelineVersion.DiV3
         && _tiffInputAssumption == TiffInputAssumption.Unspecified
         && _tiffInputDetection is { IsConclusive: false }
         && !_tiffInputNoticeDismissed;
@@ -143,7 +112,7 @@ public partial class MainViewModel
     private void RefreshTiffInputDetection()
     {
         TiffInputDetection? detection = null;
-        if (_colorPipelineVersion == ColorPipelineVersion.ManagedV2
+        if (_colorPipelineVersion is ColorPipelineVersion.ManagedV2 or ColorPipelineVersion.DiV3
             && _tiffInputAssumption == TiffInputAssumption.Unspecified)
         {
             string? path = Frames
@@ -184,12 +153,15 @@ public partial class MainViewModel
     {
         if (_colorPipelineVersion == value) return;
         _colorPipelineVersion = value;
+        OnPropertyChanged(nameof(CurrentPipelineVersion));
+        OnPropertyChanged(nameof(CanMigrateToDiV3));
+        OnPropertyChanged(nameof(MigrationDialogText));
+        NotifyDiControls();
         OnPropertyChanged(nameof(UsesLegacyColorPipeline));
         OnPropertyChanged(nameof(CanChooseHdrPeak));
         NotifyHdrText();
         OnPropertyChanged(nameof(ShowLegacyColorPipelineNotice));
         OnPropertyChanged(nameof(LegacyColorPipelineNotice));
-        OnPropertyChanged(nameof(ColorPipelineDiagnostic));
     }
 
     private void SetTiffInputAssumption(TiffInputAssumption value)
@@ -218,6 +190,24 @@ public partial class MainViewModel
         await InvalidateColourStateAndReloadAsync();
         RefreshTiffInputDetection();
         StatusText = Loc.T("已迁移到色彩管理版（v2）；工程将以新版本保存，外观变化不会自动回退。");
+    }
+
+    public async Task MigrateColorPipelineToV3Async()
+    {
+        if (!CanMigrateToDiV3) return;
+
+        CommitLiveParams(CurrentFrame);
+        Project.Data migration = BuildProjectData();
+        Project.MigrateColorPipelineToV3(migration);
+        _renderWorkflow = migration.Frames.FirstOrDefault()?.Params.RenderWorkflow ?? RenderWorkflowMode.Native;
+        foreach (RollFrame frame in Frames) frame.Params.RenderWorkflow = _renderWorkflow;
+        SetColorPipelineVersion(migration.ColorPipelineVersion);
+        // A missing v1 override now means auto-detect, just as it will on reopening the v3 file.
+        SetTiffInputAssumption(TiffInputAssumptionPolicy.FromPersistedLinearFlag(
+            migration.Meta.TiffIsLinear, migration.ColorPipelineVersion));
+        await InvalidateColourStateAndReloadAsync();
+        RefreshTiffInputDetection();
+        StatusText = Loc.T("已迁移到 DI 管线（v3），工程将以 v3 保存。");
     }
 
     /// <summary>
@@ -490,7 +480,7 @@ public partial class MainViewModel
 
         // Opening a DIFFERENT project must offer its own migration again — the dismissal is about
         // one roll, not about the session. (This is the path a legacy project actually arrives by;
-        // LoadRollAsync only ever creates ManagedV2 rolls, which have no banner to dismiss.)
+        // LoadRollAsync only ever creates DiV3 rolls, which have no banner to dismiss.)
         _legacyNoticeDismissed = false;
         OnPropertyChanged(nameof(ShowLegacyColorPipelineNotice));
 
@@ -543,7 +533,7 @@ public partial class MainViewModel
                 {
                     ReportBackground(Loc.T("载入平场校正 …"));
                     lccField = LoadLccField(
-                        cfg.LccPath, ColorPipelineVersion.ManagedV2, cfg.TiffInputAssumption,
+                        cfg.LccPath, NewRollPipeline, cfg.TiffInputAssumption,
                         RawDecode.IsRawExtension(cfg.Paths[0]));
                     lccName = Path.GetFileName(cfg.LccPath);
                 }
@@ -563,7 +553,7 @@ public partial class MainViewModel
                     (dm, cm) = CalibratePathA(
                         calRgb,
                         cfg.Paths,
-                        ColorPipelineVersion.ManagedV2,
+                        NewRollPipeline,
                         cfg.TiffInputAssumption,
                         cachePreviews: false,
                         lccField,
@@ -631,7 +621,7 @@ public partial class MainViewModel
         foreach (var prepared in preparedPreviews)
         {
             prepared.Stamp.RequireCurrent();
-            string key = PreviewKey(prepared.Path, null, ColorPipelineVersion.ManagedV2, cfg.TiffInputAssumption);
+            string key = PreviewKey(prepared.Path, null, NewRollPipeline, cfg.TiffInputAssumption);
             DecodedSources.Track(prepared.Working, prepared.Stamp);
             if (_previews.PutIfCurrent(key, prepared.Working, prepared.Width, prepared.Height,
                 preparedGeneration, prepared.Stamp))
@@ -876,7 +866,8 @@ public partial class MainViewModel
         // Detach from the outgoing roll BEFORE its frames are replaced: anything that dirties the
         // roll between here and RegisterRoll would otherwise be pointed at the old entry.
         _roll = null;
-        SetColorPipelineVersion(ColorPipelineVersion.ManagedV2);
+        _renderWorkflow = RenderWorkflowMode.Native;
+        SetColorPipelineVersion(NewRollPipeline);
         _useRelativeProjectPaths = false;
         _projectSession.Reset();
         // Startup/automation can call this lower-level entry without the import dialog. It may
@@ -1121,6 +1112,7 @@ public partial class MainViewModel
         // Adopted through the field, not the property: the property is the USER's switch and
         // rebuilds every thumbnail, which is not what loading a roll that was always black and
         // white or positive should do.
+        _renderWorkflow = p.RenderWorkflow;
         SyncFilmType(p.IsPositiveFilm, p.Monochrome);
         // p.OutputIntent is deliberately NOT adopted: a roll saved with the old NONE intent would
         // otherwise load with a blank-looking preview and no control left to change it back.
@@ -1129,7 +1121,11 @@ public partial class MainViewModel
         // this is loading, not choosing.
         SyncOutputSpace(p.ResolvedOutputSpace.Name);
         SyncHdrPeak(p.HdrPeakNits);
-        SyncPrintLut(p);
+        _storedPrintLut = p.PrintLut;
+        _storedPrintLutOutput = p.PrintLutOutput;
+        if (ShowPrintLutPicker) SyncPrintLut(p);
+        else if (!HasPrintLut || _printLutPaths[_printLutIndex] != _storedPrintLut) _printLutIndex = 0;
+        NotifyDiControls();
         // Stage 1 — film base
         TBaseR = p.TBase[0]; TBaseG = p.TBase[1]; TBaseB = p.TBase[2];
         DMinPerChannel = (double[])p.DMinPerChannel.Clone();
@@ -1147,6 +1143,9 @@ public partial class MainViewModel
         var (temp, tint, _) = WbMath.GainsToTempTint(p.WbGains);
         Temp = Math.Clamp(temp, -WbMath.WbRange, WbMath.WbRange);
         Tint = Math.Clamp(tint, -WbMath.WbRange, WbMath.WbRange);
+        _loadedWbGains = (double[])p.WbGains.Clone();
+        _displayReferredStage2 = p.DisplayReferredStage2;
+        LoadDiPrintGrade(p.PrintExposureEv, p.PrinterLights);
         ExposureEv = p.ExposureEv;
         Black = WbMath.BlackPointToSlider(p.BlackPoint);
         White = WbMath.WhitePointToSlider(p.WhitePoint);

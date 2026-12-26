@@ -23,8 +23,7 @@ public enum ExportFormat
 
 /// <summary>
 /// Effective ICC state shown by the export dialog. <see cref="CanChange"/> is true only when
-/// omitting the profile is a valid, portable choice; otherwise <see cref="EmbedIcc"/> is forced
-/// on regardless of a stale persisted preference.
+/// the user may choose whether to embed a profile. Forced states include untagged DI log.
 /// </summary>
 public readonly record struct ExportIccUiState(bool EmbedIcc, bool CanChange)
 {
@@ -40,16 +39,19 @@ public static class ExportIccUiPolicy
 {
     /// <param name="outputSpace">The space the FILE's display-referred pixels are in: the roll's
     /// output space, or for a gain-map JPEG its base space.</param>
-    /// <param name="exportLinear">Scene-linear ACEScg export; always tagged.</param>
+    /// <param name="exportLinear">Float32 intermediate TIFF.</param>
     /// <param name="requestedEmbedIcc">The persisted preference.</param>
     /// <param name="hdrMaster">The file is the extended linear carrier (a float32 TIFF of an HDR
     /// roll); it is only readable with the carrier's exact profile, so the choice is forced.</param>
+    /// <param name="isDiNegativeHandoff">The roll uses uncharacterized Cineon for its intermediate.</param>
     public static ExportIccUiState Resolve(
         ColorSpaceDef outputSpace,
         bool exportLinear,
         bool requestedEmbedIcc,
-        bool hdrMaster = false)
+        bool hdrMaster = false,
+        bool isDiNegativeHandoff = false)
     {
+        if (exportLinear && isDiNegativeHandoff) return new(EmbedIcc: false, CanChange: false);
         // Full record equality is intentional. A space merely named "sRGB" is not proof that its
         // primaries, white point and transfer function are the exact built-in sRGB definition.
         bool canOmit = !exportLinear && !hdrMaster && outputSpace == ColorSpaces.Srgb;
@@ -116,8 +118,8 @@ public sealed class ExportOptions
     public bool EmbedIcc { get; set; } = true;
 
     /// <summary>
-    /// Write the scene-linear working-space (ACEScg) render instead of the finished picture:
-    /// skip step 4 and Stage 2 entirely.
+    /// Write a float32 intermediate, skipping the display render and Stage 2. DiV3 negatives
+    /// carry untagged Cineon density, graded only in Cinema DI. Other rolls carry tagged linear ACEScg.
     ///
     /// This is what the old roll-level "线性" output intent became. It is an EXPORT property, not
     /// a roll mode — the file is an intermediate for someone else's grading suite, so the person
@@ -130,6 +132,12 @@ public sealed class ExportOptions
     /// </summary>
     [JsonIgnore]
     public bool ExportLinear { get; set; }
+
+    [JsonIgnore]
+    public bool IsDiNegativeHandoff { get; set; }
+
+    [JsonIgnore]
+    public RenderWorkflowMode RenderWorkflow { get; set; }
 
     /// <summary>
     /// The space the file is written in, by <see cref="ColorSpaceDef.Name"/> — CARRIED from the
@@ -375,7 +383,11 @@ public sealed class ExportOptions
             : Loc.F($"16-bit TIFF · {compression}");
         if (MaxFileBytes is not null) size += " · " + Loc.F($"≤ {MaxFileSizeMb:0.#} MB");
         if (ExportLinear)
-            return $"{format} · {size} · " + Loc.T("场景线性 ACEScg · 嵌入 ICC");
+            return $"{format} · {size} · " + (IsDiNegativeHandoff
+                ? RenderWorkflow == RenderWorkflowMode.CinemaDi
+                    ? Loc.T("电影 DI · Cineon 对数 · 含印片调光 · 无 ICC")
+                    : Loc.T("原生光转数 · Cineon 对数 · 未调色 · 无 ICC")
+                : Loc.T("场景线性 ACEScg · 嵌入 ICC"));
         if (IsHdr && Format != ExportFormat.Jpeg)
         {
             // The master: the carrier itself, which only its own profile describes.

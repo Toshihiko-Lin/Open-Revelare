@@ -20,7 +20,7 @@ internal static class ProjectCodec
             ["color_pipeline_version"] = (int)colorPipelineVersion,
             ["created"] = DateTime.Now.ToString("yyyy-MM-dd"),
             ["roll_meta"] = SerRollMeta(d.Meta),
-            ["frames"] = new JsonArray(d.Frames.Select(SerFrame).ToArray()),
+            ["frames"] = new JsonArray(d.Frames.Select(f => SerFrame(f, colorPipelineVersion)).ToArray()),
             ["export"] = new JsonObject
             {
                 ["format"] = "tiff",
@@ -221,7 +221,7 @@ internal static class ProjectCodec
     }
 
     // ── frame ───────────────────────────────────────────────────────────────────
-    private static JsonObject SerFrame(Project.Frame e)
+    private static JsonObject SerFrame(Project.Frame e, ColorPipelineVersion version)
     {
         // An original can be deliberately replaced during editing. A new save describes that
         // current source; retain the previous evidence only while the source is unavailable.
@@ -325,6 +325,19 @@ internal static class ProjectCodec
             ["source_fingerprint"] = e.SourceFingerprint,
         };
 
+        if (version == ColorPipelineVersion.DiV3)
+            o["render_workflow"] = p.RenderWorkflow switch
+            {
+                RenderWorkflowMode.Native => "native",
+                RenderWorkflowMode.CinemaDi => "cinema_di",
+                _ => throw new InvalidDataException("Invalid render_workflow."),
+            };
+        if (p.PrintExposureEv != 0 || p.PrinterLights.Any(point => point != 0))
+        {
+            o["print_exposure_ev"] = p.PrintExposureEv;
+            o["printer_lights"] = Arr(p.PrinterLights);
+        }
+
         // Library metadata edits can round-trip an old project before the editor has
         // inferred its split cells. Preserve the absent keys until the roll is opened.
         if (e.AllowLegacySplitInference && !p.IsSplitFrame && p.SplitCell is null)
@@ -393,6 +406,8 @@ internal static class ProjectCodec
             LensCorrectionOrigin = Str(d, "lens_correction_origin", ""),
             LensCorrectionHasVignette = Bool(d, "lens_correction_has_vignette", false),
             WbGains = Vec3(d, "wb_gains", 1, 1, 1),
+            PrintExposureEv = Dbl(d, "print_exposure_ev", 0.0),
+            PrinterLights = Vec3(d, "printer_lights", 0, 0, 0),
             ExposureEv = Dbl(d, "exposure_ev", 0.0),
             BlackPoint = Dbl(d, "black_point", 0.0),
             WhitePoint = Dbl(d, "white_point", 1.0),
@@ -417,6 +432,21 @@ internal static class ProjectCodec
             FlipH = Bool(d, "flip_h", false),
             FlipV = Bool(d, "flip_v", false),
         };
+        if (d.TryGetPropertyValue("render_workflow", out var workflow))
+        {
+            if (workflow is not JsonValue value || !value.TryGetValue<string>(out var name))
+                throw new InvalidDataException("Expected a string for render_workflow.");
+            p.RenderWorkflow = name switch
+            {
+                "native" => RenderWorkflowMode.Native,
+                "cinema_di" => RenderWorkflowMode.CinemaDi,
+                _ => throw new InvalidDataException("Invalid render_workflow. Expected native or cinema_di."),
+            };
+        }
+        else if (ProjectMigrations.HasDiSettings(p))
+        {
+            p.RenderWorkflow = RenderWorkflowMode.CinemaDi;
+        }
         if (d.ContainsKey("is_split_frame"))
             p.IsSplitFrame = Bool(d, "is_split_frame", false);
         ProjectMigrations.RebaseToNeutral(d, p);

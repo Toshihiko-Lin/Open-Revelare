@@ -137,7 +137,7 @@ public static class RegionRender
     {
         ArgumentNullException.ThrowIfNull(full);
         ArgumentNullException.ThrowIfNull(cal);
-        if (pipelineVersion is not (ColorPipelineVersion.LegacyV1 or ColorPipelineVersion.ManagedV2))
+        if (pipelineVersion is not (ColorPipelineVersion.LegacyV1 or ColorPipelineVersion.ManagedV2 or ColorPipelineVersion.DiV3))
             throw new ArgumentOutOfRangeException(
                 nameof(pipelineVersion), pipelineVersion, "Unknown colour pipeline version.");
 
@@ -220,7 +220,7 @@ public static class RegionRender
     private static (ImageBuffer Image, Roi Realised) RenderFromSlice(
         ImageBuffer source, int sourceX0, int sourceY0, int frameW, int frameH,
         FrameParams cal, Roi roi, bool negative, double[]? negativeWb,
-        bool trackFill, out bool[]? fill)
+        bool trackFill, out bool[]? fill, ColorPipelineVersion pipelineVersion = ColorPipelineVersion.ManagedV2)
     {
         fill = null;
         // Same collapse as Pipeline.ProcessFrame, for the same reason: the patch must predict the
@@ -311,7 +311,7 @@ public static class RegionRender
 
         ImageBuffer inverted = cal.IsPositiveFilm ? slice
             : Inversion.Invert(slice, cal, cal.IsPositiveFilm ? null : cal.DecoupleChromaAmp,
-                                                cal.IsPositiveFilm ? null : Pipeline.ResolveChromaMatrix(cal));
+                                                cal.IsPositiveFilm ? null : Pipeline.ResolveChromaMatrix(cal), version: pipelineVersion);
         if (mask != null) Sprocket.ApplyMask(inverted.Data, mask);
 
         // ── Geometry: one composed inverse map, output rect → source coordinate ──
@@ -363,7 +363,7 @@ public static class RegionRender
     {
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(cal);
-        if (pipelineVersion is not (ColorPipelineVersion.LegacyV1 or ColorPipelineVersion.ManagedV2))
+        if (pipelineVersion is not (ColorPipelineVersion.LegacyV1 or ColorPipelineVersion.ManagedV2 or ColorPipelineVersion.DiV3))
             throw new ArgumentOutOfRangeException(
                 nameof(pipelineVersion), pipelineVersion, "Unknown colour pipeline version.");
 
@@ -406,6 +406,7 @@ public static class RegionRender
             frameH,
             cal,
             roi,
+            pipelineVersion,
             colorManagement);
         return DescribeRegion(managed, cal, pipelineVersion, negative: false);
     }
@@ -447,7 +448,7 @@ public static class RegionRender
             blackPointCompensation: false,
             "negative viewer: linear ACEScg -> exact output profile (print LUT ignored)",
             printLutIdentity: string.Empty,
-            pixelProfileMismatch: false);
+            pixelProfileMismatch: false) { SignalKind = RenderSignalKind.DisplayReferred };
         return new RenderedFrame(
             pixels,
             encoding,
@@ -461,8 +462,8 @@ public static class RegionRender
     ///
     /// <para>
     /// Everything up to step 4 — slice narrowing, lens corrections, the sprocket mask, the input
-    /// transform, decouple, the inversion and the geometry map — is identical for both pipeline
-    /// versions, and only the exit differs. Running the frozen path through its existing
+    /// transform, decouple, the versioned inversion and the geometry map — follows the same
+    /// operator sequence as a full frame. Running the regional path through its existing
     /// <see cref="OutputIntent.None"/> gate and then taking the managed exit is exactly what
     /// <c>Pipeline.Render</c> does for the whole frame. Re-implementing the operator sequence here
     /// would leave the patch with a private copy that has to be kept in step by hand: add a
@@ -478,43 +479,18 @@ public static class RegionRender
         int frameH,
         FrameParams cal,
         Roi roi,
+        ColorPipelineVersion pipelineVersion,
         IColorManagementEngine colorManagement)
     {
         // The geometry helpers never read OutputIntent, so the realised ROI is unaffected by the
         // gate being closed here.
         FrameParams scene = cal.Clone();
         scene.OutputIntent = OutputIntent.None;
-        OutputTarget target = cal.ResolvedOutputTarget;
         var (pixels, realised) = RenderFromSlice(
             source, sourceX0, sourceY0, frameW, frameH, scene, roi,
-            negative: false, negativeWb: null, trackFill: true, out bool[]? fill);
+            negative: false, negativeWb: null, trackFill: true, out bool[]? fill, pipelineVersion);
 
-        if (cal.OutputIntent == OutputIntent.Basic)
-        {
-            // THE SAME TERMINAL AS THE WHOLE FRAME (D-022). The patch is composited over the
-            // preview and described with the roll's target, so it has to be rendered to that
-            // target too: an HDR roll's patch that took the SDR exit would be sRGB-encoded pixels
-            // labelled as the linear extended carrier — the "relabel without converting" failure
-            // D-003 exists to prevent — and the highlights would vanish the moment the user
-            // zoomed in. Each branch mirrors Pipeline.Render step for step.
-            ColorPipeline.ToOutputTargetFor(
-                pixels.Data,
-                cal,
-                target,
-                ColorPipelineVersion.ManagedV2,
-                colorManagement);
-            if (target.IsExtended)
-            {
-                Stage2.ApplyManagedToExtendedTarget(pixels.Data, cal, target.HighlightHeadroom);
-                HighlightRolloff.BoundAbove(pixels.Data, target.HighlightHeadroom);
-            }
-            else
-            {
-                Stage2.ApplyManagedAfterTargetEncoding(pixels.Data, cal, target.Space);
-            }
-            if (fill is not null) Sprocket.ApplyMask(pixels.Data, fill);
-        }
-
+        Pipeline.FinishManaged(pixels, fill, cal, pipelineVersion, colorManagement);
         return (pixels, realised);
     }
 

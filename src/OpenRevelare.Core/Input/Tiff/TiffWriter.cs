@@ -104,6 +104,11 @@ internal static class TiffWriter
                 "Float32 TIFF is reserved for frames whose typed numeric range is Extended.");
         }
         byte[]? profileBytes = ExportColorPolicy.ResolveProfileBytes(frame, profilePolicy);
+        if (frame.Recipe.OmitIccOnExport)
+        {
+            const string signal = "OpenRevelare DiV3 Cineon Printing Density Log (95..1023, 0.002 D/code; uncharacterized capture primaries, untagged float32)";
+            description = string.IsNullOrWhiteSpace(description) ? signal : description + "\n" + signal;
+        }
         ExportFile.Write(path, target =>
         {
             WriteTiffFloat32(frame.Pixels, target, mode, profileBytes, description);

@@ -1,5 +1,6 @@
 using OpenRevelare.Core;
 using OpenRevelare.Gui.Models;
+using OpenRevelare.Gui.Views;
 using Xunit;
 
 namespace OpenRevelare.Tests;
@@ -38,6 +39,30 @@ public sealed class ExportIccUiPolicyTests
         Assert.True(state.IsForced);
         Assert.False(state.CanChange);
         Assert.True(state.EmbedIcc);
+    }
+
+    [Fact]
+    public void Di_negative_handoff_forces_untagged_log_and_leaves_other_intermediates_linear()
+    {
+        string caption = ExportDialog.HandoffCaption(ColorPipelineVersion.DiV3, isPositiveFilm: false);
+        var state = ExportIccUiPolicy.Resolve(ColorSpaces.DisplayP3, exportLinear: true,
+            requestedEmbedIcc: true, isDiNegativeHandoff: true);
+        Assert.False(state.CanChange);
+        Assert.False(state.EmbedIcc);
+        var options = new ExportOptions
+        {
+            ExportLinear = true, IsDiNegativeHandoff = true, EmbedIcc = state.EmbedIcc, HdrLimitStops = 2,
+        };
+        foreach (string text in new[] { caption, options.Clone().Summary() })
+        {
+            Assert.Contains("Cineon", text);
+            Assert.Contains("32-bit float TIFF", text, StringComparison.OrdinalIgnoreCase);
+            Assert.Contains("无 ICC", text);
+            Assert.DoesNotContain("ACEScg", text);
+        }
+        Assert.Contains("ACEScg", ExportDialog.HandoffCaption(ColorPipelineVersion.DiV3, isPositiveFilm: true));
+        Assert.Contains("ACEScg", ExportDialog.HandoffCaption(ColorPipelineVersion.ManagedV2, isPositiveFilm: false));
+        Assert.True(ExportIccUiPolicy.Resolve(ColorSpaces.Srgb, false, true, isDiNegativeHandoff: true).CanChange);
     }
 
     [Fact]

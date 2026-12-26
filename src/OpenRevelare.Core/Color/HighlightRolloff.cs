@@ -7,8 +7,8 @@ namespace OpenRevelare.Core;
 /// <para>
 /// THE SDR RENDERING IS A MEMBER OF THIS FAMILY, NOT A SIBLING OF IT. The analytic path has
 /// always ended with a Reinhard shoulder from <see cref="Knee"/> asymptotic to <c>1.0</c>: the
-/// encoding carries the whole negative — D_max lands on code 1032 while 685 is only where a
-/// PICTURE's white sits, leaving 2.31 stops of latitude above it — and without the shoulder that
+/// encoding carries the whole negative. Above diffuse white (685) there are 3.743 exposure
+/// stops to 1023 in DiV3 or 3.842 stops to 1032 in v1/v2. Without the shoulder that
 /// entire span rendered as 1.0 and the output encoder clamped it away. An extended target does
 /// not need a different curve, it needs the SAME curve aimed somewhere higher. Passing
 /// <c>asymptote = 1</c> reproduces the established rendering exactly.

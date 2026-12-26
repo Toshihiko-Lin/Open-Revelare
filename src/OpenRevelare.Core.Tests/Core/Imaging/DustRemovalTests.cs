@@ -75,7 +75,7 @@ public sealed class DustRemovalTests
         string path = Path.Combine(Path.GetTempPath(), $"openrevelare-dust-{Guid.NewGuid():N}.ncproj");
         try
         {
-            var data = new Project.Data();
+            var data = new Project.Data { ColorPipelineVersion = ColorPipelineVersion.ManagedV2 };
             data.Frames.Add(new Project.Frame { SourcePath = "frame.tif", Params = parameters });
             Project.Save(path, data);
             JsonNode root = JsonNode.Parse(File.ReadAllText(path))!;
@@ -171,7 +171,7 @@ public sealed class DustRemovalTests
         string path = Path.Combine(Path.GetTempPath(), $"openrevelare-auto-dust-{Guid.NewGuid():N}.ncproj");
         try
         {
-            var project = new Project.Data();
+            var project = new Project.Data { ColorPipelineVersion = ColorPipelineVersion.ManagedV2 };
             project.Frames.Add(new Project.Frame { SourcePath = "frame.tif", Params = p });
             Project.Save(path, project);
             Assert.Equal(5, JsonNode.Parse(File.ReadAllText(path))!["version"]!.GetValue<int>());

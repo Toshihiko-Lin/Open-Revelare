@@ -16,6 +16,64 @@ public sealed class PhotoExportServiceTests : IDisposable
     private readonly LittleCmsEngine _colorManagement = new();
 
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Di_handoff_is_untagged_and_preserves_the_callers_description(bool exportLinear)
+    {
+        var request = Request(PhotoExportContainer.Tiff, "di.tif") with
+        {
+            PipelineVersion = ColorPipelineVersion.DiV3, ExportLinear = exportLinear, Description = Description,
+        };
+        if (!exportLinear) request.Parameters.OutputIntent = OutputIntent.None;
+        request.Parameters.RenderWorkflow = RenderWorkflowMode.CinemaDi;
+        request.Parameters.PrintExposureEv = 1;
+        if (exportLinear)
+            request = request with { PreRenderedMaster = Pipeline.Render(
+                request.Working, request.Parameters, request.PipelineVersion, _colorManagement) };
+        var result = PhotoExportService.Export(request, _colorManagement);
+        Assert.Equal(RenderSignalKind.CineonPrintingDensityLog, result.Master.Recipe.SignalKind);
+        Assert.Null(result.SdrBase);
+        using Tiff tiff = Tiff.Open(request.OutputPath, "r")!;
+        Assert.Null(TiffIO.ReadIccBytes(tiff));
+        Assert.Equal(32, tiff.GetField(TiffTag.BITSPERSAMPLE)[0].ToInt());
+        string description = tiff.GetField(TiffTag.IMAGEDESCRIPTION)[0].ToString();
+        Assert.Contains(Description, description);
+        Assert.Contains("Cineon Printing Density Log", description);
+    }
+
+    [Fact]
+    public void Di_gain_map_uses_v3_for_both_renditions()
+    {
+        var request = Request(PhotoExportContainer.Jpeg, "di.jpg", peak: 812) with
+        {
+            PipelineVersion = ColorPipelineVersion.DiV3,
+        };
+        request.Parameters.RenderWorkflow = RenderWorkflowMode.CinemaDi;
+        request.Parameters.PrintExposureEv = 0.5;
+        request.Parameters.PrintLut = ":kodak-2383";
+        var result = PhotoExportService.Export(request, _colorManagement);
+        Assert.NotNull(result.SdrBase);
+        Assert.Equal(ColorPipelineVersion.DiV3, result.Master.Recipe.PipelineVersion);
+        Assert.Equal(ColorPipelineVersion.DiV3, result.SdrBase.Recipe.PipelineVersion);
+        Assert.Equal(RenderSignalKind.ExtendedLinearCarrier, result.Master.Recipe.SignalKind);
+        Assert.Equal(RenderSignalKind.DisplayReferred, result.SdrBase.Recipe.SignalKind);
+        Assert.Equal(Pipeline.Render(request.Working, request.Parameters, request.PipelineVersion, _colorManagement)
+            .Pixels.Data, result.Master.Pixels.Data);
+    }
+
+    [Fact]
+    public void Di_handoff_cannot_be_encoded_as_heic()
+    {
+        var request = Request(PhotoExportContainer.Heic, "di.heic") with
+        {
+            PipelineVersion = ColorPipelineVersion.DiV3, ExportLinear = true,
+        };
+        var error = Assert.Throws<ArgumentException>(() => PhotoExportService.Export(request, _colorManagement));
+        Assert.Contains("Cineon", error.Message);
+        Assert.False(File.Exists(request.OutputPath));
+    }
+
+    [Theory]
     [InlineData(false, false)]
     [InlineData(true, false)]
     [InlineData(false, true)]

@@ -57,7 +57,10 @@ public static class PhotoExportService
         }
 
         if (request.Container == PhotoExportContainer.Heic)
-            ValidateHeicIntent(ep);
+            ValidateHeicIntent(ep, request.PipelineVersion);
+        if (request.Container == PhotoExportContainer.Dng && request.PipelineVersion == ColorPipelineVersion.DiV3
+            && !ep.IsPositiveFilm && ep.OutputIntent == OutputIntent.None)
+            throw new ArgumentException("Cineon printing density requires a float32 TIFF handoff.");
 
         CheckSources(request.VerifySourcesCurrent, ct);
         if (request.Container == PhotoExportContainer.Dng)
@@ -106,15 +109,17 @@ public static class PhotoExportService
         WorkingFrame working, FrameParams parameters, ColorPipelineVersion version,
         IColorManagementEngine colorManagement, bool adaptive, RenderedFrame? preRenderedMaster)
     {
-        ValidateHeicIntent(parameters);
+        ValidateHeicIntent(parameters, version);
         return RenderRenditions(working, parameters, version, colorManagement, adaptive,
             ColorSpaces.Srgb, preRenderedMaster, null, default);
     }
 
-    private static void ValidateHeicIntent(FrameParams parameters)
+    private static void ValidateHeicIntent(FrameParams parameters, ColorPipelineVersion version)
     {
         if (parameters.OutputIntent == OutputIntent.None)
-            throw new ArgumentException("--intent none produces scene-linear ACEScg, which cannot be exported as HEIC.");
+            throw new ArgumentException(version == ColorPipelineVersion.DiV3 && !parameters.IsPositiveFilm
+                ? "--intent none produces DI Cineon printing density log, which cannot be exported as HEIC."
+                : "--intent none produces scene-linear ACEScg, which cannot be exported as HEIC.");
     }
 
     private static (RenderedFrame Master, RenderedFrame? SdrBase) RenderRenditions(
@@ -122,10 +127,17 @@ public static class PhotoExportService
         bool gainMapRequested, ColorSpaceDef baseSpace, RenderedFrame? preRenderedMaster,
         Action? verifySourcesCurrent, CancellationToken ct)
     {
-        if (gainMapRequested && version == ColorPipelineVersion.ManagedV2 && ep.ResolvedOutputTarget.IsExtended)
+        // A display preview supplied alongside ExportLinear cannot stand in for a DI handoff.
+        if (version == ColorPipelineVersion.DiV3 && preRenderedMaster is not null
+            && (preRenderedMaster.Recipe.PipelineVersion != version ||
+                preRenderedMaster.Recipe.OmitIccOnExport != (ep.OutputIntent == OutputIntent.None && !ep.IsPositiveFilm)))
+            preRenderedMaster = null;
+
+        if (gainMapRequested && version is (ColorPipelineVersion.ManagedV2 or ColorPipelineVersion.DiV3)
+            && ep.ResolvedOutputTarget.IsExtended)
         {
             if (preRenderedMaster is null)
-                return Pipeline.RenderHdrWithSdrBase(working, ep, colorManagement, baseSpace, ct);
+                return Pipeline.RenderHdrWithSdrBase(working, ep, version, colorManagement, baseSpace, ct);
 
             // The benchmark already supplied a master. The SDR rendition is already colour-matched.
             CheckSources(verifySourcesCurrent, ct);
@@ -137,7 +149,7 @@ public static class PhotoExportService
             return (master, null);
 
         CheckSources(verifySourcesCurrent, ct);
-        var template = Pipeline.Render(working, ep.SdrRendition(baseSpace), version, colorManagement);
+        var template = Pipeline.Render(working, ep.SdrRendition(baseSpace, version), version, colorManagement);
         return (master, HdrGainMap.ColourMatchedSdrBase(template, master, baseSpace));
     }
 

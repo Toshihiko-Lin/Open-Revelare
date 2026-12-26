@@ -42,20 +42,22 @@ public static class Inversion
         FrameParams cal,
         double[]? chromaAmp = null,
         double[,]? chromaMatrix = null,
-        double? blackFloor = null)
-        => InvertInto(image, new ImageBuffer(image.Width, image.Height), cal, chromaAmp, chromaMatrix, blackFloor);
+        double? blackFloor = null,
+        ColorPipelineVersion version = ColorPipelineVersion.ManagedV2)
+        => InvertInto(image, new ImageBuffer(image.Width, image.Height), cal, chromaAmp, chromaMatrix, blackFloor, version);
 
     internal static ImageBuffer InvertInPlace(
-        ImageBuffer image, FrameParams cal, double[]? chromaAmp, double[,]? chromaMatrix)
+        ImageBuffer image, FrameParams cal, double[]? chromaAmp, double[,]? chromaMatrix,
+        ColorPipelineVersion version = ColorPipelineVersion.ManagedV2)
     {
-        InvertInto(image, image, cal, chromaAmp, chromaMatrix, blackFloor: null);
+        InvertInto(image, image, cal, chromaAmp, chromaMatrix, blackFloor: null, version);
         image.SourceQuantisationStep = 0;
         return image;
     }
 
     private static ImageBuffer InvertInto(
         ImageBuffer image, ImageBuffer outImg, FrameParams cal,
-        double[]? chromaAmp, double[,]? chromaMatrix, double? blackFloor)
+        double[]? chromaAmp, double[,]? chromaMatrix, double? blackFloor, ColorPipelineVersion version)
     {
         double[] amp = chromaAmp ?? new[] { 1.0, 1.0, 1.0 };
         bool ampIdentity = ApproxAll(amp, 1.0);
@@ -109,7 +111,7 @@ public static class Inversion
 
         // Canonical per-channel affine for the non-decomposed path. Hoisted out of the loop:
         // three multiplies and three adds replace the pivot/grade/d_max arithmetic per pixel.
-        DensityEndpoints endpoints = DensityEndpoints.For(cal);
+        DensityEndpoints endpoints = DensityEndpoints.For(cal, version);
         double es0 = endpoints.Scale[0], es1 = endpoints.Scale[1], es2 = endpoints.Scale[2];
         double eo0 = endpoints.Offset[0], eo1 = endpoints.Offset[1], eo2 = endpoints.Offset[2];
 

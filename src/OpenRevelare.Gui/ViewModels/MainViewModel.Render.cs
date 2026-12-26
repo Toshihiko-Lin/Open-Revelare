@@ -41,7 +41,9 @@ public partial class MainViewModel
     private Stopwatch? _frameSwitchTrace;
     private bool _interactiveRunning;
     private bool _interactivePending;
-    private ImageBuffer? _dragSmall;
+    // FilmPreviewCache keys by WorkingFrame identity. Reuse the wrapper as well as its pixels
+    // when the previous pass finished before the next pointer move.
+    private WorkingFrame? _dragSmall;
     private WorkingFrame? _dragSource;
     internal Task InteractiveRenderTask { get; private set; } = Task.CompletedTask;
     internal Task ScheduledRenderTask { get; private set; } = Task.CompletedTask;
@@ -64,6 +66,7 @@ public partial class MainViewModel
     {
         if (!_interacting) return;
         _interacting = false;
+        CommitUndo();
         _interactivePending = false;
         _dragSmall = null;
         _dragSource = null;
@@ -158,13 +161,13 @@ public partial class MainViewModel
         var cts = new CancellationTokenSource();
         _renderCts = cts;
         WorkingFrame source = _previewWorking!;
-        ImageBuffer? cached = ReferenceEquals(_dragSource, source) ? _dragSmall : null;
+        WorkingFrame? cached = ReferenceEquals(_dragSource, source) ? _dragSmall : null;
         try
         {
-            WorkingFrame small = cached is not null ? source.WithPixels(cached) : await Task.Run(() =>
+            WorkingFrame small = cached ?? await Task.Run(() =>
                 source.WithPixels(Resample.Box(source.Pixels, DragMaxEdge)), cts.Token);
             cts.Token.ThrowIfCancellationRequested();
-            _dragSmall = small.Pixels;
+            _dragSmall = small;
             _dragSource = source;
             while (_interacting && _interactivePending && !cts.IsCancellationRequested
                    && !_showingNegative && !_showingBeforeEdits)

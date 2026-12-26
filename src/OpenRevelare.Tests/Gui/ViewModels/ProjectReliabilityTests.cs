@@ -325,7 +325,7 @@ public sealed class ProjectReliabilityTests
         Project.Save(path, new Project.Data
         {
             Meta = new() { InputType = "tiff", TiffIsLinear = true, LccPath = originalFlat, LccEnabled = true },
-            Frames = new() { new() { SourcePath = source, Params = new() { PrintLut = missingLut, PrintLutOutput = "Srgb" } } },
+            Frames = new() { new() { SourcePath = source, Params = new() { RenderWorkflow = RenderWorkflowMode.CinemaDi, PrintLut = missingLut, PrintLutOutput = "Srgb" } } },
         });
         using var vm = new MainViewModel();
         await vm.OpenProjectAsync(path); await Settle(vm);
@@ -362,7 +362,7 @@ public sealed class ProjectReliabilityTests
     public async Task A_deleted_cached_LUT_is_reported_before_export()
     {
         string dir = Folder(), source = Image(dir, "source.tif"), lut = Cube(Path.Combine(dir, "look.cube"));
-        string path = ProjectFile(dir, new Project.Frame { SourcePath = source, Params = new() { PrintLut = lut, PrintLutOutput = "Srgb" } });
+        string path = ProjectFile(dir, new Project.Frame { SourcePath = source, Params = new() { RenderWorkflow = RenderWorkflowMode.CinemaDi, PrintLut = lut, PrintLutOutput = "Srgb" } });
         using var vm = new MainViewModel();
         await vm.OpenProjectAsync(path); await Settle(vm);
         Assert.NotNull(PrintLuts.Resolve(lut));
@@ -410,7 +410,7 @@ public sealed class ProjectReliabilityTests
     public async Task Modified_cached_LUTs_require_explicit_recovery_and_failed_validation_does_not_publish_them()
     {
         string dir = Folder(), source = Image(dir, "source.tif"), lut = Cube(Path.Combine(dir, "look.cube"));
-        string path = ProjectFile(dir, new Project.Frame { SourcePath = source, Params = new() { PrintLut = lut, PrintLutOutput = "Srgb" } });
+        string path = ProjectFile(dir, new Project.Frame { SourcePath = source, Params = new() { RenderWorkflow = RenderWorkflowMode.CinemaDi, PrintLut = lut, PrintLutOutput = "Srgb" } });
         using var vm = new MainViewModel();
         await vm.OpenProjectAsync(path); await Settle(vm);
         var admitted = PrintLuts.Resolve(lut);
@@ -431,7 +431,7 @@ public sealed class ProjectReliabilityTests
     public async Task Reopening_explicitly_admits_a_new_LUT_revision()
     {
         string dir = Folder(), source = Image(dir, "source.tif"), lut = Cube(Path.Combine(dir, "look.cube"));
-        string path = ProjectFile(dir, new Project.Frame { SourcePath = source, Params = new() { PrintLut = lut, PrintLutOutput = "Srgb" } });
+        string path = ProjectFile(dir, new Project.Frame { SourcePath = source, Params = new() { RenderWorkflow = RenderWorkflowMode.CinemaDi, PrintLut = lut, PrintLutOutput = "Srgb" } });
         using var vm = new MainViewModel();
         await vm.OpenProjectAsync(path); await Settle(vm);
         var admitted = PrintLuts.Resolve(lut);
@@ -513,8 +513,8 @@ public sealed class ProjectReliabilityTests
         string dir = Folder(), source = Image(dir, "a.tif"), corrupt = Path.Combine(dir, "b.tif");
         string lut = Cube(Path.Combine(dir, "look.cube")); File.WriteAllText(corrupt, "broken TIFF");
         string path = ProjectFile(dir,
-            new() { SourcePath = source, Params = new() { PrintLut = lut, PrintLutOutput = "Srgb" } },
-            new() { SourcePath = corrupt, Params = new() { PrintLut = lut, PrintLutOutput = "Srgb" } });
+            new() { SourcePath = source, Params = new() { RenderWorkflow = RenderWorkflowMode.CinemaDi, PrintLut = lut, PrintLutOutput = "Srgb" } },
+            new() { SourcePath = corrupt, Params = new() { RenderWorkflow = RenderWorkflowMode.CinemaDi, PrintLut = lut, PrintLutOutput = "Srgb" } });
         using var vm = new MainViewModel();
         await vm.OpenProjectAsync(path); await Settle(vm);
         await vm.ExportRollAsync(Path.Combine(dir, "output"), new ExportOptions { KeepSourceExif = false });

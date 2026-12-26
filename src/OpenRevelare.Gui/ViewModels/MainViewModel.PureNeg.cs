@@ -122,7 +122,7 @@ public partial class MainViewModel
                 ct.ThrowIfCancellationRequested();
                 stamp.RequireCurrent();
                 CalibrationSources.RequireCurrent(parameters);
-                PrintLuts.RequireCurrent(parameters.PrintLut);
+                if (parameters.AllowsPrintLut(version)) PrintLuts.RequireCurrent(parameters.PrintLut);
                 RenderedFrame rendered = RenderTrace.Measure("dust.positive", () =>
                     Pipeline.RenderSdrRendition(working, parameters, version, ColorManagement));
                 ct.ThrowIfCancellationRequested();

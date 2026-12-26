@@ -50,7 +50,8 @@ public partial class MainViewModel
                 missing.Add(Loc.T("Path A 校正参考不可用"));
             if (LccEnabled && (!LccAvailable || !File.Exists(_lccSourcePath) || !CalibrationSources.IsCurrent(_lccFlatField)))
                 missing.Add(Loc.T("已启用的 LCC 平场参考不可用"));
-            foreach (string path in Frames.Select(f => f.Params.PrintLut).Where(p => !string.IsNullOrEmpty(p)).Distinct())
+            foreach (string path in Frames.Where(f => f.Params.AllowsPrintLut(_colorPipelineVersion))
+                         .Select(f => f.Params.PrintLut).Where(p => !string.IsNullOrEmpty(p)).Distinct())
                 if (!PrintLuts.IsCurrent(path))
                     missing.Add(Loc.T("LUT 不可用：") + Path.GetFileName(path));
             return string.Join("；", missing);
@@ -181,7 +182,7 @@ public partial class MainViewModel
             }
             var recoveredLuts = new HashSet<string>();
             foreach (Project.Frame frame in data.Frames)
-                if (!PrintLuts.IsBuiltin(frame.Params.PrintLut))
+                if (frame.Params.AllowsPrintLut(data.ColorPipelineVersion) && !PrintLuts.IsBuiltin(frame.Params.PrintLut))
                 {
                     string oldPath = frame.Params.PrintLut;
                     bool unavailable = !PrintLuts.IsCurrent(oldPath);

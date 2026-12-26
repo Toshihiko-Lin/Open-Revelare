@@ -73,8 +73,7 @@ public readonly struct DensityEndpoints
     ///
     /// so <c>dMin_c</c> → <c>-outRange</c> (black) and <c>dMax_c</c> → 0 (white), FOR EVERY
     /// CHANNEL — that identity is what the Cineon encoding relies on. In Cineon terms the
-    /// two ends are codes 95 and 1032, which is what <see cref="FrameParams.OutputRange"/> is
-    /// the span of. No grade, no pivot, no wb_high: the slope
+    /// two ends are codes 95 and 1023 (1032 in v1/v2). The slope
     /// IS the endpoint relationship, and the between-channel differences in that slope are the
     /// highlight colour balance. This is the DaVinci/Cineon shape — decode, invert, set the two
     /// endpoints — with contrast left to the output transform rather than folded in here.
@@ -93,7 +92,7 @@ public readonly struct DensityEndpoints
     /// <param name="dMinPerChannel">Per-channel SHADOW density for negative film (the black end),
     /// or HIGHLIGHT density for positive film (the white end), null = all zero. Absolute.</param>
     /// <param name="isPositiveFilm">Whether the film is positive (slide/reversal). When true,
-    /// dMin maps to Cineon 1032 (0.0, white) and dMax maps to Cineon 95 (-outRange, black).</param>
+    /// dMin maps to Cineon white (0.0, white) and dMax maps to Cineon 95 (-outRange, black).</param>
     public static DensityEndpoints FromMeasured(double[] dMaxPerChannel, double outRange,
                                                 double[]? dMinPerChannel = null,
                                                 bool isPositiveFilm = false)
@@ -133,16 +132,22 @@ public readonly struct DensityEndpoints
     /// it with. The range is a constant, so it cannot compete with them either.
     /// </summary>
     public static DensityEndpoints For(FrameParams cal) =>
-        FromMeasured(cal.DMaxPerChannel, FrameParams.OutputRange, cal.DMinPerChannel, cal.IsPositiveFilm);
+        For(cal, ColorPipelineVersion.ManagedV2);
+
+    public static DensityEndpoints For(FrameParams cal, ColorPipelineVersion version) =>
+        FromMeasured(cal.DMaxPerChannel, FrameParams.OutputRangeFor(version), cal.DMinPerChannel, cal.IsPositiveFilm);
 
     /// <summary>
     /// The Cineon code an absolute density lands on in one channel — <see cref="Apply"/> read in
-    /// the encoding's units (<see cref="LogEncoding"/>: <c>code = 1032 + D_adj / 0.002</c>). This is
+    /// the encoding's units (<see cref="LogEncoding"/>: <c>code = white + D_adj / 0.002</c>). This is
     /// what a neutral-grey pick reports back, so the user can see where their card sits against
     /// the standard's <see cref="FrameParams.CineonGreyCode"/>.
     /// </summary>
     public double CodeOf(int channel, double density) =>
-        FrameParams.CineonWhiteCode + Apply(channel, density) / FrameParams.CineonDensityPerCode;
+        CodeOf(channel, density, ColorPipelineVersion.ManagedV2);
+
+    public double CodeOf(int channel, double density, ColorPipelineVersion version) =>
+        FrameParams.CineonWhiteCodeFor(version) + Apply(channel, density) / FrameParams.CineonDensityPerCode;
 
     /// <summary>
     /// The highlight endpoint that lands a measured NEUTRAL patch on one Cineon code in every
@@ -159,47 +164,50 @@ public readonly struct DensityEndpoints
     /// ceiling, which is what a card is for.
     ///
     /// This is <see cref="FilmBase.SampleWbHighFromRect"/>'s measurement moved from the white
-    /// end to the mid-tones: sampling a highlight asserts neutrality at 1032, sampling a card
+    /// end to the mid-tones: sampling a highlight asserts neutrality at the white endpoint, sampling a card
     /// asserts it at 470. The two are ALTERNATIVES, not a pair — one neutral point per channel
     /// determines the affine, so whichever is written last wins, and on a stock whose three dye
     /// curves are not parallel a card-balanced roll can still carry a residual cast at the very
     /// top (or a highlight-balanced one in the mid-tones). Skin and mid-tones sit next to the
     /// card; that is the trade a card buys.
     ///
-    /// Algebra: the card must sit at <c>D_adj = −(1032 − code)·0.002</c>, i.e.
-    /// <c>outRange·x_c/s_c − outRange = −(1032 − code)·0.002</c>, so
-    /// <c>s_c = x_c · outRange / (outRange − (1032 − code)·0.002)</c>. For 470 the factor is
-    /// 1.874/0.750 ≈ 2.50 — a typical C-41 card at 0.6–0.9 above base gives spans of 1.5–2.2,
+    /// Algebra: the card must sit at <c>D_adj = −(white − code)·0.002</c>, i.e.
+    /// <c>outRange·x_c/s_c − outRange = −(white − code)·0.002</c>, so
+    /// <c>s_c = x_c · outRange / (outRange − (white − code)·0.002)</c>. For 470 the factor is
+    /// 1.856/0.750 in DiV3 or 1.874/0.750 in v1/v2 — a typical C-41 card at 0.6–0.9 above base gives spans of 1.5–2.2,
     /// the same range roll calibration measures.
     ///
     /// For positive film, the card sits at D_adj = −dropBelowWhite, so
-    /// <c>−outRange · x_c / s_c = −(1032 − code)·0.002</c>, yielding
-    /// <c>s_c = x_c · outRange / ((1032 − code)·0.002)</c>.
+    /// <c>−outRange · x_c / s_c = −(white − code)·0.002</c>, yielding
+    /// <c>s_c = x_c · outRange / ((white − code)·0.002)</c>.
     /// </summary>
     public static double[] HighlightFromNeutralAtCode(double[] dGrey, double[] dMin, double code,
-                                                     bool isPositiveFilm = false)
+                                                     bool isPositiveFilm = false,
+                                                     ColorPipelineVersion version = ColorPipelineVersion.ManagedV2)
     {
-        double dropBelowWhite = (FrameParams.CineonWhiteCode - code) * FrameParams.CineonDensityPerCode;
-        if (!(code > FrameParams.CineonBlackCode && code < FrameParams.CineonWhiteCode))
+        double white = FrameParams.CineonWhiteCodeFor(version);
+        double range = FrameParams.OutputRangeFor(version);
+        double dropBelowWhite = (white - code) * FrameParams.CineonDensityPerCode;
+        if (!(code > FrameParams.CineonBlackCode && code < white))
             throw new ArgumentOutOfRangeException(nameof(code), code,
-                "target code must lie inside the Cineon domain (95, 1032)");
+                $"target code must lie inside the Cineon domain (95, {white})");
         double[] x = SpanAbove(dGrey, dMin);
         var dMax = new double[3];
         if (isPositiveFilm)
         {
             if (dropBelowWhite <= 1e-6)
                 throw new ArgumentOutOfRangeException(nameof(code), code,
-                    "target code must lie below Cineon white code (1032)");
-            double factor = FrameParams.OutputRange / dropBelowWhite;
+                    $"target code must lie below Cineon white code ({white})");
+            double factor = range / dropBelowWhite;
             for (int c = 0; c < 3; c++) dMax[c] = dMin[c] + factor * x[c];
         }
         else
         {
-            double denom = FrameParams.OutputRange - dropBelowWhite;
+            double denom = range - dropBelowWhite;
             if (denom <= 1e-6)
                 throw new ArgumentOutOfRangeException(nameof(code), code,
-                    "target code must lie inside the Cineon domain (95, 1032)");
-            double factor = FrameParams.OutputRange / denom;
+                    $"target code must lie inside the Cineon domain (95, {white})");
+            double factor = range / denom;
             for (int c = 0; c < 3; c++) dMax[c] = dMin[c] + factor * x[c];
         }
         return dMax;

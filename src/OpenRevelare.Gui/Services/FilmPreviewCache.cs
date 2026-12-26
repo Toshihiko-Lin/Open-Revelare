@@ -20,7 +20,7 @@ internal sealed class FilmPreviewCache(Func<long?> availableBytes, long byteLimi
         IColorManagementEngine cmm, CancellationToken ct, SourceStamp? stamp = null)
     {
         ct.ThrowIfCancellationRequested();
-        if (version is not (ColorPipelineVersion.LegacyV1 or ColorPipelineVersion.ManagedV2))
+        if (!Enum.IsDefined(version))
             throw new ArgumentOutOfRangeException(nameof(version));
         stamp ??= DecodedSources.For(source);
         stamp?.RequireCurrent();
@@ -63,7 +63,7 @@ internal sealed class FilmPreviewCache(Func<long?> availableBytes, long byteLimi
         if (film is null)
         {
             RenderTrace.Count("preview.film.miss");
-            film = Pipeline.PrepareFilm(source, parameters);
+            film = Pipeline.PrepareFilm(source, parameters, version);
             Interlocked.Increment(ref _preparations);
             ct.ThrowIfCancellationRequested();
             stamp?.RequireCurrent();

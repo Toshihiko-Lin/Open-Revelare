@@ -414,11 +414,13 @@ public static class WhiteBalance
     /// <param name="logGains">The net's log10 output/input ratio per channel over that band.</param>
     /// <param name="responseGamma"><see cref="ColorPipeline.ResponseGamma"/>.</param>
     /// <param name="targetSlopeMean">The <c>mean(1/s_c)</c> to hold — the calibration's.</param>
+    /// <param name="version">Selects the calibrated printing-density span.</param>
     /// <returns>The new span. Never NaN; each channel's move is clamped to ×[0.5, 2] per round so
     /// one wild net output cannot throw the solve out of the domain.</returns>
     public static double[] HighlightSpanStep(double[] span, double[] highlightAboveBlack,
                                              double[] logGains, double responseGamma,
-                                             double targetSlopeMean)
+                                             double targetSlopeMean,
+                                             ColorPipelineVersion version = ColorPipelineVersion.ManagedV2)
     {
         double meanLog = (logGains[0] + logGains[1] + logGains[2]) / 3.0;
         var next = new double[3];
@@ -429,7 +431,7 @@ public static class WhiteBalance
             double chroma = logGains[c] - meanLog;
             // The net wants channel c brighter (chroma > 0) ⇒ D_adj up at the highlight ⇒ a
             // SMALLER span, hence the subtraction.
-            double factor = 1.0 - responseGamma * chroma * s / (FrameParams.OutputRange * x);
+            double factor = 1.0 - responseGamma * chroma * s / (FrameParams.OutputRangeFor(version) * x);
             next[c] = s * Math.Clamp(factor, 0.5, 2.0);
         }
         double have = (1.0 / next[0] + 1.0 / next[1] + 1.0 / next[2]) / 3.0;

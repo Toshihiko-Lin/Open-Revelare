@@ -20,12 +20,13 @@ public partial class MainViewModel
     private PreparedPreviewKey? PreparedKey(RollFrame? frame, SourceStamp? source, string? region, FrameParams p)
     {
         CalibrationSources.RequireCurrent(p);
-        PrintLuts.RequireCurrent(p.PrintLut);
+        string? path = p.AllowsPrintLut(_colorPipelineVersion) ? p.PrintLut : null;
+        PrintLuts.RequireCurrent(path);
         if (frame is null || source is null || region is null) return null;
         SourceStamp? lut = null;
-        if (!string.IsNullOrWhiteSpace(p.PrintLut) && !PrintLuts.IsBuiltin(p.PrintLut))
+        if (!string.IsNullOrWhiteSpace(path) && !PrintLuts.IsBuiltin(path))
         {
-            lut = SourceStamp.TryCapture(p.PrintLut);
+            lut = SourceStamp.TryCapture(path);
         }
         return new(frame, source, region, PreviewParametersKey.Create(p), _colorPipelineVersion, lut);
     }

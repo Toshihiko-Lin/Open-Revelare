@@ -24,6 +24,7 @@ internal static class ExportColorPolicy
         ArgumentNullException.ThrowIfNull(frame);
         if (!Enum.IsDefined(policy)) throw new ArgumentOutOfRangeException(nameof(policy));
 
+        if (frame.Recipe.OmitIccOnExport) return null;
         if (policy == ExportProfilePolicy.EmbedExact)
             return frame.OutputProfile.IccBytes.ToArray();
 

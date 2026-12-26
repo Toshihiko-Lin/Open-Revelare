@@ -83,6 +83,7 @@ public static class Monochrome
         // frame with nothing on screen to explain it. Dropped HERE and not in the stored
         // parameters: this is a render-time copy, so switching the roll back to colour brings the
         // user's grade back exactly as they left it.
+        mono.PrinterLights = new double[3];
         mono.WbGains = new[] { 1.0, 1.0, 1.0 };
         mono.CurvePointsR = new List<(double X, double Y)>();
         mono.CurvePointsG = new List<(double X, double Y)>();

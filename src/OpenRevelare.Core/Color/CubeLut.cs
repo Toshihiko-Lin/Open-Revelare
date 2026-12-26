@@ -23,8 +23,7 @@ public enum LutInputEncoding
 {
     /// <summary>
     /// Cineon printing density, 10-bit code values normalised by 1023. Black at code 95, white at
-    /// code 1032 — the same two ends <see cref="FrameParams.OutputRange"/> is the span of, which
-    /// is what makes the encoding an affine map off the density domain rather than a conversion.
+    /// code 1023 in DiV3. The frozen v1/v2 convention places white at 1032.
     /// </summary>
     Cineon,
 }
@@ -106,6 +105,15 @@ public enum LutOutputEncoding
 /// </summary>
 public readonly record struct LutContract(LutInputEncoding Input, LutOutputEncoding Output)
 {
+    public LutInputSpace InputSpace { get; init; } = LutInputSpace.Rec709Legacy;
+
+    public LutContract(LutInputEncoding input, LutOutputEncoding output, ColorPipelineVersion version)
+        : this(input, output)
+    {
+        InputSpace = version == ColorPipelineVersion.DiV3
+            ? LutInputSpace.PrintingDensity : LutInputSpace.Rec709Legacy;
+    }
+
     /// <summary>Whether the cube renders into an HDR encoding, i.e. serves an extended target.</summary>
     public bool IsExtendedOutput => Output == LutOutputEncoding.Rec2020Pq;
 
@@ -119,6 +127,10 @@ public readonly record struct LutContract(LutInputEncoding Input, LutOutputEncod
 
     public override string ToString() => $"{Input}->{Output}";
 }
+
+/// <summary>
+/// The channel semantics before Cineon encoding, independent of the LUT output.</summary>
+public enum LutInputSpace { PrintingDensity, Rec709Legacy }
 
 /// <summary>
 /// A 3D lookup table loaded from an Iridas/Adobe <c>.cube</c> file, plus the encoding its input
@@ -159,10 +171,8 @@ public sealed class CubeLut
     /// <summary>
     /// Per-channel input domain ceiling, from <c>DOMAIN_MAX</c> (default 1,1,1).
     ///
-    /// Print-film cubes routinely declare a max above 1: Cineon's white sits at code 1032, which
-    /// is 1.0088 once normalised by 1023, so a cube covering the full Cineon range has to say so.
-    /// Ignoring the declaration and assuming [0,1] would clip the top ~9 code values — the
-    /// highlight shoulder, which is the part of a print stock people select it for.
+    /// DiV3 can carry super-white codes above 1023 after exposure or calibration.
+    /// The declared domain determines how much of that headroom the cube samples.
     /// </summary>
     public float[] DomainMax { get; }
 
@@ -175,6 +185,8 @@ public sealed class CubeLut
     /// are statements by the file or by the caller.
     /// </summary>
     public LutInputEncodingSource InputEncodingSource { get; }
+    public bool HasDeclaredInput => InputEncodingSource != LutInputEncodingSource.ConventionalDefault;
+    public bool HasExtendedInputDomain => DomainMax[0] > 1f || DomainMax[1] > 1f || DomainMax[2] > 1f;
 
     /// <summary>
     /// The characterized encoding produced by the cube. External files default to

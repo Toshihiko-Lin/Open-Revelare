@@ -38,6 +38,7 @@ public partial class MainViewModel
     public string SceneBroadcastHint => ContextTargetsUnavailableHint ??
         RollBroadcastHint + "\n" + Loc.T("同步：") + (string.Join("、", new[]
         {
+            SyncDiPrintGrade ? Loc.T("印片调光（LUT 前 · DI）") : "",
             Sync.SceneWb ? Loc.T("白平衡") : "",
             Sync.SceneExposure ? Loc.T("曝光") : "",
             Sync.SceneTone ? Loc.T("影调") : "",
@@ -55,7 +56,8 @@ public partial class MainViewModel
             nameof(CalibrationApplyLabel), nameof(SceneApplyLabel), nameof(CompositionTargetLabel), nameof(CompositionSyncButtonLabel),
             nameof(CropBatchDetectionLabel), nameof(CanSyncReferenceCrop), nameof(CropSyncLabel), nameof(GeometrySyncLabel), nameof(SprocketSyncLabel) }) OnPropertyChanged(property);
     }
-    private bool HasSceneSyncGroups => Sync.SceneWb || Sync.SceneExposure || Sync.SceneTone || Sync.SceneCurves;
+    private bool SyncDiPrintGrade => HasDiPreLutControls && Sync.DiPrintGrade;
+    private bool HasSceneSyncGroups => SyncDiPrintGrade || Sync.SceneWb || Sync.SceneExposure || Sync.SceneTone || Sync.SceneCurves;
     private bool CheckSceneSyncGroups(bool scene)
     {
         if (!scene || HasSceneSyncGroups) return true;
@@ -267,6 +269,11 @@ public partial class MainViewModel
         }
         if (scene)
         {
+            if (SyncDiPrintGrade)
+            {
+                d.PrintExposureEv = s.PrintExposureEv;
+                d.PrinterLights = (double[])s.PrinterLights.Clone();
+            }
             if (Sync.SceneWb) d.WbGains = (double[])s.WbGains.Clone();
             if (Sync.SceneExposure) d.ExposureEv = s.ExposureEv;
             if (Sync.SceneTone)

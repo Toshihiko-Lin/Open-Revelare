@@ -345,6 +345,7 @@ public partial class MainViewModel
         }
 
         text.AppendLine($"Color pipeline version: {(int)_colorPipelineVersion} ({_colorPipelineVersion})");
+        if (CanChooseRenderWorkflow) text.AppendLine($"Render workflow: {RenderWorkflow}");
         text.AppendLine($"TIFF input fallback: {_tiffInputAssumption}");
         if (rendered is null)
         {

@@ -26,6 +26,22 @@ public partial class ExportDialog : Window
 {
     /// <summary>The roll's output space — reported, not chosen.</summary>
     private readonly ColorSpaceDef _space;
+    private readonly ColorPipelineVersion _pipelineVersion;
+    private readonly bool _isPositiveFilm;
+    private readonly RenderWorkflowMode _renderWorkflow;
+    private bool IsCinemaDi => _renderWorkflow == RenderWorkflowMode.CinemaDi;
+    private bool IsDiNegativeHandoff => UsesDiHandoff(_pipelineVersion, _isPositiveFilm);
+
+    private static bool UsesDiHandoff(ColorPipelineVersion version, bool isPositiveFilm) =>
+        version == ColorPipelineVersion.DiV3 && !isPositiveFilm;
+
+    internal static string HandoffCaption(ColorPipelineVersion version, bool isPositiveFilm,
+        RenderWorkflowMode renderWorkflow = RenderWorkflowMode.Native) =>
+        UsesDiHandoff(version, isPositiveFilm)
+            ? renderWorkflow == RenderWorkflowMode.CinemaDi
+                ? Loc.T("导出 DI 中间片（Cineon 印片密度 · 32-bit Float TIFF · 无 ICC）")
+                : Loc.T("导出原生中间片（Cineon 密度 · 32-bit Float TIFF · 无 ICC）")
+            : Loc.T("场景线性 ACEScg（32-bit float，不含帧编辑）");
 
     /// <summary>The roll's HDR limit in stops, zero for an SDR roll — reported, not chosen. It
     /// changes what the two formats mean; see <see cref="ExportOptions.HdrLimitStops"/>.</summary>
@@ -73,14 +89,30 @@ public partial class ExportDialog : Window
     /// is off. With it on, TIFF is the float32 master and JPEG is a gain-map JPEG.</param>
     public ExportDialog(bool rollMode, ColorSpaceDef space, double hdrLimitStops,
                         Func<string, string>? namePreview = null, string? sourceExifSummary = null,
-                        IReadOnlyList<RollFrame>? frames = null)
+                        IReadOnlyList<RollFrame>? frames = null,
+                        ColorPipelineVersion pipelineVersion = ColorPipelineVersion.ManagedV2,
+                        bool isPositiveFilm = false,
+                        RenderWorkflowMode renderWorkflow = RenderWorkflowMode.Native)
     {
+        _pipelineVersion = pipelineVersion;
+        _isPositiveFilm = isPositiveFilm;
+        _renderWorkflow = renderWorkflow;
         _filmFrames = rollMode && frames is { Count: > 0 } ? frames : null;
         _filmEditor = _filmFrames is null ? null : new RollFilmCaptureEditor(_filmFrames.Count);
         _space = space;
         _hdrLimitStops = hdrLimitStops;
         _namePreview = namePreview;
         InitializeComponent();
+        HandoffLabel.Text = HandoffCaption(_pipelineVersion, _isPositiveFilm, _renderWorkflow);
+        HandoffHint.Text = IsDiNegativeHandoff
+            ? IsCinemaDi
+                ? Loc.T("包含印片调光，跳过 LUT、成片微调和输出锐化。")
+                : Loc.T("仅导出已标定、未调色的 Cineon 密度，不含成片微调和输出锐化。")
+            : Loc.T("供外部调色使用，无输出锐化。普通查看器中可能偏暗。");
+        if (IsDiNegativeHandoff)
+            ToolTip.SetTip(LinearChk, IsCinemaDi
+                ? Loc.T("输出未裁切的 Cineon 印片密度对数（95..1023，0.002 D/code），包含 LUT 前的印片曝光和印片光。原色未经表征，不嵌入 ACEScg ICC。")
+                : Loc.T("输出已标定、未调色的 Cineon 密度对数（95..1023，0.002 D/code），不嵌入 ICC。"));
         SourceExifSummaryLbl.Text = string.IsNullOrWhiteSpace(sourceExifSummary)
             ? Loc.T("源文件没有可显示的设备信息；导出时按每帧来源处理。") : sourceExifSummary;
         LoadDevices(CameraLibraryBox, Settings.Current.FilmCameras ??= [], "选用已保存机身");
@@ -230,7 +262,7 @@ public partial class ExportDialog : Window
             gainMap ? SelectedHdrBaseSpace : _space,
             linear,
             _displayEmbedIccPreference,
-            hdrMaster);
+            hdrMaster, IsDiNegativeHandoff);
     }
 
     private void SaveFilmFrame()
@@ -306,7 +338,7 @@ public partial class ExportDialog : Window
     {
         SaveFilmFrame();
         bool dng = FmtDng.IsChecked == true;
-        // Scene-linear ACEScg is a TIFF decision; a DNG is already linear and in its own space, so
+        // The intermediate is a TIFF decision; a DNG is already linear and in its own space, so
         // the checkbox cannot follow the format into it.
         bool exportLinear = FmtTiff.IsChecked == true && LinearChk.IsChecked == true;
         bool jpeg = FmtJpeg.IsChecked == true;
@@ -334,6 +366,8 @@ public partial class ExportDialog : Window
             HdrLimitStops = _hdrLimitStops,
             HdrBaseSpace = SelectedHdrBaseSpace.Name,
             ExportLinear = exportLinear,
+            IsDiNegativeHandoff = IsDiNegativeHandoff,
+            RenderWorkflow = _renderWorkflow,
             // Normalize here as well as in the visual state. A stale false preset must never
             // escape merely because a control event did not run.
             EmbedIcc = heic || icc.EmbedIcc,
@@ -394,7 +428,8 @@ public partial class ExportDialog : Window
         bool linear = LinearChk.IsChecked == true;
         JpegFormatDetail.Text = IsHdr ? Loc.T("HDR 增益图 · 兼容 SDR") : Loc.T("分享 · 广泛兼容");
         HeicFormatDetail.Text = IsHdr ? (HeicHdrBox.SelectedIndex == 1 ? Loc.T("Adaptive HDR · 兼容 SDR") : Loc.T("单层 HDR（PQ）· 10-bit")) : Loc.T("10-bit · 高效压缩");
-        TiffFormatDetail.Text = IsHdr || linear ? Loc.T("32-bit float · 线性母版") : Loc.T("16-bit · 无损存档");
+        TiffFormatDetail.Text = linear && IsDiNegativeHandoff ? Loc.T("32-bit float · Cineon 对数")
+            : IsHdr || linear ? Loc.T("32-bit float · 线性母版") : Loc.T("16-bit · 无损存档");
 
         // Every row below is shown or hidden, never greyed: the dialog shows the parameters of the
         // file it is about to write and nothing else. What a hidden row would have said is in the
@@ -423,6 +458,7 @@ public partial class ExportDialog : Window
         // A DNG states its colour as ColorMatrix1 — the DNG way — so there is no ICC decision to
         // offer; nor is there one when the profile is forced. The summary reports what was embedded.
         IccRow.IsVisible = !dng && !heic && icc.CanChange;
+        IccChk.IsEnabled = icc.CanChange;
         if (IccChk.IsChecked != icc.EmbedIcc)
         {
             _syncingIccControl = true;
@@ -450,6 +486,10 @@ public partial class ExportDialog : Window
                 : selected.ResolvedColorSpace != ColorSpaces.Srgb
                     ? Loc.F($"JPEG 沿用本卷的 {selected.ColorSpace}；如需 sRGB，请先在编辑器中明确切换整卷渲染空间。")
                     : Loc.T("适合直接分享，兼容照片查看器和网页。"))
+            : linear && IsDiNegativeHandoff
+            ? IsCinemaDi
+                ? Loc.T("DI 中间片保留未裁切的 Cineon 印片密度对数（95..1023，0.002 D/code）。")
+                : Loc.T("输出已标定、未调色的 Cineon 密度对数（95..1023，0.002 D/code），不嵌入 ICC。")
             : linear
             ? Loc.T("场景线性 ACEScg TIFF 不包含成片调整；归档时仍需保留原片、工程和参考。")
             : IsHdr
@@ -467,6 +507,8 @@ public partial class ExportDialog : Window
                 : Loc.F($"{DisplayName(_space)} 原色写入 DNG 标签（ColorMatrix1）。"))
             : heic && IsHdr
             ? (gainMap ? Loc.T("SDR 主图与 ISO 21496-1 增益图；HDR 根据显示器亮度恢复。") : Loc.T("BT.2020 PQ，参考白 203 nits；保留 HDR 高光。"))
+            : linear && IsDiNegativeHandoff
+            ? Loc.T("Cineon 密度对数的原色未经表征，不嵌入 ICC。")
             : linear
             ? Loc.T("场景线性 ACEScg，输出空间不参与。")
             : hdrMaster
@@ -662,6 +704,8 @@ public partial class ExportDialog : Window
         // Remember on confirm, not on every keystroke: a dialog the user cancelled should not
         // have changed anything.
         Settings.Current.Export = Options.Clone();
+        if (Options.ExportLinear && IsDiNegativeHandoff)
+            Settings.Current.Export.EmbedIcc = _displayEmbedIccPreference;
         foreach (var film in Options.FrameFilmCaptures
             ?? (Options.FilmCapture is { } single ? new[] { single } : Array.Empty<FilmCaptureMetadata>()))
         {

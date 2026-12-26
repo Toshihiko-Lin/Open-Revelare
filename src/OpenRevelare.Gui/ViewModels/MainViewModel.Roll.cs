@@ -184,6 +184,7 @@ public partial class MainViewModel
         CancelRollAnalysis();
         _isPositiveFilm = isPositive;
         _monochrome = monochrome;
+        if (ShowPrintLutPicker) SyncPrintLut();
         NotifyFilmTypeProperties();
 
         foreach (RollFrame f in Frames)
@@ -226,11 +227,11 @@ public partial class MainViewModel
         if (_isPositiveFilm) ShowSprocketMask = false;
         UpdateSprocketOverlay();
         OnPropertyChanged(nameof(IsPositiveFilm));
-        OnPropertyChanged(nameof(PrintLutHint));
         OnPropertyChanged(nameof(RecalibrationNoticeText));
         OnPropertyChanged(nameof(IsNegativeFilm));
         OnPropertyChanged(nameof(Monochrome));
         OnPropertyChanged(nameof(IsColourRoll));
+        NotifyDiControls();
         OnPropertyChanged(nameof(CanUseDeepWb));
         OnPropertyChanged(nameof(FilmTypeIndex));
         OnPropertyChanged(nameof(MonochromeHint));
@@ -241,7 +242,6 @@ public partial class MainViewModel
         OnPropertyChanged(nameof(ColourAdjustmentHint));
         OnPropertyChanged(nameof(NeutralSampleHint));
         OnPropertyChanged(nameof(HdrLimitHint));
-        OnPropertyChanged(nameof(RenderSettingsSummary));
         OnPropertyChanged(nameof(OriginalViewLabel));
         OnPropertyChanged(nameof(OriginalViewHint));
         OnPropertyChanged(nameof(CalibrationApplyLabel));
@@ -400,7 +400,7 @@ public partial class MainViewModel
             // the extended render keeps neither the roll's output space (D-024) nor an SDR print
             // stock (D-021), so a roll that had either set changes more than its highlights. A
             // LUT declared as HDR output is the opposite case and is said so too (D-033).
-            if (value && (_outputSpaceIndex != 0 || HasPrintLut))
+            if (value && (_outputSpaceIndex != 0 || (ShowPrintLutPicker && HasPrintLut)))
             {
                 StatusText = ActivePrintLutContract() switch
                 {
@@ -413,7 +413,7 @@ public partial class MainViewModel
                 StatusText = Loc.T("HDR 关闭：本卷的 LUT 渲染到 HDR，SDR 渲染下让位给标准显示渲染；开启 HDR 即恢复。");
             // The picker's rows depend on the state (SDR stocks vs HDR LUTs), so rebuild them
             // around whatever the roll currently names.
-            RebuildPrintLutList(HasPrintLut ? _printLutPaths[_printLutIndex] : "");
+            if (ShowPrintLutPicker) RebuildPrintLutList(_storedPrintLut);
             NotifyPrintLutContract();
             ApplyHdrToRoll(rebuildThumbnails: true);
         }
@@ -593,7 +593,7 @@ public partial class MainViewModel
         get
         {
             if (UsesLegacyColorPipeline)
-                return Loc.T("此卷仍是旧版色彩管线（v1），渲染按 D-013 冻结，HDR 不会生效。迁移到 v2 之后可用。");
+                return Loc.T("此卷使用 v1 管线，迁移到 DI v3 后可启用 HDR。");
 
             if (IsPositiveFilm)
                 return Loc.T("HDR 上限限制输出峰值，不自动提亮光源。画面亮度由观片亮度控制。");
@@ -606,7 +606,7 @@ public partial class MainViewModel
                 ? Loc.T("高光阴影与曲线在 HDR 下跨到这个上限（曲线右端 = 峰值），改上限会一起改它们的影调；反差／色阶／饱和度锚在 SDR 白，与 SDR 下相同（D-036）。")
                 : string.Empty;
 
-            string ignored = _outputSpaceIndex != 0 || _printLutIndex != 0
+            string ignored = !CanChooseRenderWorkflow && (_outputSpaceIndex != 0 || _printLutIndex != 0)
                 ? Loc.T("本卷选的输出空间／胶片风格在 HDR 下不参与渲染（D-024 / D-021）。")
                 : string.Empty;
 
@@ -722,6 +722,9 @@ public partial class MainViewModel
     /// <summary>Full paths parallel to <see cref="PrintLutNames"/>; "" for 无.</summary>
     private readonly List<string> _printLutPaths = new();
 
+    // Preserve the original declaration even while the picker is hidden and its cube is offline.
+    private string _storedPrintLut = "";
+    private string _storedPrintLutOutput = "";
     private int _printLutIndex;
 
     /// <summary>
@@ -737,7 +740,7 @@ public partial class MainViewModel
         get => _printLutIndex;
         set
         {
-            if (value < 0 || value >= PrintLutNames.Count) return;
+            if (!ShowPrintLutPicker || value < 0 || value >= PrintLutNames.Count) return;
 
             // The trailing "选择 .cube 文件…" row is a verb, not a choice.
             if (value == PrintLutNames.Count - 1)
@@ -753,12 +756,52 @@ public partial class MainViewModel
         }
     }
 
+    private RenderWorkflowMode _renderWorkflow = RenderWorkflowMode.Native;
+    public bool CanChooseRenderWorkflow => _colorPipelineVersion == ColorPipelineVersion.DiV3 && IsNegativeFilm;
+    public bool IsCinemaDiWorkflow => CanChooseRenderWorkflow && _renderWorkflow == RenderWorkflowMode.CinemaDi;
+    public bool ShowPrintLutPicker => IsNegativeFilm && (_colorPipelineVersion != ColorPipelineVersion.DiV3 || IsCinemaDiWorkflow);
+
+    public RenderWorkflowMode RenderWorkflow
+    {
+        get => _renderWorkflow;
+        set
+        {
+            if (!CanChooseRenderWorkflow || !Enum.IsDefined(value) || _renderWorkflow == value) return;
+            if (Frames.Count > 0) BeginStructuralEdit();
+            _renderWorkflow = value;
+            foreach (RollFrame frame in Frames)
+            {
+                frame.Params.RenderWorkflow = value;
+                SetThumbnail(frame, null);
+            }
+            if (ShowPrintLutPicker) SyncPrintLut();
+            NotifyDiControls();
+            NotifyProjectDependencies();
+            RestartThumbnails();
+            ScheduleRender();
+            if (Frames.Count > 0) ResetUndoAfterStructural();
+        }
+    }
+
+    public int RenderWorkflowIndex
+    {
+        get => (int)RenderWorkflow;
+        set => RenderWorkflow = (RenderWorkflowMode)value;
+    }
+
     public string RenderSettingsSummary
     {
         get
         {
             string space = HdrEnabled ? Loc.T("不裁色域") : CurrentOutputSpace.Name;
             string range = HdrEnabled ? Loc.F($"HDR +{HdrLimitStops:0.0}") : "SDR";
+            if (CanChooseRenderWorkflow)
+            {
+                string target = HdrEnabled ? range : space;
+                if (!IsCinemaDiWorkflow) return Loc.F($"原生光转数 · {target}");
+                string stock = HasPrintLut ? PrintLutNames[PrintLutIndex] : Loc.T("无 LUT");
+                return Loc.F($"电影 DI · {stock} · {target}");
+            }
             string look = IsPositiveFilm ? Loc.T("中性正片")
                 : PrintLutNames.Count > 0 && PrintLutIndex >= 0 && PrintLutIndex < PrintLutNames.Count
                 ? PrintLutNames[PrintLutIndex]
@@ -782,7 +825,7 @@ public partial class MainViewModel
     /// special case left between the standard rendering and the stocks.
     public string PrintLutHint => IsPositiveFilm
         ? Loc.T("中性 RAW：恢复白平衡，不叠加风格曲线。")
-        : _printLutIndex switch
+        : (ShowPrintLutPicker ? _printLutIndex : 0) switch
     {
         0 => Loc.T("标准显示渲染：解 Cineon 编码并套用显示渲染（响应 gamma 0.6，片基归零）。想直接看片子就用它。"),
         _ => Loc.F($"印片模拟：{PrintLutNames[_printLutIndex]}。反差与色彩由该胶片决定，帧编辑在它之后。"),
@@ -832,7 +875,7 @@ public partial class MainViewModel
     /// legacy roll: the frozen v1 exit only ever knew Rec709 out (D-013).
     /// </summary>
     public bool CanEditPrintLutContract =>
-        HasPrintLut && !UsesLegacyColorPipeline
+        ShowPrintLutPicker && HasPrintLut && !UsesLegacyColorPipeline
         && HeaderOutput(_printLutPaths[_printLutIndex]) == LutOutputEncoding.Unknown;
 
     /// <summary>The declared output as the name <see cref="FrameParams.PrintLutOutput"/> stores.</summary>
@@ -845,7 +888,7 @@ public partial class MainViewModel
         set
         {
             // The selector can report -1 while its selection is being reset.
-            if (value < 0 || value >= LutOutputs.Length) return;
+            if (!ShowPrintLutPicker || value < 0 || value >= LutOutputs.Length) return;
             var output = LutOutputs[value];
             if (output == _printLutOutput) return;
             _printLutOutput = output;
@@ -866,17 +909,23 @@ public partial class MainViewModel
     {
         get
         {
-            if (!HasPrintLut) return "";
+            if (!ShowPrintLutPicker || !HasPrintLut) return "";
             bool hdrLut = _printLutOutput == LutOutputEncoding.Rec2020Pq;
-            if (!_hdrEnabled && hdrLut) return Loc.T("让位：HDR LUT 不参与 SDR 渲染");
-            if (_hdrEnabled && !hdrLut) return Loc.T("印片色 · HDR 影调");
-            return "";
+            CubeLut? lut = PrintLuts.Resolve(_printLutPaths[_printLutIndex]);
+            var notes = new List<string>();
+            if (!_hdrEnabled && hdrLut) notes.Add(Loc.T("让位：HDR LUT 不参与 SDR 渲染"));
+            else if (_hdrEnabled && !hdrLut)
+                notes.Add(_colorPipelineVersion == ColorPipelineVersion.DiV3
+                    ? Loc.T("印片色 · 单调 HDR 影调") : Loc.T("印片色 · HDR 影调"));
+            if (lut is { HasDeclaredInput: false })
+                notes.Add(Loc.T("未声明输入编码（按 Cineon 印片密度处理）"));
+            return string.Join(" · ", notes);
         }
     }
 
     /// <summary>The contract the render is using for the roll's cube, or null when there is none.</summary>
     private LutContract? ActivePrintLutContract() =>
-        HasPrintLut ? new LutContract(LutInputEncoding.Cineon, _printLutOutput) : null;
+        ShowPrintLutPicker && HasPrintLut ? new LutContract(LutInputEncoding.Cineon, _printLutOutput, _colorPipelineVersion) : null;
 
     /// <summary>
     /// The output a cube that declares nothing is taken to have. Rec709 regardless of state:
@@ -934,7 +983,8 @@ public partial class MainViewModel
     /// </summary>
     private void WritePrintLutContract()
     {
-        foreach (RollFrame f in Frames) f.Params.PrintLutOutput = _printLutOutput.ToString();
+        _storedPrintLutOutput = PrintLutOutputName;
+        foreach (RollFrame f in Frames) f.Params.PrintLutOutput = _storedPrintLutOutput;
         if (Frames.Count > 0) MarkRollDirty();
         NotifyPrintLutContract();
         foreach (RollFrame f in Frames) SetThumbnail(f, null);
@@ -969,10 +1019,12 @@ public partial class MainViewModel
         // The declaration travels with the cube: a new file gets its own header's prefill (or
         // the convention for the roll's state), never the previous cube's declaration.
         LutOutputEncoding output = PrefillOutput(path, roll: null);
+        _storedPrintLut = path;
+        _storedPrintLutOutput = string.IsNullOrEmpty(path) ? "" : output.ToString();
         foreach (RollFrame f in Frames)
         {
             f.Params.PrintLut = path;
-            f.Params.PrintLutOutput = string.IsNullOrEmpty(path) ? "" : output.ToString();
+            f.Params.PrintLutOutput = _storedPrintLutOutput;
         }
         if (Frames.Count > 0) MarkRollDirty();
         SetContractOutput(output);
@@ -991,6 +1043,7 @@ public partial class MainViewModel
 
     /// <summary>The SDR/HDR state the picker's rows were last filtered for; null = never built.</summary>
     private bool? _printLutListForHdr;
+    private bool _printLutListForCinemaDi;
 
     /// <summary>
     /// Rebuilds the picker from settings, selecting <paramref name="active"/>. Rows are filtered
@@ -1008,7 +1061,9 @@ public partial class MainViewModel
         // lookup starts at 1 — that includes the BUNDLED rows, whose sentinels are perfectly
         // findable paths. The trailing "choose a file" verb is excluded as before.
         //
-        int existing = refresh || _printLutPaths.Count == 0 || _printLutListForHdr != _hdrEnabled ? -1
+        bool rebuild = refresh || _printLutPaths.Count == 0 || _printLutListForHdr != _hdrEnabled
+            || _printLutListForCinemaDi != IsCinemaDiWorkflow;
+        int existing = rebuild ? -1
             : string.IsNullOrWhiteSpace(active) ? 0
             : _printLutPaths.FindIndex(1, Math.Max(_printLutPaths.Count - 2, 0),
                                        p => p.Equals(active, StringComparison.OrdinalIgnoreCase));
@@ -1024,10 +1079,11 @@ public partial class MainViewModel
         }
 
         _printLutListForHdr = _hdrEnabled;
+        _printLutListForCinemaDi = IsCinemaDiWorkflow;
         var names = new List<string>();
         var ids = new List<string>();
 
-        names.Add(Loc.T("标准显示渲染（CST + 显示渲染）"));
+        names.Add(IsCinemaDiWorkflow ? Loc.T("无 LUT（Cineon 解析渲染）") : Loc.T("标准显示渲染（CST + 显示渲染）"));
         ids.Add("");
 
         // The shipped folder first — Resolve's film looks. Stored as :luts/ sentinels, so they
@@ -1123,9 +1179,9 @@ public partial class MainViewModel
     /// its state and told so, the same way <see cref="SyncOutputSpace"/> migrates a space the
     /// picker no longer offers. Left alone, that roll could not render at all.
     /// </summary>
-    private void SyncPrintLut(FrameParams p)
+    private void SyncPrintLut(FrameParams? parameters = null)
     {
-        string path = p.PrintLut ?? "";
+        string path = _storedPrintLut;
         RebuildPrintLutList(path);
         if (string.IsNullOrWhiteSpace(path))
         {
@@ -1133,12 +1189,14 @@ public partial class MainViewModel
             return;
         }
 
+        var p = parameters ?? CurrentFrame?.Params ?? new FrameParams { PrintLutOutput = _storedPrintLutOutput };
         LutOutputEncoding o = PrefillOutput(path, p);
         bool undeclared = PrintLuts.Resolve(path) is { } lut
                           && p.LutContractFor(lut).Output == LutOutputEncoding.Unknown;
         if (undeclared && Frames.Count > 0)
         {
-            foreach (RollFrame f in Frames) f.Params.PrintLutOutput = o.ToString();
+            _storedPrintLutOutput = o.ToString();
+            foreach (RollFrame f in Frames) f.Params.PrintLutOutput = _storedPrintLutOutput;
             MarkRollDirty();
             StatusText = Loc.F($"本卷的 LUT 没有声明输出色彩空间，已按 {ShortName(o)} 采用；可在「输出」按钮里改。");
         }
@@ -1152,9 +1210,9 @@ public partial class MainViewModel
     /// </summary>
     public async Task PickPrintLutAsync()
     {
-        if (PickFileAsync is null) return;
+        if (!ShowPrintLutPicker || PickFileAsync is null) return;
         string? path = await PickFileAsync();
-        if (string.IsNullOrWhiteSpace(path)) return;
+        if (!ShowPrintLutPicker || string.IsNullOrWhiteSpace(path)) return;
 
         CubeLut lut;
         try
@@ -1534,11 +1592,8 @@ public partial class MainViewModel
     }
 
     /// <summary>
-    /// The render params for one export: the roll's own, with the intent forced to NONE when this
-    /// export was asked to be scene-linear.
-    ///
-    /// Applied here rather than on the roll so the preview never moves — "linear" describes this
-    /// file, not the way the roll is being worked on.
+    /// Request the intermediate only for this file. DiV3 negatives deliver graded Cineon log,
+    /// while other rolls deliver scene-linear ACEScg. The working preview keeps its display intent.
     /// </summary>
     private static FrameParams ForExport(FrameParams p, ExportOptions opt)
     {
@@ -1637,7 +1692,7 @@ public partial class MainViewModel
         ColorPipelineVersion version, bool bounded)
     {
         long sourcePixels = (long)width * height;
-        bool dual = version == ColorPipelineVersion.ManagedV2 && p.OutputIntent != OutputIntent.None
+        bool dual = version is ColorPipelineVersion.ManagedV2 or ColorPipelineVersion.DiV3 && p.OutputIntent != OutputIntent.None
             && p.ResolvedOutputTarget.IsExtended && (opt.Format is ExportFormat.Dng or ExportFormat.Jpeg
                 || opt.Format == ExportFormat.Heic && opt.HeicAdaptiveHdr);
         long renderBytes = sourcePixels * (dual ? 48 : 36);
@@ -1706,7 +1761,7 @@ public partial class MainViewModel
         SourceStamp sourceStamp = DecodedSources.For(working) ?? SourceStamp.Capture(sourcePath);
         sourceStamp.RequireCurrent();
         CalibrationSources.RequireCurrent(ep);
-        PrintLuts.RequireCurrent(ep.PrintLut);
+        if (ep.AllowsPrintLut(pipelineVersion)) PrintLuts.RequireCurrent(ep.PrintLut);
         SourceExif? inputExif = opt.KeepSourceExif ? SourceExif.Read(sourcePath) : null;
         SourceExif? sourceExif = SourceExif.ForExport(inputExif, opt.KeepSourceExif, opt.FilmCapture);
         string? cameraModel = opt.PhotoLabCompatibleDng ? inputExif?.CameraModel?.Trim() : null;
@@ -1746,9 +1801,8 @@ public partial class MainViewModel
     }
 
     /// <summary>
-    /// Scene-linear/extended output is only portable with its exact profile. The old dialog
-    /// setting may contain a stale "omit ICC" value from an sRGB export; it must not turn a later
-    /// linear or HDR export into an error or an uncharacterized file.
+    /// EmbedExact delegates to the recipe for intermediate TIFFs. The DI log recipe omits
+    /// ICC entirely. Linear ACEScg and HDR masters always receive their exact profile.
     /// </summary>
     private static ExportProfilePolicy ProfilePolicyFor(ExportOptions opt) =>
         opt.ExportLinear || opt.EmbedIcc || (opt.IsHdr && opt.Format != ExportFormat.Jpeg)
@@ -1831,6 +1885,8 @@ public partial class MainViewModel
         try
         {
             opt = opt.Clone();
+            opt.IsDiNegativeHandoff = CanChooseRenderWorkflow;
+            opt.RenderWorkflow = RenderWorkflow;
             var frames = Frames.Select((f, i) => (
                 f.Path, Params: f.Params.Clone(), Box: SplitCropOf(f), Index: i,
                 Name: ExportNaming.Expand(opt.NameTemplate, ExportNameFields(f, i + 1)))).ToList();
@@ -1853,7 +1909,7 @@ public partial class MainViewModel
                     string? output = ExportFile.Reserve(folder, name, opt.Extension, opt.Conflict, reserved);
                     var frameOptions = opt.ForFrame(frame.Index);
                     FrameParams ep = ForExport(frame.Params, frameOptions);
-                    SourceStamp? lutSource = PrintLuts.IsBuiltin(ep.PrintLut) || string.IsNullOrEmpty(ep.PrintLut)
+                    SourceStamp? lutSource = !ep.AllowsPrintLut(pipelineVersion) || PrintLuts.IsBuiltin(ep.PrintLut) || string.IsNullOrEmpty(ep.PrintLut)
                         ? null : SourceStamp.TryCapture(ep.PrintLut);
                     planned.Add(CreateBatchItem(frame.Path, output, frame.Box, ep, frameOptions,
                         pipelineVersion, tiffInputAssumption, lutSource));
@@ -1917,7 +1973,7 @@ public partial class MainViewModel
                 : ((double, double, double, double)?)null;
             var frameOptions = opt.ForFrame(i);
             var ep = ForExport(fp, frameOptions);
-            SourceStamp? lutSource = PrintLuts.IsBuiltin(ep.PrintLut) || string.IsNullOrEmpty(ep.PrintLut)
+            SourceStamp? lutSource = !ep.AllowsPrintLut(saved.PipelineVersion) || PrintLuts.IsBuiltin(ep.PrintLut) || string.IsNullOrEmpty(ep.PrintLut)
                 ? null : SourceStamp.TryCapture(ep.PrintLut);
             var item = CreateBatchItem(source.SourcePath, source.OutputPath, box, ep, frameOptions,
                 saved.PipelineVersion, saved.TiffAssumption, lutSource);
@@ -2041,7 +2097,7 @@ public partial class MainViewModel
             // The roll's target, off the params the cells are rendered with. A LegacyV1 roll
             // ignores its peak (D-013) and would come back normalized, so it gets no extended set.
             OutputTarget target = cellParams[0].ResolvedOutputTarget;
-            bool extended = target.IsExtended && pipelineVersion == ColorPipelineVersion.ManagedV2;
+            bool extended = target.IsExtended && pipelineVersion is ColorPipelineVersion.ManagedV2 or ColorPipelineVersion.DiV3;
             ContactThumbs thumbs = await Task.Run(() =>
             {
                 var sdr = new List<ImageBuffer>(total);

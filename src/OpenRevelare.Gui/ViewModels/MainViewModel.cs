@@ -965,6 +965,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     private async void ScheduleUndoCommit()
     {
         _undoCts?.Cancel();
+        if (_interacting) return; // EndInteractive commits the entire drag, including pauses.
         var cts = new CancellationTokenSource();
         _undoCts = cts;
         try { await Task.Delay(500, cts.Token); } catch (OperationCanceledException) { return; }
@@ -1693,6 +1694,10 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         : Loc.T("光学校正、遮罩或片型已更改，请运行【自动（整卷）】更新标定。");
 
     // ══ Stage 2 — 帧编辑 (SceneBase, positive domain, geomean-1 WB) ═════════════
+    // Older projects can carry a linear Stage 2 and arbitrary gains, including a common
+    // brightness factor that the two chromaticity sliders cannot represent.
+    private bool _displayReferredStage2 = true;
+    private double[]? _loadedWbGains;
     [ObservableProperty] private double _temp;                     // 色温（±250，log 空间）
     [ObservableProperty] private double _tint;                     // 色调（±250，log 空间）
     [ObservableProperty] private double _exposureEv;               // 曝光（±3，output×2^EV）
@@ -1702,8 +1707,8 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     [ObservableProperty] private double _highlights;               // 高光（±1）
     [ObservableProperty] private double _shadows;                  // 阴影（±1）
     [ObservableProperty] private double _saturation;               // 饱和度（±1）
-    partial void OnTempChanged(double value) => ScheduleRender();
-    partial void OnTintChanged(double value) => ScheduleRender();
+    partial void OnTempChanged(double value) { _loadedWbGains = null; ScheduleRender(); }
+    partial void OnTintChanged(double value) { _loadedWbGains = null; ScheduleRender(); }
     partial void OnExposureEvChanged(double value) => ScheduleRender();
     partial void OnBlackChanged(double value) => ScheduleRender();
     partial void OnWhiteChanged(double value) => ScheduleRender();
@@ -2430,6 +2435,83 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     /// <summary>The render snapshot, for tests that check what the pickers feed the pipeline.</summary>
     internal FrameParams RenderParamsForTest() => BuildParams();
 
+    // Kept with the live controls so switching frames commits the outgoing frame's own grade.
+    private double _printExposureEv;
+    private double[] _printerLights = new double[3];
+
+    public bool HasDiPreLutControls => IsCinemaDiWorkflow;
+    public bool HasDiPrinterLights => HasDiPreLutControls && IsColourRoll;
+    public bool HasNonNeutralDiPrintGrade =>
+        Math.Abs(_printExposureEv) > 1e-6 || _printerLights.Any(v => Math.Abs(v) > 1e-6);
+
+    private void NotifyDiControls()
+    {
+        OnPropertyChanged(nameof(RenderWorkflow));
+        OnPropertyChanged(nameof(RenderWorkflowIndex));
+        OnPropertyChanged(nameof(CanChooseRenderWorkflow));
+        OnPropertyChanged(nameof(IsCinemaDiWorkflow));
+        OnPropertyChanged(nameof(ShowPrintLutPicker));
+        OnPropertyChanged(nameof(PrintLutHint));
+        OnPropertyChanged(nameof(RenderSettingsSummary));
+        OnPropertyChanged(nameof(ColorPipelineDiagnostic));
+        NotifyPrintLutContract();
+        OnPropertyChanged(nameof(HasDiPreLutControls));
+        OnPropertyChanged(nameof(HasDiPrinterLights));
+        NotifyRollBroadcastHints();
+    }
+
+    public double PrintExposureEv
+    {
+        get => _printExposureEv;
+        set => SetPrintValue(ref _printExposureEv, value, 3, nameof(PrintExposureEv));
+    }
+
+    public double PrinterLightR
+    {
+        get => _printerLights[0];
+        set => SetPrintValue(ref _printerLights[0], value, 24, nameof(PrinterLightR));
+    }
+
+    public double PrinterLightG
+    {
+        get => _printerLights[1];
+        set => SetPrintValue(ref _printerLights[1], value, 24, nameof(PrinterLightG));
+    }
+
+    public double PrinterLightB
+    {
+        get => _printerLights[2];
+        set => SetPrintValue(ref _printerLights[2], value, 24, nameof(PrinterLightB));
+    }
+
+    private void SetPrintValue(ref double field, double value, double limit, string property)
+    {
+        if (!double.IsFinite(value) || !SetProperty(ref field, Math.Clamp(value, -limit, limit), property)) return;
+        OnPropertyChanged(nameof(HasNonNeutralDiPrintGrade));
+        ScheduleRender();
+    }
+
+    // Preserve stored precision and values outside the interactive slider range on load.
+    private void LoadDiPrintGrade(double exposure, double[] lights)
+    {
+        _printExposureEv = exposure;
+        _printerLights = (double[])lights.Clone();
+        OnPropertyChanged(nameof(PrintExposureEv));
+        OnPropertyChanged(nameof(PrinterLightR));
+        OnPropertyChanged(nameof(PrinterLightG));
+        OnPropertyChanged(nameof(PrinterLightB));
+        OnPropertyChanged(nameof(HasNonNeutralDiPrintGrade));
+    }
+
+    public void ResetDiPrintGrade()
+    {
+        if (!HasNonNeutralDiPrintGrade) return;
+        CommitUndo();
+        LoadDiPrintGrade(0, [0, 0, 0]);
+        ScheduleRender();
+        CommitUndo();
+    }
+
     /// <summary>Snapshot the current state into a FrameParams for a render/export.</summary>
     private FrameParams BuildParams() => new()
     {
@@ -2445,17 +2527,11 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         // living in this snapshot rather than being read off the frame: the picker's state is what
         // the preview, the thumbnails and an export all have to agree on.
         HdrPeakNits = HdrPeakNits,
-        // The print-film emulation that runs INSIDE step 4. Like the output space it belongs to
-        // this snapshot rather than being read off the frame: this is the state the picker is
-        // showing, and the preview, the thumbnails and an export all have to render the same
-        // thing. Omitting it left the roll's frames carrying the LUT while every render built its
-        // parameters from here — so the preview stayed pass-through and moving to another frame
-        // wrote the pass-through value back over the roll.
-        PrintLut = _printLutIndex > 0 ? _printLutPaths[_printLutIndex] : "",
-        // The cube's declared output (D-033) travels with the cube, for the same reason: the
-        // render reads THIS snapshot, so a declaration written only to the frames would never
-        // reach the preview — which is exactly what happened before this line existed.
-        PrintLutOutput = _printLutIndex > 0 ? PrintLutOutputName : "",
+        RenderWorkflow = _renderWorkflow,
+        PrintLut = _storedPrintLut,
+        PrintLutOutput = _storedPrintLutOutput,
+        PrintExposureEv = _printExposureEv,
+        PrinterLights = (double[])_printerLights.Clone(),
         // Stage 1 — lens corrections (pre-inversion, linear domain)
         DistortionK1 = DistortionK1,
         LensCorrectionDiagnostic = _lensCorrectionDiagnostic,
@@ -2485,7 +2561,8 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         DMinPerChannel = DMinPerChannel,
         DMaxPerChannel = DMaxPerChannel,
         // Stage 2 — 色温/色调 → geomean-1 gains; 黑/白场 → levels
-        WbGains = WbMath.TempTintToGains(Temp, Tint),
+        DisplayReferredStage2 = _displayReferredStage2,
+        WbGains = _loadedWbGains is { } gains ? (double[])gains.Clone() : WbMath.TempTintToGains(Temp, Tint),
         ExposureEv = ExposureEv,
         BlackPoint = WbMath.BlackSliderToPoint(Black),
         WhitePoint = WbMath.WhiteSliderToPoint(White),
@@ -3009,7 +3086,8 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         // 同一个 RectMeanDensity、同一个 T=1 参考：与高光采样、片基采样写出同一量纲的绝对密度。
         double[] grey = FilmBase.SampleDMaxPerChannelFromRect(src, rect, TBaseArr());
         double[] dMin = DMinPerChannel, before = DMaxPerChannel;
-        double[] hi = DensityEndpoints.HighlightFromNeutralAtCode(grey, dMin, FrameParams.CineonGreyCode, isPositiveFilm: IsPositiveFilm);
+        double[] hi = DensityEndpoints.HighlightFromNeutralAtCode(grey, dMin, FrameParams.CineonGreyCode,
+            isPositiveFilm: IsPositiveFilm, version: _colorPipelineVersion);
         if (IsPositiveFilm) _positiveCalibrated = true;
         _calibrationDiagnosticsRollWide = false;
         DMaxPerChannel = hi;
@@ -3019,8 +3097,9 @@ public partial class MainViewModel : ViewModelBase, IDisposable
 
         double CardCode(double[] dMax)
         {
-            var ep = DensityEndpoints.FromMeasured(dMax, FrameParams.OutputRange, dMin, isPositiveFilm: IsPositiveFilm);
-            return (ep.CodeOf(0, grey[0]) + ep.CodeOf(1, grey[1]) + ep.CodeOf(2, grey[2])) / 3.0;
+            var ep = DensityEndpoints.FromMeasured(dMax, FrameParams.OutputRangeFor(_colorPipelineVersion), dMin, isPositiveFilm: IsPositiveFilm);
+            return (ep.CodeOf(0, grey[0], _colorPipelineVersion) + ep.CodeOf(1, grey[1], _colorPipelineVersion)
+                + ep.CodeOf(2, grey[2], _colorPipelineVersion)) / 3.0;
         }
         double stops = (FrameParams.CineonGreyCode - CardCode(before)) * FrameParams.CineonDensityPerCode
                        / ColorPipeline.ResponseGamma / Math.Log10(2.0);
@@ -4856,7 +4935,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
                     prevDev = dev;
 
                     span = WhiteBalance.HighlightSpanStep(span, xHigh, logGains,
-                                                          ColorPipeline.ResponseGamma, targetSlope);
+                                                          ColorPipeline.ResponseGamma, targetSlope, pipelineVersion);
                 }
 
                 var result = new double[3];
@@ -5002,7 +5081,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         {
             if (_previewWorking is null) return;
             FrameParams p = BuildParams();
-            RollFrame.ResetScene(p);    // measure at Stage 2's door: the gains are its first op
+            StripReconciler.ResetStage2(p);    // measure at Stage 2's door: the gains are its first op
             ImageBuffer positive = Pipeline.Render(
                 _previewWorking,
                 ForPreview(p),
@@ -5048,6 +5127,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
 
             double clampedTemp = Math.Clamp(temp, -WbMath.WbRange, WbMath.WbRange);
             double clampedTint = Math.Clamp(tint, -WbMath.WbRange, WbMath.WbRange);
+            _loadedWbGains = null;
             Temp = clampedTemp;
             Tint = clampedTint;
 
@@ -5205,7 +5285,8 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         if (!HasImage || CurrentFrame is null || !_paramsLoaded || IsBusy || HasLongTask) return;
         var current = CurrentParamsForStorage();
         var reset = current.Clone();
-        RollFrame.ResetScene(reset);
+        if (HasDiPreLutControls) RollFrame.ResetScene(reset);
+        else StripReconciler.ResetStage2(reset);
         if (PreviewParametersKey.Create(current) == PreviewParametersKey.Create(reset)) return;
         CommitUndo();
         _renderCts?.Cancel();
@@ -5213,6 +5294,8 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         _suppressRender = true;
         try
         {
+            if (HasDiPreLutControls) LoadDiPrintGrade(0, [0, 0, 0]);
+            _loadedWbGains = null;
             Temp = 0; Tint = 0; ExposureEv = 0;
             Black = 0; White = 0; Contrast = 0; Highlights = 0; Shadows = 0; Saturation = 0;
             _curveM = new(); _curveR = new(); _curveG = new(); _curveB = new();
@@ -5234,10 +5317,10 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     private Catalog.Roll? _roll;
     private readonly RollAutoSave _autoSave;
     private readonly ProjectSession _projectSession = new();
-    // Independent from the .ncproj schema version. A loaded legacy roll must retain v1 until the
-    // user explicitly opts into the managed pipeline; BuildProjectData creates a fresh snapshot,
-    // so the version has to live with the open roll rather than rely on Project.Data's default.
-    private ColorPipelineVersion _colorPipelineVersion = ColorPipelineVersion.ManagedV2;
+    // Store the active roll's version separately from the new-roll default. Autosave must
+    // preserve both v1 and v2 unless the user explicitly migrates the project.
+    private const ColorPipelineVersion NewRollPipeline = ColorPipelineVersion.DiV3;
+    private ColorPipelineVersion _colorPipelineVersion = NewRollPipeline;
     private bool _useRelativeProjectPaths;
     // One assumption for the whole TIFF roll. It participates in every decode cache key; changing
     // it can never reuse pixels admitted under a different transfer/profile claim.
@@ -5287,11 +5370,6 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         // contact-sheet dialog has to dirty the roll like any other change.
         Notes.PropertyChanged += (_, _) => MarkRollDirty();
         Loc.Changed += RetranslateText;
-        // Populate the film-look picker before anything binds to it. It was only ever filled on
-        // frame load, so with no roll open the collection was empty, the ComboBox had no row to
-        // select, and it rendered blank instead of the standard entry — which is what an empty PrintLut
-        // actually means and what the pipeline is doing.
-        RebuildPrintLutList("");
     }
 
     public void Dispose()
@@ -5361,6 +5439,8 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         OnPropertyChanged(nameof(SaveStatusDetail));
         NotifyProjectDependencies();
         OnPropertyChanged(nameof(LegacyColorPipelineNotice));
+        OnPropertyChanged(nameof(MigrationDialogText));
+        OnPropertyChanged(nameof(PrintLutTargetNote));
     }
 
     /// <summary>The catalog entry for the open roll; null until something is imported.</summary>

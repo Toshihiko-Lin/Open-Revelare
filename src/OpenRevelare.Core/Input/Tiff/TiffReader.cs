@@ -135,7 +135,7 @@ internal static class TiffReader
     }
 
     /// <summary>
-    /// Versioned TIFF decode boundary. A usable embedded ICC always has priority. ManagedV2 uses
+    /// Versioned TIFF decode boundary. A usable embedded ICC always has priority. ManagedV2 and DiV3 use
     /// <paramref name="inputAssumption"/> only when that profile is absent or unusable, and records
     /// the exact admission in <see cref="SourceDescriptor.DecodeRecipe"/>. The bit-depth policy is
     /// reachable only through <see cref="TiffInputAssumption.LegacyByBitDepthCompatibility"/> for
@@ -155,7 +155,7 @@ internal static class TiffReader
             // select the historical per-bit-depth route, preserving their established look.
             return LoadWorkingFrame(path, inputIsSrgb: inputAssumption == TiffInputAssumption.Srgb);
         }
-        if (pipelineVersion != ColorPipelineVersion.ManagedV2)
+        if (pipelineVersion is not (ColorPipelineVersion.ManagedV2 or ColorPipelineVersion.DiV3))
             throw new ArgumentOutOfRangeException(nameof(pipelineVersion), pipelineVersion, "Unknown colour pipeline version.");
 
         ArgumentNullException.ThrowIfNull(colorManagement);
@@ -235,7 +235,7 @@ internal static class TiffReader
         }
         if (pipelineVersion == ColorPipelineVersion.LegacyV1)
             return LoadWorkingFrame(path, inputIsSrgb: inputAssumption == TiffInputAssumption.Srgb, region);
-        if (pipelineVersion != ColorPipelineVersion.ManagedV2)
+        if (pipelineVersion is not (ColorPipelineVersion.ManagedV2 or ColorPipelineVersion.DiV3))
             throw new ArgumentOutOfRangeException(nameof(pipelineVersion), pipelineVersion, "Unknown colour pipeline version.");
 
         ArgumentNullException.ThrowIfNull(colorManagement);

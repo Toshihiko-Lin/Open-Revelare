@@ -14,7 +14,8 @@ public sealed partial class SyncOptions : ObservableObject
     [ObservableProperty] private bool _calChroma = true;
     [ObservableProperty] private bool _calLens = true;
 
-    // Stage-2 scene groups
+    // Finishing groups
+    [ObservableProperty] private bool _diPrintGrade = true;
     [ObservableProperty] private bool _sceneWb = true;
     [ObservableProperty] private bool _sceneExposure = true;
     [ObservableProperty] private bool _sceneTone = true;

@@ -4,17 +4,18 @@ using OpenRevelare.Core;
 
 /// <summary>
 /// Testable static seam for the CLI's normal image route. Every operation delegates to the same
-/// typed managed-v2 boundaries used by other front ends; the caller owns the one process-scoped
+/// typed managed boundaries used by other front ends; the caller owns the one process-scoped
 /// <see cref="IColorManagementEngine"/> and must dispose it.
 /// </summary>
 internal static class ManagedCliPipeline
 {
-    internal const ColorPipelineVersion PipelineVersion = ColorPipelineVersion.ManagedV2;
+    internal const ColorPipelineVersion PipelineVersion = ColorPipelineVersion.DiV3;
 
     internal static WorkingFrame LoadWorking(
         string path,
         TiffInputAssumption tiffInputAssumption,
-        IColorManagementEngine colorManagement)
+        IColorManagementEngine colorManagement,
+        ColorPipelineVersion version = PipelineVersion)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
         ArgumentNullException.ThrowIfNull(colorManagement);
@@ -24,7 +25,7 @@ internal static class ManagedCliPipeline
             return RasterInput.LoadWorkingFrame(
                 path,
                 tiffInputAssumption,
-                PipelineVersion,
+                version,
                 colorManagement);
         }
 
@@ -38,7 +39,8 @@ internal static class ManagedCliPipeline
     internal static RenderedFrame Render(
         WorkingFrame source,
         FrameParams parameters,
-        IColorManagementEngine colorManagement)
+        IColorManagementEngine colorManagement,
+        ColorPipelineVersion version = PipelineVersion)
     {
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(parameters);
@@ -46,7 +48,7 @@ internal static class ManagedCliPipeline
         return OpenRevelare.Core.Pipeline.Render(
             source,
             parameters,
-            PipelineVersion,
+            version,
             colorManagement);
     }
 
@@ -55,12 +57,14 @@ internal static class ManagedCliPipeline
         FrameParams parameters,
         IColorManagementEngine colorManagement,
         bool adaptive,
-        RenderedFrame? benchmarkMaster = null)
-        => PhotoExportService.RenderHeic(source, parameters, PipelineVersion, colorManagement, adaptive, benchmarkMaster);
+        RenderedFrame? benchmarkMaster = null,
+        ColorPipelineVersion version = PipelineVersion)
+        => PhotoExportService.RenderHeic(source, parameters, version, colorManagement, adaptive, benchmarkMaster);
 
     internal static PhotoExportResult Export(
-        PhotoExportRequest request, IColorManagementEngine colorManagement, CancellationToken ct = default)
-        => PhotoExportService.Export(request with { PipelineVersion = PipelineVersion }, colorManagement, ct);
+        PhotoExportRequest request, IColorManagementEngine colorManagement, CancellationToken ct = default,
+        ColorPipelineVersion version = PipelineVersion)
+        => PhotoExportService.Export(request with { PipelineVersion = version }, colorManagement, ct);
 
     internal static void ExportJpeg(
         RenderedFrame frame,

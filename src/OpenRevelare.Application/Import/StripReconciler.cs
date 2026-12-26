@@ -107,6 +107,13 @@ public static class StripReconciler
 
     public static void ResetScene(FrameParams p)
     {
+        p.PrintExposureEv = 0;
+        p.PrinterLights = [0, 0, 0];
+        ResetStage2(p);
+    }
+
+    public static void ResetStage2(FrameParams p)
+    {
         p.WbGains = [1, 1, 1];
         p.ExposureEv = p.BlackPoint = p.Contrast = p.Highlights = p.Shadows = p.Saturation = 0;
         p.WhitePoint = 1;

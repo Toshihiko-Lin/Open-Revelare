@@ -4,7 +4,7 @@ using static OpenRevelare.Core.ProjectMigrations;
 namespace OpenRevelare.Core;
 
 /// <summary>
-/// <c>.ncproj</c> project-file serialisation supports format versions 2–5.
+/// <c>.ncproj</c> project-file serialisation supports format versions 2–6.
 /// Version 2 remains byte-schema-compatible with Python's <c>negative/project.py</c>
 /// so a v2 roll edited in either build round-trips.
 ///
@@ -60,7 +60,7 @@ public static class Project
         public bool UseRelativePaths;
         /// <summary>
         /// Version of the colour-rendering semantics, independent of the project-file schema.
-        /// New projects use the managed pipeline; <see cref="Load"/> assigns legacy v1 when the
+        /// New projects use DiV3; <see cref="Load"/> assigns legacy v1 when the
         /// top-level key is absent so merely opening and autosaving an old roll cannot change it.
         /// </summary>
         public ColorPipelineVersion ColorPipelineVersion = CurrentColorPipelineVersion;
@@ -98,6 +98,10 @@ public static class Project
     /// </summary>
     public static void MigrateColorPipelineToV2(Data data)
         => ProjectMigrations.MigrateColorPipelineToV2(data);
+
+    /// <summary>Explicitly adopt D-038 calibration and rendering for this project.</summary>
+    public static void MigrateColorPipelineToV3(Data data)
+        => ProjectMigrations.MigrateColorPipelineToV3(data);
 
     // ── Relink ──────────────────────────────────────────────────────────────────
 

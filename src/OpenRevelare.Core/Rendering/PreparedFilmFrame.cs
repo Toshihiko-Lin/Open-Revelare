@@ -7,12 +7,14 @@ namespace OpenRevelare.Core;
 /// </summary>
 public sealed class PreparedFilmFrame
 {
+    public ColorPipelineVersion PipelineVersion { get; }
     internal ImageBuffer Pixels { get; }
     internal bool[]? Fill { get; }
     public long ResidentBytes => (long)Pixels.Data.Length * sizeof(float) + (Fill?.LongLength ?? 0);
 
-    internal PreparedFilmFrame(ImageBuffer pixels, bool[]? fill)
+    internal PreparedFilmFrame(ImageBuffer pixels, bool[]? fill, ColorPipelineVersion version)
     {
+        PipelineVersion = version;
         Pixels = pixels;
         Fill = fill;
     }

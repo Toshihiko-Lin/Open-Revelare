@@ -42,7 +42,7 @@ public sealed class InteractiveRenderTests
                 {
                     typeof(MainViewModel).GetField("_dragSource", Flags)!.SetValue(vm, source.WithPixels(new ImageBuffer(16, 12)));
                     typeof(MainViewModel).GetField("_dragSmall", Flags)!.SetValue(vm,
-                        new ImageBuffer(16, 12, Enumerable.Repeat(1f, 16 * 12 * 3).ToArray()));
+                        source.WithPixels(new ImageBuffer(16, 12, Enumerable.Repeat(1f, 16 * 12 * 3).ToArray())));
                 }
                 request.Invoke(vm, null);
                 Task first = vm.InteractiveRenderTask;
@@ -50,7 +50,7 @@ public sealed class InteractiveRenderTests
                 context.Post(_ => inputRan = true, null);
                 context.Until(() => inputRan);
                 context.Until(() => ReferenceEquals(source, typeof(MainViewModel).GetField("_dragSource", Flags)!.GetValue(vm)));
-                var reduced = (ImageBuffer)typeof(MainViewModel).GetField("_dragSmall", Flags)!.GetValue(vm)!;
+                var reduced = ((WorkingFrame)typeof(MainViewModel).GetField("_dragSmall", Flags)!.GetValue(vm)!).Pixels;
                 Assert.All(reduced.Data, pixel => Assert.Equal(0f, pixel)); // no old frame's downsample
                 for (int move = 0; move < 100; move++) request.Invoke(vm, null);
                 Assert.Same(first, vm.InteractiveRenderTask);

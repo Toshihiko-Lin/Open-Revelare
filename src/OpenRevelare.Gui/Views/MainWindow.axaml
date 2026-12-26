@@ -829,7 +829,7 @@
                                    FontSize="11" VerticalAlignment="Center"
                                    TextTrimming="CharacterEllipsis"
                                    ToolTip.Tip="{Binding LegacyColorPipelineNotice}" />
-                        <Button Grid.Column="1" Content="{i18n:T '迁移到色彩管理版…'}"
+                        <Button Grid.Column="1" Content="{i18n:T '迁移到 DI 管线（v3）…'}"
                                 Margin="8,0,0,0" Padding="8,3"
                                 Click="OnMigrateColorPipelineClick" />
                         <Button Grid.Column="2" Classes="icon" Width="22" Height="22"
@@ -1132,6 +1132,14 @@
                                     <StackPanel Width="360" Spacing="10">
                                         <TextBlock Text="{i18n:T '整卷渲染设置'}" FontWeight="SemiBold" />
                                         <TextBlock Classes="groupHint" Margin="0" Text="{i18n:T '设置应用于整卷预览和导出，并随工程保存。可撤销。'}" />
+                                        <Grid ColumnDefinitions="100,*" IsVisible="{Binding CanChooseRenderWorkflow}">
+                                            <TextBlock Classes="fieldLabel" Text="{i18n:T '处理管线'}" />
+                                            <ComboBox Name="RenderWorkflowPicker" Grid.Column="1" HorizontalAlignment="Stretch"
+                                                      AutomationProperties.Name="{i18n:T '处理管线'}" SelectedIndex="{Binding RenderWorkflowIndex}">
+                                                <ComboBoxItem Content="{i18n:T '原生光转数（无 LUT）'}" />
+                                                <ComboBoxItem Content="{i18n:T '电影 DI（Cineon + LUT）'}" />
+                                            </ComboBox>
+                                        </Grid>
                                         <Grid ColumnDefinitions="100,*">
                                             <TextBlock Grid.Column="0" Classes="fieldLabel" Text="{i18n:T '渲染空间'}" />
                                             <ComboBox Name="OutputSpacePicker" Grid.Column="1" HorizontalAlignment="Stretch"
@@ -1143,7 +1151,7 @@
                                             </ComboBox>
                                             <TextBlock Grid.Column="1" IsVisible="{Binding HdrEnabled}" Text="{i18n:T '不裁色域'}" />
                                         </Grid>
-                                        <Grid ColumnDefinitions="100,*" IsVisible="{Binding IsNegativeFilm}">
+                                        <Grid ColumnDefinitions="100,*" IsVisible="{Binding ShowPrintLutPicker}">
                                             <TextBlock Classes="fieldLabel" Text="{i18n:T '外观 LUT'}" />
                                             <ComboBox Grid.Column="1" Name="LookLutPicker" ItemsSource="{Binding PrintLutNames}" DropDownOpened="OnLookLutDropDownOpened"
                                                       SelectedIndex="{Binding PrintLutIndex}" HorizontalAlignment="Stretch" />
@@ -1160,8 +1168,10 @@
                                                           IsVisible="{Binding HdrEnabled}" IsEnabled="{Binding HdrEnabled}" />
                                             </ComboBox>
                                         </Grid>
-                                        <TextBlock Classes="groupHint" Margin="100,0,0,0" Text="{Binding PrintLutTargetNote}"
-                                                   IsVisible="{Binding PrintLutTargetNote, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                                        <Border IsVisible="{Binding ShowPrintLutPicker}">
+                                            <TextBlock Classes="groupHint" Margin="100,0,0,0" TextWrapping="Wrap" Text="{Binding PrintLutTargetNote}"
+                                                       IsVisible="{Binding PrintLutTargetNote, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                                        </Border>
                                         <Grid ColumnDefinitions="100,*">
                                             <TextBlock Grid.Column="0" Classes="fieldLabel" Text="{i18n:T '动态范围'}" />
                                             <ToggleSwitch Grid.Column="1" IsChecked="{Binding HdrEnabled}" IsEnabled="{Binding CanChooseHdrPeak}"
@@ -1359,6 +1369,8 @@
                                         <CheckBox Content="{i18n:T '色度通道缩放'}" IsChecked="{Binding Sync.CalChroma}" />
                                         <CheckBox Content="{i18n:T '镜头畸变 / 暗角 / LCC'}" IsChecked="{Binding Sync.CalLens}" />
                                         <TextBlock Text="{i18n:T '成片调整'}" FontWeight="SemiBold" Margin="0,8,0,0" />
+                                        <CheckBox Content="{i18n:T '印片调光（LUT 前 · DI）'}" IsChecked="{Binding Sync.DiPrintGrade}"
+                                                  IsVisible="{Binding HasDiPreLutControls}" />
                                         <CheckBox Content="{i18n:T '白平衡（色温 / 色调）'}" IsChecked="{Binding Sync.SceneWb}" />
                                         <CheckBox Content="{i18n:T '曝光'}" IsChecked="{Binding Sync.SceneExposure}" />
                                         <CheckBox Content="{i18n:T '影调（黑白场 / 反差 / 高光阴影 / 饱和度）'}" IsChecked="{Binding Sync.SceneTone}" />
@@ -1645,6 +1657,26 @@
                                 </Style>
                             </Border.Styles>
                             <StackPanel Spacing="0" Margin="0,0,0,12">
+                                <Expander Classes="inspectorSection" Header="{i18n:T '印片调光（LUT 前 · DI）'}"
+                                          IsExpanded="True" IsVisible="{Binding HasDiPreLutControls}"
+                                          ToolTip.Tip="{i18n:T '在 3D LUT 或显示肩部之前，对 Cineon 印片密度做加法调光（12 点约为 1 档），保留印片的趾部、肩部和黑位。下方第 2 阶段滑块用于 LUT 后的成片微调。'}">
+                                    <StackPanel>
+                                        <ctl:SliderRow Label="{i18n:T '印片曝光（EV）'}" Minimum="-3" Maximum="3" Decimals="2" Increment="0.05"
+                                                       DefaultValue="0" Bipolar="True" TrackBrush="{DynamicResource TrackLumBrush}" Value="{Binding PrintExposureEv}" />
+                                        <StackPanel IsVisible="{Binding HasDiPrinterLights}">
+                                            <ctl:SliderRow Label="{i18n:T '印片光 R'}" Minimum="-24" Maximum="24" Decimals="1" Increment="0.5"
+                                                           HoverKeyStep="0.5" DefaultValue="0" Bipolar="True" Value="{Binding PrinterLightR}" />
+                                            <ctl:SliderRow Label="{i18n:T '印片光 G'}" Minimum="-24" Maximum="24" Decimals="1" Increment="0.5"
+                                                           HoverKeyStep="0.5" DefaultValue="0" Bipolar="True" Value="{Binding PrinterLightG}" />
+                                            <ctl:SliderRow Label="{i18n:T '印片光 B'}" Minimum="-24" Maximum="24" Decimals="1" Increment="0.5"
+                                                           HoverKeyStep="0.5" DefaultValue="0" Bipolar="True" Value="{Binding PrinterLightB}" />
+                                        </StackPanel>
+                                        <Button Content="{i18n:T '归零'}" HorizontalAlignment="Right" Padding="8,3" Margin="0,4,0,0"
+                                                IsEnabled="{Binding HasNonNeutralDiPrintGrade}" Click="OnResetDiPrintGradeClick" />
+                                    </StackPanel>
+                                </Expander>
+                                <TextBlock Classes="groupHint" Margin="12,10,12,0" IsVisible="{Binding IsCinemaDiWorkflow}"
+                                           Text="{i18n:T '成片微调（LUT 后）'}" />
                                 <StackPanel Margin="12,8,12,6">
                                     <ctl:SliderRow Label="{i18n:T '曝光'}" IsVisible="{Binding IsNegativeFilm}" Minimum="-3" Maximum="3" Decimals="2" Increment="0.1" DefaultValue="0" Value="{Binding ExposureEv}" Bipolar="True" TrackBrush="{DynamicResource TrackLumBrush}"
                                                    ToolTip.Tip="{i18n:T '成片曝光：改变最终照片亮度，不重新解释底片曝光位置。'}" />

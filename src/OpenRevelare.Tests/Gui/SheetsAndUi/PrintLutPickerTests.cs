@@ -17,7 +17,7 @@ public sealed class PrintLutPickerTests
         Directory.CreateDirectory(dir);
         try
         {
-            using var vm = new MainViewModel();
+            using var vm = new MainViewModel { RenderWorkflowIndex = 1 };
             vm.PrintLutIndex = 1;
             string selected = vm.PrintLutNames[vm.PrintLutIndex];
             string path = Path.Combine(dir, "custom.cube");
@@ -32,10 +32,40 @@ public sealed class PrintLutPickerTests
         }
         finally { Directory.Delete(dir, true); }
     }
-    [Fact]
-    public void The_picker_is_populated_at_construction_with_the_standard_rendering_selected()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void External_input_warning_combines_with_target_note_and_clears_for_builtins(bool declared)
     {
-        using var vm = new MainViewModel();
+        var dir = Directory.CreateTempSubdirectory("gui-di-lut-");
+        string path = Path.Combine(dir.FullName, "look.cube");
+        try
+        {
+            File.WriteAllText(path, "TITLE \"DI look\"\n" + (declared ? "# Input: Cineon Log\n" : "")
+                + "LUT_3D_SIZE 2\n" + string.Join("\n", Enumerable.Repeat("0 0 0", 8)));
+            using var vm = new MainViewModel { RenderWorkflowIndex = 1 };
+            vm.RefreshPrintLuts(dir.FullName);
+            vm.PrintLutIndex = vm.PrintLutNames.IndexOf("DI look");
+            string warning = declared ? "" : "未声明输入编码（按 Cineon 印片密度处理）";
+            Assert.Equal(warning, vm.PrintLutTargetNote);
+            Assert.True(vm.CanEditPrintLutContract);
+            vm.RenderWorkflowIndex = 0;
+            Assert.False(vm.CanEditPrintLutContract);
+            Assert.Empty(vm.PrintLutTargetNote);
+            vm.RenderWorkflowIndex = 1;
+            Assert.Equal(warning, vm.PrintLutTargetNote);
+            vm.HdrEnabled = true;
+            Assert.Equal("印片色 · 单调 HDR 影调" + (declared ? "" : " · " + warning), vm.PrintLutTargetNote);
+            vm.PrintLutIndex = 1;
+            Assert.Equal("印片色 · 单调 HDR 影调", vm.PrintLutTargetNote);
+        }
+        finally { PrintLuts.Forget(path); dir.Delete(recursive: true); }
+    }
+
+    [Fact]
+    public void Cinema_DI_opens_with_no_LUT_and_six_shipped_stocks()
+    {
+        using var vm = new MainViewModel { RenderWorkflowIndex = 1 };
 
         // 标准 + six shipped stocks + 选择文件…
         Assert.Equal(8, vm.PrintLutNames.Count);
@@ -47,14 +77,14 @@ public sealed class PrintLutPickerTests
     [Fact]
     public void Toggling_HDR_keeps_the_rows_and_the_selection()
     {
-        using var vm = new MainViewModel();
+        using var vm = new MainViewModel { RenderWorkflowIndex = 1 };
         vm.PrintLutIndex = 1;
         Assert.True(vm.HasPrintLut);
 
         vm.HdrEnabled = true;
         Assert.Equal(8, vm.PrintLutNames.Count);
         Assert.Equal(1, vm.PrintLutIndex);
-        Assert.Equal("印片色 · HDR 影调", vm.PrintLutTargetNote);
+        Assert.Equal("印片色 · 单调 HDR 影调", vm.PrintLutTargetNote);
 
         vm.HdrEnabled = false;
         Assert.Equal(8, vm.PrintLutNames.Count);
@@ -73,7 +103,7 @@ public sealed class PrintLutPickerTests
     {
         // The shipped film looks say "Display: ITU-Rec.709, Gamma 2.4" themselves; overriding
         // that is how gamma-2.4 codes end up read as PQ luminance.
-        using var vm = new MainViewModel();
+        using var vm = new MainViewModel { RenderWorkflowIndex = 1 };
         vm.PrintLutIndex = 1;
         Assert.True(vm.HasPrintLut);
         Assert.False(vm.CanEditPrintLutContract);
@@ -84,7 +114,7 @@ public sealed class PrintLutPickerTests
     [Fact]
     public void The_output_declaration_reaches_the_render_parameters()
     {
-        using var vm = new MainViewModel();
+        using var vm = new MainViewModel { RenderWorkflowIndex = 1 };
         vm.PrintLutIndex = 1;
         Assert.Equal(0, vm.PrintLutOutputIndex);            // header prefill: Rec709
         Assert.Equal("Rec709", vm.RenderParamsForTest().PrintLutOutput);

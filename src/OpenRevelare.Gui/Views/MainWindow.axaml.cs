@@ -1748,7 +1748,7 @@ public partial class MainWindow : Window
     private async void OnSyncOptionsClick(object? sender, RoutedEventArgs e)
     {
         if (Vm is null) return;
-        await new SyncDialog(Vm.Sync).ShowDialog(this);
+        await new SyncDialog(Vm.Sync, Vm.HasDiPreLutControls).ShowDialog(this);
     }
 
     /// <summary>Seed the optional mask threshold and start the requested import calibration.</summary>
@@ -2872,18 +2872,18 @@ public partial class MainWindow : Window
             + "\n\n" + project).ShowDialog(this);
     }
 
+    private void OnResetDiPrintGradeClick(object? sender, RoutedEventArgs e) => Vm?.ResetDiPrintGrade();
+
     private async void OnMigrateColorPipelineClick(object? sender, RoutedEventArgs e)
     {
-        if (Vm is null || !Vm.UsesLegacyColorPipeline) return;
+        if (Vm is null || !Vm.CanMigrateToDiV3) return;
         bool confirmed = false;
-        // The body is computed from THIS roll rather than fixed: "画面可能变化" is true of every
-        // project and actionable for none. See MainViewModel.DescribeMigrationEffect.
         await new InfoDialog(Loc.T("迁移色彩管线"), Vm.MigrationDialogText)
             // isDefault: false — this migration is one-way (the body text says so), so Enter
             // must not perform it. Esc still cancels, via CloseButton.IsCancel.
             .WithAction(Loc.T("迁移并重新渲染"), Loc.T("取消"), () => confirmed = true, isDefault: false)
             .ShowDialog(this);
-        if (confirmed) await Vm.MigrateColorPipelineToV2Async();
+        if (confirmed) await Vm.MigrateColorPipelineToV3Async();
     }
 
     // ── Roll management (add / virtual copy / remove) ───────────────────────────
@@ -2938,6 +2938,8 @@ public partial class MainWindow : Window
         // namePreview: the naming scheme decides the name this export is OFFERED below, so the
         // dialog shows what the scheme makes of this frame.
         var opts = new ExportDialog(rollMode: false, vm.CurrentOutputSpace, vm.ExportHdrLimitStops,
+                                    pipelineVersion: vm.CurrentPipelineVersion, isPositiveFilm: vm.IsPositiveFilm,
+                                    renderWorkflow: vm.RenderWorkflow,
                                     namePreview: vm.ExportNamePreview,
                                     sourceExifSummary: await ReadExportSourceSummaryAsync());
         if (!await ShowExportOptionsAsync(opts)) return;
@@ -3056,6 +3058,8 @@ public partial class MainWindow : Window
     private async Task ExportRollWithDialogAsync(MainViewModel vm)
     {
         var opts = new ExportDialog(rollMode: true, vm.CurrentOutputSpace, vm.ExportHdrLimitStops,
+                                    pipelineVersion: vm.CurrentPipelineVersion, isPositiveFilm: vm.IsPositiveFilm,
+                                    renderWorkflow: vm.RenderWorkflow,
                                     namePreview: vm.ExportNamePreview,
                                     sourceExifSummary: await ReadExportSourceSummaryAsync(),
                                     frames: vm.Frames.ToArray());

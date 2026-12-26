@@ -8,6 +8,33 @@ namespace OpenRevelare.Tests;
 public sealed class FilmPreviewCacheTests
 {
     [Fact]
+    public void Di_print_edits_change_finished_pixels_but_reuse_one_physical_preparation()
+    {
+        var source = Source();
+        var cache = new FilmPreviewCache(() => 2L << 30);
+        using var cmm = new LittleCmsEngine();
+        const ColorPipelineVersion version = ColorPipelineVersion.DiV3;
+        var p = Parameters();
+        p.RenderWorkflow = RenderWorkflowMode.CinemaDi;
+        var previous = cache.Render(source, p, version, cmm, default);
+        string filmKey = PreviewParametersKey.CreateFilm(p);
+        foreach (Action<FrameParams> change in new Action<FrameParams>[]
+                 { x => x.PrintExposureEv = .5, x => x.PrinterLights = [3, -4, 1] })
+        {
+            string before = PreviewParametersKey.Create(p);
+            change(p);
+            Assert.NotEqual(before, PreviewParametersKey.Create(p));
+            Assert.Equal(filmKey, PreviewParametersKey.CreateFilm(p));
+            var next = cache.Render(source, p, version, cmm, default);
+            Assert.False(previous.Pixels.Data.AsSpan().SequenceEqual(next.Pixels.Data));
+            EqualRender(Pipeline.Render(source, p, version, cmm), next);
+            previous = next;
+        }
+        Assert.Equal(1, cache.Preparations);
+        Assert.Equal(2, cache.Hits);
+    }
+
+    [Fact]
     public void Foreground_preparation_uses_film_cache_but_background_and_cache_retirement_do_not_retain_it()
     {
         using var vm = new OpenRevelare.Gui.ViewModels.MainViewModel(() => 2L << 30);

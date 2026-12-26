@@ -282,13 +282,13 @@ public sealed partial class MainViewModel
         sb.AppendLine();
         sb.AppendLine(Loc.T("【输出】"));
         sb.AppendLine(Loc.F($"  输出空间　{CurrentOutputSpace.Name}"));
-        sb.AppendLine(HasPrintLut
+        sb.AppendLine(ShowPrintLutPicker && HasPrintLut
             ? Loc.F($"  胶片风格　{PrintLutNames[PrintLutIndex]}（{PrintLutContractText}）")
             : Loc.T("  胶片风格　标准显示渲染（无印片 LUT）"));
         // A print stock carries its own cast, and on a black-and-white roll that is the ONE thing
         // that can put colour back into a picture the inversion made neutral. Said here because
         // "why is my black-and-white frame warm" has exactly one answer and this is it.
-        if (Monochrome && HasPrintLut)
+        if (Monochrome && ShowPrintLutPicker && HasPrintLut)
             sb.AppendLine(Loc.T("  注意　　黑白卷叠了印片 LUT：中性是反相的结果，印片自身的色偏会加在其上"));
         sb.AppendLine(ExportHdrLimitStops > 0d
             ? Loc.F($"  HDR　　　 已开，上限 +{ExportHdrLimitStops:0.0} 档")

@@ -367,7 +367,7 @@ public sealed class HdrGainMap
         var recipe = new OutputRecipe(template.Recipe.PipelineVersion, template.OutputProfile,
             template.Recipe.Intent, template.Recipe.BlackPointCompensation,
             "HDR-master chroma / SDR-template luminance v1; uniform gamut bound", hdr.Recipe.PrintLutIdentity,
-            pixelProfileMismatch: false);
+            pixelProfileMismatch: false) { SignalKind = RenderSignalKind.DisplayReferred };
         return new RenderedFrame(buffer, template.Encoding, recipe,
             () => RenderFingerprint.ComputeManaged(buffer, template.Encoding, recipe));
     }

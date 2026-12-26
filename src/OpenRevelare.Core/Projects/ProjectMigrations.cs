@@ -5,18 +5,18 @@ namespace OpenRevelare.Core;
 internal static class ProjectMigrations
 {
     // Bumped to 3 by the managed colour pipeline and to 4 when a project first stores dust
-    // repairs. A managed project without dust remains v3 so older builds can still open it.
+    // repairs. A ManagedV2 project without dust remains v3 so older builds can still open it.
     // The v3 schema itself gained only one key, so
     // this is not about parsing: a build that predates `color_pipeline_version` reads a v2 file's
     // absent key as "legacy", which is right, but would read a NEW file's key as absent too and
     // render it through the v1 pipeline without a word. Refusing to open is the only honest
     // answer an old build can give, and it can only give it if the version says so.
-    internal const int FormatVersion = 5;
+    internal const int FormatVersion = 6;
 
     /// <summary>Oldest schema this build still reads. v2 files have no colour-pipeline key.</summary>
     internal const int MinimumSupportedFormatVersion = 2;
 
-    internal const ColorPipelineVersion CurrentColorPipelineVersion = ColorPipelineVersion.ManagedV2;
+    internal const ColorPipelineVersion CurrentColorPipelineVersion = ColorPipelineVersion.DiV3;
 
     /// <summary>
     /// Only a managed-pipeline project needs the newer floor. A legacy-pipeline project is still
@@ -26,7 +26,8 @@ internal static class ProjectMigrations
     /// </summary>
     internal static int FormatVersionFor(Project.Data data)
     {
-        if (data.Frames.Any(f => f.Params.AutomaticDustMask is not null)) return FormatVersion;
+        if (data.ColorPipelineVersion == ColorPipelineVersion.DiV3) return FormatVersion;
+        if (data.Frames.Any(f => f.Params.AutomaticDustMask is not null)) return 5;
         if (data.Frames.Any(f => f.Params.DustEnabled || f.Params.DustSpots.Count > 0)) return 4;
         return data.ColorPipelineVersion == ColorPipelineVersion.ManagedV2 ? 3 : MinimumSupportedFormatVersion;
     }
@@ -44,8 +45,25 @@ internal static class ProjectMigrations
     {
         ArgumentNullException.ThrowIfNull(data);
         _ = RequireSupportedColorPipelineVersion(data.ColorPipelineVersion);
-        data.ColorPipelineVersion = CurrentColorPipelineVersion;
+        if (data.ColorPipelineVersion == ColorPipelineVersion.LegacyV1)
+            data.ColorPipelineVersion = ColorPipelineVersion.ManagedV2;
     }
+
+    internal static void MigrateColorPipelineToV3(Project.Data data)
+    {
+        ArgumentNullException.ThrowIfNull(data);
+        _ = RequireSupportedColorPipelineVersion(data.ColorPipelineVersion);
+        // A v3 roll may deliberately keep a dormant grade while using Native.
+        if (data.ColorPipelineVersion == ColorPipelineVersion.DiV3) return;
+        var workflow = data.Frames.Any(f => HasDiSettings(f.Params))
+            ? RenderWorkflowMode.CinemaDi : RenderWorkflowMode.Native;
+        foreach (var frame in data.Frames) frame.Params.RenderWorkflow = workflow;
+        data.ColorPipelineVersion = ColorPipelineVersion.DiV3;
+    }
+
+    internal static bool HasDiSettings(FrameParams p) =>
+        !string.IsNullOrWhiteSpace(p.PrintLut) || Math.Abs(p.PrintExposureEv) > 1e-12
+        || p.PrinterLights.Any(point => Math.Abs(point) > 1e-12);
 
     internal static ColorPipelineVersion DesColorPipelineVersion(JsonNode? node)
     {
@@ -53,7 +71,7 @@ internal static class ProjectMigrations
         if (node is null) return ColorPipelineVersion.LegacyV1;
         if (node is not JsonValue value || !value.TryGetValue(out int raw))
             throw new InvalidDataException(CoreText.T(
-                "color_pipeline_version 必须是整数 1（旧版）或 2（色彩管理版）"));
+                "color_pipeline_version 必须是整数 1（旧版）、2（色彩管理版）或 3（DI 版）"));
         return RequireSupportedColorPipelineVersion((ColorPipelineVersion)raw);
     }
 
@@ -62,8 +80,9 @@ internal static class ProjectMigrations
         {
             ColorPipelineVersion.LegacyV1 => version,
             ColorPipelineVersion.ManagedV2 => version,
+            ColorPipelineVersion.DiV3 => version,
             _ => throw new InvalidDataException(CoreText.F(
-                $"不支持的 color_pipeline_version {(int)version}（本版本支持 1 和 2）")),
+                $"不支持的 color_pipeline_version {(int)version}（本版本支持 1、2 和 3）")),
         };
 
     /// <summary>

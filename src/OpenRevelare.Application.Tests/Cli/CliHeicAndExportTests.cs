@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Text;
+using BitMiracle.LibTiff.Classic;
 using OpenRevelare.ColorManagement;
 using OpenRevelare.Core;
 using Xunit;
@@ -39,6 +40,7 @@ public sealed class CliHeicAndExportTests
             {
                 string colour = FormattableString.Invariant($"{Pq.FromNits(510):R} {Pq.FromNits(150):R} {Pq.FromNits(75):R}");
                 File.WriteAllText(lutPath, "LUT_3D_SIZE 2\n" + string.Join("\n", Enumerable.Repeat(colour, 8)));
+                parameters.RenderWorkflow = RenderWorkflowMode.CinemaDi;
                 parameters.PrintLut = lutPath;
                 parameters.PrintLutOutput = nameof(LutOutputEncoding.Rec2020Pq);
                 args.AddRange(["--print-lut", lutPath, "--lut-output", parameters.PrintLutOutput]);
@@ -57,7 +59,7 @@ public sealed class CliHeicAndExportTests
             if (gainMap)
             {
                 Assert.NotNull(sdrBase);
-                var expected = Pipeline.RenderHdrWithSdrBase(working, parameters, cmm, ColorSpaces.Srgb);
+                var expected = Pipeline.RenderHdrWithSdrBase(working, parameters, ColorPipelineVersion.DiV3, cmm, ColorSpaces.Srgb);
                 Assert.Equal(expected.SdrBase.Encoding, sdrBase.Encoding);
                 AssertPixelsEqual(expected.Master, master);
                 AssertPixelsEqual(expected.SdrBase, sdrBase);
@@ -76,28 +78,30 @@ public sealed class CliHeicAndExportTests
     }
 
     [Theory]
-    [InlineData(false, ".heic")]
-    [InlineData(true, ".heic")]
-    [InlineData(true, ".heif")]
-    public async Task Scene_linear_intent_fails_cleanly_for_heic(bool adaptive, string extension)
+    [InlineData(false, ".heic", ColorPipelineVersion.ManagedV2, "scene-linear ACEScg")]
+    [InlineData(true, ".heic", ColorPipelineVersion.ManagedV2, "scene-linear ACEScg")]
+    [InlineData(true, ".heif", ColorPipelineVersion.ManagedV2, "scene-linear ACEScg")]
+    [InlineData(false, ".heic", ColorPipelineVersion.DiV3, "DI Cineon printing density log")]
+    public async Task Intermediate_intent_fails_cleanly_for_heic(bool adaptive, string extension,
+        ColorPipelineVersion version, string signal)
     {
         var dir = Directory.CreateTempSubdirectory("cli-heic-none-");
         try
         {
             string input = WriteInput(dir.FullName);
             string output = Path.Combine(dir.FullName, "output" + extension);
-            var args = new List<string> { "-i", input, "-o", output, "--intent", "none", "--hdr-peak-nits", "812" };
+            var args = new List<string> { "-i", input, "-o", output, "--pipeline-version", version.ToString(), "--intent", "none", "--hdr-peak-nits", "812" };
             if (adaptive) args.Add("--heic-adaptive");
             using var cmm = new LittleCmsEngine();
-            var working = ManagedCliPipeline.LoadWorking(input, TiffInputAssumptionPolicy.FromExplicitChoice(false, false), cmm);
+            var working = ManagedCliPipeline.LoadWorking(input, TiffInputAssumptionPolicy.FromExplicitChoice(false, false), cmm, version);
             var parameters = new FrameParams { OutputIntent = OutputIntent.None, HdrPeakNits = 812 };
-            var ex = Assert.Throws<ArgumentException>(() => ManagedCliPipeline.RenderHeic(working, parameters, cmm, adaptive));
+            var ex = Assert.Throws<ArgumentException>(() => ManagedCliPipeline.RenderHeic(working, parameters, cmm, adaptive, version: version));
             Assert.Contains("--intent none", ex.Message);
 
             var result = await RunCli(args);
             Assert.NotEqual(0, result.Code);
             Assert.Contains("--intent none", result.Error);
-            Assert.Contains("scene-linear ACEScg", result.Error);
+            Assert.Contains(signal, result.Error);
             Assert.False(File.Exists(output));
         }
         finally { dir.Delete(recursive: true); }
@@ -123,6 +127,92 @@ public sealed class CliHeicAndExportTests
             Assert.Contains("--hdr-peak-nits", result.Error);
             Assert.Contains("finite number greater than or equal to zero", result.Error);
             Assert.False(File.Exists(output));
+        }
+        finally { dir.Delete(recursive: true); }
+    }
+
+    [Theory]
+    [InlineData(null, ColorPipelineVersion.DiV3)]
+    [InlineData("v3", ColorPipelineVersion.DiV3)]
+    [InlineData("3", ColorPipelineVersion.DiV3)]
+    [InlineData("DiV3", ColorPipelineVersion.DiV3)]
+    [InlineData("v2", ColorPipelineVersion.ManagedV2)]
+    [InlineData("2", ColorPipelineVersion.ManagedV2)]
+    [InlineData("ManagedV2", ColorPipelineVersion.ManagedV2)]
+    public async Task Intermediate_tiff_matches_the_selected_pipeline_and_grade(string? flag, ColorPipelineVersion version)
+    {
+        var dir = Directory.CreateTempSubdirectory("cli-di-");
+        try
+        {
+            string input = WriteInput(dir.FullName);
+            string output = Path.Combine(dir.FullName, "handoff.tif");
+            var args = new List<string> { "-i", input, "-o", output, "--input-linear", "--intent", "none",
+                "--print-exposure", "0.75", "--printer-lights", "2,-3.5,4", "--bench", "1" };
+            if (flag is not null) args.AddRange(["--pipeline-version", flag]);
+            var result = await RunCli(args);
+            Assert.True(result.Code == 0, result.Error);
+            using var cmm = new LittleCmsEngine();
+            var working = ManagedCliPipeline.LoadWorking(input, TiffInputAssumption.Linear, cmm, version);
+            var expected = Pipeline.Render(working, new FrameParams
+            {
+                RenderWorkflow = RenderWorkflowMode.CinemaDi,
+                OutputIntent = OutputIntent.None, PrintExposureEv = .75, PrinterLights = [2, -3.5, 4]
+            }, version, cmm);
+            using Tiff tif = Tiff.Open(output, "r")!;
+            Assert.Equal(32, tif.GetField(TiffTag.BITSPERSAMPLE)[0].ToInt());
+            Assert.Equal(SampleFormat.IEEEFP, (SampleFormat)tif.GetField(TiffTag.SAMPLEFORMAT)[0].ToInt());
+            var row = new byte[tif.ScanlineSize()];
+            Assert.True(tif.ReadScanline(row, 0));
+            Assert.Equal(expected.Pixels.Data[..(row.Length / 4)], MemoryMarshal.Cast<byte, float>(row).ToArray());
+            if (version == ColorPipelineVersion.DiV3)
+            {
+                Assert.Contains("DI Cineon printing-density log (95..1023, 0.002 D/code, untagged float32 TIFF)", result.Error);
+                Assert.DoesNotContain("exact ICC", result.Error);
+                Assert.Null(TiffIO.ReadIccBytes(tif));
+                Assert.Contains("Cineon Printing Density Log", tif.GetField(TiffTag.IMAGEDESCRIPTION)[0].ToString());
+            }
+            else
+            {
+                Assert.Contains("exact ICC", result.Error);
+                Assert.NotNull(TiffIO.ReadIccBytes(tif));
+            }
+        }
+        finally { dir.Delete(recursive: true); }
+    }
+
+    [Theory]
+    [InlineData("--pipeline-version", "v1")]
+    [InlineData("--pipeline-version", null)]
+    [InlineData("--print-exposure", "NaN")]
+    [InlineData("--print-exposure", "1,2")]
+    [InlineData("--printer-lights", "1,2")]
+    [InlineData("--printer-lights", "1,2,3,4")]
+    [InlineData("--printer-lights", "1,Infinity,3")]
+    [InlineData("--printer-lights", "1,2,1e500")]
+    public async Task Invalid_DI_options_are_usage_errors(string flag, string? value)
+    {
+        var result = await RunCli(value is null ? [flag] : [flag, value]);
+        Assert.Equal(2, result.Code);
+        Assert.Contains(flag, result.Error);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Cube_diagnostic_reports_printing_density_and_warns_only_for_undeclared_input(bool declared)
+    {
+        var dir = Directory.CreateTempSubdirectory("cli-di-lut-");
+        try
+        {
+            string lut = Path.Combine(dir.FullName, "print.cube");
+            File.WriteAllText(lut, (declared ? "# Input: Cineon Log\n" : "") +
+                "LUT_3D_SIZE 2\n" + string.Join("\n", Enumerable.Repeat("0 0 0", 8)));
+            var result = await RunCli(["-i", WriteInput(dir.FullName), "-o", Path.Combine(dir.FullName, "print.tif"),
+                "--print-lut", lut, "--lut-output", "Rec709"]);
+            Assert.True(result.Code == 0, result.Error);
+            Assert.Contains("PrintingDensity", result.Error);
+            Assert.Equal(!declared, result.Error.Contains("warning: external LUT does not declare input encoding",
+                StringComparison.Ordinal));
         }
         finally { dir.Delete(recursive: true); }
     }
@@ -170,6 +260,41 @@ public sealed class CliHeicAndExportTests
             yield return (Encoding.ASCII.GetString(data, offset + 4, 4), data[(offset + 8)..(offset + size)]);
             offset += size;
         }
+    }
+
+    [Theory]
+    [InlineData(null, null, "native")]
+    [InlineData("--workflow", "Native", "native")]
+    [InlineData("--workflow", "di", "di")]
+    [InlineData("--workflow", "Cinema-DI", "di")]
+    [InlineData("--workflow", "cinemadi", "di")]
+    [InlineData("--print-lut", ":kodak-2383", "di")]
+    [InlineData("--print-exposure", "0", "di")]
+    [InlineData("--printer-lights", "0,0,0", "di")]
+    public async Task Workflow_is_explicit_or_inferred_from_each_option(string? option, string? value, string expected)
+    {
+        var dir = Directory.CreateTempSubdirectory("cli-workflow-");
+        try
+        {
+            var args = new List<string> { "-i", WriteInput(dir.FullName), "-o", Path.Combine(dir.FullName, "out.tif"), "--input-linear" };
+            if (option != null) args.AddRange([option, value!]);
+            var result = await RunCli(args);
+            Assert.True(result.Code == 0, result.Error);
+            Assert.Contains("workflow: " + expected, result.Error);
+        }
+        finally { dir.Delete(recursive: true); }
+    }
+
+    [Theory]
+    [InlineData("--print-lut")]
+    [InlineData("--print-exposure")]
+    [InlineData("--printer-lights")]
+    [InlineData(null)]
+    public async Task Invalid_workflow_or_explicit_native_with_di_flags_fails_before_input(string? option)
+    {
+        var result = await RunCli(option is null ? ["--workflow", "unknown"] : ["--workflow", "native", option, "0"]);
+        Assert.Equal(2, result.Code);
+        Assert.Contains(option is null ? "--workflow expects" : "--workflow native does not allow", result.Error);
     }
 
     private static async Task<(int Code, string Error)> RunCli(IEnumerable<string> args)
