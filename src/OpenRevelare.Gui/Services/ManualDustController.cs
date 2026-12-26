@@ -27,7 +27,7 @@ internal sealed class ManualDustController
     public double Opacity { get => _opacity; set => _opacity = Clamp(value, 1); }
     public double VisualizeThreshold { get => _threshold; set => _threshold = Clamp(value, .5, 0); }
     public bool VisualizeSpots { get; set; }
-    public bool HideSpotMarkers { get; set; }
+    public bool HideSpotMarkers { get; set; } = true;
     public UV? ManualSource { get; private set; }
     public int? SelectedSpotIndex { get; private set; }
     public UV? Anchor => _points.Count == 0 ? null : _points[0];
@@ -45,7 +45,8 @@ internal sealed class ManualDustController
         _points.Clear();
         ClearSource();
         SelectedSpotIndex = null;
-        VisualizeSpots = HideSpotMarkers = false;
+        VisualizeSpots = false;
+        HideSpotMarkers = true;
     }
     public void PickSource(UV point)
     {

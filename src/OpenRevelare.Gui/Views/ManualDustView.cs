@@ -105,8 +105,12 @@ internal sealed class ManualDustView
 
     private void Rebuild()
     {
-        _view.DustMarkers.Rebuild(Vm?.ManualSpots ?? [], _tool.SelectedSpotIndex,
-            _tool.HideSpotMarkers ? null : _geometry, _box, _zoom, Vm?.DustSourceSize ?? default);
+        var spots = Vm?.ManualSpots ?? [];
+        var visible = _tool.HideSpotMarkers
+            ? (_tool.SelectedSpotIndex is int i && (uint)i < spots.Count ? new[] { spots[i] } : Array.Empty<DustSpot>())
+            : spots;
+        int? selected = _tool.HideSpotMarkers ? (visible.Count > 0 ? 0 : null) : _tool.SelectedSpotIndex;
+        _view.DustMarkers.Rebuild(visible, selected, _geometry, _box, _zoom, Vm?.DustSourceSize ?? default);
         Cursor(_cursor);
         _redraw();
     }
@@ -114,7 +118,7 @@ internal sealed class ManualDustView
     public void Cursor(Point? normal)
     {
         _cursor = normal;
-        if (_tool.HideSpotMarkers || _geometry is not { } geometry || _tool.ManualSource is not { } source ||
+        if (_geometry is not { } geometry || _tool.ManualSource is not { } source ||
             _tool.SelectedSpotIndex.HasValue)
         {
             _view.DustMarkers.UpdateSource(null, null);

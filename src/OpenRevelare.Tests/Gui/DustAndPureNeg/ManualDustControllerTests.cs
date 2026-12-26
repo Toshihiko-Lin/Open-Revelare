@@ -56,14 +56,14 @@ public sealed class ManualDustControllerTests
     public void Reset_clears_frame_state_but_keeps_session_brush_settings()
     {
         var tool = new ManualDustController { Feather = -2, Opacity = 5, VisualizeThreshold = 8,
-            VisualizeSpots = true, HideSpotMarkers = true };
+            VisualizeSpots = true, HideSpotMarkers = false };
         tool.PickSource((.1, .5));
         tool.Select(0);
         tool.Reset();
         Assert.Null(tool.ManualSource);
         Assert.Null(tool.SelectedSpotIndex);
         Assert.False(tool.VisualizeSpots);
-        Assert.False(tool.HideSpotMarkers);
+        Assert.True(tool.HideSpotMarkers);
         Assert.Equal(.05, tool.Feather);
         Assert.Equal(1, tool.Opacity);
         Assert.Equal(1, tool.VisualizeThreshold);
