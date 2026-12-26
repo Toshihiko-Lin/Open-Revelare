@@ -93,6 +93,17 @@ internal sealed class RollTileCache(long residentLimit, Func<long?> availableByt
         }
     }
 
+    internal void InvalidateSource(string fullPath)
+    {
+        lock (_gate)
+        {
+            _generation++;
+            _resident.InvalidateSource(fullPath);
+            foreach (var key in _index.Where(pair => pair.Value.Stamp.Path == fullPath).Select(pair => pair.Key).ToArray())
+                _index.Remove(key);
+        }
+    }
+
     internal void Clear()
     {
         lock (_gate)

@@ -220,6 +220,79 @@ public sealed class SplitIdentityAndAutoCropUxTests : IDisposable
         Assert.False(vm.CanUndo);
     }
 
+    [Fact]
+    public async Task Split_resplit_and_restore_are_independent_structural_undo_steps()
+    {
+        string source = WriteSource();
+        string other = Path.Combine(_directory, "other.tif");
+        File.Copy(source, other);
+        using var vm = new MainViewModel();
+        await vm.LoadRollAsync([other, source]);
+        await WhenReady(vm);
+        vm.CurrentFrame = vm.Frames[1];
+        await WhenReady(vm);
+        vm.ExposureEv = 1.25;
+        var whole = vm.CurrentFrame;
+        var neighbour = vm.Frames[0];
+        vm.ReplaceStrip(source, [new(LeftCell, 1.2, 1), new(RightCell, 1.2, 3)], .25);
+        await WhenReady(vm);
+        Assert.Equal(3, vm.Frames.Count);
+        Assert.Same(neighbour, vm.Frames[0]);
+        Assert.Same(vm.Frames[1], vm.CurrentFrame);
+        Assert.False(vm.Frames[1].IsVirtual);
+        Assert.True(vm.Frames[2].IsVirtual);
+        Assert.Equal(1.25, vm.Frames[1].Params.ExposureEv);
+        Assert.Equal(MainViewModel.RotateCropCw(LeftCell), vm.Frames[1].Params.CropRect);
+        Assert.Equal(LeftCell, vm.Frames[1].Params.SplitCell);
+        var split = vm.Frames[1];
+        vm.ReplaceStrip(source, [new(LeftCell, 1.2, 1), new((.5, 0, .25, 1)), new((.75, 0, .25, 1))], .2);
+        await WhenReady(vm);
+        Assert.Equal(4, vm.Frames.Count);
+        vm.ReplaceStrip(source, null, .2);
+        await WhenReady(vm);
+        Assert.Equal(2, vm.Frames.Count);
+        Assert.False(vm.IsCurrentFrameSplit);
+        Assert.Equal(1.25, vm.ExposureEv);
+        vm.Undo();
+        await WhenReady(vm);
+        Assert.Equal(4, vm.Frames.Count);
+        vm.Undo();
+        await WhenReady(vm);
+        Assert.Same(split, vm.CurrentFrame);
+        Assert.Equal(.25, vm.SplitMargin);
+        vm.Undo();
+        await WhenReady(vm);
+        Assert.Same(whole, vm.CurrentFrame);
+        Assert.Equal(.15, vm.SplitMargin);
+        Assert.Equal(1.25, vm.ExposureEv);
+        vm.Redo();
+        await WhenReady(vm);
+        Assert.Same(split, vm.CurrentFrame);
+        Assert.Equal(.25, vm.SplitMargin);
+        vm.Redo();
+        await WhenReady(vm);
+        Assert.Equal(4, vm.Frames.Count);
+        vm.Redo();
+        await WhenReady(vm);
+        Assert.Equal(2, vm.Frames.Count);
+        Assert.False(vm.IsCurrentFrameSplit);
+    }
+
+    [Fact]
+    public async Task Import_accepts_oriented_specs_without_changing_source_cells()
+    {
+        string source = WriteSource();
+        using var vm = new MainViewModel();
+        vm.SetSplitPlans([(source, new SplitFrameSpec[] { new(LeftCell, -.5, 1), new(RightCell, 2, 0) })]);
+        await vm.LoadRollAsync([source]);
+        await WhenReady(vm);
+        Assert.Equal(LeftCell, vm.Frames[0].Params.SplitCell);
+        Assert.Equal(MainViewModel.RotateCropCw(LeftCell), vm.Frames[0].Params.CropRect);
+        Assert.Equal(-.5, vm.Frames[0].Params.Rotation);
+        Assert.Equal(2, vm.Frames[1].Params.Rotation);
+        Assert.Equal(1, vm.Frames[0].Params.QuarterTurns);
+    }
+
     private string WriteSource()
     {
         string path = Path.Combine(_directory, "scan.tif");

@@ -1245,7 +1245,7 @@ public partial class MainViewModel
 
     /// <summary>Append more scans to the current roll (must match the roll's RAW/TIFF type);
     /// new frames inherit the current frame's Stage-1 calibration + roll-level ops, scene reset.</summary>
-    public async Task AddImagesAsync(IReadOnlyList<string> paths)
+    public async Task AddImagesAsync(IReadOnlyList<string> paths, double? splitMargin = null)
     {
         if (Frames.Count == 0 || paths.Count == 0) return;
         if (_captureWorkflow is not null)
@@ -1273,9 +1273,10 @@ public partial class MainViewModel
         CommitLiveParams(CurrentFrame);
         FrameParams template = (CurrentFrame?.Params ?? new FrameParams()).Clone();
         RollFrame.ResetScene(template);
-        // Geometry is per-scan; don't inherit crop/straighten. The cell goes with the crop — these
-        // are different files, so the current frame's place in ITS strip says nothing about them.
-        template.CropRect = null; template.SplitCell = null; template.Rotation = 0;
+        // The new source owns its own geometry and dust edits.
+        template.CropRect = template.SplitCell = null; template.Rotation = template.QuarterTurns = 0;
+        template.FlipH = template.FlipV = false;
+        template.DustSpots.Clear(); template.AutomaticDustMask = null;
 
         // Resolve each new source independently; never inherit the previous frame's lens profile.
         var rollBefore = _roll;
@@ -1288,14 +1289,15 @@ public partial class MainViewModel
             var calibration = AutoLensCorrection.IsUsable(embedded) ? null : await _matchLensfunAsync(path);
             var next = template.Clone();
             AutoLensCorrection.Select(embedded, calibration).Apply(next, LccEnabled && LccAvailable);
-            added.Add(new RollFrame(path) { Params = next });
+            added.AddRange(FramesForPath(path, next));
         }
         if (!ReferenceEquals(rollBefore, _roll) || appendVersion != _editVersion || !framesBefore.SequenceEqual(Frames)) return;
         BeginStructuralEdit();
         foreach (var frame in added) Frames.Add(frame);
+        if (splitMargin.HasValue) SplitMargin = splitMargin.Value;
 
         ResetUndoAfterStructural();
-        StatusText = Loc.F($"已添加 {toAdd.Count} 帧（共 {Frames.Count} 帧）");
+        StatusText = Loc.F($"已添加 {added.Count} 帧（共 {Frames.Count} 帧）");
         RestartThumbnails();
         await Task.CompletedTask;
     }
@@ -1531,11 +1533,6 @@ public partial class MainViewModel
         RestartThumbnails();
     }
 
-    /// <summary>
-    /// The one place an <see cref="ExportOptions"/> becomes a file. Single-frame, roll and any
-    /// later export path go through here so the dialog cannot promise a setting that only some
-    /// of them honour.
-    /// </summary>
     /// <summary>
     /// The render params for one export: the roll's own, with the intent forced to NONE when this
     /// export was asked to be scene-linear.

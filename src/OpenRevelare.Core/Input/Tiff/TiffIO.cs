@@ -39,6 +39,13 @@ public static class TiffIO
     /// <summary>Compression choice for integer and floating-point TIFF export.</summary>
     public enum CompressionMode { None, Lzw, Deflate }
 
+    /// <summary>Probe the same IFD as the region decoder, including scanner DNGs.</summary>
+    public static bool IsCompressed(string path)
+    {
+        using var tif = OpenInput(path) ?? throw new IOException($"Cannot open TIFF: {path}");
+        return TiffRuntime.CompressionOf(tif) != Compression.NONE;
+    }
+
     internal static Tiff? OpenRead(string path)
         => TiffRuntime.OpenRead(path);
 
@@ -158,6 +165,10 @@ public static class TiffIO
     public static void ExportTiff16(ImageBuffer img, string path, CompressionMode mode,
                                     ColorSpaceDef? iccSpace, string? description = null)
         => TiffWriter.ExportTiff16(img, path, mode, iccSpace, description);
+
+    /// <summary>Uncompressed TIFF16 from successive bands of linear working pixels.</summary>
+    public static void ExportTiff16(string path, int width, int height, Func<int, int, WorkingFrame> readRows)
+        => TiffWriter.ExportTiff16(path, width, height, readRows);
 
     /// <inheritdoc cref="TiffWriter.ExportTiff"/>
     public static void ExportTiff(

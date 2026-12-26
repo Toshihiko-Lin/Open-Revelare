@@ -1,13 +1,15 @@
 using System.Collections.ObjectModel;
 using Avalonia;
-using Avalonia.Collections;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
+using Avalonia.Platform.Storage;
+using OpenRevelare.Core;
 using OpenRevelare.Gui.Models;
+using OpenRevelare.Gui.Services;
 
 namespace OpenRevelare.Gui.Views;
 
@@ -62,17 +64,15 @@ public partial class SplitDialog : Window
     public double SplitMargin => MarginSlider.Value;
 
     private StripPlan? _current;
+    private readonly StripSource? _source;
+    private int _selected;
+    private bool _busy, _syncing;
     private Rect _imageRect;    // where the preview is drawn inside the stage
 
     // ── view state ────────────────────────────────────────────────────────────────
     //
-    // Viewing only. The dividers, the strip's extent and every rect this dialog produces stay in
-    // the SOURCE image's own axes, exactly as they were: rotating the preview to read it more
-    // easily must not silently re-orient what gets imported, which is the main window's business
-    // and is stored per frame. So the transform lives here and nowhere else — Redraw applies it
-    // when placing the canvas, and pointer input is mapped back through its inverse before any
-    // existing hit-testing sees it. That inverse is the whole trick: everything downstream of
-    // ToStage/FromStage keeps working in unrotated, unzoomed coordinates and needed no changes.
+    // The view turn and zoom are independent of per-frame output orientation. Dividers
+    // live on the straightened grid, with all pointer input mapped back through FromStage.
 
     /// <summary>Quarter-turns applied to the PREVIEW for viewing, 0–3 clockwise.</summary>
     private int _quarterTurns;
@@ -115,6 +115,17 @@ public partial class SplitDialog : Window
     {
         InitializeComponent();
         FileList.ItemsSource = Plans;
+        FormatBox.ItemsSource = new[] { Loc.T("自动"), "135 (3:2)", Loc.T("135 半格"),
+            "120 (645)", "120 (6×6)", "120 (6×7)", "120 (6×9)", "120 (6×12)", "120 (6×17)" };
+        TiltSlider.PropertyChanged += (_, e) =>
+        {
+            if (!_syncing && e.Property == RangeBase.ValueProperty && _current is { } plan)
+            {
+                plan.TiltAngle = Math.Round(TiltSlider.Value, 1);
+                Redraw();
+            }
+        };
+        Closing += (_, e) => { if (_busy) e.Cancel = true; };
         UpdateMarginLabel();
         // The preview is letterboxed into the stage, so the layout has to be redone whenever
         // the stage resizes — including the first time it is measured, which happens after
@@ -127,15 +138,40 @@ public partial class SplitDialog : Window
 
     public SplitDialog(IEnumerable<StripPlan> plans) : this()
     {
+        Populate(plans);
+        var engine = new OpenRevelare.ColorManagement.LittleCmsEngine();
+        _source = new StripSource(ColorPipelineVersion.ManagedV2, engine, TiffInputAssumption.Unspecified);
+        Closed += (_, _) => engine.Dispose();
+    }
+
+    private void Populate(IEnumerable<StripPlan> plans)
+    {
         foreach (StripPlan p in plans) Plans.Add(p);
         if (Plans.Count > 0) FileList.SelectedIndex = 0;
         UpdateTotal();
     }
 
+    internal SplitDialog(IEnumerable<StripPlan> plans, StripSource source, bool isReSplit, double margin = .15)
+        : this()
+    {
+        _source = source;
+        Populate(plans);
+        MarginSlider.Value = margin;
+        if (!isReSplit) return;
+        AcceptBtn.Content = Loc.T("应用分割");
+        CancelBtn.Content = Loc.T("取消");
+    }
+
     private void OnFileSelected(object? sender, SelectionChangedEventArgs e)
     {
         _current = FileList.SelectedItem as StripPlan;
+        _selected = 0;
+        _syncing = true;
         SkipChk.IsChecked = _current?.Skipped ?? false;
+        TiltSlider.Value = _current?.TiltAngle ?? 0;
+        AutoTilt.IsChecked = _current?.EstimateTilt ?? false;
+        FormatBox.SelectedIndex = (int)(_current?.Format ?? StripFormatPreset.Auto);
+        _syncing = false;
         Redraw();
     }
 
@@ -191,6 +227,12 @@ public partial class SplitDialog : Window
         }
 
         (_grab, _dragIndex) = HitTest(pt);
+        if (_grab == Grab.None && _imageRect.Contains(pt) &&
+            ToCross(pt) >= _current.CrossLo && ToCross(pt) <= _current.CrossHi)
+        {
+            int index = _current.Edges.FindIndex(edge => edge > pos) - 1;
+            if (index >= 0) { _selected = index; Redraw(); }
+        }
 
         // Nothing under the pointer and the picture is bigger than the stage: drag to pan. Only
         // when zoomed in — at fit there is nothing off-screen to reach, and swallowing the drag
@@ -497,6 +539,10 @@ public partial class SplitDialog : Window
         Scene.Children.Clear();
         if (_current is null) { UpdateCountLabel(); return; }
 
+        _selected = Math.Clamp(_selected, 0, _current.FrameCount - 1);
+        SelectionLbl.Text = $"#{_selected + 1}";
+        OrientationRow.IsEnabled = ApplyBtn.IsEnabled = !_current.Skipped;
+        TiltLbl.Text = $"{_current.TiltAngle:F1}°";
         Bitmap? bmp = _current.Preview;
         double stageW = Stage.Bounds.Width, stageH = Stage.Bounds.Height;
         if (bmp is null || stageW <= 1 || stageH <= 1) { UpdateCountLabel(); return; }
@@ -532,7 +578,14 @@ public partial class SplitDialog : Window
         };
         Scene.RenderTransformOrigin = RelativePoint.Center;
 
-        var img = new Image { Source = bmp, Width = w, Height = h };
+        // Wave 1 reports edges in the corrected grid. Tilt the image inside that grid.
+        // FromStage inverts the outer view transform for every handle and cell.
+        var img = new Border
+        {
+            Width = w, Height = h, ClipToBounds = true,
+            Child = new Image { Source = bmp, Width = w, Height = h, RenderTransformOrigin = RelativePoint.Center,
+                RenderTransform = new RotateTransform(_current.Skipped ? 0 : _current.TiltAngle) },
+        };
         Canvas.SetLeft(img, _imageRect.X);
         Canvas.SetTop(img, _imageRect.Y);
         Scene.Children.Add(img);
@@ -544,135 +597,12 @@ public partial class SplitDialog : Window
             return;
         }
 
-        DrawMarginBoxes();   // under the frame outlines, so the solid edge stays readable
-        DrawFrameBoxes();
-        DrawDividers();
-        DrawEndHandles();
+        new SplitDialogOverlay(Scene, _current, _imageRect, SplitMargin, _selected, _quarterTurns, _zoom).Draw();
 
         HintLbl.Text = _current.IsFallback
             ? Loc.T("未能自动识别这条的画幅边界，下面是等分的猜测——请手动调整。")
             : Loc.F($"识别到 {_current.FrameCount} 格。");
         UpdateCountLabel();
-    }
-
-    /// <summary>One outline per frame, so the user sees what will be imported.</summary>
-    private void DrawFrameBoxes()
-    {
-        if (_current is null) return;
-        var stroke = new SolidColorBrush(Color.FromRgb(0x3D, 0xD5, 0x98));
-        for (int i = 0; i < _current.Edges.Count - 1; i++)
-        {
-            double lo = _current.Edges[i], hi = _current.Edges[i + 1];
-            Rect r = _current.Vertical
-                ? new Rect(_imageRect.X + _current.CrossLo * _imageRect.Width,
-                           _imageRect.Y + lo * _imageRect.Height,
-                           (_current.CrossHi - _current.CrossLo) * _imageRect.Width,
-                           (hi - lo) * _imageRect.Height)
-                : new Rect(_imageRect.X + lo * _imageRect.Width,
-                           _imageRect.Y + _current.CrossLo * _imageRect.Height,
-                           (hi - lo) * _imageRect.Width,
-                           (_current.CrossHi - _current.CrossLo) * _imageRect.Height);
-
-            var box = new Border
-            {
-                Width = Math.Max(1, r.Width - 2),
-                Height = Math.Max(1, r.Height - 2),
-                BorderBrush = stroke,
-                BorderThickness = new Thickness(2),
-                CornerRadius = new CornerRadius(2),
-                IsHitTestVisible = false,
-            };
-            Canvas.SetLeft(box, r.X + 1);
-            Canvas.SetTop(box, r.Y + 1);
-            Scene.Children.Add(box);
-        }
-    }
-
-    /// <summary>
-    /// Short tick marks on the strip's four outer edges, at their midpoints.
-    ///
-    /// The frame outlines already draw those edges, but as a plain rectangle they read as a static
-    /// annotation — nothing distinguishes them from a label, and a user who can see the box cutting
-    /// into their photograph will not think to try dragging it. The ticks borrow the dividers'
-    /// colour, which is the dialog's existing vocabulary for "this one moves".
-    /// </summary>
-    private void DrawEndHandles()
-    {
-        if (_current is null) return;
-        var brush = new SolidColorBrush(Color.FromRgb(0xFF, 0xC1, 0x07));
-        double aOrigin = _current.Vertical ? _imageRect.Y : _imageRect.X;
-        double aExtent = _current.Vertical ? _imageRect.Height : _imageRect.Width;
-        double cOrigin = _current.Vertical ? _imageRect.X : _imageRect.Y;
-        double cExtent = _current.Vertical ? _imageRect.Width : _imageRect.Height;
-
-        // Centre of the strip on each axis, so a tick sits in the middle of the edge it marks.
-        double aMid = aOrigin + (_current.Edges[0] + _current.Edges[^1]) / 2 * aExtent;
-        double cMid = cOrigin + (_current.CrossLo + _current.CrossHi) / 2 * cExtent;
-        const double len = 22, thick = 3;
-
-        void Tick(double alongPx, double crossPx, bool acrossStrip)
-        {
-            // acrossStrip: the tick lies along the strip's short axis (marks an END);
-            // otherwise it lies along its length (marks a SIDE).
-            bool horizontalBar = _current!.Vertical ? acrossStrip : !acrossStrip;
-            var bar = new Border
-            {
-                Background = brush,
-                Width = horizontalBar ? len : thick,
-                Height = horizontalBar ? thick : len,
-                CornerRadius = new CornerRadius(1.5),
-                IsHitTestVisible = false,
-            };
-            double x = _current.Vertical ? crossPx : alongPx;
-            double y = _current.Vertical ? alongPx : crossPx;
-            Canvas.SetLeft(bar, x - (horizontalBar ? len : thick) / 2);
-            Canvas.SetTop(bar, y - (horizontalBar ? thick : len) / 2);
-            Scene.Children.Add(bar);
-        }
-
-        Tick(aOrigin + _current.Edges[0] * aExtent, cMid, acrossStrip: true);
-        Tick(aOrigin + _current.Edges[^1] * aExtent, cMid, acrossStrip: true);
-        Tick(aMid, cOrigin + _current.CrossLo * cExtent, acrossStrip: false);
-        Tick(aMid, cOrigin + _current.CrossHi * cExtent, acrossStrip: false);
-    }
-
-    /// <summary>How far a divider sticks out past each side of its strip, in pixels. Enough to
-    /// read as a handle that spans the strip rather than as an edge flush with it, and not so
-    /// much that it reaches a neighbouring strip on a multi-strip scan.</summary>
-    private const double DividerOverhang = 4;
-
-    /// <summary>
-    /// The draggable interior dividers, drawn over the boxes.
-    ///
-    /// Spans the STRIP, not the whole preview — a divider belongs to one piece of film and says
-    /// nothing about what is beside it. Drawn full-width it ran clean across the OTHER strips of
-    /// a multi-strip scan, laying strip 1's frame boundaries over strip 2's photographs, where
-    /// they are both wrong and impossible to attribute to the strip that owns them.
-    /// </summary>
-    private void DrawDividers()
-    {
-        if (_current is null) return;
-        var brush = new SolidColorBrush(Color.FromRgb(0xFF, 0xC1, 0x07));
-
-        double cOrigin = _current.Vertical ? _imageRect.X : _imageRect.Y;
-        double cExtent = _current.Vertical ? _imageRect.Width : _imageRect.Height;
-        double cLo = cOrigin + _current.CrossLo * cExtent - DividerOverhang;
-        double cLen = (_current.CrossHi - _current.CrossLo) * cExtent + DividerOverhang * 2;
-
-        for (int i = 1; i < _current.Edges.Count - 1; i++)
-        {
-            double t = _current.Edges[i];
-            var bar = new Border
-            {
-                Background = brush,
-                Width = _current.Vertical ? cLen : 3,
-                Height = _current.Vertical ? 3 : cLen,
-                IsHitTestVisible = false,
-            };
-            Canvas.SetLeft(bar, _current.Vertical ? cLo : _imageRect.X + t * _imageRect.Width - 1.5);
-            Canvas.SetTop(bar, _current.Vertical ? _imageRect.Y + t * _imageRect.Height - 1.5 : cLo);
-            Scene.Children.Add(bar);
-        }
     }
 
     private void OnMarginChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
@@ -699,63 +629,109 @@ public partial class SplitDialog : Window
             : Loc.F($"裁切时每边可外扩 {m * 100:F0}%，预览分辨率为精确切的 {100.0 / (1 + 2 * m):F0}%");
     }
 
-    /// <summary>
-    /// The margin drawn as a dashed box outside each frame — what the crop tool will have to work
-    /// with later, shown at the moment the dividers are being decided.
-    ///
-    /// Clipped to the image, which is not cosmetic: the outermost frames sit against the file edge
-    /// and genuinely get less slack (or none) on that side, and a band drawn past the picture would
-    /// promise room that will not exist.
-    /// </summary>
-    private void DrawMarginBoxes()
-    {
-        if (_current is null || MarginSlider.Value <= 0.0005) return;
-        double m = MarginSlider.Value;
-        var stroke = new SolidColorBrush(Color.FromRgb(0x3D, 0xD5, 0x98), 0.45);
-        for (int i = 0; i < _current.Edges.Count - 1; i++)
-        {
-            double lo = _current.Edges[i], hi = _current.Edges[i + 1];
-            double span = hi - lo, pad = span * m;
-            double alo = Math.Max(0.0, lo - pad), ahi = Math.Min(1.0, hi + pad);
-            double clo = _current.CrossLo, chi = _current.CrossHi;
-            double cpad = (chi - clo) * m;
-            double aclo = Math.Max(0.0, clo - cpad), achi = Math.Min(1.0, chi + cpad);
-
-            Rect r = _current.Vertical
-                ? new Rect(_imageRect.X + aclo * _imageRect.Width,
-                           _imageRect.Y + alo * _imageRect.Height,
-                           (achi - aclo) * _imageRect.Width,
-                           (ahi - alo) * _imageRect.Height)
-                : new Rect(_imageRect.X + alo * _imageRect.Width,
-                           _imageRect.Y + aclo * _imageRect.Height,
-                           (ahi - alo) * _imageRect.Width,
-                           (achi - aclo) * _imageRect.Height);
-
-            // Rectangle, not Border: only a Shape carries StrokeDashArray, and the dashes are what
-            // distinguish "room available" from the solid frame edge itself.
-            var box = new Avalonia.Controls.Shapes.Rectangle
-            {
-                Width = Math.Max(1, r.Width),
-                Height = Math.Max(1, r.Height),
-                Stroke = stroke,
-                StrokeThickness = 1,
-                StrokeDashArray = new AvaloniaList<double>(4, 3),
-                IsHitTestVisible = false,
-            };
-            Canvas.SetLeft(box, r.X);
-            Canvas.SetTop(box, r.Y);
-            Scene.Children.Add(box);
-        }
-    }
-
     private void UpdateCountLabel() => CountLbl.Text = _current is null ? "—" : _current.FrameCount.ToString();
 
     private void UpdateTotal()
     {
+        ApplyBtn.IsVisible = Plans.Count > 1;
+        ExportBtn.IsEnabled = Plans.Any(p => !p.Skipped);
         int frames = Plans.Sum(p => p.FrameCount);
-        TotalLbl.Text = Loc.F($"共 {Plans.Count} 个文件 → {frames} 帧");
+        TotalLbl.Text = Loc.F($"共 {Plans.Count} 条 → {frames} 帧");
         // The list shows each plan's count, and those change as the user edits.
         FileList.InvalidateVisual();
+    }
+
+    private void OnPriorChanged(object? sender, SelectionChangedEventArgs e)
+    {
+        if (!_syncing && _current is { } plan && FormatBox.SelectedIndex >= 0)
+            plan.Format = (StripFormatPreset)FormatBox.SelectedIndex;
+    }
+
+    private void OnAutoTiltClick(object? sender, RoutedEventArgs e)
+    {
+        if (_current is { } plan) plan.EstimateTilt = AutoTilt.IsChecked == true;
+    }
+
+    private void OnResetTiltClick(object? sender, RoutedEventArgs e)
+    {
+        TiltSlider.Value = 0;
+        if (_current is { } plan) plan.TiltAngle = 0;
+        Redraw();
+    }
+
+    private void OnFrameLeftClick(object? sender, RoutedEventArgs e) => RotateFrame(-1);
+    private void OnFrameRightClick(object? sender, RoutedEventArgs e) => RotateFrame(1);
+    private void RotateFrame(int delta)
+    {
+        _current?.RotateFrameQuarterTurns(_selected, delta);
+        Redraw();
+    }
+
+    private void OnOrientStripClick(object? sender, RoutedEventArgs e)
+    {
+        if (_current is not { Skipped: false } plan) return;
+        plan.ApplyOrientationToAllFrames(plan.FrameQuarterTurns[_selected]);
+        Redraw();
+    }
+
+    private void OnApplyLayoutClick(object? sender, RoutedEventArgs e)
+    {
+        if (_current is not { Skipped: false } plan) return;
+        int count = StripWorkbenchActions.ApplyLayout(plan, Plans);
+        AfterEdit();
+        HintLbl.Text = Loc.F($"已应用到其余 {count} 条同向长条");
+    }
+
+    private async void OnDetectClick(object? sender, RoutedEventArgs e)
+    {
+        if (_current is not { } plan || _source is null || _busy) return;
+        SetBusy(true);
+        try
+        {
+            TotalLbl.Text = Loc.T("正在识别底片分割 …");
+            var options = new StripSplitOptions(plan.Format, EstimateTilt: plan.EstimateTilt);
+            var found = await Task.Run(() => plan.ReDetect(_source.Preview(plan.Path).Preview.Pixels, options));
+            int start = Plans.IndexOf(Plans.First(p => p.Path == plan.Path));
+            foreach (var previous in Plans.Where(p => p.Path == plan.Path).ToArray()) Plans.Remove(previous);
+            foreach (var item in found)
+            {
+                item.Preview = plan.Preview;
+                Plans.Insert(start + item.Index, item);
+            }
+            FileList.SelectedIndex = start + Math.Min(plan.Index, found.Count - 1);
+            AfterEdit();
+        }
+        catch (Exception ex) { await new InfoDialog(Loc.T("分割识别失败"), ex.Message).ShowDialog(this); }
+        finally { SetBusy(false); UpdateTotal(); }
+    }
+
+    private void SetBusy(bool busy)
+    {
+        _busy = busy;
+        Workbench.IsEnabled = !busy;
+    }
+
+    private async void OnExportClick(object? sender, RoutedEventArgs e)
+    {
+        if (_busy || _source is null) return;
+        SetBusy(true);
+        try
+        {
+            var folders = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
+                { Title = Loc.T("导出无损 16-bit TIFF…"), AllowMultiple = false });
+            if (folders.Count == 0) return;
+            string directory = folders[0].TryGetLocalPath() ?? throw new IOException(Loc.T("请选择本地文件夹。"));
+            var jobs = StripSubframeExporter.Jobs(Plans);
+            for (int i = 0; i < jobs.Count; i++)
+            {
+                var job = jobs[i];
+                TotalLbl.Text = Loc.F($"正在导出子帧 {i + 1}/{jobs.Count} …");
+                await Task.Run(() => StripSubframeExporter.Write(_source, directory, job));
+            }
+            HintLbl.Text = Loc.F($"已导出 {jobs.Count} 个子帧");
+        }
+        catch (Exception ex) { await new InfoDialog(Loc.T("子帧导出失败"), ex.Message).ShowDialog(this); }
+        finally { SetBusy(false); UpdateTotal(); }
     }
 
     // ── result ────────────────────────────────────────────────────────────────────

@@ -3,19 +3,20 @@
         xmlns:i18n="using:OpenRevelare.Gui.Markup"
         xmlns:models="clr-namespace:OpenRevelare.Gui.Models"
         x:Class="OpenRevelare.Gui.Views.SplitDialog"
-        Width="1000" Height="700" MinWidth="760" MinHeight="440"
+        Width="1080" Height="720" MinWidth="880" MinHeight="590"
         WindowStartupLocation="CenterOwner"
         Background="{DynamicResource PanelBrush}"
         Title="{i18n:T '底片分割'}">
-    <DockPanel Margin="20">
+    <DockPanel Name="Workbench" Margin="18">
         <TextBlock DockPanel.Dock="Top" TextWrapping="Wrap" Foreground="{DynamicResource TextDimBrush}" Margin="0,0,0,8"
-                   Text="{i18n:T '扫描件通常一个文件装着一整条底片。下面是自动识别的分割结果：拖动分隔线可微调，双击分隔线删除，双击画面空白处新增。外框四条边同样可以拖动——识别切进画面时把它拉回来。识别不准时改「格数」重新等分即可。'}" />
+                   Text="{i18n:T '单击选择子帧，亮色边标示成片上方。拖动外框或分隔线，双击添加或删除分隔线。调整格数可重新等分。'}" />
 
-        <Grid DockPanel.Dock="Bottom" ColumnDefinitions="*,Auto,Auto,Auto" Margin="0,10,0,0">
-            <TextBlock Grid.Column="0" Name="TotalLbl" VerticalAlignment="Center" TextWrapping="Wrap" Foreground="{DynamicResource TextMuteBrush}" />
-            <Button Grid.Column="1" Content="{i18n:T '全部不分割'}" Click="OnSkipAllClick" Margin="8,0,0,0" />
-            <Button Grid.Column="2" Content="{i18n:T '取消导入'}" IsCancel="True" Click="OnCancelClick" Margin="8,0,0,0" />
-            <Button Grid.Column="3" Classes="primary" Content="{i18n:T '按此导入'}" Click="OnAcceptClick" Margin="8,0,0,0" />
+        <Grid DockPanel.Dock="Bottom" ColumnDefinitions="*,Auto,Auto,Auto,Auto" Margin="0,10,0,0">
+            <TextBlock Name="TotalLbl" VerticalAlignment="Center" TextWrapping="Wrap" Foreground="{DynamicResource TextMuteBrush}" />
+            <Button Grid.Column="1" Name="ExportBtn" Content="{i18n:T '导出无损 16-bit TIFF…'}" Click="OnExportClick" />
+            <Button Grid.Column="2" Content="{i18n:T '全部不分割'}" Click="OnSkipAllClick" Margin="8,0,0,0" />
+            <Button Grid.Column="3" Name="CancelBtn" Content="{i18n:T '取消导入'}" IsCancel="True" Click="OnCancelClick" Margin="8,0,0,0" />
+            <Button Grid.Column="4" Name="AcceptBtn" Classes="primary" Content="{i18n:T '按此导入'}" Click="OnAcceptClick" Margin="8,0,0,0" />
         </Grid>
 
         <Grid ColumnDefinitions="200,10,*">
@@ -35,6 +36,20 @@
             </Border>
 
             <DockPanel Grid.Column="2">
+                <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+                    <TextBlock Text="{i18n:T '画幅'}" VerticalAlignment="Center" Margin="0,0,8,0" />
+                    <ComboBox Name="FormatBox" Width="148" SelectionChanged="OnPriorChanged" />
+                    <CheckBox Name="AutoTilt" Content="{i18n:T '自动倾角'}" Click="OnAutoTiltClick" Margin="12,0" />
+                    <Button Content="{i18n:T '重新检测'}" Click="OnDetectClick" />
+                    <Button Name="ApplyBtn" Content="{i18n:T '应用到本卷其余长条'}" Click="OnApplyLayoutClick" Margin="10,0,0,0" />
+                </WrapPanel>
+                <WrapPanel DockPanel.Dock="Bottom" Margin="0,8,0,0" Name="OrientationRow">
+                    <TextBlock Text="{i18n:T '子帧朝向'}" VerticalAlignment="Center" Margin="0,0,8,0" />
+                    <TextBlock Name="SelectionLbl" VerticalAlignment="Center" MinWidth="32" />
+                    <Button Content="{i18n:T '子帧 ↺'}" Click="OnFrameLeftClick" />
+                    <Button Content="{i18n:T '子帧 ↻'}" Click="OnFrameRightClick" Margin="4,0,8,0" />
+                    <Button Content="{i18n:T '朝向应用到整条'}" Click="OnOrientStripClick" />
+                </WrapPanel>
                 <Grid DockPanel.Dock="Bottom" ColumnDefinitions="Auto,Auto,Auto,Auto,*,Auto" Margin="0,10,0,0">
                     <TextBlock Grid.Column="0" Text="{i18n:T '格数'}" VerticalAlignment="Center" Margin="0,0,8,0" />
                     <Button Grid.Column="1" Content="−" Click="OnFewerClick" Width="32" />
@@ -42,6 +57,13 @@
                                HorizontalAlignment="Center" TextAlignment="Center"
                                FontFamily="JetBrains Mono, Consolas, monospace" />
                     <Button Grid.Column="3" Content="+" Click="OnMoreClick" Width="32" />
+                    <StackPanel Grid.Column="4" Orientation="Horizontal" Spacing="6" Margin="16,0,0,0">
+                        <TextBlock Text="{i18n:T '倾角'}" VerticalAlignment="Center" />
+                        <Slider Name="TiltSlider" Width="140" Minimum="-5" Maximum="5" SmallChange="0.1"
+                                TickFrequency="0.1" IsSnapToTickEnabled="True" VerticalAlignment="Center" />
+                        <TextBlock Name="TiltLbl" MinWidth="48" VerticalAlignment="Center" />
+                        <Button Content="0°" Click="OnResetTiltClick" />
+                    </StackPanel>
                     <CheckBox Grid.Column="5" Name="SkipChk" Content="{i18n:T '这条不分割'}" Click="OnSkipToggled" />
                 </Grid>
 
@@ -63,11 +85,7 @@
                 <TextBlock DockPanel.Dock="Bottom" Name="HintLbl" Margin="0,8,0,0" TextWrapping="Wrap"
                            Foreground="{DynamicResource TextMuteBrush}" FontSize="11" />
 
-                <!-- View controls: they change how the strip is LOOKED at and nothing else.
-                     No rotation or zoom here reaches the imported frames — orientation is the
-                     main window's business, per frame. This is here so a strip that was scanned
-                     sideways, or whose gutters are too small to judge at fit, can still be cut
-                     accurately. -->
+                <!-- This row changes the view only. Output orientation is set below the canvas. -->
                 <!-- Glyph buttons carry Classes="icon", the house style for exactly this: square,
                      chrome-less, Padding=0. The plain Button style sets Padding="12,6", so pinning
                      a 32px width instead left 8px of content box and clipped the glyph. The hint

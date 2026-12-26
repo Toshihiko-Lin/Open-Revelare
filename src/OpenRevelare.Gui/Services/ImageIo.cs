@@ -30,6 +30,54 @@ public static class ImageIo
     // Import warm-up, calibration, thumbnails, and export share the same memory budget.
     private static readonly DecodeScheduler Scheduler = new(() => Settings.Current.DecodeConcurrency);
 
+    private static readonly ParentDecodeCache Parents = new();
+    internal static void ClearParentDecode() => Parents.Clear();
+    internal static void SwitchParentSource(string path) => Parents.SwitchSource(path);
+
+    // Only consider a parent if the header fits the budget. Large TIFFs stay on streaming
+    // scanlines, and large RAWs keep the decoder's native region path.
+    private static ParentDecodeCache.Parent? ParentFor(string path, int maxEdge, ColorPipelineVersion version,
+        IColorManagementEngine engine, TiffInputAssumption assumption)
+    {
+        Parents.SwitchSource(path);
+        bool raw = RawDecode.IsRawExtension(path);
+        long pixels;
+        if (raw) pixels = RawDecode.EstimateDecodePixels(path);
+        else
+        {
+            if (!RasterInput.IsPhoto(path) && !TiffIO.IsCompressed(path))
+            {
+                Parents.Clear();
+                return null;
+            }
+            var size = RasterInput.ReadSize(path);
+            pixels = (long)size.Width * size.Height;
+        }
+        var settings = Settings.Current;
+        var key = new ParentDecodeCache.Key(SourceStamp.Capture(path), version, assumption,
+            settings.DecodeBackend, settings.FbddMode, maxEdge);
+        long bytes = checked(pixels * 12);
+        if (bytes <= 0 || bytes > ParentDecodeCache.MaxBytes) { Parents.Clear(); return null; }
+        // Take the scheduler slot before joining a pending decode. An exclusive export must
+        // never wait on a lazy factory that is itself waiting for the export to release.
+        return Gated(raw ? RawDecodeBytes(path, maxEdge == 0, bytes) : RasterFullBytes(path),
+            () => Parents.GetOrDecode(key, bytes, () =>
+        {
+            WorkingFrame frame;
+            if (raw && maxEdge > 0)
+            {
+                var (images, w, h) = RawDecode.DecodeRawDownsampled(path, key.Backend, key.Fbdd,
+                    [int.MaxValue], RawDecode.Demosaic.Preview);
+                frame = RawDecode.AdmitRawWorking(images[0], path, key.Backend.ToString(), key.Fbdd, "strip preview");
+                return new ParentDecodeCache.Parent(frame, w, h);
+            }
+            frame = raw ? RawDecode.DecodeRawWorking(path, key.Backend, key.Fbdd, out _)
+                : RasterInput.LoadWorkingRegion(path, (0, 0, 1, 1), 0, assumption, version, engine,
+                    maxEdge > 0 ? TransformPrecision.Preview : TransformPrecision.Exact);
+            return new ParentDecodeCache.Parent(frame, frame.Pixels.Width, frame.Pixels.Height);
+        }));
+    }
+
     public static int PreviewWorkers => Scheduler.PreviewWorkers;
 
     public static (int AutoPreview, int AutoFull, long? FreeBytes) AutoConcurrencyInfo() =>
@@ -49,8 +97,11 @@ public static class ImageIo
     /// in for it.
     /// </summary>
     private static T GatedFull<T>(string path, Func<T> decode)
-        => SourceStamp.ReadStable(path, () => Scheduler.OwnsExport ? decode() :
+    {
+        Parents.SwitchSource(path);
+        return SourceStamp.ReadStable(path, () => Scheduler.OwnsExport ? decode() :
             Gated(RawDecode.IsRawExtension(path) ? RawDecodeBytes(path, full: true) : RasterFullBytes(path), decode));
+    }
 
     /// <summary>A preview decode's weight — light when it is a half-size LibRaw decode or a
     /// TIFF window (which streams: the output plus one scanline, whatever the file's size — see
@@ -59,6 +110,7 @@ public static class ImageIo
     private static T GatedPreview<T>(string path, int[] maxEdges, Func<T> decode)
         => SourceStamp.ReadStable(path, () =>
         {
+            Parents.SwitchSource(path);
             long outputBytes = maxEdges.Sum(edge => (long)Math.Max(0, edge) * Math.Max(0, edge) * 12);
             long bytes = RawDecode.IsRawExtension(path)
                 ? RawDecodeBytes(path, Settings.Current.DecodeBackend == RawDecode.RawBackend.Dng, outputBytes)
@@ -432,17 +484,18 @@ public static class ImageIo
     {
         RequirePipelineVersion(pipelineVersion);
         ArgumentNullException.ThrowIfNull(colorManagement);
+        if (frameWidth <= 0 || frameHeight <= 0 || width <= 0 || height <= 0) return null;
+        var bounds = Normalised((x, y, width, height), frameWidth, frameHeight);
+        var cached = SourceStamp.ReadStable(path, () => ParentFor(path, 0, pipelineVersion, colorManagement, tiffInputAssumption));
+        if (cached is not null && cached.FullWidth == frameWidth && cached.FullHeight == frameHeight &&
+            (rawWhiteLevel == 0 || rawWhiteLevel == cached.Frame.Pixels.RawWhiteLevel) &&
+            x >= 0 && y >= 0 && x < frameWidth && y < frameHeight)
+            return (cached.Slice(bounds, 0).Working, x, y);
         if (!RawDecode.IsRawExtension(path))
         {
-            if (frameWidth <= 0 || frameHeight <= 0 || width <= 0 || height <= 0) return null;
-            // Pixel bounds as a normalised rect. SampleWindow rounds rect × size back to the
-            // nearest integer, and x/W × W lands within an ulp or two of x, so the window is
-            // exactly the pixels asked for.
-            var rect = ((double)x / frameWidth, (double)y / frameHeight,
-                        (double)width / frameWidth, (double)height / frameHeight);
-            WorkingFrame slice = GatedTiffRegion(path, rect, () => RasterInput.LoadWorkingRegion(
+            WorkingFrame slice = GatedTiffRegion(path, bounds, () => RasterInput.LoadWorkingRegion(
                 path,
-                rect,
+                bounds,
                 maxEdge: 0,
                 tiffInputAssumption,
                 pipelineVersion,
@@ -533,13 +586,8 @@ public static class ImageIo
     });
 
     /// <summary>
-    /// Versioned typed region preview. Streamed: the window is decoded, converted and boxed
-    /// scanline by scanline (<see cref="TiffIO.LoadWorkingRegion"/>), bit-identical to decoding
-    /// the whole frame and cropping it, on every route including the exact-ICC one — a split scan
-    /// still never takes a partial ICC path — but the frame itself is never allocated. This used
-    /// to decode the whole file per cell: eight cells of a 190 MP Flextight strip were eight
-    /// 2.3 GB decodes, which is what put 8 GB machines into swap and dropped cells from the
-    /// roll-wide vote.
+    /// Region previews crop before box reduction. Uncompressed scans stream rows. Compressed
+    /// and camera sources can share a bounded parent with the same colour and decode recipe.
     /// </summary>
     public static (WorkingFrame Preview, int SourceWidth, int SourceHeight) LoadWorkingPreviewRegion(
         string path,
@@ -547,42 +595,59 @@ public static class ImageIo
         int maxEdge,
         ColorPipelineVersion pipelineVersion,
         IColorManagementEngine colorManagement,
-        TiffInputAssumption tiffInputAssumption) => GatedPreview(path, [maxEdge], () =>
+        TiffInputAssumption tiffInputAssumption) => SourceStamp.ReadStable(path, () =>
     {
         RequirePipelineVersion(pipelineVersion);
         ArgumentNullException.ThrowIfNull(colorManagement);
-        if (RawDecode.IsRawExtension(path))
+        if (ParentFor(path, maxEdge, pipelineVersion, colorManagement, tiffInputAssumption) is { } parent)
         {
-            var settings = Settings.Current;
-            var (pixels, regionWidth, regionHeight) = RawDecode.DecodeRawRegionDownsampled(
-                path,
-                settings.DecodeBackend,
-                settings.FbddMode,
-                rect,
-                maxEdge);
-            WorkingFrame working = RawDecode.AdmitRawWorking(
-                pixels,
-                path,
-                settings.DecodeBackend.ToString(),
-                settings.FbddMode,
-                $"region preview {rect}; max-edge={maxEdge}");
-            return (working, regionWidth, regionHeight);
+            return SlicePreview(parent, path, rect, maxEdge);
         }
+        return GatedPreview(path, [maxEdge], () =>
+        {
+            if (RawDecode.IsRawExtension(path))
+            {
+                var settings = Settings.Current;
+                var (pixels, regionWidth, regionHeight) = RawDecode.DecodeRawRegionDownsampled(
+                    path,
+                    settings.DecodeBackend,
+                    settings.FbddMode,
+                    rect,
+                    maxEdge);
+                WorkingFrame working = RawDecode.AdmitRawWorking(
+                    pixels,
+                    path,
+                    settings.DecodeBackend.ToString(),
+                    settings.FbddMode,
+                    $"region preview {rect}; max-edge={maxEdge}");
+                return (working, regionWidth, regionHeight);
+            }
 
-        var (fullW, fullH) = RasterInput.ReadSize(path);
-        WorkingFrame preview = RasterInput.LoadWorkingRegion(
-            path,
-            rect,
-            maxEdge,
-            tiffInputAssumption,
-            pipelineVersion,
-            colorManagement,
-            TransformPrecision.Preview);   // looked at and measured, never written — see above
-        // The file's own dimensions rather than back-computed from the returned buffer: the box
-        // factor truncates, so that route loses up to a factor's worth of pixels.
-        var window = SourceRegion.Resolve(rect, fullW, fullH).Pixels;
-        return (preview, window.Width, window.Height);
+            var (fullW, fullH) = RasterInput.ReadSize(path);
+            WorkingFrame preview = RasterInput.LoadWorkingRegion(
+                path,
+                rect,
+                maxEdge,
+                tiffInputAssumption,
+                pipelineVersion,
+                colorManagement,
+                TransformPrecision.Preview);   // looked at and measured, never written — see above
+            // The file's own dimensions rather than back-computed from the returned buffer: the box
+            // factor truncates, so that route loses up to a factor's worth of pixels.
+            var window = SourceRegion.Resolve(rect, fullW, fullH).Pixels;
+            return (preview, window.Width, window.Height);
+        });
     });
+
+    private static (WorkingFrame Preview, int SourceWidth, int SourceHeight) SlicePreview(
+        ParentDecodeCache.Parent parent, string path, (double X, double Y, double W, double H) rect, int maxEdge)
+    {
+        var (slice, source) = parent.Slice(rect, maxEdge);
+        if (RawDecode.IsRawExtension(path))
+            slice = RawDecode.AdmitRawWorking(slice.Pixels, path, Settings.Current.DecodeBackend.ToString(),
+                Settings.Current.FbddMode, $"region preview {rect}; max-edge={maxEdge}");
+        return (slice, source.Pixels.Width, source.Pixels.Height);
+    }
 
     /// <summary>Several cells share RAW decoding or TIFF colour conversion. The memory gate
     /// accounts for every output, including narrow crops that cannot be box-reduced.</summary>
@@ -598,7 +663,21 @@ public static class ImageIo
         ArgumentNullException.ThrowIfNull(colorManagement);
         RequirePipelineVersion(pipelineVersion);
         if (maxEdge <= 0) throw new ArgumentOutOfRangeException(nameof(maxEdge));
+        Parents.SwitchSource(path);
         if (rects.Length == 0) throw new ArgumentException("At least one crop is required.", nameof(rects));
+        // Warm-up submits adjacent cells in small batches. Retain the same parent across
+        // batches and foreground reads, leaving whole-file requests on the regular path.
+        if (rects.All(r => r.HasValue))
+        {
+            var slices = SourceStamp.ReadStable(path, () =>
+            {
+                var parent = ParentFor(path, maxEdge, pipelineVersion, colorManagement, tiffInputAssumption);
+                if (parent is null) return null;
+                long bytes = checked((long)maxEdge * maxEdge * 12 * rects.Length + parent.Frame.Pixels.Data.LongLength * 4);
+                return Gated(bytes, () => rects.Select(r => SlicePreview(parent, path, r!.Value, maxEdge)).ToArray());
+            });
+            if (slices is not null) return slices;
+        }
         if (!RawDecode.IsRawExtension(path))
             return LoadWorkingTiffPreviewBatch(path, rects, maxEdge, pipelineVersion, colorManagement, tiffInputAssumption);
 
@@ -635,6 +714,7 @@ public static class ImageIo
         ArgumentNullException.ThrowIfNull(colorManagement);
         RequirePipelineVersion(pipelineVersion);
         if (maxEdge <= 0) throw new ArgumentOutOfRangeException(nameof(maxEdge));
+        Parents.SwitchSource(path);
         if (rects.Length == 0) throw new ArgumentException("At least one crop is required.", nameof(rects));
         if (RawDecode.IsRawExtension(path)) throw new NotSupportedException("TIFF batches require a raster source.");
         return SourceStamp.ReadStable(path, () =>
@@ -696,6 +776,21 @@ public static class ImageIo
     {
         RequirePipelineVersion(pipelineVersion);
         ArgumentNullException.ThrowIfNull(colorManagement);
+        var parent = SourceStamp.ReadStable(path, () => ParentFor(path, 0, pipelineVersion, colorManagement, tiffInputAssumption));
+        if (parent is not null)
+        {
+            var (slice, region) = parent.Slice(rect, 0);
+            return (slice, region.FullWidth, region.FullHeight, region.Bounds);
+        }
+        return DecodeStripRegion(path, rect, pipelineVersion, colorManagement, tiffInputAssumption);
+    }
+
+    // Direct TIFF export must never promote a region request to a full-strip allocation.
+    internal static (WorkingFrame Working, int FullWidth, int FullHeight,
+        (double X, double Y, double W, double H) ActualBounds) DecodeStripRegion(
+        string path, (double X, double Y, double W, double H) rect, ColorPipelineVersion pipelineVersion,
+        IColorManagementEngine colorManagement, TiffInputAssumption tiffInputAssumption)
+    {
         if (!RawDecode.IsRawExtension(path))
             return SourceStamp.ReadStable(path, () =>
             {

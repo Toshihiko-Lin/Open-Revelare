@@ -2692,109 +2692,24 @@ public partial class MainWindow : Window
         if (loaded) vm.EnterDevelop();
     }
 
-    /// <summary>
-    /// Offer to cut scanner strips into frames before the roll is built.
-    ///
-    /// This runs to completion first and hands the load a finished set of crops, so the main
-    /// window only ever sees a settled frame list — there is no half-split roll to reason about
-    /// downstream. Camera RAW skips the whole pass: one file is one frame there, and the dialog
-    /// would have nothing to say. Returns false only if the user cancelled the import outright.
-    /// </summary>
-    private async Task<bool> RunSplitPrePassAsync(Models.ImportConfig cfg)
+    private Task<bool> RunSplitPrePassAsync(ImportConfig cfg) =>
+        Vm is { } vm ? StripWorkflowCoordinator.PrepareImportAsync(this, vm, cfg) : Task.FromResult(true);
+
+    private void OnStripMenuOpening(object? sender, System.ComponentModel.CancelEventArgs e)
     {
-        if (Vm is null) return true;
-        // Opt-in (import dialog → 底片分割). Unticked means every file is one frame, which is
-        // right for a scan already cut in the scanner software and saves decoding the whole roll
-        // just to find that out.
-        var scans = cfg.SplitStrips ? cfg.Paths.Where(ImportDialog.IsScan).ToList() : new List<string>();
-        if (scans.Count == 0) { Vm.SetSplitPlans(Array.Empty<(string, IReadOnlyList<(double, double, double, double)>)>()); return true; }
+        var frame = Vm?.CurrentFrame;
+        SplitItem.IsEnabled = frame is { IsSourceMissing: false };
+        RestoreStripItem.IsEnabled = frame is not null && Vm!.SourceFrames(frame.Path).Any(f => f.Params.IsSplitFrame);
+    }
 
-        Vm.StatusText = Loc.T("正在识别底片分割 …");
-        // Taken HERE, on the UI thread. `Vm` reads DataContext, which is an Avalonia styled
-        // property and throws "Call from invalid thread" off the UI thread — inside the
-        // Task.Run below that made every split pre-pass fail on the first file, and the roll
-        // then imported unsplit with the failure hidden behind the load's own status line.
-        OpenRevelare.ColorManagement.IColorManagementEngine colorManagement = Vm.PresentationColorManagement;
-        // Flat, not grouped by file: one scan can hold several strips side by side, and each
-        // becomes its own plan with its own dividers. They share the file's one preview.
-        List<(Models.StripPlan Plan, OpenRevelare.Core.ImageBuffer Preview)> detected;
-        try
-        {
-            detected = await Task.Run(() => scans.SelectMany(p =>
-            {
-                // Detection reads the same downsampled preview the dialog shows, so what the
-                // user sees and what was measured cannot drift apart. The rects are normalised,
-                // so they still apply at full resolution.
-                var (working, _, _) = Services.ImageIo.LoadWorkingPreview(
-                    p,
-                    1200,
-                    OpenRevelare.Core.ColorPipelineVersion.ManagedV2,
-                    colorManagement,
-                    cfg.TiffInputAssumption);
-                OpenRevelare.Core.ImageBuffer preview = working.Pixels;
-                return Models.StripPlan.Detect(p, preview)
-                                       .Select(plan => (Plan: plan, Preview: preview));
-            }).ToList());
-        }
-        catch (Exception ex)
-        {
-            // A failed pre-pass must not block the import: fall through with no splits and let
-            // the roll load one frame per file, which is what it did before this feature.
-            //
-            // Said in a dialog, not on the status line. The load that follows overwrites the
-            // status line within a frame ("正在解码 …"), so a status message here was never
-            // readable — the user ticked 分割, got an unsplit strip, and had nothing to report.
-            Vm.StatusText = "";
-            // The trace goes in too: "Call from invalid thread" with no frame is not something
-            // the user can act on or report, and this pass has no log to fall back on.
-            string trace = ex.ToString();
-            if (trace.Length > 1500) trace = trace[..1500] + " …";
-            await new InfoDialog(Loc.T("分割识别失败"),
-                    Loc.F($"识别底片分割时出错，这一卷会按整张导入（每个文件一帧）。\n\n{trace}"))
-                .ShowDialog(this);
-            Vm.SetSplitPlans(Array.Empty<(string, IReadOnlyList<(double, double, double, double)>)>());
-            return true;
-        }
-        Vm.StatusText = "";
-        var plans = detected.Select(d => d.Plan).ToList();
+    private async void OnSplitStripClick(object? sender, RoutedEventArgs e)
+    {
+        if (Vm is { CurrentFrame: { } frame } vm) await StripWorkflowCoordinator.EditAsync(this, vm, frame);
+    }
 
-        // Nothing to decide when every scan holds a single frame. Counted per FILE, not per
-        // plan: a sheet holding two strips of one frame each has a FrameCount of 1 in both
-        // plans, and per-plan the dialog would be skipped and the two frames imported as one.
-        if (!ImportWorkflow.ShouldOfferSplitDialog(plans, p => p.Path, p => p.FrameCount))
-        {
-            Vm.SetSplitPlans(Array.Empty<(string, IReadOnlyList<(double, double, double, double)>)>());
-            return true;
-        }
-
-        // The negative is shown as-is, un-inverted: no film-base calibration has happened yet, so
-        // a positive rendering would be a guess. The gutters — the thing being cut on — are
-        // unmistakable either way. The buffer is scene-linear working space, so it goes through
-        // step 4 to reach the space BitmapConvert expects; without it the strip renders far too
-        // dark to judge.
-        foreach (var (plan, preview) in detected)
-        {
-            // A VIEWER transform, not step 4 — see NegativeView.ToDisplay. This strip is raw
-            // un-inverted film with no calibration behind it, and step 4's display rendering
-            // assumes a calibrated positive, which rendered the strip several stops hot.
-            plan.Preview = Vm.BuildTransientNegativeFallback(preview);
-        }
-
-        var dlg = new SplitDialog(plans);
-        bool ok = await dlg.ShowDialog<bool>(this);
-        if (!ok) return false;
-
-        // Before SetSplitPlans, so the first decode of the roll already uses the chosen margin
-        // rather than decoding at the default and re-decoding everything a moment later.
-        Vm.SplitMargin = dlg.SplitMargin;
-        // Grouped back by file: a scan's frames are the frames of ALL its strips, in strip
-        // order. Keyed per plan instead, the second strip would overwrite the first and half
-        // the roll would vanish.
-        Vm.SetSplitPlans((dlg.Result ?? plans)
-            .GroupBy(p => p.Path)
-            .Select(g => (g.Key, (IReadOnlyList<(double, double, double, double)>)
-                                 g.SelectMany(p => p.ToCropRects()).ToList())));
-        return true;
+    private void OnRestoreStripClick(object? sender, RoutedEventArgs e)
+    {
+        if (Vm is { CurrentFrame: { } frame } vm) vm.ReplaceStrip(frame.Path, null, vm.SplitMargin);
     }
 
     // ── Module switch: 图库 ↔ 修片 ──────────────────────────────────────────────

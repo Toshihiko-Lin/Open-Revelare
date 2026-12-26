@@ -118,8 +118,24 @@ internal static class TiffWriter
     private static byte[]? ProfileBytes(ColorSpaceDef? space) =>
         space is ColorSpaceDef value ? IccProfiles.Build(value) : null;
 
+    internal static void ExportTiff16(string path, int width, int height, Func<int, int, WorkingFrame> readRows)
+    {
+        if (width <= 0 || height <= 0) throw new ArgumentOutOfRangeException(nameof(width));
+        int stripRows = ExportRowsPerStrip(width, height, sizeof(ushort));
+        // Align decode bands with TIFF strips so the writer never holds two bands to join a row.
+        int bandRows = Math.Min(height, Math.Max(1, 8_000_000 / width / stripRows) * stripRows);
+        var first = readRows(0, bandRows);
+        if (first.Pixels.Width != width || first.Pixels.Height != bandRows)
+            throw new InvalidDataException("Unexpected TIFF band dimensions.");
+        ColorSpaceDef? profile = first.Admission is WorkingAdmission.ConvertedFromCharacterized
+            or WorkingAdmission.AlreadyLinearAcesCg ? ColorSpaces.AcesCg : null;
+        ExportFile.Write(path, target => WriteTiff16(first.Pixels, target, CompressionMode.None,
+            ProfileBytes(profile), null, height, readRows));
+    }
+
     private static void WriteTiff16(ImageBuffer img, string path, CompressionMode mode,
-                                    byte[]? iccBytes, string? description)
+                                    byte[]? iccBytes, string? description, int? totalHeight = null,
+                                    Func<int, int, WorkingFrame>? readRows = null)
     {
         Compression compression = mode switch
         {
@@ -131,7 +147,7 @@ internal static class TiffWriter
         TiffRuntime.EnsureWarningsSuppressed();
         TiffRuntime.EnsureUserCommentTagRegistered();
 
-        int w = img.Width, h = img.Height;
+        int w = img.Width, h = totalHeight ?? img.Height;
         using Tiff tif = Tiff.Open(path, TiffRuntime.TiffOpenWriteMode(w, h, sizeof(ushort)))
             ?? throw new IOException($"could not create TIFF: {path}");
 
@@ -179,11 +195,21 @@ internal static class TiffWriter
             return;
         }
 
+        int bandStart = 0, bandRows = img.Height;
         float[] src = img.Data;
         byte[] strip = new byte[checked(w * 3 * sizeof(ushort) * rowsPerStrip)];
         for (int y = 0; y < h; y += rowsPerStrip)
         {
-            int offset = checked(y * w * 3);
+            if (readRows is not null && y - bandStart >= bandRows)
+            {
+                int count = Math.Min(bandRows, h - y);
+                var band = readRows(y, count).Pixels;
+                if (band.Width != w || band.Height != count)
+                    throw new InvalidDataException("Unexpected TIFF band dimensions.");
+                src = band.Data;
+                bandStart = y;
+            }
+            int offset = checked((y - bandStart) * w * 3);
             int samples = checked(Math.Min(rowsPerStrip, h - y) * w * 3);
             ParallelSweep.Over(samples, (from, to) =>
             {

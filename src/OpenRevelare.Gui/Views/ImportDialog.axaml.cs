@@ -14,26 +14,16 @@ namespace OpenRevelare.Gui.Views;
 /// </summary>
 public partial class ImportDialog : Window
 {
-    /// <summary>Scanner output — the inputs that may hold several negatives in one file and so
-    /// go through the split pre-pass. Camera RAW is one frame per file and skips it.</summary>
+    /// <summary>Scanner rolls remember the user's choice. RAW splitting is opt-in per roll.</summary>
     private static readonly HashSet<string> ScanExt = new(StringComparer.OrdinalIgnoreCase)
     { ".tif", ".tiff" };
 
     /// <summary>
-    /// True when <paramref name="path"/> is scanner output rather than a camera RAW — i.e. a file
-    /// that may hold a whole strip and so earns the split pre-pass.
-    ///
-    /// Extension settles it for TIFF, but <c>.fff</c> is written by BOTH a Flextight scanner and
-    /// an Imacon digital back, and only one of those can hold several frames. That is the same
-    /// split <see cref="RawDecode.IsRawExtension"/> already resolves by reading the file's
-    /// photometric tag, so the answer is taken from there rather than decided a second time:
-    /// whatever is NOT routed to LibRaw is, by definition, the scanner raster.
+    /// Use the decoder's content sniffing to distinguish scanner FFF and DNG from camera RAW.
     /// </summary>
     public static bool IsScan(string path)
     {
         if (ScanExt.Contains(System.IO.Path.GetExtension(path)) || RasterInput.IsPhoto(path)) return true;
-        // A RAW extension that content-sniffing rejected as RAW is a scanner export (today only
-        // .fff and Epson VueScan .dng reach this). Anything the decoder still claims is one frame per file.
         return RawDecode.HasRawExtension(path) && !RawDecode.IsRawExtension(path);
     }
 
@@ -88,8 +78,16 @@ public partial class ImportDialog : Window
         UpdateFilesUi();
     }
 
+    private bool _rawRoll;
+
     private void UpdateFilesUi()
     {
+        bool raw = Files.Count > 0 && !IsScan(Files[0]);
+        if (_rawRoll != raw)
+        {
+            _rawRoll = raw;
+            SplitChk.IsChecked = !raw && Settings.Current.SplitStripsOnImport;
+        }
         CountLbl.Text = Files.Count == 1 ? Loc.T("1 张") : Loc.F($"{Files.Count} 张");
         EmptyDropHint.IsVisible = Files.Count == 0;
         UpdateFileActions();
@@ -108,7 +106,7 @@ public partial class ImportDialog : Window
     {
         if (AutoInvertChk is null || PositiveImportHint is null) return;
         bool positive = FilmTypeChoice.SelectedIndex is 1 or 3;
-        AutoInvertChk.IsVisible = !positive;
+        AutoInvertChk.IsVisible = !positive && !AddToCurrent;
         PositiveImportHint.IsVisible = positive;
     }
 
@@ -116,6 +114,7 @@ public partial class ImportDialog : Window
     {
         if (ImportProcessingOptions is null) return;
         ImportProcessingOptions.IsVisible = !AddToCurrent;
+        UpdateFilmTypeUi();
         UpdateReadyUi();
     }
 
@@ -221,10 +220,7 @@ public partial class ImportDialog : Window
     {
         UpdateReadyUi();
         if (!OkBtn.IsEnabled) return;
-        // Scans and camera RAW take different routes through the pipeline — a scan may hold a
-        // whole strip and gets the split pre-pass, a RAW is one frame and does not — and a roll
-        // mixing them would be half-processed either way. Rejecting the mix here is clearer than
-        // silently treating one kind as the other.
+        // Scanner and camera calibration remain separate even when splitting both.
         int scans = Files.Count(IsScan);
         if (scans > 0 && scans < Files.Count)
         {
@@ -252,10 +248,10 @@ public partial class ImportDialog : Window
         };
         // The dialog's choices become the new defaults, so the next import opens on them.
         if (!AddToCurrent && (Settings.Current.AutoInvertOnImport != cfg.AutoInvert
-            || Settings.Current.SplitStripsOnImport != cfg.SplitStrips))
+            || !_rawRoll && Settings.Current.SplitStripsOnImport != cfg.SplitStrips))
         {
             if (!cfg.IsPositiveFilm) Settings.Current.AutoInvertOnImport = cfg.AutoInvert;
-            Settings.Current.SplitStripsOnImport = cfg.SplitStrips;
+            if (!_rawRoll) Settings.Current.SplitStripsOnImport = cfg.SplitStrips;
             Settings.Save();
         }
         cfg.Paths.AddRange(Files);

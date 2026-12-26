@@ -929,7 +929,9 @@ public partial class MainViewModel
         // the order the files were TOUCHED rather than the order they were shot. Sorting the paths
         // rather than the finished frames keeps each split scan's virtual copies next to their
         // parent, since they are all contributed by one path.
-        foreach (string p in SortedByName(paths)) AddFramesForPath(p);
+        foreach (string p in SortedByName(paths))
+            foreach (var frame in FramesForPath(p)) Frames.Add(frame);
+        _splitPlans.Clear();
         // Film type must precede frame selection: selection starts the first render and analysis.
         foreach (RollFrame frame in Frames)
         {
@@ -991,16 +993,6 @@ public partial class MainViewModel
         return list;
     }
 
-    /// <summary>
-    /// Frames contributed by one source file: normally one, but a scan that the split pre-pass
-    /// cut into a strip contributes one per negative.
-    ///
-    /// The first is the real frame and the rest are virtual copies of it, which is the shape the
-    /// rest of the app already expects from a shared source file — the project writer, the
-    /// catalog's frame count and the missing-file relink all key off exactly one non-virtual
-    /// entry per path. Each carries its own crop, so they are independent photographs that merely
-    /// happen to be stored together.
-    /// </summary>
     private static void InferLegacySplitCells(IEnumerable<Project.Frame> frames)
     {
         foreach (var group in frames.GroupBy(f => f.SourcePath, StringComparer.OrdinalIgnoreCase))
@@ -1019,48 +1011,26 @@ public partial class MainViewModel
         }
     }
 
-    private void AddFramesForPath(string path)
-    {
-        // Scanner TIFF: the ICC matrix applied on load already corrects the inter-channel
-        // differences, so the sensor-crosstalk boost chroma_grade exists to undo is not wanted
-        // on top of it — that would be a double amplification. The preference is a RAW-path
-        // setting for exactly that reason; a scan is pinned at 1.0 regardless of it.
+    private readonly Dictionary<string, IReadOnlyList<SplitFrameSpec>> _splitPlans = new(StringComparer.OrdinalIgnoreCase);
 
-        if (!_splitPlans.TryGetValue(path, out var rects) || rects.Count <= 1)
-        {
-            var single = new RollFrame(path);
-            // A lone rect is a strip cut down to one negative, not a crop the user drew — so it is
-            // this frame's cell as much as any sibling's would be, and SplitCell is set to match.
-            // Harmless when it covers the whole file: the re-anchoring is then the identity.
-            if (rects is { Count: 1 }) { single.Params.CropRect = rects[0]; single.Params.SplitCell = rects[0]; }
-            Frames.Add(single);
-            return;
-        }
+    public void SetSplitPlans(IEnumerable<(string Path, IReadOnlyList<(double X, double Y, double W, double H)> Rects)> plans)
+        => SetSplitPlans(plans.Select(p => (p.Path, (IReadOnlyList<SplitFrameSpec>)p.Rects.Select(r => new SplitFrameSpec(r)).ToArray())));
 
-        var parent = new RollFrame(path);
-        parent.Params.CropRect = rects[0];
-        parent.Params.SplitCell = rects[0];
-        Frames.Add(parent);
-        for (int i = 1; i < rects.Count; i++)
-        {
-            RollFrame copy = RollFrame.MakeVirtualCopy(parent);
-            copy.Params.CropRect = rects[i];
-            copy.Params.SplitCell = rects[i];
-            Frames.Add(copy);
-        }
-    }
-
-    /// <summary>Crops agreed in the split dialog, by source path. Consumed by the next
-    /// <see cref="LoadRollAsync"/> and cleared with the roll.</summary>
-    private readonly Dictionary<string, IReadOnlyList<(double X, double Y, double W, double H)>>
-        _splitPlans = new();
-
-    /// <summary>Hand the split dialog's decisions to the load that follows.</summary>
-    public void SetSplitPlans(
-        IEnumerable<(string Path, IReadOnlyList<(double X, double Y, double W, double H)> Rects)> plans)
+    public void SetSplitPlans(IEnumerable<(string Path, IReadOnlyList<SplitFrameSpec> Specs)> plans)
     {
         _splitPlans.Clear();
-        foreach (var (path, rects) in plans) _splitPlans[path] = rects;
+        foreach (var (path, specs) in plans) _splitPlans[path] = specs;
+    }
+
+    private static (double X, double Y, double W, double H) InitialCrop(FrameParams p) =>
+        OrientRect(p.SplitCell, p)!.Value;
+
+    private IEnumerable<RollFrame> FramesForPath(string path, FrameParams? template = null)
+    {
+        if (!_splitPlans.TryGetValue(path, out var specs) || specs.Count == 0)
+            return [new RollFrame(path) { Params = template ?? new() }];
+        return StripReconciler.Reconcile(template is null ? [] : [template], specs, SplitMargin, InitialCrop)
+            .Select((p, i) => new RollFrame(path, i > 0) { Params = p });
     }
 
     /// <summary>Decode the selected frame, load its params into the UI, render.</summary>

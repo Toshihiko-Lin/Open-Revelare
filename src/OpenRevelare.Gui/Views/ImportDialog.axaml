@@ -117,19 +117,19 @@
                             </StackPanel>
                         </Border>
                     </Grid>
-                    <Grid ColumnDefinitions="88,*">
-                        <TextBlock Text="{i18n:T '导入处理'}" VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,8,0" />
-                        <WrapPanel Grid.Column="1" Orientation="Horizontal">
-                            <CheckBox Name="SplitChk" Content="{i18n:T '分割底片扫描条'}"
-                                      Margin="0,0,12,0"
-                                      ToolTip.Tip="{i18n:T '自动识别扫描条中的画格，可手动调整分隔线。'}" />
-                            <CheckBox Name="AutoInvertChk" IsChecked="True"
-                                      ToolTip.Tip="{i18n:T '按底片类型为整卷统一黑白点。'}">
-                                <TextBlock Text="{i18n:T '自动分析整卷'}" TextWrapping="Wrap" />
-                            </CheckBox>
-                        </WrapPanel>
-                    </Grid>
                 </StackPanel>
+                <Grid ColumnDefinitions="88,*">
+                    <TextBlock Text="{i18n:T '导入处理'}" VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,8,0" />
+                    <WrapPanel Grid.Column="1" Orientation="Horizontal">
+                        <CheckBox Name="SplitChk" Content="{i18n:T '底片分割'}"
+                                  Margin="0,0,12,0"
+                                  ToolTip.Tip="{i18n:T '识别扫描件或相机 RAW 中的画格，可手动调整分隔线。'}" />
+                        <CheckBox Name="AutoInvertChk" IsChecked="True"
+                                  ToolTip.Tip="{i18n:T '按底片类型为整卷统一黑白点。'}">
+                            <TextBlock Text="{i18n:T '自动分析整卷'}" TextWrapping="Wrap" />
+                        </CheckBox>
+                    </WrapPanel>
+                </Grid>
             </StackPanel>
         </ScrollViewer>
     </DockPanel>

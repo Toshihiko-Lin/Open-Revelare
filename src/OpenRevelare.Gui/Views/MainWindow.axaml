@@ -419,7 +419,10 @@
                          SelectedItem="{Binding CurrentFrame}" Background="Transparent" Padding="4"
                          ScrollViewer.HorizontalScrollBarVisibility="Disabled">
                     <ListBox.ContextMenu>
-                        <ContextMenu>
+                        <ContextMenu Opening="OnStripMenuOpening">
+                            <MenuItem Name="SplitItem" Header="{i18n:T '分割 / 重新分割此条片…'}" Click="OnSplitStripClick" />
+                            <MenuItem Name="RestoreStripItem" Header="{i18n:T '恢复为整条原片'}" Click="OnRestoreStripClick" />
+                            <Separator />
                             <MenuItem Header="{i18n:T '添加图像到当前卷…'}" Click="OnAddImagesClick">
                                 <MenuItem.Icon>
                                     <ctl:Icon Data="{StaticResource IcoPlus}" />

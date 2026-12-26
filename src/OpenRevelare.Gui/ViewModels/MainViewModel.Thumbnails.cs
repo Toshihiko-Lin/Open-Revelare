@@ -52,7 +52,8 @@ public partial class MainViewModel
                     var pre = SplitCropOf(f);
                     string key = PreviewKey(f.Path, pre);
                     long generation = _tiles.Generation;
-                    WorkingFrame source = (_tiles.Contains(key)
+                    // A sheet tile has already discarded the detail needed for an inner crop.
+                    WorkingFrame source = (f.Params.CropRect is null && _tiles.Contains(key)
                                               ? await Task.Run(() => _tiles.Get(key, generation, promote: false), ct) : null)
                                           ?? _previews.Get(key, promote: false)?.Working
                                           ?? (await PreviewAsync(f.Path, pre).WaitAsync(ct)).Working;

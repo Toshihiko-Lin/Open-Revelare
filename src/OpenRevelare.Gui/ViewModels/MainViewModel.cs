@@ -100,21 +100,15 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     [ObservableProperty] private double _splitMargin = 0.15;
 
     /// <summary>
-    /// A new margin changes which pixels every split frame needs, so the current preview (decoded
-    /// against the OLD box) is stale and the tiles are keyed by boxes nobody will ask for again.
-    ///
-    /// Normally a no-op in practice: the import sets this BEFORE the roll loads, so there is
-    /// nothing decoded yet to invalidate. It is written to survive being set later anyway — the
-    /// tiles are the sheet's and the film strip's source, and one keyed to a superseded box would
-    /// keep drawing the old framing for the rest of the roll's life. The preview cache is left
-    /// alone: it is an LRU that evicts itself, and its old entries are still valid images should
-    /// the margin come back.
+    /// A new margin changes the current preview and every split tile. The preview LRU
+    /// keys by region, so previous decodes remain valid if the margin is restored.
     /// </summary>
     partial void OnSplitMarginChanged(double value)
     {
         if (_splitPaths.Count == 0) return;   // nothing on this roll decodes by region
         ClearTiles();
         foreach (RollFrame f in Frames) SetThumbnail(f, null);
+        if (CurrentFrame is null) return;
         if (!ResyncSplitPreview()) ScheduleRender();
         RestartThumbnails();
     }
@@ -290,29 +284,8 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     private bool _paramsLoaded;
 
     /// <summary>
-    /// Fold the live control values back into <paramref name="frame"/> — the ONE way a frame's
-    /// stored params are updated from the UI.
-    ///
-    /// Refuses while <see cref="_paramsLoaded"/> is false, which is the whole point of it existing.
-    /// Between <c>CurrentFrame = …</c> and the <see cref="LoadParams"/> at the end of
-    /// <see cref="SwitchFrameAsync"/> the controls still hold the OUTGOING frame's state (or, on a
-    /// fresh roll, the previous roll's), so writing them onto the incoming frame does not save an
-    /// edit — it invents one. <see cref="BuildParams"/> reads <see cref="_cropRect"/> for
-    /// <see cref="FrameParams.CropRect"/>, so on an import that window ends with the frame's crop
-    /// REPLACED BY NULL.
-    ///
-    /// That window is wide open on import and the film strip writes into it: the strip binds
-    /// SelectedItem two-way to <see cref="CurrentFrame"/>, so rebuilding Frames pushes the
-    /// selection back through the binding and re-enters <see cref="OnCurrentFrameChanged"/>, whose
-    /// outgoing-frame fold is this call. The decode it is racing is the roll's FIRST, so the victim
-    /// is always frame 1 — and on a split import frame 1's params are its share of the strip, which
-    /// is why a multi-strip import (several files' decodes queued at the gate ahead of it, so the
-    /// window stays open far longer) showed the first strip's first negative uncropped: the whole
-    /// scan, with its pre-crop erased before it was ever applied. The <see cref="HasImage"/> guard
-    /// at the call site does not cover this — HasImage stays true from the previous roll.
-    ///
-    /// Nothing is lost by refusing: a frame whose params have not been loaded yet has no live edit
-    /// to capture, and the frame already holds the params the load put there.
+    /// Fold edits into the frame that owns the controls. During a switch they still describe
+    /// the previous frame until LoadParams finishes. Writing them early erases split crops.
     /// </summary>
     private void CommitLiveParams(RollFrame? frame)
     {
@@ -390,6 +363,61 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     /// <summary>Sources with split cells. Whole-source crop evidence from these paths is
     /// excluded from roll references, since a strip can contain more than one negative.</summary>
     private readonly HashSet<string> _splitPaths = new(StringComparer.OrdinalIgnoreCase);
+
+    internal StripSource StripSource => new(_colorPipelineVersion, PresentationColorManagement, _tiffInputAssumption);
+
+    internal RollFrame[] SourceFrames(string path) => Frames
+        .Where(f => StringComparer.OrdinalIgnoreCase.Equals(path, f.Path)).OrderBy(f => f.IsVirtual).ToArray();
+
+    internal FrameParams[] ExistingStripParams(string path)
+    {
+        CommitLiveParams(CurrentFrame);
+        return SourceFrames(path).Select(f => f.Params.Clone()).ToArray();
+    }
+
+    internal void ReplaceStrip(string path, IReadOnlyList<SplitFrameSpec>? specs, double margin)
+    {
+        var previous = SourceFrames(path);
+        if (previous.Length == 0 || specs is { Count: 0 }) return;
+        CommitLiveParams(CurrentFrame);
+        var old = previous.Select(f => f.Params).ToArray();
+        IReadOnlyList<FrameParams> next = specs is null ? [StripReconciler.RestoreWholeFrame(old)]
+            : StripReconciler.Reconcile(old, specs, margin, InitialCrop);
+        int anchor = previous.Min(Frames.IndexOf);
+        BeginStructuralEdit();
+        _thumbCts?.Cancel(); _warmCts?.Cancel(); CancelRollAnalysis();
+        _renderCts?.Cancel(); _patchCts?.Cancel(); _switchToken++;
+        _prevFrame = null;
+        _paramsLoaded = false;
+        _reordering = true;
+        try
+        {
+            foreach (var f in previous) { SetThumbnail(f, null); Frames.Remove(f); }
+            for (int i = 0; i < next.Count; i++)
+                Frames.Insert(anchor + i, new RollFrame(path, i > 0)
+                    { Params = next[i], SourceFingerprint = previous[0].SourceFingerprint });
+            CurrentFrame = null;
+        }
+        finally { _reordering = false; }
+        string fullPath = Path.GetFullPath(path);
+        if (OperatingSystem.IsWindows()) fullPath = fullPath.ToUpperInvariant();
+        lock (_tiles)
+        {
+            _previews.InvalidateSource(fullPath);
+            _tiles.InvalidateSource(fullPath);
+            foreach (string key in _regionSizes.Keys.Where(k => k.StartsWith(fullPath + "|", StringComparison.Ordinal)).ToArray())
+                _regionSizes.Remove(key);
+        }
+        _preparedPreviews.Clear();
+        _filmPreviews.Clear();
+        _fullSlot = null;
+        _regionSlot = null;
+        SplitMargin = margin;
+        CurrentFrame = Frames[anchor];
+        ResetUndoAfterStructural();
+        RestartThumbnails();
+        if (!_rollWarm) StartRollWarmUp();
+    }
 
     private void RefreshSplitPaths()
     {
@@ -642,6 +670,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
 
     private void ClearPreviewCacheLayers()
     {
+        ImageIo.ClearParentDecode();
         RawDecode.ClearSourceCache();
         _negativeCameraTransforms.Clear();
         CancelPreviewWarmup();
@@ -663,6 +692,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         _tiles.TrimResident();
         _preparedPreviews.Clear();
         _filmPreviews.Clear();
+        ImageIo.ClearParentDecode();
         RawDecode.ClearSourceCache();
     }
 
@@ -755,6 +785,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     /// on the UI thread. Background collection leaves the preview and input loop responsive.</summary>
     private static void ReleaseBulkBuffers()
     {
+        ImageIo.ClearParentDecode();
         using var trace = RenderTrace.Scope("bulk.release-buffers");
         GC.Collect(2, GCCollectionMode.Forced, blocking: false, compacting: false);
     }
@@ -880,7 +911,11 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         }
         _prevFrame = value;
         NotifyCalibrationInfo();
-        if (value is not null) _ = SwitchFrameAsync(value);
+        if (value is not null)
+        {
+            ImageIo.SwitchParentSource(value.Path);
+            _ = SwitchFrameAsync(value);
+        }
     }
 
     /// <summary>True while <see cref="Reorder"/> is shuffling Frames — see the guard above.</summary>
@@ -889,7 +924,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
 
     // ══ Undo / redo (full-roll snapshots, coalesced) ════════════════════════════
     private sealed record RollSnapshot(RollFrame[] Frames, FrameParams[] Params, bool[] Selection,
-        int Index, bool LccEnabled, ImageBuffer? LccField, string? LccPath);
+        int Index, bool LccEnabled, ImageBuffer? LccField, string? LccPath, double Margin);
     private readonly List<RollSnapshot> _undo = new();
     private readonly List<RollSnapshot> _redo = new();
     private RollSnapshot? _committed;
@@ -914,7 +949,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         var arr = new FrameParams[Frames.Count];
         for (int i = 0; i < Frames.Count; i++) arr[i] = Frames[i].Params.Clone();
         return new RollSnapshot(Frames.ToArray(), arr, Frames.Select(f => f.IsSelected).ToArray(),
-            owner is null ? 0 : Frames.IndexOf(owner), LccEnabled, _lccFlatField, _lccSourcePath);
+            owner is null ? 0 : Frames.IndexOf(owner), LccEnabled, _lccFlatField, _lccSourcePath, SplitMargin);
     }
 
     /// <summary>Establish the current state as the undo baseline (no history entry).</summary>
@@ -1001,6 +1036,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
                 Frames[i].IsSelected = snap.Selection[i];
             }
             RefreshSplitPaths();
+            SplitMargin = snap.Margin;
             int idx = Math.Clamp(snap.Index, 0, Math.Max(0, Frames.Count - 1));
             _lccFlatField = snap.LccField;
             _lccSourcePath = snap.LccPath;
@@ -3414,25 +3450,12 @@ public partial class MainViewModel : ViewModelBase, IDisposable
             try
             {
                 using var decodeTrace = RenderTrace.Scope("import.board-cut.decode");
-                // A split cell decodes only its box: a TIFF window at full resolution is the same
-                // pixels as the whole decode cropped to the box, and holds only the cell — a third
-                // of a 190 MP Flextight strip instead of all 2.3 GB of it. A whole-file frame (no
-                // box) or a RAW still takes the full decode.
-                WorkingFrame? window = box is { } bx
-                    ? ImageIo.LoadWorkingTiffRegionFull(
-                        path, bx, pipelineVersion, colorManagement, assumption)
-                    : null;
-                if (window is not null)
-                {
-                    region = window.Pixels;
-                }
-                else
-                {
-                    ImageBuffer full = box is null && RawDecode.IsRawExtension(path)
+                // Split RAWs and scans share the same source-grid contract and bounded parent.
+                region = box is { } bx
+                    ? ImageIo.LoadWorkingRegionFull(path, bx, pipelineVersion, colorManagement, assumption).Working.Pixels
+                    : RawDecode.IsRawExtension(path)
                         ? LoadBoardRawWithPreview(path, pipelineVersion, colorManagement, assumption, stamp, previewGeneration, previewReady)
                         : ImageIo.LoadWorking(path, pipelineVersion, colorManagement, assumption).Pixels;
-                    region = box is { } bx2 ? Geometry.ApplyCrop(full, bx2) : full;
-                }
             }
             // Batch reference reads report failures to the batch so they are not cached as a successful no-board measurement.
             catch (Exception ex) when ((preview is not null || useLivePreview)
@@ -5285,6 +5308,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         _renderCts?.Cancel();
         _thumbCts?.Cancel();
         _warmCts?.Cancel();
+        ImageIo.ClearParentDecode();
         _tiles.Dispose();
         _autoSave.Discard();
         Loc.Changed -= RetranslateText;

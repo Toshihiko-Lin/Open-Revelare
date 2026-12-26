@@ -62,4 +62,61 @@ public sealed class StripPlanTests
         var fallback = StripPlan.FromRects("scan", false, [new(double.PositiveInfinity, 0, 1, 1)], 0, 1);
         Assert.Equal((0d, 0d, 1d, 1d), Assert.Single(fallback.ToCropRects()));
     }
+
+    [Fact]
+    public void Divider_edits_keep_turns_aligned_and_layout_copy_is_independent()
+    {
+        var plan = StripPlan.FromRects("a", false, [new(0, 0, 1, 1)], 0, 1);
+        plan.SetFrameCount(3);
+        plan.RotateFrameQuarterTurns(1, -1);
+        plan.AddDivider(.5);
+        Assert.Equal(new[] { 0, 3, 3, 0 }, plan.FrameQuarterTurns);
+        plan.RemoveDividerNear(.5);
+        Assert.Equal(new[] { 0, 3, 0 }, plan.FrameQuarterTurns);
+        plan.TiltAngle = 10;
+        Assert.Equal(5, plan.TiltAngle);
+        plan.TiltAngle = double.NaN;
+        Assert.Equal(0, plan.TiltAngle);
+        plan.TiltAngle = -1.2;
+        plan.Format = StripFormatPreset.Film135Half;
+        var other = StripPlan.FromRects("b", false, [], 0, 1);
+        other.ApplyLayoutFrom(plan);
+        plan.ApplyOrientationToAllFrames(5);
+        Assert.All(plan.FrameQuarterTurns, q => Assert.Equal(1, q));
+        Assert.Equal(StripFormatPreset.Film135Half, other.Format);
+        Assert.Equal(new[] { 0, 3, 0 }, other.FrameQuarterTurns);
+        Assert.All(other.ToFrameSpecs(), spec => Assert.Equal(-1.2, spec.Rotation));
+        var vertical = StripPlan.FromRects("c", true, [], 0, 1);
+        vertical.ApplyLayoutFrom(plan);
+        Assert.Single(vertical.ToFrameSpecs());
+    }
+
+    [Fact]
+    public void Existing_bands_round_trip_in_spatial_order_without_erasing_gaps_or_individual_angles()
+    {
+        var top = new FrameParams { SplitCell = (0, .1, .4, .3), Rotation = -.2, QuarterTurns = 3 };
+        var bottom = new FrameParams { SplitCell = (0, .45, .4, .45), Rotation = .1, QuarterTurns = 1 };
+        var right = new FrameParams { SplitCell = (.6, 0, .4, 1) };
+        var plans = StripPlan.FromExistingFrames("a", 500, 1000, [right, bottom, top]);
+        Assert.Equal(2, plans.Count);
+        Assert.Equal(2, plans[0].StripCount);
+        Assert.Equal(new[] { 3, 1 }, plans[0].FrameQuarterTurns);
+        Assert.Equal(new SplitFrameSpec(top.SplitCell!.Value, -.2, 3), plans[0].ToFrameSpecs()[0]);
+        Assert.Equal(new SplitFrameSpec(bottom.SplitCell!.Value, .1, 1), plans[0].ToFrameSpecs()[1]);
+        Assert.Equal(right.SplitCell, Assert.Single(plans[1].ToFrameSpecs()).Cell);
+        Assert.Single(StripPlan.FromExistingFrames("b", 100, 500, [new()]));
+    }
+
+    [Fact]
+    public void Detailed_detection_carries_priors_and_fallback_through_redetection()
+    {
+        var pixels = new ImageBuffer(100, 200);
+        var plan = Assert.Single(StripPlan.Detect("blank", pixels));
+        Assert.True(plan.IsFallback);
+        var updated = Assert.Single(plan.ReDetect(pixels, new(StripFormatPreset.Film120_6x6, EstimateTilt: true)));
+        Assert.True(updated.EstimateTilt);
+        Assert.Equal(StripFormatPreset.Film120_6x6, updated.Format);
+        Assert.Single(updated.FrameQuarterTurns);
+        Assert.False(updated.UsedDpFallback);
+    }
 }

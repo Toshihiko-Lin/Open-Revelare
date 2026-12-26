@@ -62,7 +62,23 @@ public sealed partial class StripPlan : ObservableObject
     public string Summary => Skipped ? "—" : FrameCount.ToString();
 
     /// <summary>True when detection found nothing and the edges are a fallback guess.</summary>
-    public bool IsFallback { get; private init; }
+    public bool IsFallback { get; private set; }
+    public bool UsedDpFallback { get; private set; }
+    public StripFormatPreset Format { get; set; }
+    public bool EstimateTilt { get; set; }
+    public List<int> FrameQuarterTurns { get; } = [];
+    private double _tiltAngle;
+    public double TiltAngle
+    {
+        get => _tiltAngle;
+        set => _tiltAngle = double.IsFinite(value) ? Math.Clamp(value, -5, 5) : 0;
+    }
+
+    // Existing projects may have gaps or per-frame straightening edits. A visit to the
+    // workbench alone must not regularise those cells or overwrite individual angles.
+    private SplitFrameSpec[]? _original;
+    private double[]? _originalEdges;
+    private double _originalTilt;
 
     private StripPlan(string path, bool vertical)
     {
@@ -84,28 +100,111 @@ public sealed partial class StripPlan : ObservableObject
     /// edge by hand. Such a plan is marked <see cref="IsFallback"/> so the UI can say the
     /// numbers are a guess.
     /// </summary>
-    public static IReadOnlyList<StripPlan> Detect(string path, ImageBuffer image)
+    public static IReadOnlyList<StripPlan> Detect(string path, ImageBuffer image) =>
+        Detect(path, image, StripSplitOptions.Default);
+
+    public static IReadOnlyList<StripPlan> Detect(string path, ImageBuffer image, StripSplitOptions? options)
     {
-        var strips = StripSplit.DetectStrips(image);
-        bool vertical = image.Height >= image.Width;
-
-        if (strips.Count == 0)
+        options ??= StripSplitOptions.Default;
+        var result = StripSplit.DetectStripsDetailed(image, options);
+        int count = Math.Max(1, result.Strips.Count);
+        var plans = new List<StripPlan>(count);
+        for (int i = 0; i < count; i++)
         {
-            var fallback = new StripPlan(path, vertical)
-            {
-                IsFallback = true,
-                CrossLo = 0.0,
-                CrossHi = 1.0,
-            };
-            fallback.Edges.Add(0.0);
-            fallback.Edges.Add(1.0);
-            return new[] { fallback };
+            var band = result.Strips.ElementAtOrDefault(i);
+            var plan = FromRects(path, image.Height >= image.Width, band?.Frames ?? [], i, count);
+            plan.Format = options.Format;
+            plan.EstimateTilt = options.EstimateTilt;
+            plan.IsFallback = band is null;
+            plan.UsedDpFallback = band?.UsedDpFallback ?? false;
+            plan.TiltAngle = result.EstimatedAngleDegrees;
+            plans.Add(plan);
         }
-
-        var plans = new List<StripPlan>(strips.Count);
-        for (int s = 0; s < strips.Count; s++)
-            plans.Add(FromRects(path, vertical, strips[s], s, strips.Count));
         return plans;
+    }
+
+    public IReadOnlyList<StripPlan> ReDetect(ImageBuffer image, StripSplitOptions options) =>
+        Detect(Path, image, options);
+
+    public static IReadOnlyList<StripPlan> FromExistingFrames(string path, int fullWidth, int fullHeight,
+        IReadOnlyList<FrameParams> existingFrames)
+    {
+        bool vertical = fullHeight >= fullWidth;
+        var cells = existingFrames.Where(p => p.SplitCell.HasValue)
+            .Select(p => new SplitFrameSpec(p.SplitCell!.Value, p.Rotation, p.QuarterTurns)).ToList();
+        if (cells.Count == 0)
+        {
+            var first = existingFrames.FirstOrDefault();
+            cells.Add(new((0, 0, 1, 1), first?.Rotation ?? 0, first?.QuarterTurns ?? 0));
+        }
+        var bands = cells.GroupBy(s => vertical ? (s.Cell.X, s.Cell.W) : (s.Cell.Y, s.Cell.H))
+            .OrderBy(g => g.Key.Item1).ToList();
+        return bands.Select((band, index) =>
+        {
+            var ordered = band.DistinctBy(s => s.Cell).OrderBy(s => vertical ? s.Cell.Y : s.Cell.X).ToArray();
+            var rects = ordered.Select(s => new StripSplit.Rect(s.Cell.X, s.Cell.Y, s.Cell.W, s.Cell.H)).ToArray();
+            var plan = FromRects(path, vertical, rects, index, bands.Count);
+            plan.TiltAngle = ordered[0].Rotation;
+            if (ordered.Length == plan.FrameCount)
+            {
+                plan._original = ordered;
+                plan._originalEdges = plan.Edges.ToArray();
+                plan._originalTilt = plan.TiltAngle;
+                for (int i = 0; i < ordered.Length; i++) plan.FrameQuarterTurns[i] = ordered[i].QuarterTurns & 3;
+            }
+            return plan;
+        }).ToArray();
+    }
+
+    public void RotateFrameQuarterTurns(int frameIndex, int delta)
+    {
+        if ((uint)frameIndex < FrameQuarterTurns.Count)
+            FrameQuarterTurns[frameIndex] = (FrameQuarterTurns[frameIndex] + delta) & 3;
+    }
+
+    public void ApplyOrientationToAllFrames(int quarterTurns)
+    {
+        for (int i = 0; i < FrameQuarterTurns.Count; i++) FrameQuarterTurns[i] = quarterTurns & 3;
+    }
+
+    public void ApplyLayoutFrom(StripPlan source)
+    {
+        if (Vertical != source.Vertical || ReferenceEquals(this, source)) return;
+        var edges = source.Edges.Where(double.IsFinite).Select(x => Math.Clamp(x, 0, 1)).Distinct().Order().ToArray();
+        double lo = Math.Clamp(source.CrossLo, 0, 1), hi = Math.Clamp(source.CrossHi, 0, 1);
+        if (edges.Length < 2 || !(lo < hi)) return;
+        CrossLo = lo;
+        CrossHi = hi;
+        Edges.Clear();
+        Edges.AddRange(edges);
+        Format = Enum.IsDefined(source.Format) ? source.Format : StripFormatPreset.Auto;
+        TiltAngle = source.TiltAngle;
+        EstimateTilt = source.EstimateTilt;
+        IsFallback = source.IsFallback;
+        UsedDpFallback = source.UsedDpFallback;
+        _original = null;
+        FrameQuarterTurns.Clear();
+        FrameQuarterTurns.AddRange(source.FrameQuarterTurns.Select(q => q & 3));
+        Notify();
+    }
+
+    public IReadOnlyList<SplitFrameSpec> ToFrameSpecs()
+    {
+        var rects = ToCropRects();
+        if (Skipped) return [new(rects[0])];
+        return rects.Select((cell, i) =>
+        {
+            double angle = TiltAngle;
+            if (_original is { } original && original.Length == rects.Count &&
+                _originalEdges![i] == Edges[i] && _originalEdges[i + 1] == Edges[i + 1])
+            {
+                var old = original[i].Cell;
+                if ((Vertical ? old.X : old.Y) == CrossLo &&
+                    (Vertical ? old.X + old.W : old.Y + old.H) == CrossHi) cell = old;
+                if (TiltAngle == _originalTilt) angle = original[i].Rotation;
+            }
+            return new SplitFrameSpec(cell, angle, FrameQuarterTurns.ElementAtOrDefault(i) & 3);
+        }).ToArray();
     }
 
     /// <summary>One strip's plan, from that strip's rects.</summary>
@@ -142,6 +241,7 @@ public sealed partial class StripPlan : ObservableObject
             }
             plan.Edges.Add(hi);
         }
+        plan.SyncTurns();
         return plan;
     }
 
@@ -175,6 +275,8 @@ public sealed partial class StripPlan : ObservableObject
             if (d < bestDist) { bestDist = d; best = i; }
         }
         if (best < 0) return;
+        SyncTurns();
+        FrameQuarterTurns.RemoveAt(best);
         Edges.RemoveAt(best);
         Notify();
     }
@@ -187,6 +289,8 @@ public sealed partial class StripPlan : ObservableObject
         int at = Edges.FindIndex(e => e > position);
         if (at <= 0 || !double.IsFinite(position) ||
             position - Edges[at - 1] < MinGap || Edges[at] - position < MinGap) return;
+        SyncTurns();
+        FrameQuarterTurns.Insert(at, FrameQuarterTurns[at - 1]);
         Edges.Insert(at, position);
         Notify();
     }
@@ -271,8 +375,16 @@ public sealed partial class StripPlan : ObservableObject
         return rects;
     }
 
+    private void SyncTurns()
+    {
+        int count = Math.Max(0, Edges.Count - 1);
+        if (FrameQuarterTurns.Count > count) FrameQuarterTurns.RemoveRange(count, FrameQuarterTurns.Count - count);
+        while (FrameQuarterTurns.Count < count) FrameQuarterTurns.Add(FrameQuarterTurns.LastOrDefault());
+    }
+
     private void Notify()
     {
+        SyncTurns();
         OnPropertyChanged(nameof(Edges));
         OnPropertyChanged(nameof(FrameCount));
         OnPropertyChanged(nameof(Summary));

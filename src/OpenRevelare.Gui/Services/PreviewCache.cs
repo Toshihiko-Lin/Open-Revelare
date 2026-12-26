@@ -172,6 +172,21 @@ public sealed class PreviewCache
         }
     }
 
+    internal void InvalidateSource(string fullPath)
+    {
+        lock (_gate)
+        {
+            _generation++;
+            foreach (var (key, entry) in _entries.Where(pair => pair.Value.Source?.Path == fullPath).ToArray())
+            {
+                _bytes -= SizeOf(entry.Preview);
+                _entries.Remove(key);
+                if (_nodes.Remove(key, out var node)) _lru.Remove(node);
+                _protectedKeys.Remove(key);
+            }
+        }
+    }
+
     /// <summary>Drop everything — call when the roll changes, so a new import never serves
     /// pixels decoded for the previous one.</summary>
     public void Clear()

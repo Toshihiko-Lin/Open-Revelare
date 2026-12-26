@@ -111,20 +111,5 @@ public sealed partial class RollFrame : ObservableObject
         => new(parent.Path, isVirtual: true) { Params = parent.Params.Clone(), SourceFingerprint = parent.SourceFingerprint };
 
     /// <summary>Reset every Stage-2 (SceneBase) field of <paramref name="p"/> to its neutral default.</summary>
-    public static void ResetScene(FrameParams p)
-    {
-        p.WbGains = new[] { 1.0, 1.0, 1.0 };
-        p.ExposureEv = 0.0;
-        p.BlackPoint = 0.0;
-        p.WhitePoint = 1.0;
-        p.Contrast = 0.0;
-        p.Highlights = 0.0;
-        p.Shadows = 0.0;
-        p.Saturation = 0.0;
-        p.CurvePointsM = new();
-        p.CurvePointsR = new();
-        p.CurvePointsG = new();
-        p.CurvePointsB = new();
-        p.CurvePreserveHue = true;
-    }
+    public static void ResetScene(FrameParams p) => OpenRevelare.Application.StripReconciler.ResetScene(p);
 }

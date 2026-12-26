@@ -24,7 +24,6 @@ public partial class MainWindow
             {
                 config.Paths.Clear(); config.Paths.AddRange(run.Sources.Select(s => s.WorkingPath));
                 config.TiffInputAssumption = OpenRevelare.Core.TiffInputAssumption.Linear;
-                if (run.Mode == OpenRevelare.Core.CaptureWorkflowMode.CameraTransmission) config.SplitStrips = false;
             }
             return true;
         }
@@ -81,7 +80,12 @@ public partial class MainWindow
                 bool accepted = await dialog.ShowDialog<bool>(this);
                 return new(accepted, dialog.AddToCurrent, dialog.Result);
             },
-            config => vm.AddImagesAsync(config.Paths),
+            async config =>
+            {
+                if (!await StripWorkflowCoordinator.PrepareImportAsync(this, vm, config, append: true)) return;
+                try { await vm.AddImagesAsync(config.Paths, config.AppendSplitMargin); }
+                finally { vm.SetSplitPlans(Array.Empty<(string, IReadOnlyList<OpenRevelare.Core.SplitFrameSpec>)>()); }
+            },
             ImportConfigurationAsync,
             ex => vm.StatusText = Loc.T("导入失败：") + ex.Message,
             () => new InfoDialog(Loc.T("未找到可导入图像"), Loc.T("拖入的位置未发现支持的图像或工程文件（支持 RAW、TIFF、8 位 JPEG / BMP / PNG 或工程）。")).ShowDialog(this));

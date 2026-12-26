@@ -597,6 +597,22 @@ public static class RegionRender
         return (ix0, iy0, ix1, iy1);
     }
 
+    /// <summary>Read only the sensor window needed by a band of a straightened crop.
+    /// The rotation centre stays fixed across bands. No inversion or display transform.</summary>
+    public static WorkingFrame ReadGeometryRows(int width, int height, FrameParams geometry, int y, int rows,
+        Func<(double X, double Y, double W, double H), WorkingFrame> read)
+    {
+        var (w, h) = DisplayedSize(width, height, geometry);
+        if (y < 0 || rows <= 0 || y > h - rows) throw new ArgumentOutOfRangeException(nameof(rows));
+        var rect = (0, y, w, y + rows);
+        var b = SourceBounds(width, height, geometry, rect);
+        var slice = read(((double)b.X0 / width, (double)b.Y0 / height,
+            (double)(b.X1 - b.X0) / width, (double)(b.Y1 - b.Y0) / height));
+        if (slice.Pixels.Width != b.X1 - b.X0 || slice.Pixels.Height != b.Y1 - b.Y0)
+            throw new InvalidDataException("The source grid changed while exporting a strip.");
+        return slice.WithPixels(MapGeometry(slice.Pixels, b.X0, b.Y0, width, height, geometry, rect));
+    }
+
     // ── the composed geometry map ────────────────────────────────────────────────
     /// <summary>
     /// Produce the output rect by sampling <paramref name="src"/> (a processed source slice at
