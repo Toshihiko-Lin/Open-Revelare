@@ -58,8 +58,9 @@ public static class StripSplit
         var strips = new List<IReadOnlyList<Rect>>();
         foreach (var (c0, c1) in StripBands(luma, length, across))
         {
-            var rects = DetectInBand(luma, length, across, c0, c1, vertical, minFrameFraction);
-            if (rects.Count > 0) strips.Add(rects);
+            if (c1 - c0 < 8) continue;
+            var spans = DetectInBand(luma, length, across, c0, c1, minFrameFraction, null, out _);
+            if (spans.Count > 0) strips.Add(ToRects(spans, vertical, c0, c1, length, across));
         }
         return strips;
     }
@@ -77,22 +78,51 @@ public static class StripSplit
         return strips.Count == 0 ? Array.Empty<Rect>() : strips[0];
     }
 
-    /// <summary>Frames within one strip's column band [c0, c1), in source axes.</summary>
-    private static IReadOnlyList<Rect> DetectInBand(float[] luma, int length, int across,
-                                                    int c0, int c1, bool vertical,
-                                                    double minFrameFraction)
+    /// <summary>Locate all strips and frames in the image after applying the returned
+    /// clockwise rotation about its centre. The source buffer is left unchanged.</summary>
+    public static StripDetectionResult DetectStripsDetailed(ImageBuffer image, StripSplitOptions? options = null)
     {
-        if (c1 - c0 < 8) return Array.Empty<Rect>();
+        options ??= StripSplitOptions.Default;
+        bool vertical = image.Height >= image.Width;
+        int length = Math.Max(image.Width, image.Height), across = Math.Min(image.Width, image.Height);
+        if (length < 16 || across < 8) return new([], 0);
+
+        float[] luma = Luma(image, vertical, length, across);
+        if (!luma.AsSpan().ContainsAnyExcept(luma[0])) return new([], 0);
+        double tilt = options.EstimateTilt ? StripSplitTilt.Estimate(luma, length, across) : 0;
+        if (tilt != 0) luma = StripSplitTilt.Rotate(luma, length, across, tilt);
+        // Transposing a horizontal strip reverses the sense of a rotation.
+        double correction = vertical ? tilt : -tilt;
+        var strips = new List<StripDetectionBand>();
+        foreach (var (left, right) in StripBands(luma, length, across, allowFullBleed: true))
+        {
+            if (right - left < 8) continue;
+            var (lo, hi, filmWidth) = options.TrimRebate
+                ? StripSplitEdges.TrimRebateBand(luma, length, across, left, right, options.Format)
+                : (left, right, right - left);
+            if (hi - lo < 8) continue;
+            double expected = filmWidth * options.PitchRatio;
+            var spans = DetectInBand(luma, length, across, lo, hi, options.MinFrameFraction,
+                options, out bool usedDp, expected);
+            if (spans.Count > 0)
+                strips.Add(new(ToRects(spans, vertical, lo, hi, length, across), correction, usedDp));
+        }
+        return new(strips, correction);
+    }
+
+    private static List<(int Lo, int Hi)> DetectInBand(float[] luma, int length, int across,
+        int c0, int c1, double minFrameFraction, StripSplitOptions? options, out bool usedDp, double expected = 0)
+    {
+        usedDp = false;
 
         // Central half of the strip only: sprocket holes and the ragged film edges are flat
         // and bright too, and would otherwise read as gutters running the whole length.
         int lo = (int)(c0 + 0.25 * (c1 - c0));
         int hi = (int)(c0 + 0.75 * (c1 - c0));
-        if (hi - lo < 2) return Array.Empty<Rect>();
 
         // Per-row flatness and level across that band, smoothed along the strip so a single
         // grainy row cannot fragment one gutter into several short runs.
-        var (sd, mean) = RowStats(luma, length, across, lo, hi);
+        var (sd, mean, gradient) = RowStats(luma, length, across, lo, hi, options != null);
         // Odd width so the box is symmetric about the row it replaces. An even width would
         // bias every smoothed value half a sample along the strip, which walks the detected
         // boundaries and, near a marginal gutter, changes how many frames come out.
@@ -101,11 +131,37 @@ public static class StripSplit
         Smooth(mean, window);
 
         bool[] gutter = GutterMask(sd, mean, out bool[] blank);
-        if (gutter is null) return Array.Empty<Rect>();
+        if (gutter is null) return [];
+        if (options != null && c0 == 0 && c1 == across)
+        {
+            // Tiny fluctuations on a textured flush crop also have a bottom percentile.
+            // Require an actual loss of detail before using those rows as dividers.
+            double quiet = 0.75 * NumpyStats.Percentile(sd, 90);
+            for (int r = 0; r < length; r++) gutter[r] &= blank[r] || sd[r] <= quiet;
+        }
 
         var (f0, f1) = FilmExtent(sd, length);
         var spans = FrameSpans(gutter, blank, length, minFrameFraction, f0, f1);
-        return ToRects(spans, vertical, c0, c1, length, across);
+        if (options == null) return spans;
+
+        bool fallback = StripSplitDp.NeedsSearch(spans, length, c1 - c0, expected, options.Format);
+        if (fallback || (options.TrimBlankEnds && spans.Count > 1))
+        {
+            Smooth(gradient, window);
+            var (activity, gapLike) = StripSplitDp.Profile(sd, gradient, gutter);
+            if (fallback)
+            {
+                var recovered = StripSplitDp.Search(activity, expected, minFrameFraction);
+                if (recovered.Count >= 2)
+                {
+                    spans = recovered;
+                    usedDp = true;
+                }
+            }
+            if (options.TrimBlankEnds && spans.Count > 1)
+                StripSplitEdges.TrimBlankEndFrames(spans, activity, gapLike);
+        }
+        return spans;
     }
 
     /// <summary>Mean luma, transposed if needed so index [row * across + col] walks along
@@ -122,7 +178,8 @@ public static class StripSplit
                 // vertical: (row, col) = (r, c); horizontal: the image is walked transposed.
                 int px = vertical ? (r * w + c) : (c * w + r);
                 int b = px * 3;
-                luma[r * across + c] = (d[b] + d[b + 1] + d[b + 2]) / 3.0f;
+                float value = (d[b] + d[b + 1] + d[b + 2]) / 3.0f;
+                luma[r * across + c] = float.IsFinite(value) ? value : 0;
             }
         });
         return luma;
@@ -147,7 +204,8 @@ public static class StripSplit
     /// carrier caught by the light, or a bright edge artefact, and admitting it would put a
     /// spurious column of "frames" into the split dialog.
     /// </summary>
-    private static IReadOnlyList<(int Lo, int Hi)> StripBands(float[] luma, int length, int across)
+    private static IReadOnlyList<(int Lo, int Hi)> StripBands(float[] luma, int length, int across,
+        bool allowFullBleed = false)
     {
         var col = new float[across];
         for (int c = 0; c < across; c++)
@@ -159,6 +217,10 @@ public static class StripSplit
 
         double dark = NumpyStats.Percentile(col, 5.0);
         double mid = NumpyStats.Median(col);
+        // Without scanner borders the cut can fragment a flush crop on tiny changes
+        // of column brightness. Retain its whole width, but never bridge a black divider.
+        if (allowFullBleed && mid > 0 && col.Min() > SurroundOfFilm * mid)
+            return [(0, across)];
         double cut = dark + 0.45 * (mid - dark);
 
         var runs = new List<(int Lo, int Hi)>();
@@ -193,6 +255,10 @@ public static class StripSplit
             for (int c = lo; c < hi; c++) inside.Add(col[c]);
         double film = NumpyStats.Median(inside.Select(v => (float)v).ToArray());
         double surround = SurroundOfFilm * film;
+        // If both outer borders show the scanner bed, a divider should approach its
+        // measured black level. A shadow can be much darker than the average film.
+        if (allowFullBleed && col[0] <= surround && col[^1] <= surround)
+            surround = Math.Min(surround, Math.Max(0.15 * film, 2 * Math.Max(col[0], col[^1])));
 
         var kept = new List<(int Lo, int Hi)> { wide[0] };
         for (int i = 1; i < wide.Count; i++)
@@ -217,11 +283,12 @@ public static class StripSplit
     private const double SurroundOfFilm = 0.35;
 
     /// <summary>Per-row standard deviation and mean over the band [lo, hi).</summary>
-    private static (double[] Sd, double[] Mean) RowStats(float[] luma, int length, int across,
-                                                         int lo, int hi)
+    private static (double[] Sd, double[] Mean, double[] Gradient) RowStats(float[] luma,
+        int length, int across, int lo, int hi, bool measureGradient)
     {
         var sd = new double[length];
         var mean = new double[length];
+        double[] gradient = measureGradient ? new double[length] : [];
         int n = hi - lo;
         Parallel.For(0, length, r =>
         {
@@ -236,8 +303,18 @@ public static class StripSplit
             double m = sum / n;
             mean[r] = m;
             sd[r] = Math.Sqrt(Math.Max(sumSq / n - m * m, 0.0));
+            if (measureGradient)
+            {
+                double energy = 0;
+                for (int c = lo + 1; c < hi; c++)
+                {
+                    double delta = (double)luma[b + c] - luma[b + c - 1];
+                    energy += delta * delta;
+                }
+                gradient[r] = Math.Sqrt(energy / (n - 1));
+            }
         });
-        return (sd, mean);
+        return (sd, mean, gradient);
     }
 
     /// <summary>Centred box mean of width <paramref name="window"/>, in place, edge-clamped.</summary>
