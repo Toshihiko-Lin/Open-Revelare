@@ -106,7 +106,12 @@ public sealed class WorkflowIsolationAndCalibrationModelTests
             Assert.Equal(new[] { .1, -.2, .34 }, q.DarkroomSettings.EnlargerLogExposure);
             using var cmm = new LittleCmsEngine();
             var source = DiV3PipelineTests.Negative();
-            Assert.Throws<NotSupportedException>(() => Pipeline.Render(source, q, Di, cmm));
+            var print = Pipeline.Render(source, q, Di, cmm);
+            Assert.Contains("kodak-endura-premier", print.Recipe.GamutPolicy);
+            Assert.Equal("fiber", q.DarkroomSettings.PaperStock);
+            var paper = EffectiveFrameParameters.Resolve(q, Di, data.Meta.RollCalibration);
+            Assert.Equal(.15, paper.DMinPerChannel[0]);
+            Assert.Equal(Pipeline.Render(source, paper, Di, cmm).Fingerprint, print.Fingerprint);
             q.RenderWorkflow = RenderWorkflowMode.Modern;
             var effective = EffectiveFrameParameters.Resolve(q, Di, data.Meta.RollCalibration);
             Assert.Equal(.15, effective.DMinPerChannel[0]);

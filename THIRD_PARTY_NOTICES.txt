@@ -223,6 +223,18 @@ and bridge sources; see licenses/raw/ in the distribution for license texts.
     affiliated with, nor endorses, OpenRevelare. The names identify which film
     stock each LUT emulates, nothing more.
 
+17. DiVERE measured paper characteristic (H&D) curves
+    Copyright (c) 2025 V7
+    MIT License (full text below)
+    https://github.com/V7-Image/DiVERE
+
+    The twelve datasets embedded under src/OpenRevelare.Core/Assets/Papers/
+    cover five Kodak RA-4 papers and seven Ilford MGFB grades. OpenRevelare
+    sorts the samples, merges duplicates and applies monotone regression
+    before evaluating the curves in its own pipeline. The neutral reference
+    derives from the Endura Premier green curve. No DiVERE dye ICC profiles
+    are distributed or used.
+
 -------------------------------------------------------------------------------
 
 The MIT License (referenced above)

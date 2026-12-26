@@ -20,9 +20,7 @@ public static class EffectiveFrameParameters
 
     private static void RequireEnabled(RenderWorkflowMode mode)
     {
-        if (mode == RenderWorkflowMode.Darkroom)
-            throw new NotSupportedException("Darkroom paper print workflow is not yet enabled (planned for Phase C).");
-        if (mode is not (RenderWorkflowMode.Modern or RenderWorkflowMode.CinemaDi))
+        if (mode is not (RenderWorkflowMode.Modern or RenderWorkflowMode.CinemaDi or RenderWorkflowMode.Darkroom))
             throw new ArgumentOutOfRangeException(nameof(mode));
     }
 
@@ -30,7 +28,8 @@ public static class EffectiveFrameParameters
     {
         ArgumentNullException.ThrowIfNull(cal);
         var result = cal.Clone();
-        result.DarkroomSettings = new();
+        if (version != ColorPipelineVersion.DiV3 || cal.IsPositiveFilm || cal.RenderWorkflow != RenderWorkflowMode.Darkroom)
+            result.DarkroomSettings = new();
         result.CalibrationOverride = null;
         if (version != ColorPipelineVersion.DiV3 || cal.IsPositiveFilm)
         {
@@ -44,6 +43,20 @@ public static class EffectiveFrameParameters
         RequireEnabled(cal.RenderWorkflow);
         if (cal.RenderWorkflow == RenderWorkflowMode.Modern) result.CinemaDiSettings = new();
         else result.ModernSettings = new();
+        if (cal.RenderWorkflow == RenderWorkflowMode.Darkroom)
+        {
+            result.CinemaDiSettings = new();
+            result.HdrPeakNits = 0; // Reflective paper has no extended carrier.
+            var settings = result.DarkroomSettings;
+            var stock = DarkroomPaperCatalog.Resolve(settings.PaperStock, cal.Monochrome);
+            settings.PaperStock = stock.Id;
+            if (cal.Monochrome)
+            {
+                double mean = DarkroomEnlargerMath.Mean(settings.EnlargerLogExposure);
+                settings.EnlargerLogExposure = [mean, mean, mean];
+            }
+            if (!stock.IsMonochrome) settings.BwToning = "";
+        }
         if (cal.Monochrome)
         {
             result.WbGains = [1, 1, 1];

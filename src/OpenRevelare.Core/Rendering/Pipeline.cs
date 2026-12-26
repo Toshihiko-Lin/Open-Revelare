@@ -22,6 +22,7 @@ public static class Pipeline
         ColorPipelineVersion version, IColorManagementEngine colorManagement, ColorSpaceDef? baseSpace = null)
     {
         ColorSpaceDef space = baseSpace ?? ColorSpaces.Srgb;
+        parameters = EffectiveFrameParameters.Resolve(parameters, version);
         if (version is ColorPipelineVersion.ManagedV2 or ColorPipelineVersion.DiV3
             && parameters.OutputIntent != OutputIntent.None
             && parameters.ResolvedOutputTarget.IsExtended)
@@ -172,6 +173,7 @@ public static class Pipeline
         CharacterizedPixelEncoding encoding;
         bool di = version == ColorPipelineVersion.DiV3;
         bool native = di && !cal.IsPositiveFilm && cal.RenderWorkflow == RenderWorkflowMode.Native;
+        bool darkroom = di && !cal.IsPositiveFilm && cal.RenderWorkflow == RenderWorkflowMode.Darkroom;
         RenderSignalKind signal;
         string gamutPolicy;
         string effectivePrintLut = string.Empty;
@@ -189,7 +191,7 @@ public static class Pipeline
                 TransferState.LinearInProfilePrimaries,
                 NumericRange.Extended);
             gamutPolicy = signal == RenderSignalKind.CineonPrintingDensityLog
-                ? CineonPolicy(native ? ExportDeliveryIntent.CineonBase : ExportDeliveryIntent.CineonGraded)
+                ? CineonPolicy(native || darkroom ? ExportDeliveryIntent.CineonBase : ExportDeliveryIntent.CineonGraded)
                 : "none (scene-linear ACEScg)";
         }
         else
@@ -257,6 +259,15 @@ public static class Pipeline
                     ? $"native optical-to-digital extended, unclamped primaries, shoulder to {target.HighlightHeadroom:0.###}× diffuse white"
                     : "native optical-to-digital analytic display rendering (Cineon 95..1023, no print LUT)";
             }
+            else if (darkroom)
+            {
+                var s = cal.DarkroomSettings;
+                var u = s.EnlargerLogExposure;
+                gamutPolicy = FormattableString.Invariant(
+                    $"Darkroom reflective SDR, linear sRGB -> managed output (desaturate), paper={s.PaperStock}, matte={s.PaperSurfaceMatte:R}, preflash={s.PaperPreflash:R}, u=[{u[0]:R},{u[1]:R},{u[2]:R}]");
+                if (DarkroomPaperCatalog.Get(s.PaperStock).IsMonochrome)
+                    gamutPolicy += FormattableString.Invariant($", grade={s.PaperGrade:R}, toning={(string.IsNullOrEmpty(s.BwToning) ? "neutral" : s.BwToning)}");
+            }
             else if (di && !cal.IsPositiveFilm)
             {
                 gamutPolicy = "DI printing-density Cineon (95..1023), " + gamutPolicy;
@@ -277,7 +288,7 @@ public static class Pipeline
             SignalKind = signal,
             IsPositiveFilm = di && cal.IsPositiveFilm,
             DeliveryIntent = signal != RenderSignalKind.CineonPrintingDensityLog ? ExportDeliveryIntent.Finished
-                : native ? ExportDeliveryIntent.CineonBase : ExportDeliveryIntent.CineonGraded,
+                : native || darkroom ? ExportDeliveryIntent.CineonBase : ExportDeliveryIntent.CineonGraded,
             OmitIccOnExport = signal == RenderSignalKind.CineonPrintingDensityLog,
         };
         return new RenderedFrame(
@@ -356,9 +367,9 @@ public static class Pipeline
         ArgumentNullException.ThrowIfNull(cal);
         ArgumentNullException.ThrowIfNull(colorManagement);
 
+        cal = EffectiveFrameParameters.Resolve(cal, pipelineVersion);
         if (cal.OutputIntent == OutputIntent.None)
         {
-            cal = EffectiveFrameParameters.Resolve(cal, pipelineVersion);
             // A handoff needs neither a separate layout mask nor a prepared-film snapshot.
             ImageBuffer pixels = ProcessFrame(source.Pixels, cal, pipelineVersion);
             FinishManaged(pixels, null, cal, pipelineVersion, colorManagement);

@@ -499,6 +499,11 @@ public static class ColorPipeline
         IColorManagementEngine colorManagement)
     {
         cal = EffectiveFrameParameters.Resolve(cal, ColorPipelineVersion.DiV3);
+        if (cal.RenderWorkflow == RenderWorkflowMode.Darkroom)
+        {
+            DarkroomRenderer.RenderToOutput(data, cal, OutputTarget.Sdr(cal.ResolvedOutputSpace), colorManagement);
+            return;
+        }
         if (cal.RenderWorkflow == RenderWorkflowMode.Modern)
         {
             float ev = (float)cal.ExposureEv;

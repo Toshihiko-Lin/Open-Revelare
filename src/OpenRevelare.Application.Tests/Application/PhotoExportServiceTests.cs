@@ -411,7 +411,7 @@ public sealed class PhotoExportServiceTests : IDisposable
     }
 
     [Fact]
-    public void Invalid_scientific_deliveries_and_darkroom_do_not_create_files()
+    public void Invalid_scientific_deliveries_do_not_create_files()
     {
         var request = Request(PhotoExportContainer.Tiff, "invalid") with { PipelineVersion = ColorPipelineVersion.DiV3 };
         void Reject(PhotoExportRequest invalid) =>
@@ -425,8 +425,82 @@ public sealed class PhotoExportServiceTests : IDisposable
         Reject(request with { Container = PhotoExportContainer.Dng, DeliveryIntent = ExportDeliveryIntent.SceneLinearDng });
         request.Parameters.IsPositiveFilm = false;
         request.Parameters.RenderWorkflow = RenderWorkflowMode.Darkroom;
-        Assert.Throws<NotSupportedException>(() => PhotoExportService.Export(request, _colorManagement));
+        Reject(request with { DeliveryIntent = ExportDeliveryIntent.CineonGraded });
         Assert.False(File.Exists(request.OutputPath));
+    }
+
+    [Theory]
+    [InlineData(PhotoExportContainer.Tiff, "print.tif")]
+    [InlineData(PhotoExportContainer.Jpeg, "print.jpg")]
+    [InlineData(PhotoExportContainer.Dng, "print.dng")]
+    [InlineData(PhotoExportContainer.Heic, "print.heic")]
+    public void Darkroom_finished_exports_are_SDR_even_with_a_dormant_HDR_peak(PhotoExportContainer container, string name)
+    {
+        var request = Request(container, name, 1000) with
+        {
+            PipelineVersion = ColorPipelineVersion.DiV3, DeliveryIntent = ExportDeliveryIntent.Finished,
+            HeicAdaptiveHdr = true
+        };
+        var p = request.Parameters;
+        var stale = Pipeline.Render(request.Working, p, request.PipelineVersion, _colorManagement);
+        p.RenderWorkflow = RenderWorkflowMode.Darkroom;
+        p.PrintLut = "missing.cube";
+        p.DarkroomSettings.PaperStock = "kodak-supra-endura";
+        var result = PhotoExportService.Export(request with { PreRenderedMaster = stale }, _colorManagement);
+        Assert.Null(result.SdrBase);
+        Assert.Equal(NumericRange.Normalized, result.Master.Encoding.Range);
+        Assert.Equal(RenderSignalKind.DisplayReferred, result.Master.Recipe.SignalKind);
+        Assert.Contains("kodak-supra-endura", result.Master.Recipe.GamutPolicy);
+        Assert.Equal(1000, p.HdrPeakNits);
+        var file = File.ReadAllBytes(request.OutputPath);
+        Assert.NotEmpty(file);
+        switch (container)
+        {
+            case PhotoExportContainer.Heic:
+                Assert.True(file.AsSpan().IndexOf("tmap"u8) < 0);
+                Assert.True(file.AsSpan().IndexOf(result.Master.OutputProfile.IccBytes.AsSpan()) >= 0);
+                break;
+            case PhotoExportContainer.Jpeg:
+                Assert.True(file.AsSpan().IndexOf("MPF"u8) < 0);
+                Assert.NotNull(Image.Identify(request.OutputPath).Metadata.IccProfile);
+                break;
+            case PhotoExportContainer.Tiff:
+            case PhotoExportContainer.Dng:
+                using (var tiff = Tiff.Open(request.OutputPath, "r")!)
+                {
+                    // DNG IFD0 holds the preview. Its SubIFD holds the full-resolution LinearRaw.
+                    if (container == PhotoExportContainer.Dng)
+                        Assert.True(tiff.SetSubDirectory(Assert.Single(tiff.GetField(TiffTag.SUBIFD)[1].TolongArray())));
+                    Assert.Equal(16, tiff.GetField(TiffTag.BITSPERSAMPLE)[0].ToInt());
+                }
+                break;
+        }
+    }
+
+    [Theory]
+    [InlineData(ExportDeliveryIntent.SceneLinearDng, PhotoExportContainer.Dng, "scene.dng")]
+    [InlineData(ExportDeliveryIntent.CineonBase, PhotoExportContainer.Tiff, "base.tif")]
+    public void Darkroom_scientific_exports_bypass_paper(ExportDeliveryIntent intent, PhotoExportContainer container, string name)
+    {
+        var request = Request(container, name, 1000) with
+        {
+            PipelineVersion = ColorPipelineVersion.DiV3, DeliveryIntent = intent
+        };
+        var expected = Pipeline.RenderForDelivery(request.Working, request.Parameters, request.PipelineVersion, _colorManagement, intent);
+        request.Parameters.RenderWorkflow = RenderWorkflowMode.Darkroom;
+        request.Parameters.DarkroomSettings.EnlargerLogExposure = [1, -1, .5];
+        var result = PhotoExportService.Export(request, _colorManagement);
+        Assert.Equal(expected.Fingerprint, result.Master.Fingerprint);
+        Assert.Equal(intent, result.Master.Recipe.DeliveryIntent);
+        Assert.Null(result.SdrBase);
+        if (intent == ExportDeliveryIntent.SceneLinearDng)
+            Assert.True(LinearDng.IsOpenRevelareLinearPositiveDng(request.OutputPath));
+        else
+        {
+            using var file = Tiff.Open(request.OutputPath, "r")!;
+            Assert.Equal(32, file.GetField(TiffTag.BITSPERSAMPLE)[0].ToInt());
+            Assert.Null(TiffIO.ReadIccBytes(file));
+        }
     }
 
     [Fact]

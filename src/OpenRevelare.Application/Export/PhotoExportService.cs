@@ -167,6 +167,7 @@ public static class PhotoExportService
         WorkingFrame working, FrameParams parameters, ColorPipelineVersion version,
         IColorManagementEngine colorManagement, bool adaptive, RenderedFrame? preRenderedMaster)
     {
+        parameters = EffectiveFrameParameters.Resolve(parameters, version);
         ValidateHeicIntent(parameters, version);
         return RenderRenditions(working, parameters, version, colorManagement, adaptive,
             ColorSpaces.Srgb, preRenderedMaster, null, default);

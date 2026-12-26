@@ -27,6 +27,8 @@ static int Run(string[] args)
 {
     var opts = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
     var flags = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+    string[] darkroomOptions = ["paper", "paper-matte", "paper-grade", "paper-preflash",
+        "enlarger-exposure", "enlarger-ymc", "bw-toning"];
 
     for (int i = 0; i < args.Length; i++)
     {
@@ -64,6 +66,7 @@ static int Run(string[] args)
                 flags.Add(include ? "include-di-grade" : "no-include-di-grade");
                 break;
             case "--print-contrast": case "--vibrance":
+            case var option when option.StartsWith("--", StringComparison.Ordinal) && darkroomOptions.Contains(option[2..]):
             case "--workflow": case "--pipeline-version": case "--print-exposure": case "--printer-lights":
                 opts[a[2..]] = i + 1 < args.Length ? Next(args, ref i, a) : "";
                 break;
@@ -152,17 +155,28 @@ static int Run(string[] args)
 
     bool hasDiFlags = opts.ContainsKey("print-lut") || opts.ContainsKey("print-exposure")
         || opts.ContainsKey("printer-lights") || opts.ContainsKey("print-contrast");
-    var workflow = hasDiFlags ? RenderWorkflowMode.CinemaDi : RenderWorkflowMode.Modern;
+    bool hasDarkroomFlags = darkroomOptions.Any(opts.ContainsKey);
+    var workflow = hasDarkroomFlags ? RenderWorkflowMode.Darkroom
+        : hasDiFlags ? RenderWorkflowMode.CinemaDi : RenderWorkflowMode.Modern;
     if (opts.TryGetValue("workflow", out var mode))
     {
         if (!RenderWorkflowModes.TryParseCli(mode, out workflow))
             return UsageError($"--workflow expects modern, native, di, or darkroom, got '{mode}'.");
-        if (workflow == RenderWorkflowMode.Darkroom)
-            return UsageError("--workflow darkroom is not yet enabled (planned for Phase C).");
         if (workflow == RenderWorkflowMode.Modern && hasDiFlags)
             return UsageError($"--workflow {mode} does not allow DI print options. Use --workflow di.");
     }
-    if (workflow == RenderWorkflowMode.CinemaDi && opts.ContainsKey("vibrance"))
+    if (hasDarkroomFlags && workflow != RenderWorkflowMode.Darkroom)
+        return UsageError("Paper and enlarger options require --workflow darkroom.");
+    if (workflow == RenderWorkflowMode.Darkroom)
+    {
+        if (version != ColorPipelineVersion.DiV3 || flags.Contains("positive"))
+            return UsageError("--workflow darkroom requires a v3 negative.");
+        if (hasDiFlags || opts.ContainsKey("lut-output") || flags.Contains("include-di-grade"))
+            return UsageError("--workflow darkroom excludes DI print options and --include-di-grade.");
+        if (opts.ContainsKey("wb-gains") || opts.ContainsKey("exposure") || opts.ContainsKey("contrast"))
+            return UsageError("--workflow darkroom excludes --wb-gains, --exposure and --contrast.");
+    }
+    if (workflow != RenderWorkflowMode.Modern && opts.ContainsKey("vibrance"))
         return UsageError("--vibrance requires --workflow modern.");
     bool scene = flags.Contains("dng-scene-linear");
     bool raw = flags.Contains("raw-handoff");
@@ -186,6 +200,45 @@ static int Run(string[] args)
 
     static bool TryFinite(string text, out double value) =>
         double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out value) && double.IsFinite(value);
+
+    var darkroom = new DarkroomModeSettings();
+    if (workflow == RenderWorkflowMode.Darkroom)
+    {
+        if (opts.TryGetValue("paper", out var paper))
+        {
+            string? id = DarkroomPaperCatalog.FindPaperId(paper);
+            if (id is null) return UsageError($"Unknown --paper '{paper}'.");
+            darkroom.PaperStock = id;
+        }
+        double Number(string key, double fallback, double min, double max)
+        {
+            if (!opts.TryGetValue(key, out var text)) return fallback;
+            if (!TryFinite(text, out double number) || number < min || number > max)
+                throw new ArgumentException($"--{key} requires a finite number in [{min}, {max}].");
+            return number;
+        }
+        darkroom.PaperSurfaceMatte = Number("paper-matte", 0, 0, 1);
+        darkroom.PaperGrade = Number("paper-grade", 2, -1, 5);
+        darkroom.PaperPreflash = Number("paper-preflash", 0, 0, .1);
+        double stops = 0;
+        if (opts.TryGetValue("enlarger-exposure", out var timer) && !TryFinite(timer, out stops))
+            return UsageError("--enlarger-exposure requires a finite number of stops.");
+        double yellow = 0, magenta = 0, cyan = 0;
+        if (opts.TryGetValue("enlarger-ymc", out var filters))
+        {
+            var parts = filters.Split(',');
+            if (parts.Length != 3 || !TryFinite(parts[0], out yellow) || !TryFinite(parts[1], out magenta)
+                || !TryFinite(parts[2], out cyan))
+                return UsageError("--enlarger-ymc requires three finite CC values (y,m,c).");
+        }
+        darkroom.EnlargerLogExposure = DarkroomEnlargerMath.FromSubtractiveYmc(stops, yellow, magenta, cyan);
+        if (opts.TryGetValue("bw-toning", out var toning))
+        {
+            darkroom.BwToning = toning.ToLowerInvariant();
+            if (darkroom.BwToning is not ("neutral" or "warm" or "selenium"))
+                return UsageError("--bw-toning requires neutral, warm or selenium.");
+        }
+    }
 
     double printContrast = 0, vibrance = 0;
     if (opts.TryGetValue("print-contrast", out var contrastValue)
@@ -268,6 +321,7 @@ static int Run(string[] args)
         RenderWorkflow = version == ColorPipelineVersion.DiV3 && !flags.Contains("positive")
             ? workflow : RenderWorkflowMode.Modern,
         PrintExposureEv = printExposure,
+        DarkroomSettings = darkroom,
         PrinterLights = printerLights,
         PrintContrast = printContrast,
         Vibrance = vibrance,
@@ -757,8 +811,12 @@ static int ExportPhoto(Dictionary<string, string> opts, HashSet<string> flags,
         using var colorManagement = new LittleCmsEngine();
         var sw = Stopwatch.StartNew();
         if (version == ColorPipelineVersion.DiV3 && !cal.IsPositiveFilm)
-            Console.WriteLine(cal.RenderWorkflow == RenderWorkflowMode.CinemaDi
-                ? "workflow: di (CinemaDi)" : "workflow: modern (Modern)");
+            Console.WriteLine(cal.RenderWorkflow switch
+            {
+                RenderWorkflowMode.Darkroom => "workflow: darkroom (Darkroom)",
+                RenderWorkflowMode.CinemaDi => "workflow: di (CinemaDi)",
+                _ => "workflow: modern (Modern)"
+            });
         bool isRaw = RawDecode.IsRawExtension(opts["input"]);
         WorkingFrame working = ManagedCliPipeline.LoadWorking(
             opts["input"], tiffInputAssumption, colorManagement, version);
@@ -1002,8 +1060,18 @@ static void PrintUsage()
         "  --positive                  positive (slide / reversal) film mode: D_min maps to white,\n" +
         "                              D_max maps to black\n" +
         "  --pipeline-version <v2|v3>  managed v2 or DI v3 (default: v3)\n" +
-        "  --workflow <modern|native|standard|di|cinema-di|darkroom>  default modern. Darkroom awaits Phase C.\n" +
+        "  --workflow <modern|native|standard|di|cinema-di|darkroom>  default modern.\n" +
         "                              Print LUT, exposure, lights or contrast imply di (also cinemadi, cinema_di).\n" +
+        "  Darkroom options imply --workflow darkroom (v3 negatives, reflective SDR only).\n" +
+        "  --paper <id>                kodak-endura-premier (color default), kodak-portra-endura,\n" +
+        "                              kodak-supra-endura, kodak-ultra-endura, kodak-ektacolor-edge,\n" +
+        "                              neutral-ra4 or ilford-mgfb (monochrome default)\n" +
+        "  --paper-matte <0..1>        glossy to matte\n" +
+        "  --paper-grade <-1..5>       MGFB grade (-1 means 00, default 2, fractions allowed)\n" +
+        "  --paper-preflash <0..0.1>   fraction of toe exposure\n" +
+        "  --enlarger-exposure <stops> timer relative to 10 seconds\n" +
+        "  --enlarger-ymc <y,m,c>      yellow, magenta, cyan filtration in CC units\n" +
+        "  --bw-toning <neutral|warm|selenium>  MGFB print tone\n" +
         "  --vibrance <-1..1>          Modern OKLCh vibrance (v3 negatives)\n" +
         "  --print-contrast <-1..1>    DI contrast around code 470 after exposure and printer lights\n" +
         "  --dng-scene-linear          v3 negative to scene-linear float32 DNG 1.4 (.dng)\n" +

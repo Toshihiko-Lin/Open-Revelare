@@ -304,7 +304,24 @@ public sealed class CliHeicAndExportTests
     }
 
     [Theory]
-    [InlineData("--workflow darkroom", ".tif", "Phase C")]
+    [InlineData("--workflow darkroom --positive", ".tif", "v3 negative")]
+    [InlineData("--pipeline-version v2 --paper neutral-ra4", ".tif", "v3 negative")]
+    [InlineData("--workflow modern --paper-grade 2", ".tif", "--workflow darkroom")]
+    [InlineData("--workflow di --paper-matte 0", ".tif", "--workflow darkroom")]
+    [InlineData("--workflow darkroom --vibrance 0", ".tif", "--vibrance")]
+    [InlineData("--workflow darkroom --print-lut missing.cube", ".tif", "--workflow darkroom")]
+    [InlineData("--enlarger-exposure 0 --print-contrast 0", ".tif", "--workflow darkroom")]
+    [InlineData("--workflow darkroom --intent none --include-di-grade", ".tif", "--include-di-grade")]
+    [InlineData("--paper kodak-2383", ".tif", "--paper")]
+    [InlineData("--paper-matte -0.1", ".tif", "--paper-matte")]
+    [InlineData("--paper-matte NaN", ".tif", "--paper-matte")]
+    [InlineData("--paper-grade -2", ".tif", "--paper-grade")]
+    [InlineData("--paper-grade 5.01", ".tif", "--paper-grade")]
+    [InlineData("--paper-preflash 0.101", ".tif", "--paper-preflash")]
+    [InlineData("--enlarger-exposure Infinity", ".tif", "--enlarger-exposure")]
+    [InlineData("--enlarger-ymc 1,2", ".tif", "--enlarger-ymc")]
+    [InlineData("--enlarger-ymc NaN,2,3", ".tif", "--enlarger-ymc")]
+    [InlineData("--bw-toning blue", ".tif", "--bw-toning")]
     [InlineData("--workflow di --vibrance 0", ".tif", "--vibrance")]
     [InlineData("--print-contrast 0 --vibrance 0", ".tif", "--vibrance")]
     [InlineData("--workflow standard --print-contrast 0", ".tif", "--workflow")]
@@ -368,6 +385,28 @@ public sealed class CliHeicAndExportTests
             Assert.True(result.Code == 0, result.Error);
             Assert.True(File.Exists(output));
             Assert.Equal(scene, LinearDng.IsOpenRevelareLinearPositiveDng(output));
+        }
+        finally { dir.Delete(recursive: true); }
+    }
+
+    [Theory]
+    [InlineData(true, "Ilford MGFB")]
+    [InlineData(false, "KODAK-ENDURA-PREMIER")]
+    public async Task Darkroom_cli_renders_explicit_and_implied_paper_prints(bool explicitMode, string paper)
+    {
+        var dir = Directory.CreateTempSubdirectory("cli-darkroom-");
+        try
+        {
+            string output = Path.Combine(dir.FullName, "print.heic");
+            var args = new List<string> { "-i", WriteInput(dir.FullName), "-o", output, "--input-linear",
+                "--bench", "1", "--hdr-peak-nits", "1000", "--heic-adaptive", "--paper", paper,
+                "--paper-matte", "0.6", "--paper-grade", "2.5", "--paper-preflash", ".05",
+                "--enlarger-exposure", "-.25", "--enlarger-ymc", "-10,20,5", "--bw-toning", "warm" };
+            if (explicitMode) args.AddRange(["--workflow", "darkroom"]);
+            var result = await RunCli(args);
+            Assert.True(result.Code == 0, result.Error);
+            Assert.Contains("workflow: darkroom", result.Error);
+            AssertHeicContainer(File.ReadAllBytes(output), hdr: false, gainMap: false);
         }
         finally { dir.Delete(recursive: true); }
     }
