@@ -2699,7 +2699,9 @@ public partial class MainWindow : Window
     {
         var frame = Vm?.CurrentFrame;
         SplitItem.IsEnabled = frame is { IsSourceMissing: false };
-        RestoreStripItem.IsEnabled = frame is not null && Vm!.SourceFrames(frame.Path).Any(f => f.Params.IsSplitFrame);
+        bool isSplit = frame is not null && Vm!.SourceFrames(frame.Path).Any(f => f.Params.IsSplitFrame);
+        RestoreStripItem.IsEnabled = isSplit;
+        RestoreStripItem.IsVisible = isSplit;
     }
 
     private async void OnSplitStripClick(object? sender, RoutedEventArgs e)

@@ -143,9 +143,17 @@
         <Setter Property="BorderBrush" Value="Transparent" />
         <Setter Property="Foreground" Value="{DynamicResource TextDimBrush}" />
     </Style>
+    <Style Selector="Border#ManualModes, Border#DustViewSelector">
+        <Setter Property="Background" Value="{DynamicResource Panel2Brush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource BorderSoftBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="{DynamicResource RadiusSm}" />
+        <Setter Property="Padding" Value="1" />
+    </Style>
     <Style Selector="ToggleButton.dustView, Button.dustView">
         <Setter Property="Padding" Value="6,1" />
-        <Setter Property="MinHeight" Value="22" />
+        <Setter Property="MinHeight" Value="21" />
+        <Setter Property="FontSize" Value="{DynamicResource FontXs}" />
     </Style>
     <Style Selector="Button.primary TextBlock">
         <Setter Property="Foreground" Value="{DynamicResource AccentFgBrush}" />
@@ -367,6 +375,12 @@
     </Style>
     <Style Selector="Grid.compactTools TextBlock.toolCaption">
         <Setter Property="IsVisible" Value="False" />
+    </Style>
+    <Style Selector="Button#DustCompareBtn">
+        <Setter Property="MinWidth" Value="76" />
+    </Style>
+    <Style Selector="Grid.compactTools Button#DustCompareBtn">
+        <Setter Property="MinWidth" Value="30" />
     </Style>
     <Style Selector="Grid.compactTools ToggleButton.viewMode">
         <Setter Property="Width" Value="30" />

@@ -9,6 +9,18 @@ namespace OpenRevelare.Gui.Views;
 internal sealed class SplitDialogOverlay(Canvas scene, StripPlan plan, Rect imageRect, double margin,
     int selected, int viewTurns, double zoom)
 {
+    private static readonly IBrush Frame = Brush.Parse("#3DD598");
+    private static readonly IBrush SelectionWash = Brush.Parse("#1A69A3DE");
+    private static readonly IBrush Top = Brush.Parse("#69A3DE");
+    private static readonly IBrush SelectedTop = Brush.Parse("#8EC0F2");
+    private static readonly IBrush TopOutline = Brush.Parse("#AA121212");
+    private static readonly IBrush Badge = Brush.Parse("#CC121212");
+    private static readonly IBrush SelectedBadge = Brush.Parse("#E04177B0");
+    private static readonly IBrush BadgeRim = Brush.Parse("#38FFFFFF");
+    private static readonly IBrush SelectedBadgeRim = Brush.Parse("#66FFFFFF");
+    private static readonly IBrush BadgeText = Brush.Parse("#F0F1F4");
+    private static readonly FontFamily BadgeFont = new("JetBrains Mono, Consolas, monospace");
+
     public void Draw()
     {
         DrawMarginBoxes();
@@ -20,7 +32,9 @@ internal sealed class SplitDialogOverlay(Canvas scene, StripPlan plan, Rect imag
     private void MarkTop(Rect r, int index)
     {
         int turns = plan.FrameQuarterTurns[index] & 3;
+        bool active = index == selected;
         bool side = (turns & 1) != 0;
+        double thickness = (active ? 6 : 5) / zoom;
         double length = Math.Min(42 / zoom, (side ? r.Height : r.Width) * .55);
         double inset = Math.Min(6, Math.Min(r.Width, r.Height) / 4);
         var centre = turns switch
@@ -32,21 +46,24 @@ internal sealed class SplitDialogOverlay(Canvas scene, StripPlan plan, Rect imag
         };
         var bar = new Border
         {
-            Width = side ? 5 / zoom : length, Height = side ? length : 5 / zoom,
-            Background = Brushes.Cyan, CornerRadius = new CornerRadius(2), IsHitTestVisible = false,
+            Width = side ? thickness : length, Height = side ? length : thickness,
+            Background = active ? SelectedTop : Top, CornerRadius = new CornerRadius(thickness / 2),
+            BorderBrush = TopOutline, BorderThickness = new Thickness(1 / zoom),
+            UseLayoutRounding = false, IsHitTestVisible = false,
         };
         Canvas.SetLeft(bar, centre.X - bar.Width / 2);
         Canvas.SetTop(bar, centre.Y - bar.Height / 2);
         scene.Children.Add(bar);
         var badge = new Border
         {
-            Width = 34 / zoom, Height = 20 / zoom, CornerRadius = new CornerRadius(4 / zoom),
-            Background = index == selected ? Brushes.Cyan : new SolidColorBrush(Colors.Black, .78),
+            Width = 34 / zoom, Height = 20 / zoom, CornerRadius = new CornerRadius(10 / zoom),
+            Background = active ? SelectedBadge : Badge, UseLayoutRounding = false,
+            BorderBrush = active ? SelectedBadgeRim : BadgeRim, BorderThickness = new Thickness(1 / zoom),
             Child = new TextBlock
             {
-                Text = $"#{index + 1}", FontSize = 12 / zoom, FontWeight = FontWeight.Bold,
+                Text = $"#{index + 1}", FontFamily = BadgeFont, FontSize = 12 / zoom, FontWeight = FontWeight.SemiBold,
                 TextAlignment = TextAlignment.Center, VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center,
-                Foreground = index == selected ? Brushes.Black : Brushes.White,
+                Foreground = active ? Brushes.White : BadgeText,
             },
             RenderTransform = new RotateTransform(-viewTurns * 90), IsHitTestVisible = false,
         };
@@ -58,7 +75,6 @@ internal sealed class SplitDialogOverlay(Canvas scene, StripPlan plan, Rect imag
     /// <summary>One outline per frame, so the user sees what will be imported.</summary>
     private void DrawFrameBoxes()
     {
-        var stroke = new SolidColorBrush(Color.FromRgb(0x3D, 0xD5, 0x98));
         for (int i = 0; i < plan.Edges.Count - 1; i++)
         {
             double lo = plan.Edges[i], hi = plan.Edges[i + 1];
@@ -76,9 +92,10 @@ internal sealed class SplitDialogOverlay(Canvas scene, StripPlan plan, Rect imag
             {
                 Width = Math.Max(1, r.Width - 2),
                 Height = Math.Max(1, r.Height - 2),
-                Background = i == selected ? new SolidColorBrush(Colors.White, .12) : null,
-                BorderBrush = i == selected ? Brushes.White : stroke,
-                BorderThickness = new Thickness(2),
+                Background = i == selected ? SelectionWash : null,
+                BorderBrush = i == selected ? PreviewOverlayStyle.MarqueeBrush : Frame,
+                BorderThickness = new Thickness(i == selected ? 2 : PreviewOverlayStyle.FrameStrokeThickness),
+                UseLayoutRounding = false,
                 CornerRadius = new CornerRadius(2),
                 IsHitTestVisible = false,
             };

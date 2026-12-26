@@ -65,8 +65,9 @@ internal static class WorkspacePreview
                 if (height < 650 && scopesExpanded)
                     throw new Exception("Short workspace did not collapse auxiliary analysis");
                 var bezel = window.FindControl<Border>("ScopeBezel")!;
-                if (bezel.IsVisible != scopesExpanded || (scopesExpanded && bezel.Child!.Bounds.Height != 132))
-                    throw new Exception("Scope bezel did not preserve the 132px viewport or follow the collapse toggle");
+                double scopeHeight = ScopeSizing.Clamp(ScopeSizing.DefaultHeight, inspector.Bounds.Height);
+                if (bezel.IsVisible != scopesExpanded || (scopesExpanded && bezel.Child!.Bounds.Height != scopeHeight))
+                    throw new Exception($"Scope bezel did not preserve the {scopeHeight}px viewport or follow the collapse toggle");
                 if (window.FindControl<ScrollViewer>("PanelScroll")!.Bounds.Height < 90)
                     throw new Exception("Parameter scroll area is too small");
                 Inside(window.FindControl<Grid>("NavigationActions")!);
@@ -110,6 +111,10 @@ internal static class WorkspacePreview
                     throw new Exception("Entering dust mode changed canvas bounds or showed incorrect controls");
                 var settings = window.FindControl<Button>("DustOptionsBtn")!;
                 var tools = settings.FindAncestorOfType<ScrollViewer>()!;
+                var caption = window.DustVisualizeBtn.GetVisualDescendants().OfType<TextBlock>()
+                    .Single(t => t.Classes.Contains("toolCaption"));
+                if (caption.IsVisible == window.PreviewWorkspace.Classes.Contains("compactTools"))
+                    throw new Exception("Spot inspection caption did not follow compact toolbar mode");
                 if (tools.Extent.Width > tools.Viewport.Width)
                 {
                     var overTools = tools.TranslatePoint(new Point(12, 12), window)!.Value;
@@ -403,6 +408,7 @@ internal static class WorkspacePreview
     private static void VerifyPureNegBranding(MainWindow window, Action<Control> click)
     {
         click(window.FindControl<ToggleButton>("DustToolBtn")!);
+        VerifyDustReadouts(window);
         var logo = window.FindControl<Viewbox>("PureNegButtonLogo")!;
         if (logo is not { Bounds.Width: 17, Bounds.Height: 17, Child: Grid clip } ||
             clip.Children.Single() is not Image { Source: Bitmap })
@@ -427,5 +433,26 @@ internal static class WorkspacePreview
                 plate.Color != Color.Parse("#1B1D20"))
                 throw new Exception("PURENeg lockup is missing its dark plate");
         }
+    }
+
+    private static void VerifyDustReadouts(MainWindow window)
+    {
+        if (window.DustFeatherReadout.Text != "22%" || window.DustOpacityReadout.Text != "100%" ||
+            window.DustThreshold.IsVisible || window.DustThresholdReadout.IsVisible)
+            throw new Exception("Unexpected initial manual brush or spot inspection readout");
+        window.KeyPress(Key.A, RawInputModifiers.None, PhysicalKey.A, null);
+        window.KeyRelease(Key.A, RawInputModifiers.None, PhysicalKey.A, null);
+        if (!window.DustThreshold.IsVisible || !window.DustThresholdReadout.IsVisible || window.DustThresholdReadout.Text != "50%")
+            throw new Exception("Spot inspection shortcut did not reveal the threshold and percentage");
+        window.DustFeather.Value = .35;
+        window.DustOpacity.Value = .8;
+        window.DustThreshold.Value = .6;
+        if (window.DustFeatherReadout.Text != "35%" || window.DustOpacityReadout.Text != "80%" ||
+            window.DustThresholdReadout.Text != "60%")
+            throw new Exception("Dust readouts did not follow their sliders");
+        window.KeyPress(Key.A, RawInputModifiers.None, PhysicalKey.A, null);
+        window.KeyRelease(Key.A, RawInputModifiers.None, PhysicalKey.A, null);
+        if (window.DustThreshold.IsVisible || window.DustThresholdReadout.IsVisible)
+            throw new Exception("Leaving spot inspection left its threshold visible");
     }
 }

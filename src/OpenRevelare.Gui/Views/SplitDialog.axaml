@@ -1,137 +1,189 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:i18n="using:OpenRevelare.Gui.Markup"
+        xmlns:ctl="using:OpenRevelare.Gui.Controls"
         xmlns:models="clr-namespace:OpenRevelare.Gui.Models"
-        x:Class="OpenRevelare.Gui.Views.SplitDialog"
-        Width="1080" Height="720" MinWidth="880" MinHeight="590"
-        WindowStartupLocation="CenterOwner"
-        Background="{DynamicResource PanelBrush}"
-        Title="{i18n:T '底片分割'}">
-    <DockPanel Name="Workbench" Margin="18">
-        <TextBlock DockPanel.Dock="Top" TextWrapping="Wrap" Foreground="{DynamicResource TextDimBrush}" Margin="0,0,0,8"
-                   Text="{i18n:T '单击选择子帧，亮色边标示成片上方。拖动外框或分隔线，双击添加或删除分隔线。调整格数可重新等分。'}" />
+        x:Class="OpenRevelare.Gui.Views.SplitDialog" Classes="dialog"
+        Width="1140" Height="740" MinWidth="920" MinHeight="600"
+        WindowStartupLocation="CenterOwner" Title="{i18n:T '底片分割'}">
+    <Window.Styles>
+        <!-- Keep the full glyph box inside the dialog's padded button style. -->
+        <Style Selector="Button.icon">
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="Width" Value="28" />
+            <Setter Property="Height" Value="28" />
+        </Style>
+        <Style Selector="ListBox#FileList ListBoxItem">
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            <Setter Property="CornerRadius" Value="{DynamicResource RadiusMd}" />
+            <Setter Property="Padding" Value="8,6" />
+        </Style>
+    </Window.Styles>
+    <Grid Name="Workbench" RowDefinitions="Auto,*,Auto" Margin="18">
+        <TextBlock Classes="dialogNote" Margin="0,0,0,12"
+                   Text="{i18n:T '拖动分隔线或外框微调画格，双击增删分隔线；单击画格可在右侧设置倾角与朝向。'}" />
 
-        <Grid DockPanel.Dock="Bottom" ColumnDefinitions="*,Auto,Auto,Auto,Auto" Margin="0,10,0,0">
-            <TextBlock Name="TotalLbl" VerticalAlignment="Center" TextWrapping="Wrap" Foreground="{DynamicResource TextMuteBrush}" />
-            <Button Grid.Column="1" Name="ExportBtn" Content="{i18n:T '导出无损 16-bit TIFF…'}" Click="OnExportClick" />
-            <Button Grid.Column="2" Content="{i18n:T '全部不分割'}" Click="OnSkipAllClick" Margin="8,0,0,0" />
-            <Button Grid.Column="3" Name="CancelBtn" Content="{i18n:T '取消导入'}" IsCancel="True" Click="OnCancelClick" Margin="8,0,0,0" />
-            <Button Grid.Column="4" Name="AcceptBtn" Classes="primary" Content="{i18n:T '按此导入'}" Click="OnAcceptClick" Margin="8,0,0,0" />
-        </Grid>
-
-        <Grid ColumnDefinitions="200,10,*">
-            <Border Grid.Column="0" Background="{DynamicResource PanelBrush}" CornerRadius="4">
-                <ListBox Name="FileList" Background="Transparent" SelectionChanged="OnFileSelected">
+        <Grid Grid.Row="1" ColumnDefinitions="204,*,276">
+            <Border Background="{DynamicResource Panel2Brush}" BorderBrush="{DynamicResource DialogBorderBrush}"
+                    BorderThickness="1" CornerRadius="{DynamicResource RadiusLg}" Padding="4">
+                <ListBox Name="FileList" Background="Transparent" SelectionChanged="OnFileSelected"
+                         ScrollViewer.HorizontalScrollBarVisibility="Disabled">
                     <ListBox.ItemTemplate>
                         <DataTemplate x:DataType="models:StripPlan">
-                            <Grid ColumnDefinitions="*,Auto" Margin="2">
-                                <TextBlock Grid.Column="0" Text="{Binding FileName}" TextTrimming="CharacterEllipsis" />
-                                <TextBlock Grid.Column="1" Text="{Binding Summary}" Margin="6,0,0,0"
-                                           Foreground="{DynamicResource TextMuteBrush}"
-                                           FontFamily="JetBrains Mono, Consolas, monospace" />
+                            <Grid ColumnDefinitions="*,Auto">
+                                <TextBlock Text="{Binding FileName}" TextTrimming="CharacterEllipsis"
+                                           ToolTip.Tip="{Binding FileName}" />
+                                <TextBlock Grid.Column="1" Classes="readout" Text="{Binding Summary}" Margin="6,0,0,0"
+                                           VerticalAlignment="Center" Foreground="{DynamicResource TextMuteBrush}" />
                             </Grid>
                         </DataTemplate>
                     </ListBox.ItemTemplate>
                 </ListBox>
             </Border>
 
-            <DockPanel Grid.Column="2">
-                <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,8">
-                    <TextBlock Text="{i18n:T '画幅'}" VerticalAlignment="Center" Margin="0,0,8,0" />
-                    <ComboBox Name="FormatBox" Width="148" SelectionChanged="OnPriorChanged" />
-                    <CheckBox Name="AutoTilt" Content="{i18n:T '自动倾角'}" Click="OnAutoTiltClick" Margin="12,0" />
-                    <Button Content="{i18n:T '重新检测'}" Click="OnDetectClick" />
-                    <Button Name="ApplyBtn" Content="{i18n:T '应用到本卷其余长条'}" Click="OnApplyLayoutClick" Margin="10,0,0,0" />
-                </WrapPanel>
-                <WrapPanel DockPanel.Dock="Bottom" Margin="0,8,0,0" Name="OrientationRow">
-                    <TextBlock Text="{i18n:T '子帧朝向'}" VerticalAlignment="Center" Margin="0,0,8,0" />
-                    <TextBlock Name="SelectionLbl" VerticalAlignment="Center" MinWidth="32" />
-                    <Button Content="{i18n:T '子帧 ↺'}" Click="OnFrameLeftClick" />
-                    <Button Content="{i18n:T '子帧 ↻'}" Click="OnFrameRightClick" Margin="4,0,8,0" />
-                    <Button Content="{i18n:T '朝向应用到整条'}" Click="OnOrientStripClick" />
-                </WrapPanel>
-                <Grid DockPanel.Dock="Bottom" ColumnDefinitions="Auto,Auto,Auto,Auto,*,Auto" Margin="0,10,0,0">
-                    <TextBlock Grid.Column="0" Text="{i18n:T '格数'}" VerticalAlignment="Center" Margin="0,0,8,0" />
-                    <Button Grid.Column="1" Content="−" Click="OnFewerClick" Width="32" />
-                    <TextBlock Grid.Column="2" Name="CountLbl" VerticalAlignment="Center" MinWidth="36"
-                               HorizontalAlignment="Center" TextAlignment="Center"
-                               FontFamily="JetBrains Mono, Consolas, monospace" />
-                    <Button Grid.Column="3" Content="+" Click="OnMoreClick" Width="32" />
-                    <StackPanel Grid.Column="4" Orientation="Horizontal" Spacing="6" Margin="16,0,0,0">
-                        <TextBlock Text="{i18n:T '倾角'}" VerticalAlignment="Center" />
-                        <Slider Name="TiltSlider" Width="140" Minimum="-5" Maximum="5" SmallChange="0.1"
-                                TickFrequency="0.1" IsSnapToTickEnabled="True" VerticalAlignment="Center" />
-                        <TextBlock Name="TiltLbl" MinWidth="48" VerticalAlignment="Center" />
-                        <Button Content="0°" Click="OnResetTiltClick" />
+            <Grid Grid.Column="1" RowDefinitions="Auto,*,Auto" Margin="12,0">
+                <Grid ColumnDefinitions="Auto,*" Margin="0,0,0,6">
+                    <StackPanel Orientation="Horizontal">
+                        <Button Classes="icon" Click="OnRotateLeftClick" ToolTip.Tip="{i18n:T '逆时针旋转 90°（仅影响预览）'}"
+                                AutomationProperties.Name="{i18n:T '逆时针旋转 90°（仅影响预览）'}">
+                            <ctl:Icon Data="{StaticResource IcoRotateCcw}" />
+                        </Button>
+                        <Button Classes="icon" Click="OnRotateRightClick" ToolTip.Tip="{i18n:T '顺时针旋转 90°（仅影响预览）'}"
+                                AutomationProperties.Name="{i18n:T '顺时针旋转 90°（仅影响预览）'}">
+                            <ctl:Icon Data="{StaticResource IcoRotateCw}" />
+                        </Button>
+                        <Border Width="1" Margin="6,5" Background="{DynamicResource BorderSoftBrush}" />
+                        <Button Classes="icon" Click="OnZoomOutClick" ToolTip.Tip="{i18n:T '缩小'}" AutomationProperties.Name="{i18n:T '缩小'}">
+                            <ctl:Icon Data="{StaticResource IcoMinus}" />
+                        </Button>
+                        <TextBlock Name="ZoomLbl" Classes="readout" Text="100%" MinWidth="44"
+                                   VerticalAlignment="Center" TextAlignment="Center" />
+                        <Button Classes="icon" Click="OnZoomInClick" ToolTip.Tip="{i18n:T '放大'}" AutomationProperties.Name="{i18n:T '放大'}">
+                            <ctl:Icon Data="{StaticResource IcoPlus}" />
+                        </Button>
+                        <Button Content="{i18n:T '复位'}" Click="OnZoomResetClick" Margin="6,0,0,0" Padding="8,3"
+                                ToolTip.Tip="{i18n:T '回到适应窗口、未旋转'}" />
                     </StackPanel>
-                    <CheckBox Grid.Column="5" Name="SkipChk" Content="{i18n:T '这条不分割'}" Click="OnSkipToggled" />
+                    <TextBlock Grid.Column="1" TextAlignment="Right" VerticalAlignment="Center" Margin="8,0,0,0"
+                               Foreground="{DynamicResource TextMuteBrush}" FontSize="11" TextTrimming="CharacterEllipsis"
+                               Text="{i18n:T '滚轮缩放，拖动平移'}" />
                 </Grid>
 
-                <!-- Margin: applies to the WHOLE import, not the selected strip, so it sits on its
-                     own row rather than beside the per-strip 格数 controls. -->
-                <Grid DockPanel.Dock="Bottom" ColumnDefinitions="Auto,Auto,Auto,Auto,*" Margin="0,8,0,0">
-                    <TextBlock Grid.Column="0" Text="{i18n:T '裁切余量'}" VerticalAlignment="Center" Margin="0,0,8,0" />
-                    <Slider Grid.Column="1" Name="MarginSlider" Width="180" VerticalAlignment="Center"
-                            Minimum="0" Maximum="0.5" TickFrequency="0.05" IsSnapToTickEnabled="True"
-                            Value="0.15" PropertyChanged="OnMarginChanged" />
-                    <TextBlock Grid.Column="2" Name="MarginLbl" VerticalAlignment="Center" MinWidth="46"
-                               TextAlignment="Right" Margin="6,0,0,0"
-                               FontFamily="JetBrains Mono, Consolas, monospace" />
-                    <TextBlock Grid.Column="4" Name="MarginHintLbl" VerticalAlignment="Center" Margin="12,0,0,0"
-                               Foreground="{DynamicResource TextMuteBrush}" FontSize="11"
-                               TextTrimming="CharacterEllipsis" />
-                </Grid>
-
-                <TextBlock DockPanel.Dock="Bottom" Name="HintLbl" Margin="0,8,0,0" TextWrapping="Wrap"
-                           Foreground="{DynamicResource TextMuteBrush}" FontSize="11" />
-
-                <!-- This row changes the view only. Output orientation is set below the canvas. -->
-                <!-- Glyph buttons carry Classes="icon", the house style for exactly this: square,
-                     chrome-less, Padding=0. The plain Button style sets Padding="12,6", so pinning
-                     a 32px width instead left 8px of content box and clipped the glyph. The hint
-                     text is allowed to ellipsize rather than force the row wider than the panel —
-                     the buttons keep their size and the sentence gives way, not the other way
-                     round. -->
-                <Grid DockPanel.Dock="Top" ColumnDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,*"
-                      Margin="0,0,0,6">
-                    <Button Grid.Column="0" Classes="icon" Content="↺" Click="OnRotateLeftClick"
-                            ToolTip.Tip="{i18n:T '逆时针旋转 90°（仅影响预览）'}" />
-                    <Button Grid.Column="1" Classes="icon" Content="↻" Click="OnRotateRightClick"
-                            Margin="2,0,0,0"
-                            ToolTip.Tip="{i18n:T '顺时针旋转 90°（仅影响预览）'}" />
-                    <Button Grid.Column="2" Classes="icon" Content="−" Click="OnZoomOutClick"
-                            Margin="12,0,0,0" ToolTip.Tip="{i18n:T '缩小'}" />
-                    <TextBlock Grid.Column="3" Name="ZoomLbl" VerticalAlignment="Center" MinWidth="52"
-                               TextAlignment="Center" Text="100%"
-                               FontFamily="JetBrains Mono, Consolas, monospace" />
-                    <Button Grid.Column="4" Classes="icon" Content="+" Click="OnZoomInClick"
-                            ToolTip.Tip="{i18n:T '放大'}" />
-                    <Button Grid.Column="5" Content="{i18n:T '复位'}" Click="OnZoomResetClick"
-                            Margin="12,0,0,0" Padding="10,4" MinHeight="30"
-                            ToolTip.Tip="{i18n:T '回到适应窗口、未旋转'}" />
-                    <TextBlock Grid.Column="7" VerticalAlignment="Center" Margin="12,0,0,0" FontSize="11"
-                               Foreground="{DynamicResource TextMuteBrush}"
-                               TextTrimming="CharacterEllipsis"
-                               Text="{i18n:T '滚轮缩放，放大后拖动空白处平移'}" />
-                </Grid>
-
-                <!-- Two canvases, deliberately. Stage is the CLIP and the input surface; Scene
-                     inside it carries the zoom/rotate transform and holds the picture and every
-                     overlay. They cannot be the same control: a control's own RenderTransform is
-                     applied AFTER its own clip, so transforming the clipping canvas let the
-                     zoomed preview escape the grey viewer and spill over the panel around it.
-                     Stage also needs a Background to receive pointer events on empty areas —
-                     a transparent Canvas is not hit-testable, which is what pans the picture. -->
-                <Border Background="{DynamicResource ViewerBrush}" Padding="6" CornerRadius="4">
+                <!-- Stage clips and receives pointer input. Only Scene moves with the preview. -->
+                <Border Grid.Row="1" Background="{DynamicResource ViewerBrush}" Padding="6"
+                        BorderBrush="{DynamicResource DialogBorderBrush}" BorderThickness="1" CornerRadius="{DynamicResource RadiusLg}">
                     <Canvas Name="Stage" ClipToBounds="True" Background="Transparent"
-                            PointerPressed="OnStagePressed"
-                            PointerMoved="OnStageMoved"
-                            PointerReleased="OnStageReleased"
-                            PointerWheelChanged="OnStageWheel">
+                            PointerPressed="OnStagePressed" PointerMoved="OnStageMoved"
+                            PointerReleased="OnStageReleased" PointerWheelChanged="OnStageWheel">
                         <Canvas Name="Scene" />
                     </Canvas>
                 </Border>
-            </DockPanel>
+                <TextBlock Grid.Row="2" Name="HintLbl" Margin="0,6,0,0" TextTrimming="CharacterEllipsis"
+                           Foreground="{DynamicResource TextMuteBrush}" FontSize="11" />
+            </Grid>
+
+            <ScrollViewer Grid.Column="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                <StackPanel Spacing="10">
+                    <Border Classes="preferenceCard" Padding="12" Margin="0">
+                        <StackPanel Spacing="8">
+                            <TextBlock Classes="sectionHead" Text="{i18n:T '识别与画格'}" />
+                            <Grid ColumnDefinitions="66,*">
+                                <TextBlock Classes="fieldLabel" Text="{i18n:T '画幅'}" />
+                                <ComboBox Grid.Column="1" Name="FormatBox" HorizontalAlignment="Stretch"
+                                          AutomationProperties.Name="{i18n:T '画幅'}" SelectionChanged="OnPriorChanged" />
+                            </Grid>
+                            <Grid ColumnDefinitions="*,Auto">
+                                <CheckBox Name="AutoTilt" Content="{i18n:T '自动倾角'}" Click="OnAutoTiltClick" />
+                                <Button Grid.Column="1" Content="{i18n:T '重新检测'}" Click="OnDetectClick" />
+                            </Grid>
+                            <Grid ColumnDefinitions="*,Auto">
+                                <StackPanel Orientation="Horizontal" IsEnabled="{Binding !#SkipChk.IsChecked}">
+                                    <TextBlock Classes="fieldLabel" Text="{i18n:T '格数'}" Margin="0,0,6,0" />
+                                    <Button Classes="icon" Click="OnFewerClick" ToolTip.Tip="{i18n:T '减少格数'}"
+                                            AutomationProperties.Name="{i18n:T '减少格数'}">
+                                        <ctl:Icon Data="{StaticResource IcoMinus}" />
+                                    </Button>
+                                    <TextBlock Name="CountLbl" Classes="readout" VerticalAlignment="Center"
+                                               MinWidth="24" TextAlignment="Center" />
+                                    <Button Classes="icon" Click="OnMoreClick" ToolTip.Tip="{i18n:T '增加格数'}"
+                                            AutomationProperties.Name="{i18n:T '增加格数'}">
+                                        <ctl:Icon Data="{StaticResource IcoPlus}" />
+                                    </Button>
+                                </StackPanel>
+                                <CheckBox Grid.Column="1" Name="SkipChk" Content="{i18n:T '这条不分割'}" Click="OnSkipToggled" />
+                            </Grid>
+                            <Button Name="ApplyBtn" IsVisible="False" Content="{i18n:T '应用到本卷其余长条'}"
+                                    HorizontalAlignment="Stretch" Click="OnApplyLayoutClick" />
+                        </StackPanel>
+                    </Border>
+
+                    <Border Name="OrientationRow" Classes="preferenceCard" Padding="12" Margin="0">
+                        <StackPanel Spacing="8">
+                            <Grid ColumnDefinitions="*,Auto">
+                                <TextBlock Classes="sectionHead" Text="{i18n:T '几何与朝向'}" />
+                                <TextBlock Grid.Column="1" Name="SelectionLbl" Classes="readout" VerticalAlignment="Center"
+                                           Foreground="{DynamicResource AccentTextBrush}" />
+                            </Grid>
+                            <Grid ColumnDefinitions="66,*,Auto,Auto">
+                                <TextBlock Classes="fieldLabel" Text="{i18n:T '倾角'}" />
+                                <Slider Grid.Column="1" Name="TiltSlider" Minimum="-5" Maximum="5" SmallChange="0.1"
+                                        TickFrequency="0.1" IsSnapToTickEnabled="True" VerticalAlignment="Center"
+                                        AutomationProperties.Name="{i18n:T '倾角'}" />
+                                <TextBlock Grid.Column="2" Name="TiltLbl" Classes="readout" MinWidth="42"
+                                           TextAlignment="Right" VerticalAlignment="Center" />
+                                <Button Grid.Column="3" Classes="icon" Click="OnResetTiltClick" ToolTip.Tip="{i18n:T '重置倾角 (0°)'}"
+                                        AutomationProperties.Name="{i18n:T '重置倾角 (0°)'}">
+                                    <ctl:Icon Data="{StaticResource IcoReset}" />
+                                </Button>
+                            </Grid>
+                            <Grid ColumnDefinitions="66,Auto,Auto,*">
+                                <TextBlock Classes="fieldLabel" Text="{i18n:T '子帧朝向'}" />
+                                <Button Grid.Column="1" Classes="icon" Click="OnFrameLeftClick" ToolTip.Tip="{i18n:T '当前子帧逆时针 90°'}"
+                                        AutomationProperties.Name="{i18n:T '当前子帧逆时针 90°'}">
+                                    <ctl:Icon Data="{StaticResource IcoRotateCcw}" />
+                                </Button>
+                                <Button Grid.Column="2" Classes="icon" Click="OnFrameRightClick" ToolTip.Tip="{i18n:T '当前子帧顺时针 90°'}"
+                                        AutomationProperties.Name="{i18n:T '当前子帧顺时针 90°'}">
+                                    <ctl:Icon Data="{StaticResource IcoRotateCw}" />
+                                </Button>
+                                <Button Grid.Column="3" Content="{i18n:T '朝向应用到整条'}" Click="OnOrientStripClick"
+                                        HorizontalAlignment="Right" Padding="8,4" />
+                            </Grid>
+                        </StackPanel>
+                    </Border>
+
+                    <Border Classes="preferenceCard" Padding="12" Margin="0">
+                        <StackPanel Spacing="8">
+                            <TextBlock Classes="sectionHead" Text="{i18n:T '余量与导出'}" />
+                            <Grid ColumnDefinitions="Auto,*,Auto">
+                                <TextBlock Classes="fieldLabel" Text="{i18n:T '裁切余量'}" MinWidth="58" Margin="0,0,8,0" />
+                                <Slider Grid.Column="1" Name="MarginSlider" VerticalAlignment="Center" Value="0.15"
+                                        Minimum="0" Maximum="0.5" TickFrequency="0.05" IsSnapToTickEnabled="True"
+                                        AutomationProperties.Name="{i18n:T '裁切余量'}" PropertyChanged="OnMarginChanged" />
+                                <TextBlock Grid.Column="2" Name="MarginLbl" Classes="readout" MinWidth="42"
+                                           TextAlignment="Right" VerticalAlignment="Center" />
+                            </Grid>
+                            <TextBlock Name="MarginHintLbl" TextWrapping="Wrap" Foreground="{DynamicResource TextMuteBrush}" FontSize="11" />
+                            <Border Height="1" Background="{DynamicResource BorderSoftBrush}" />
+                            <Button Name="ExportBtn" Click="OnExportClick" HorizontalAlignment="Stretch">
+                                <StackPanel Orientation="Horizontal" Spacing="6">
+                                    <ctl:Icon Data="{StaticResource IcoExport}" />
+                                    <TextBlock Text="{i18n:T '导出无损 16-bit TIFF…'}" VerticalAlignment="Center" />
+                                </StackPanel>
+                            </Button>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+            </ScrollViewer>
         </Grid>
-    </DockPanel>
+
+        <Grid Grid.Row="2" ColumnDefinitions="*,Auto" Margin="0,12,0,0">
+            <TextBlock Name="TotalLbl" VerticalAlignment="Center" TextWrapping="Wrap" Foreground="{DynamicResource TextMuteBrush}" />
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+                <Button Content="{i18n:T '全部不分割'}" Click="OnSkipAllClick" />
+                <Button Name="CancelBtn" Content="{i18n:T '取消导入'}" IsCancel="True" Click="OnCancelClick" />
+                <Button Name="AcceptBtn" Classes="primary" Content="{i18n:T '按此导入'}" Click="OnAcceptClick" />
+            </StackPanel>
+        </Grid>
+    </Grid>
 </Window>

@@ -15,9 +15,8 @@ public partial class MainViewModel
     [ObservableProperty] private Bitmap? _dustReviewOverlay;
     [ObservableProperty] private PresentationScene? _dustReviewScene;
     [ObservableProperty] private bool _isDustReviewActive;
-    private DustMask? _dustReviewPreviewMask;
-    private bool _previewWithoutDust;
-    private bool HasDustPreviewOverride => _previewWithoutDust || _dustReviewPreviewMask is not null;
+    private (DustMask? Mask, bool Before) _dustReviewPreview;
+    private bool HasDustPreviewOverride => _dustReviewPreview.Before || _dustReviewPreview.Mask is not null;
     internal bool IsDustReviewFrameReady => _paramsLoaded;
 
     partial void OnDustReviewOverlayChanging(Bitmap? oldValue, Bitmap? newValue) => Retire(oldValue);
@@ -62,9 +61,8 @@ public partial class MainViewModel
 
     internal void SetDustReviewPreview(DustMask? mask, bool refresh = true, bool before = false)
     {
-        if (_dustReviewPreviewMask == mask && _previewWithoutDust == before) return;
-        _dustReviewPreviewMask = mask;
-        _previewWithoutDust = before;
+        if (_dustReviewPreview == (mask, before)) return;
+        _dustReviewPreview = (mask, before);
         if (refresh) ScheduleRender(markEdit: false);
     }
 
@@ -80,12 +78,12 @@ public partial class MainViewModel
     {
         if (!HasDustPreviewOverride) return parameters;
         var preview = parameters.Clone();
-        if (_previewWithoutDust)
+        if (_dustReviewPreview.Before)
         {
             preview.DustEnabled = false;
             return preview;
         }
-        var mask = _dustReviewPreviewMask!;
+        var mask = _dustReviewPreview.Mask!;
         preview.AutomaticDustMask = mask.PixelCount > 0 ? mask : null;
         preview.DustEnabled |= mask.PixelCount > 0;
         return preview;

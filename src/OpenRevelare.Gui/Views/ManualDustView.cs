@@ -1,4 +1,5 @@
 using Avalonia;
+using Avalonia.Controls;
 using Avalonia.Input;
 using OpenRevelare.Core;
 using OpenRevelare.Gui.Services;
@@ -34,25 +35,34 @@ internal sealed class ManualDustView
         Patch = new(() => { updateLayout(); redraw(); }, Retire);
         view.DustHeal.Click += (_, _) => { _tool.Mode = DustSpotMode.Heal; arm(); };
         view.DustClone.Click += (_, _) => { _tool.Mode = DustSpotMode.Clone; arm(); };
-        view.DustFeather.ValueChanged += (_, _) => _tool.Feather = view.DustFeather.Value;
-        view.DustOpacity.ValueChanged += (_, _) => _tool.Opacity = view.DustOpacity.Value;
+        BindPercent(view.DustFeather, view.DustFeatherReadout, value => _tool.Feather = value);
+        BindPercent(view.DustOpacity, view.DustOpacityReadout, value => _tool.Opacity = value);
+        BindPercent(view.DustThreshold, view.DustThresholdReadout, value => _tool.VisualizeThreshold = value);
         view.DustSticky.IsCheckedChanged += (_, _) =>
         {
             _tool.StickyCloneSource = view.DustSticky.IsChecked == true;
             Rebuild();
         };
         view.DustVisualizeBtn.Click += (_, _) => Visualize(view.DustVisualizeBtn.IsChecked == true);
-        view.DustThreshold.ValueChanged += (_, _) =>
+        view.DustThreshold.ValueChanged += (_, _) => UpdateDetail();
+    }
+
+    private static void BindPercent(Slider slider, TextBlock readout, Action<double> setValue)
+    {
+        void SyncValue()
         {
-            _tool.VisualizeThreshold = view.DustThreshold.Value;
-            UpdateDetail();
-        };
+            setValue(slider.Value);
+            readout.Text = $"{slider.Value * 100:F0}%";
+        }
+        SyncValue();
+        slider.ValueChanged += (_, _) => SyncValue();
     }
 
     private void Visualize(bool value)
     {
         _tool.VisualizeSpots = value;
-        _view.DustVisualizeBtn.IsChecked = _view.DustThreshold.IsVisible = value;
+        _view.DustVisualizeBtn.IsChecked = value;
+        _view.DustThreshold.IsVisible = _view.DustThresholdReadout.IsVisible = value;
         UpdateDetail();
     }
 

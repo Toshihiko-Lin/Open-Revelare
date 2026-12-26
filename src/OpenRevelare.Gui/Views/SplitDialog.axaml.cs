@@ -470,6 +470,7 @@ public partial class SplitDialog : Window
         _zoom = 1.0;
         _pan = default;
         _quarterTurns = 0;
+        UpdateZoomLabel();
         Redraw();
     }
 
@@ -540,7 +541,7 @@ public partial class SplitDialog : Window
         if (_current is null) { UpdateCountLabel(); return; }
 
         _selected = Math.Clamp(_selected, 0, _current.FrameCount - 1);
-        SelectionLbl.Text = $"#{_selected + 1}";
+        SelectionLbl.Text = _current.Skipped ? "—" : $"#{_selected + 1} · {_current.FrameQuarterTurns[_selected] * 90}°";
         OrientationRow.IsEnabled = ApplyBtn.IsEnabled = !_current.Skipped;
         TiltLbl.Text = $"{_current.TiltAngle:F1}°";
         Bitmap? bmp = _current.Preview;
@@ -600,7 +601,7 @@ public partial class SplitDialog : Window
         new SplitDialogOverlay(Scene, _current, _imageRect, SplitMargin, _selected, _quarterTurns, _zoom).Draw();
 
         HintLbl.Text = _current.IsFallback
-            ? Loc.T("未能自动识别这条的画幅边界，下面是等分的猜测——请手动调整。")
+            ? Loc.T("未识别到画格边界，已等分。请手动调整分隔线。")
             : Loc.F($"识别到 {_current.FrameCount} 格。");
         UpdateCountLabel();
     }

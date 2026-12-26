@@ -574,8 +574,14 @@ public partial class MainWindow
         }
 
         foreach (var line in DustMarkers.Lines)
-            primitives.Add(new PresentationLine(TransformOverlayPoint(line.A, renderScaling),
-                TransformOverlayPoint(line.B, renderScaling), 1.4 * renderScaling, SrgbPremultiplied(line.Color)));
+        {
+            var a = TransformOverlayPoint(line.A, renderScaling);
+            var b = TransformOverlayPoint(line.B, renderScaling);
+            primitives.Add(new PresentationLine(a, b, DustMarkerLayer.ContrastWidth * renderScaling,
+                SrgbPremultiplied(DustMarkerLayer.Contrast)));
+            primitives.Add(new PresentationLine(a, b, DustMarkerLayer.MarkerWidth * renderScaling,
+                SrgbPremultiplied(line.Color)));
+        }
 
         if (_dustStrokeTrail.Count > 0)
         {

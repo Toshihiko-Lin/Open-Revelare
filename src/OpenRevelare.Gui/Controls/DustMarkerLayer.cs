@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Media;
 using OpenRevelare.Core;
 using OpenRevelare.Gui.Services;
+using OpenRevelare.Gui.Views;
 using UV = (double X, double Y);
 
 namespace OpenRevelare.Gui.Controls;
@@ -14,9 +15,10 @@ public sealed class DustMarkerLayer : Control
     private readonly List<Segment> _markers = [], _connector = [];
     private double _zoom = 1;
     internal IEnumerable<Segment> Lines => _markers.Concat(_connector);
-    private static readonly Color Selected = Color.Parse("#FFFFB449");
-    private static readonly Color Normal = Color.Parse("#BBFFFFFF");
-    private static readonly Color Donor = Color.Parse("#EE56E2FF");
+    internal const double ContrastWidth = 2.4, MarkerWidth = 1.35;
+    internal static readonly Color Contrast = Color.Parse("#88141518");
+    private static readonly Color Normal = Color.Parse("#D8E6E9EC");
+    private static readonly Color Donor = PreviewOverlayStyle.DustRestore;
 
     internal void Rebuild(IReadOnlyList<DustSpot> spots, int? selected, DustOverlayGeometry? geometry,
         Rect box, double zoom, (double W, double H) size)
@@ -30,7 +32,7 @@ public sealed class DustMarkerLayer : Control
         for (int i = 0; i < spots.Count; i++)
         {
             var s = spots[i];
-            Color color = selected == i ? Selected : Normal;
+            Color color = selected == i ? PreviewOverlayStyle.DustBrush : Normal;
             if (s.Path is { Count: >= 2 } path)
             {
                 for (int j = 1; j < path.Count; j++)
@@ -72,10 +74,14 @@ public sealed class DustMarkerLayer : Control
 
     public override void Render(DrawingContext context)
     {
-        var normal = new Pen(new SolidColorBrush(Normal), 1.4 / _zoom);
-        var selected = new Pen(new SolidColorBrush(Selected), 1.4 / _zoom);
-        var donor = new Pen(new SolidColorBrush(Donor), 1.4 / _zoom);
+        var contrast = new Pen(new SolidColorBrush(Contrast), ContrastWidth / _zoom);
+        var normal = new Pen(new SolidColorBrush(Normal), MarkerWidth / _zoom);
+        var selected = new Pen(PreviewOverlayStyle.DustBrushBrush, MarkerWidth / _zoom);
+        var donor = new Pen(PreviewOverlayStyle.DustRestoreBrush, MarkerWidth / _zoom);
         foreach (var line in Lines)
-            context.DrawLine(line.Color == Normal ? normal : line.Color == Selected ? selected : donor, line.A, line.B);
+        {
+            context.DrawLine(contrast, line.A, line.B);
+            context.DrawLine(line.Color == Normal ? normal : line.Color == Donor ? donor : selected, line.A, line.B);
+        }
     }
 }
