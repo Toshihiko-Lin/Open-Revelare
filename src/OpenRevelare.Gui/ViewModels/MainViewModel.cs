@@ -2513,6 +2513,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     {
         NotifyCalibrationState();
         OnPropertyChanged(nameof(IsModernWorkflow));
+        OnPropertyChanged(nameof(FinishingTabTitle));
         OnPropertyChanged(nameof(CanToggleLogView));
         OnPropertyChanged(nameof(RenderWorkflow));
         OnPropertyChanged(nameof(RenderWorkflowIndex));
@@ -2521,6 +2522,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         OnPropertyChanged(nameof(ShowPrintLutPicker));
         OnPropertyChanged(nameof(PrintLutHint));
         OnPropertyChanged(nameof(RenderSettingsSummary));
+        OnPropertyChanged(nameof(OutputTargetSummary));
         OnPropertyChanged(nameof(ColorPipelineDiagnostic));
         NotifyPrintLutContract();
         OnPropertyChanged(nameof(HasDiPreLutControls));
@@ -2601,7 +2603,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     {
         if (!HasNonNeutralDiPrintGrade) return;
         CommitUndo();
-        LoadDiPrintGrade(0, [0, 0, 0]);
+        LoadDiPrintGrade(0, [0, 0, 0], 0);
         ScheduleRender();
         CommitUndo();
     }
@@ -5487,7 +5489,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         _suppressRender = true;
         try
         {
-            if (HasDiPreLutControls) LoadDiPrintGrade(0, [0, 0, 0]);
+            if (HasDiPreLutControls) LoadDiPrintGrade(0, [0, 0, 0], 0);
             _loadedWbGains = null;
             Temp = 0; Tint = 0; ExposureEv = 0;
             Black = 0; White = 0; Contrast = 0; Highlights = 0; Shadows = 0; Saturation = 0;

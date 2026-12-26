@@ -1003,6 +1003,8 @@ latency。只比较共享实现；不得以“平台 shader 更快”为由把�
 | 2026-09-18 | `main`，续于 `d05a2a5`，工作区改动待提交 | **D-036：HDR 下反差／色阶锚在 SDR 白，高光阴影／曲线跨到上限；顶封与软校样按像素保色相**：`Stage2.ApplyOperationChain` 加 `rangeTop`（默认 1）与 `KeepSign`；`ApplyManagedToExtendedTarget` 不再除以 headroom，改传 `rangeTop = LinearToSrgbExtended(headroom)`；`HighlightRolloff.BoundAbove` / `HighlightSoftProof.Fit` 改按最大分量整色缩放；`HdrLimitHint` 文案改为只有高光阴影与曲线随上限（en.json 同步）。同批修的 GUI 项：`WbMath.ETint` 取反（+ 为洋红，对齐轨道色与 LR）；`PushLevel` 三分量写入压住渲染只渲一次（拖 D_max 红蓝闪动即三帧中间态）；逐通道密度滑条轨道改为色→补色 | `-warnaserror` 0/0；managed 690 全过（新增：三项锚定操作在拐点以下与 SDR rendition 一致、反差不制造负分量、`BoundAbove` 保比例与 NaN 邻居仍封顶、软校样整色缩放）、Win32 40 全过。**未实机** | 用户实机：HDR 卷拉反差看暗部是否仍爆红蓝、拉曝光看高光是否仍偏色；确认后进 v1.7.3 |
 | 2026-12-26 | `main` 基于 `b6ba52f`，工作区待提交 | D-038 第一阶段。负片 DI 标定与印片前调色、统一的 Cineon 输入、HDR 单调增益、无 ICC 的 float32 交接、显式迁移和工程持久化。仅 v3 的指纹加入信号类型和 ICC 省略标志 | Release 构建 0 警告、0 错误。Core 1031、Application 188、GUI 1156、Win32 40、MacOS 26 全部通过，含 GPU 和 HEVC。六张印片 LUT 共 161178 组 +30 码曝光对，无亮度反转。旧 golden 和 LUT 资产未改 | 第二阶段接入 GUI 和 CLI，切换新卷默认版本 |
 | 2026-12-26 | 基于 `84d4405`，工作区待提交 | D-040 Phase A。三套独立设置、卷级标定与帧修复、Modern 场景线性调色、Cinema DI 有符号反差、四种交付类型、DNG 1.4 和 CLI。GUI 仅补充预览缓存键 | Release 构建 0 警告、0 错误。强制 GPU 和 HEVC，Core 1079、Application 254、GUI 1171、Win32 40、MacOS 26，共 2570 项全部通过，零跳过。验证六张 LUT 的解析增益和 Kodak D65 角点 | Phase B 接入界面，Phase C 启用暗房渲染 |
+| 2026-12-26 | `e6a339e` | D-040 Phase B-1。工作台与校准状态、分管线参数、预览缓存键、Deep-WB 和 Cineon Log 观察模式 | 基线 2594 项通过 | Phase B-2 接入桌面工作台 |
+| 2026-12-26 | 基于 `e6a339e`，工作区待提交 | D-040 Phase B-2。独立底片建档、现代与电影 DI 工作台、可收起的横向时间线、交付与同步、双语引导。引导期间隐藏 Windows 原生预览层 | Release 构建 0 警告、0 错误。强制 GPU 和 HEVC，Core 1079、Application 254、GUI 1207、Win32 40、MacOS 26，共 2606 项通过，零跳过。中英文各 2652 个键 | 真机复核 Windows HDR 叠层及 macOS 窗口布局，Phase C 启用相纸放印 |
 
 ---
 

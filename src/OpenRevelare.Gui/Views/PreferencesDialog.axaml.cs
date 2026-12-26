@@ -90,6 +90,7 @@ public sealed class PreferencesDialog : Window
     {
         _clearDustTrainingAsync = clearDustTrainingAsync;
         Classes.Add("dialog");
+        this.Bind(BackgroundProperty, new DynamicResourceExtension("PanelBrush"));
         Width = 760; MinWidth = 640; MinHeight = 480;
         Height = 680;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
@@ -551,8 +552,8 @@ public sealed class PreferencesDialog : Window
             var segment = visible[i];
             bool isFree = segment.Kind == StorageSegmentKind.FreeSpace;
             bool hasGap = !isFree && i + 1 < visible.Length && visible[i + 1].Kind != StorageSegmentKind.FreeSpace;
-            double leftRadius = i == 0 ? 6 : 0;
-            double rightRadius = i == visible.Length - 1 ? 6 : 0;
+            double leftRadius = i == 0 ? 3 : 0;
+            double rightRadius = i == visible.Length - 1 ? 3 : 0;
             var fill = new Border
             {
                 Background = StorageSegmentBrush(segment.Kind),
@@ -569,7 +570,7 @@ public sealed class PreferencesDialog : Window
         AutomationProperties.SetHelpText(title, string.Join(Environment.NewLine, tooltips));
         var track = new Border
         {
-            Height = 14, CornerRadius = new CornerRadius(7), ClipToBounds = true, BorderThickness = new Thickness(1),
+            Height = 14, CornerRadius = new CornerRadius(3), ClipToBounds = true, BorderThickness = new Thickness(1),
             Child = grid,
         };
         track.Bind(Border.BackgroundProperty, new DynamicResourceExtension("GrooveBrush"));

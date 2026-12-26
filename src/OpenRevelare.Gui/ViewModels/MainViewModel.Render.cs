@@ -197,7 +197,7 @@ public partial class MainViewModel
         CancelPreviewWarmup();
         using var totalTrace = RenderTrace.Scope("preview.total");
         WorkingFrame source = interactiveSource ?? _previewWorking!;
-        p = ForPreview(WithDustReviewPreview(p)).Clone();
+        p = DiagnosticPreviewParams(ForPreview(WithDustReviewPreview(p)).Clone());
         ColorPipelineVersion pipelineVersion = _colorPipelineVersion;
         // Captured now, not read at apply time: if the user switches frames while this render is
         // in flight, the thumbnail it produces still belongs to the frame it was rendered from.
@@ -211,7 +211,7 @@ public partial class MainViewModel
         var presentation = PresentationKey();
         bool wantClipping = presentation.ShowClipping;
 
-        bool wantThumbnail = interactiveSource is null && frame is not null && !RollAnalysisPending
+        bool wantThumbnail = !IsFilmCalibrationOpen && interactiveSource is null && frame is not null && !RollAnalysisPending
             && !HasDustPreviewOverride;
 
         (Bitmap bmp, HistogramData hist, Bitmap? thumb, WriteableBitmap? clip,

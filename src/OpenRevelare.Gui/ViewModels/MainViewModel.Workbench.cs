@@ -7,6 +7,7 @@ namespace OpenRevelare.Gui.ViewModels;
 
 public partial class MainViewModel
 {
+    [ObservableProperty] private double _timelineStageSize = 56;
     public FilmstripSelectionModel FilmstripSelection { get; }
     [ObservableProperty] private InspectorSection _activeInspectorSection;
     private WorkbenchView _activeWorkbenchView = WorkbenchView.Library;
@@ -15,12 +16,21 @@ public partial class MainViewModel
         get => _activeWorkbenchView;
         set
         {
+            bool wasCalibrating = IsFilmCalibrationOpen;
             if (!SetProperty(ref _activeWorkbenchView, value)) return;
             IsLibraryMode = ShowLibrary;
             OnPropertyChanged(nameof(ShowLibrary));
             OnPropertyChanged(nameof(IsFilmCalibrationOpen));
             OnPropertyChanged(nameof(IsDevelopOpen));
             OnPropertyChanged(nameof(ActiveEditScope));
+            if (wasCalibrating != IsFilmCalibrationOpen)
+            {
+                Observe(PreviewObservationMode.Normal);
+                ShowSprocketMask = false;
+                ClearSharpPatch();
+                OnPropertyChanged(nameof(IsCalibrationDiagnosticNeutralPreview));
+                ScheduleRender(markEdit: false);
+            }
         }
     }
     public bool ShowLibrary
@@ -35,12 +45,64 @@ public partial class MainViewModel
     public CalibrationScope ActiveCalibrationScope => IsCurrentFrameCalibrationOverridden ? CalibrationScope.FrameRescue : CalibrationScope.RollBaseline;
     public void EnterFilmCalibration()
     {
-        if (HasImage && Frames.Count > 0) ActiveWorkbenchView = WorkbenchView.FilmCalibration;
+        if (CanChooseRenderWorkflow && HasImage && Frames.Count > 0) ActiveWorkbenchView = WorkbenchView.FilmCalibration;
     }
     public void ExitFilmCalibration(bool lockCalibration = false)
     {
         if (lockCalibration && CanChooseRenderWorkflow) LockCalibration();
         ActiveWorkbenchView = WorkbenchView.Develop;
+    }
+
+    public bool IsCalibrationDiagnosticNeutralPreview => IsFilmCalibrationOpen &&
+        ObservationMode == PreviewObservationMode.Normal;
+
+    // Only the viewport and zoom patches consume this copy.
+    internal FrameParams DiagnosticPreviewParams(FrameParams source)
+    {
+        if (!IsCalibrationDiagnosticNeutralPreview) return source;
+        var preview = source.Clone();
+        preview.RenderWorkflow = RenderWorkflowMode.Modern;
+        preview.ModernSettings = new();
+        preview.CinemaDiSettings = new();
+        return preview;
+    }
+
+    public enum OrientationAction { Horizontal, Vertical, Left, Right }
+
+    public void ApplyOrientationActionToScope(OrientationAction action)
+    {
+        if (!IsFilmCalibrationOpen || !CanChooseRenderWorkflow || !CanMutateCalibration() ||
+            CurrentFrame is not { } current || !Enum.IsDefined(action)) return;
+        CommitLiveParams(current);
+        BeginStructuralEdit();
+        bool rescue = ActiveCalibrationScope == CalibrationScope.FrameRescue;
+        foreach (var frame in Frames)
+        {
+            if (rescue && frame != current) continue;
+            var p = frame.Params.Clone();
+            switch (action)
+            {
+                case OrientationAction.Horizontal: p.FlipH = !p.FlipH; break;
+                case OrientationAction.Vertical: p.FlipV = !p.FlipV; break;
+                default:
+                    bool clockwise = action == OrientationAction.Right;
+                    p.QuarterTurns = (p.QuarterTurns + ((clockwise ^ p.FlipH ^ p.FlipV) ? 1 : 3)) & 3;
+                    break;
+            }
+            if (p.CropRect is { } rect) p.CropRect = action switch
+            {
+                OrientationAction.Horizontal => FlipCropH(rect),
+                OrientationAction.Vertical => FlipCropV(rect),
+                OrientationAction.Left => RotateCropCcw(rect),
+                _ => RotateCropCw(rect),
+            };
+            frame.Params = p;
+            SetThumbnail(frame, null);
+        }
+        LoadParams(current.Params);
+        SyncPreviewFrameRect();
+        RestartThumbnails();
+        ResetUndoAfterStructural();
     }
 
     private RollCalibration _rollCalibration = new();

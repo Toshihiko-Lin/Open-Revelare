@@ -77,4 +77,18 @@
     <Style Selector="RadioButton:checked /template/ Ellipse#CheckGlyph">
         <Setter Property="Fill" Value="{DynamicResource AccentFgBrush}" />
     </Style>
+    <Style Selector="ListBox.exportIntentNav">
+        <Setter Property="Background" Value="{DynamicResource Panel2Brush}" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="Padding" Value="4" />
+    </Style>
+    <Style Selector="ListBox.exportIntentNav ListBoxItem">
+        <Setter Property="Padding" Value="8,10" />
+        <Setter Property="CornerRadius" Value="3" />
+        <Setter Property="FontSize" Value="13" />
+    </Style>
+    <Style Selector="ListBox.exportIntentNav ListBoxItem:selected">
+        <Setter Property="Background" Value="{DynamicResource AccentSoftBrush}" />
+        <Setter Property="Foreground" Value="{DynamicResource AccentTextBrush}" />
+    </Style>
 </Styles>

@@ -15,9 +15,11 @@ public partial class MainViewModel
     public bool CanGoBackOnboarding => IsOnboardingActive && OnboardingStep > 1;
     public bool IsLastOnboardingStep => IsOnboardingActive && OnboardingStep >= TotalOnboardingSteps;
     public void CheckOnboardingOnStartup() => ShowWelcome20 = Settings.Current.OnboardingVersion < CurrentOnboardingVersion;
-    public void StartOnboardingTour()
+    private bool _rememberWelcome = true;
+    public void StartOnboardingTour(bool remember = true)
     {
         ShowWelcome20 = false;
+        _rememberWelcome = remember;
         IsOnboardingActive = true;
         OnboardingStep = 1;
     }
@@ -31,8 +33,13 @@ public partial class MainViewModel
     {
         ShowWelcome20 = IsOnboardingActive = false;
         OnboardingStep = 0;
+        if (!_rememberWelcome) return;
         Settings.Current.OnboardingVersion = CurrentOnboardingVersion;
         Settings.Save();
     }
-    public void DismissWelcome20() => CompleteOnboarding();
+    public void DismissWelcome20(bool remember = true)
+    {
+        _rememberWelcome = remember;
+        CompleteOnboarding();
+    }
 }

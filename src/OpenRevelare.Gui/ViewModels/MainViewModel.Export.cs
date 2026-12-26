@@ -390,7 +390,7 @@ public partial class MainViewModel
         double[]? negativeWb = negative ? CurrentNegativeWb() : null;
 
         var previewMargin = _previewMargin;
-        FrameParams p = WithDustReviewPreview(BuildParams());
+        FrameParams p = DiagnosticPreviewParams(WithDustReviewPreview(BuildParams()));
         if (previewMargin is not null) p = ForPreview(p).Clone();
         string srcPath = frame.Path;
         int rawWhiteLevel = _previewLinear?.RawWhiteLevel ?? 0;

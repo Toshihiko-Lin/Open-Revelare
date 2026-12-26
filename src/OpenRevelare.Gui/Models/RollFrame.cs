@@ -35,6 +35,17 @@ public sealed partial class RollFrame : ObservableObject
     public bool IsVirtual { get; }
 
     /// <summary>Film-strip caption: the file name, marked when this is a virtual copy.</summary>
+    [ObservableProperty] private string _timelineNumber = "";
+    public string StockBadge
+    {
+        get
+        {
+            string stock = System.IO.Path.GetFileNameWithoutExtension(Params.PrintLut) ?? "";
+            var number = System.Text.RegularExpressions.Regex.Match(stock, "[0-9]{4}");
+            return number.Success ? number.Value : stock.Length == 0 ? Loc.T("中性") : stock;
+        }
+    }
+
     public string Label => IsVirtual ? FileName + Loc.T(" · 副本") : FileName;
 
     /// <summary>Re-resolve <see cref="Label"/> after a language switch — the 副本 marker is the
@@ -43,6 +54,7 @@ public sealed partial class RollFrame : ObservableObject
     public void RefreshText()
     {
         OnPropertyChanged(nameof(Label));
+        OnPropertyChanged(nameof(StockBadge));
     }
 
     /// <summary>Per-frame parameters — the single source of truth for this frame's edit.</summary>
@@ -54,6 +66,7 @@ public sealed partial class RollFrame : ObservableObject
         {
             if (ReferenceEquals(_params, value)) return;
             _params = value;
+            OnPropertyChanged(nameof(StockBadge));
             OnPropertyChanged();
             OnPropertyChanged(nameof(HasFrameOverride));
             OnPropertyChanged(nameof(HasCalibration));

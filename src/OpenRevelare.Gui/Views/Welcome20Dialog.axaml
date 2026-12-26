@@ -1,0 +1,20 @@
+<Window Classes="dialog" xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:i18n="using:OpenRevelare.Gui.Markup" x:Class="OpenRevelare.Gui.Views.Welcome20Dialog"
+        Width="560" SizeToContent="Height" CanResize="False" WindowStartupLocation="CenterOwner"
+        Title="OpenRevelare 2.0" Background="{DynamicResource PanelBrush}">
+    <StackPanel Margin="22" Spacing="6">
+        <TextBlock Text="OpenRevelare 2.0" FontSize="21" FontWeight="SemiBold" />
+        <TextBlock Text="{i18n:T '从底片建档到成片交付'}" />
+        <TextBlock Margin="0,10,0,0" FontWeight="SemiBold" Text="{i18n:T '独立底片建档'}" />
+        <TextBlock TextWrapping="Wrap" Text="{i18n:T '校正翻拍方向、遮住齿孔，建立整卷基准。单帧可独立抢救，各管线共享校准缓存。'}" />
+        <TextBlock Margin="0,10,0,0" FontWeight="SemiBold" Text="{i18n:T '双管线自由切换'}" />
+        <TextBlock TextWrapping="Wrap" Text="{i18n:T '在顶栏切换现代与电影 DI，两套参数分别保存。旧工程沿用原有流程。'}" />
+        <TextBlock Margin="0,10,0,0" FontWeight="SemiBold" Text="{i18n:T '专业软件交接'}" />
+        <TextBlock TextWrapping="Wrap" Text="{i18n:T '用场景线性浮点 DNG 交给 Lightroom，用 Cineon 对数 TIFF 交给达芬奇。'}" />
+        <CheckBox Name="Remember" IsChecked="True" Margin="0,10,0,0" Content="{i18n:T '下次不再自动显示'}" />
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+            <Button Content="{i18n:T '直接开始'}" Click="OnStart" />
+            <Button Classes="primary" Content="{i18n:T '5 步实景引导 →'}" Click="OnGuide" IsDefault="True" />
+        </StackPanel>
+    </StackPanel>
+</Window>

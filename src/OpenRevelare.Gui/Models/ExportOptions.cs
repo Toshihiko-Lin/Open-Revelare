@@ -375,8 +375,8 @@ public sealed class ExportOptions
         {
             bool graded = DeliveryIntent == ExportDeliveryIntent.CineonGraded ||
                 (DeliveryIntent == ExportDeliveryIntent.Finished && IncludeDiPrintGradeInHandoff && RenderWorkflow == RenderWorkflowMode.CinemaDi);
-            return $"32-bit float TIFF · {size} · " + (graded ? Loc.T("电影 DI · Cineon 对数 · 含印片调光 · 无 ICC")
-                : Loc.T("原生光转数 · Cineon 对数 · 未调色 · 无 ICC"));
+            return $"32-bit float TIFF · {size} · " + (graded ? Loc.T("Cineon 对数 · 含印片配光 · 无 ICC")
+                : Loc.T("Cineon 对数 · 基础密度 · 无 ICC"));
         }
         if (SharpenApplies && Sharpen != OutputSharpen.Level.None)
             size += " · " + Loc.F($"锐化{SharpenName(Sharpen)}");

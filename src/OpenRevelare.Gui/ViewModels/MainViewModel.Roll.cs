@@ -1,4 +1,4 @@
-﻿using System.Collections.ObjectModel;
+using System.Collections.ObjectModel;
 using System.Diagnostics;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
@@ -108,6 +108,7 @@ public partial class MainViewModel
             OnPropertyChanged(nameof(OutputSpaceHint));
             OnPropertyChanged(nameof(CurrentOutputSpace));
             OnPropertyChanged(nameof(RenderSettingsSummary));
+            OnPropertyChanged(nameof(OutputTargetSummary));
 
             // Roll-uniform: a strip whose frames sat in different output spaces would be a contact
             // sheet of incomparable renders.
@@ -272,7 +273,7 @@ public partial class MainViewModel
 
     public bool CanEditNegativeChannels => IsNegativeFilm && IsColourRoll;
     public string CalibrationTabTitle => IsPositiveFilm ? Loc.T("翻拍校准（标签）") : Loc.T("底片校准（标签）");
-    public string FinishingTabTitle => IsPositiveFilm ? Loc.T("调色") : Loc.T("成片调整");
+    public string FinishingTabTitle => IsCinemaDiWorkflow ? Loc.T("DI 印片") : IsPositiveFilm ? Loc.T("调色") : Loc.T("成片调整");
     public string OriginalViewLabel => IsPositiveFilm ? Loc.T("原图") : Loc.T("负片");
     public string OriginalViewHint => IsPositiveFilm
         ? Loc.T("查看校准与调色前的翻拍原图（N）。")
@@ -397,6 +398,7 @@ public partial class MainViewModel
             OnPropertyChanged(nameof(CanChooseOutputSpace));
             OnPropertyChanged(nameof(PrintLutTargetNote));
             OnPropertyChanged(nameof(RenderSettingsSummary));
+            OnPropertyChanged(nameof(OutputTargetSummary));
             // Said at the moment it starts mattering, not left for the greyed controls to imply:
             // the extended render keeps neither the roll's output space (D-024) nor an SDR print
             // stock (D-021), so a roll that had either set changes more than its highlights. A
@@ -434,6 +436,7 @@ public partial class MainViewModel
             _hdrLimitStops = v;
             OnPropertyChanged(nameof(HdrLimitStops));
             OnPropertyChanged(nameof(RenderSettingsSummary));
+            OnPropertyChanged(nameof(OutputTargetSummary));
             if (_hdrEnabled) ApplyHdrToRoll(rebuildThumbnails: false);
             else NotifyHdrText();
         }
@@ -471,6 +474,7 @@ public partial class MainViewModel
     private void NotifyHdrText()
     {
         OnPropertyChanged(nameof(RenderSettingsSummary));
+        OnPropertyChanged(nameof(OutputTargetSummary));
         OnPropertyChanged(nameof(HdrLimitText));
         OnPropertyChanged(nameof(HdrLimitHint));
         OnPropertyChanged(nameof(HdrToggleTooltip));
@@ -799,6 +803,10 @@ public partial class MainViewModel
         set => RenderWorkflow = (RenderWorkflowMode)value;
     }
 
+    public string OutputTargetSummary => CanChooseRenderWorkflow
+        ? HdrEnabled ? Loc.F($"HDR +{HdrLimitStops:0.0}") : CurrentOutputSpace.Name + " · SDR"
+        : RenderSettingsSummary;
+
     public string RenderSettingsSummary
     {
         get
@@ -1055,6 +1063,7 @@ public partial class MainViewModel
         OnPropertyChanged(nameof(PrintLutIndex));
         OnPropertyChanged(nameof(PrintLutHint));
         OnPropertyChanged(nameof(RenderSettingsSummary));
+        OnPropertyChanged(nameof(OutputTargetSummary));
         NotifyPrintLutContract();
 
         // Thumbnails change too — this alters what each frame IS, not how it is shown.
@@ -1071,6 +1080,7 @@ public partial class MainViewModel
         if (CurrentFrame is not { } frame) return;
         frame.Params.PrintLut = _storedPrintLut;
         frame.Params.PrintLutOutput = _storedPrintLutOutput;
+        frame.RefreshText();
         SetThumbnail(frame, null);
         MarkEdit();
         CommitUndo();

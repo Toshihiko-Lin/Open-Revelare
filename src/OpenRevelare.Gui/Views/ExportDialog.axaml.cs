@@ -103,16 +103,13 @@ public partial class ExportDialog : Window
         _hdrLimitStops = hdrLimitStops;
         _namePreview = namePreview;
         InitializeComponent();
-        HandoffLabel.Text = HandoffCaption(_pipelineVersion, _isPositiveFilm, _renderWorkflow);
-        HandoffHint.Text = IsDiNegativeHandoff
-            ? IsCinemaDi
-                ? Loc.T("包含印片调光，跳过 LUT、成片微调和输出锐化。")
-                : Loc.T("仅导出已标定、未调色的 Cineon 密度，不含成片微调和输出锐化。")
-            : Loc.T("供外部调色使用，无输出锐化。普通查看器中可能偏暗。");
-        if (IsDiNegativeHandoff)
-            ToolTip.SetTip(LinearChk, IsCinemaDi
-                ? Loc.T("输出未裁切的 Cineon 印片密度对数（95..1023，0.002 D/code），包含 LUT 前的印片曝光和印片光。原色未经表征，不嵌入 ACEScg ICC。")
-                : Loc.T("输出已标定、未调色的 Cineon 密度对数（95..1023，0.002 D/code），不嵌入 ICC。"));
+        SceneIntent.IsVisible = CineonIntent.IsVisible = IsDiNegativeHandoff;
+        LegacyIntent.IsVisible = !IsDiNegativeHandoff;
+        if (!IsDiNegativeHandoff) FinishedIntent.Content = Loc.T("成品输出");
+        IncludeDiPrintGradeInHandoff.IsEnabled = IsCinemaDi;
+        IncludeDiPrintGradeInHandoff.IsChecked = IsCinemaDi && Settings.Current.Export.IncludeDiPrintGradeInHandoff;
+        DeliveryIntents.SelectionChanged += (_, _) => SyncEnabledState();
+        IncludeDiPrintGradeInHandoff.IsCheckedChanged += OnAnyChanged;
         SourceExifSummaryLbl.Text = string.IsNullOrWhiteSpace(sourceExifSummary)
             ? Loc.T("源文件没有可显示的设备信息；导出时按每帧来源处理。") : sourceExifSummary;
         LoadDevices(CameraLibraryBox, Settings.Current.FilmCameras ??= [], "选用已保存机身");
@@ -334,17 +331,36 @@ public partial class ExportDialog : Window
         LoadFilmFrame();
     }
 
-    private ExportOptions Collect()
+    private bool LegacyLinear => !IsDiNegativeHandoff && DeliveryIntents?.SelectedItem == LegacyIntent;
+
+    internal static ExportOptions ApplyDelivery(ExportOptions options, ExportDeliveryIntent intent, bool cinema, bool includeGrade)
+    {
+        bool log = intent is ExportDeliveryIntent.CineonBase or ExportDeliveryIntent.CineonGraded;
+        options.IncludeDiPrintGradeInHandoff = cinema && includeGrade;
+        options.DeliveryIntent = log
+            ? options.IncludeDiPrintGradeInHandoff ? ExportDeliveryIntent.CineonGraded : ExportDeliveryIntent.CineonBase
+            : intent;
+        if (intent == ExportDeliveryIntent.Finished && !options.ExportLinear) return options;
+        bool scene = intent == ExportDeliveryIntent.SceneLinearDng;
+        options.Format = scene ? ExportFormat.Dng : ExportFormat.Tiff16;
+        options.EmbedIcc = !log;
+        options.PhotoLabCompatibleDng = false;
+        options.LimitFileSize = false;
+        options.Sharpen = OutputSharpen.Level.None;
+        return options;
+    }
+
+    internal ExportOptions Collect()
     {
         SaveFilmFrame();
         bool dng = FmtDng.IsChecked == true;
-        // The intermediate is a TIFF decision; a DNG is already linear and in its own space, so
-        // the checkbox cannot follow the format into it.
-        bool exportLinear = FmtTiff.IsChecked == true && LinearChk.IsChecked == true;
+        bool exportLinear = LegacyLinear;
+        var intent = DeliveryIntents.SelectedItem == SceneIntent ? ExportDeliveryIntent.SceneLinearDng
+            : DeliveryIntents.SelectedItem == CineonIntent ? ExportDeliveryIntent.CineonBase : ExportDeliveryIntent.Finished;
         bool jpeg = FmtJpeg.IsChecked == true;
         bool heic = FmtHeic.IsChecked == true;
         ExportIccUiState icc = ResolveIcc(jpeg, exportLinear);
-        return new ExportOptions
+        return ApplyDelivery(new ExportOptions
         {
             Format = dng ? ExportFormat.Dng : heic ? ExportFormat.Heic : jpeg ? ExportFormat.Jpeg : ExportFormat.Tiff16,
             TiffCompression = CompressBox.SelectedIndex switch
@@ -382,7 +398,7 @@ public partial class ExportDialog : Window
             Conflict = ConflictOverwrite.IsChecked == true ? ExportFile.ConflictPolicy.Overwrite
                      : ConflictSkip.IsChecked == true ? ExportFile.ConflictPolicy.Skip
                      : ExportFile.ConflictPolicy.Unique,
-        };
+        }, intent, IsCinemaDi, IncludeDiPrintGradeInHandoff.IsChecked == true);
     }
 
     /// <summary>The picker label: the space's own name, plus what it is in one word.</summary>
@@ -399,7 +415,7 @@ public partial class ExportDialog : Window
         // Guard: the IsCheckedChanged handlers fire while InitializeComponent is still wiring
         // controls up, before every named field exists.
         if (SummaryLbl is null || TiffGroup is null || JpegGroup is null
-            || ColorSpaceHint is null || LinearChk is null || SpaceRow is null
+            || ColorSpaceHint is null || DeliveryIntents is null || FinishedForm is null || IncludeDiPrintGradeInHandoff is null || SpaceRow is null
             || HdrBaseGroup is null || FormatHint is null || SizeLimitRow is null
             || UpscaleChk is null || NameTemplateBox is null || NamePreviewLbl is null
             || SharpenBox is null || SharpenRow is null || IccRow is null
@@ -424,8 +440,15 @@ public partial class ExportDialog : Window
         JpegQualityRow.IsVisible = jpeg;
         HeicQualityRow.IsVisible = heic;
         HeicHdrRow.IsVisible = heic && IsHdr;
-        if ((jpeg || dng || heic) && LinearChk.IsChecked == true) LinearChk.IsChecked = false;
-        bool linear = LinearChk.IsChecked == true;
+        bool linear = LegacyLinear;
+        bool log = DeliveryIntents.SelectedItem == CineonIntent;
+        bool scene = DeliveryIntents.SelectedItem == SceneIntent;
+        FinishedForm.IsVisible = !linear && !log && !scene;
+        HandoffForm.IsVisible = !FinishedForm.IsVisible;
+        IncludeDiPrintGradeInHandoff.IsVisible = log;
+        DeliveryDescription.Text = log ? Loc.T("32 位浮点 Cineon TIFF · 无 ICC · 达芬奇 / Nuke")
+            : scene ? Loc.T("32 位浮点 DNG · E/16，导入后加 4 EV · Lightroom / ACR / Capture One")
+            : HandoffCaption(_pipelineVersion, _isPositiveFilm, _renderWorkflow);
         JpegFormatDetail.Text = IsHdr ? Loc.T("HDR 增益图 · 兼容 SDR") : Loc.T("分享 · 广泛兼容");
         HeicFormatDetail.Text = IsHdr ? (HeicHdrBox.SelectedIndex == 1 ? Loc.T("Adaptive HDR · 兼容 SDR") : Loc.T("单层 HDR（PQ）· 10-bit")) : Loc.T("10-bit · 高效压缩");
         TiffFormatDetail.Text = linear && IsDiNegativeHandoff ? Loc.T("32-bit float · Cineon 对数")
@@ -444,7 +467,7 @@ public partial class ExportDialog : Window
         // ExportOptions.SharpenApplies, read off the controls rather than off a collected options
         // object, so the dialog cannot disagree with the export. Where the row goes away because
         // of a choice just made — scene-linear, DNG — that choice's own hint says so.
-        SharpenRow.IsVisible = !dng && !linear && !IsHdr;
+        SharpenRow.IsVisible = FinishedForm.IsVisible && !dng && !IsHdr;
 
         RefreshNamePreview();
         QualityLbl.Text = ((int)QualitySlider.Value).ToString();
@@ -567,9 +590,9 @@ public partial class ExportDialog : Window
     private void OnAnyChanged(object? sender, RoutedEventArgs e) => SyncEnabledState();
     private void OnIccChanged(object? sender, RoutedEventArgs e)
     {
-        if (!_syncingIccControl && LinearChk is not null && FmtJpeg is not null && HdrBaseBox is not null)
+        if (!_syncingIccControl && DeliveryIntents is not null && FmtJpeg is not null && HdrBaseBox is not null)
         {
-            ExportIccUiState icc = ResolveIcc(FmtJpeg.IsChecked == true, LinearChk.IsChecked == true);
+            ExportIccUiState icc = ResolveIcc(FmtJpeg.IsChecked == true, LegacyLinear);
             if (icc.CanChange)
                 _displayEmbedIccPreference = IccChk?.IsChecked == true;
         }
@@ -703,7 +726,10 @@ public partial class ExportDialog : Window
         }
         // Remember on confirm, not on every keystroke: a dialog the user cancelled should not
         // have changed anything.
-        Settings.Current.Export = Options.Clone();
+        // Keep finished-format preferences independent of the handoff container.
+        if (Options.DeliveryIntent == ExportDeliveryIntent.Finished && !Options.ExportLinear)
+            Settings.Current.Export = Options.Clone();
+        if (IsCinemaDi) Settings.Current.Export.IncludeDiPrintGradeInHandoff = Options.IncludeDiPrintGradeInHandoff;
         if (Options.ExportLinear && IsDiNegativeHandoff)
             Settings.Current.Export.EmbedIcc = _displayEmbedIccPreference;
         foreach (var film in Options.FrameFilmCaptures

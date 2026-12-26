@@ -1,4 +1,4 @@
-<Window xmlns="https://github.com/avaloniaui"
+<Window Classes="dialog" xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:i18n="using:OpenRevelare.Gui.Markup"
         xmlns:m="using:OpenRevelare.Gui.Models"
@@ -21,11 +21,17 @@
                 <CheckBox Content="{i18n:T '片基与两端点（含色偏）'}" IsChecked="{Binding CalFilmBase}" />
                 <CheckBox Content="{i18n:T '色度通道缩放'}" IsChecked="{Binding CalChroma}" />
                 <CheckBox Content="{i18n:T '镜头畸变 / 暗角 / LCC'}" IsChecked="{Binding CalLens}" />
-                <TextBlock Text="{i18n:T '成片调整'}" FontWeight="SemiBold" Margin="0,16,0,8" />
-                <CheckBox Name="DiPrintGradeChk" Content="{i18n:T '印片调光（LUT 前 · DI）'}" IsChecked="{Binding DiPrintGrade}" />
-                <CheckBox Content="{i18n:T '白平衡（色温 / 色调）'}" IsChecked="{Binding SceneWb}" />
-                <CheckBox Content="{i18n:T '曝光'}" IsChecked="{Binding SceneExposure}" />
-                <CheckBox Content="{i18n:T '影调（黑白场 / 反差 / 高光阴影 / 饱和度）'}" IsChecked="{Binding SceneTone}" />
+                <StackPanel Name="ModernOptions" Spacing="3" Margin="0,8,0,0">
+                    <TextBlock Text="{i18n:T '现代调整'}" FontWeight="SemiBold" />
+                    <CheckBox Content="{i18n:T '白平衡'}" IsChecked="{Binding SceneWb}" />
+                    <CheckBox Content="{i18n:T '曝光'}" IsChecked="{Binding SceneExposure}" />
+                </StackPanel>
+                <StackPanel Name="DiOptions" Spacing="3" Margin="0,8,0,0">
+                    <TextBlock Text="{i18n:T '电影 DI'}" FontWeight="SemiBold" />
+                    <CheckBox Content="{i18n:T '印片配光'}" IsChecked="{Binding DiPrintGrade}" />
+                    <CheckBox Content="{i18n:T '印片胶片 LUT'}" IsChecked="{Binding DiPrintLut}" />
+                </StackPanel>
+                <CheckBox Content="{i18n:T '影调与饱和度'}" IsChecked="{Binding SceneTone}" />
                 <CheckBox Content="{i18n:T '色调曲线'}" IsChecked="{Binding SceneCurves}" />
             </StackPanel>
         </ScrollViewer>

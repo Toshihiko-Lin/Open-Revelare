@@ -13,7 +13,8 @@ public partial class SyncDialog : Window
     public SyncDialog(SyncOptions options, bool hasDiPreLutControls = false) : this()
     {
         DataContext = options;
-        this.FindControl<CheckBox>("DiPrintGradeChk")!.IsVisible = hasDiPreLutControls;
+        DiOptions.IsVisible = hasDiPreLutControls;
+        ModernOptions.IsVisible = !hasDiPreLutControls;
     }
 
     private void InitializeComponent() => AvaloniaXamlLoader.Load(this);

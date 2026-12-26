@@ -1,8 +1,8 @@
-<Window xmlns="https://github.com/avaloniaui"
+<Window Classes="dialog" xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:i18n="using:OpenRevelare.Gui.Markup"
         x:Class="OpenRevelare.Gui.Views.ExportDialog"
-        Width="600" MinWidth="460" MinHeight="360" SizeToContent="Height" MaxHeight="780"
+        Width="780" MinWidth="660" MinHeight="360" SizeToContent="Height" MaxHeight="780"
         WindowStartupLocation="CenterOwner"
         Background="{DynamicResource PanelBrush}"
         Title="{i18n:T '导出选项'}">
@@ -31,13 +31,13 @@
             <Setter Property="VerticalContentAlignment" Value="Center" />
             <Setter Property="Background" Value="{DynamicResource PanelBrush}" />
             <Setter Property="BorderBrush" Value="{DynamicResource SurfaceBorderBrush}" />
-            <Setter Property="Padding" Value="12,10" />
-            <Setter Property="MinHeight" Value="64" />
+            <Setter Property="Padding" Value="8,4" />
+            <Setter Property="MinHeight" Value="46" />
             <Setter Property="Template">
                 <ControlTemplate>
-                    <Border Name="FormatCard" Background="{TemplateBinding Background}"
+                    <Border Name="FormatChoice" Background="{TemplateBinding Background}"
                             BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1"
-                            CornerRadius="{DynamicResource RadiusLg}" Padding="{TemplateBinding Padding}">
+                            CornerRadius="3" Padding="{TemplateBinding Padding}">
                         <ContentPresenter Name="PART_ContentPresenter" Content="{TemplateBinding Content}"
                                           HorizontalContentAlignment="Stretch"
                                           VerticalContentAlignment="Center" />
@@ -52,7 +52,7 @@
             <Setter Property="Background" Value="{DynamicResource AccentSoftBrush}" />
             <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
         </Style>
-        <Style Selector="RadioButton.exportFormat:focus-visible /template/ Border#FormatCard">
+        <Style Selector="RadioButton.exportFormat:focus-visible /template/ Border#FormatChoice">
             <Setter Property="BorderBrush" Value="{DynamicResource FocusBrush}" />
         </Style>
         <Style Selector="TextBlock.formatTitle">
@@ -210,11 +210,21 @@
             </StackPanel>
         </StackPanel>
 
+        <Border DockPanel.Dock="Left" Width="190" Background="{DynamicResource Panel2Brush}" BorderBrush="{DynamicResource PaneDividerBrush}" BorderThickness="0,0,1,0" Margin="0,0,12,0">
+            <ListBox Name="DeliveryIntents" Classes="exportIntentNav" SelectedIndex="0">
+                <ListBoxItem Name="FinishedIntent" Content="{i18n:T '成品图像'}" />
+                <ListBoxItem Name="SceneIntent" Content="{i18n:T '场景线性 DNG'}" />
+                <ListBoxItem Name="CineonIntent" Content="{i18n:T 'Cineon 对数 TIFF'}" />
+                <ListBoxItem Name="LegacyIntent" Content="{i18n:T '场景线性 TIFF'}" />
+            </ListBox>
+        </Border>
         <ScrollViewer Name="OptionsScroll" HorizontalScrollBarVisibility="Disabled">
             <StackPanel Spacing="10" Margin="0,0,6,0">
-                <!-- The roll owns SDR/HDR. Cards describe its current delivery; they select
-                     only the container. Encoding and colour stay together below that choice. -->
-                <Border Classes="section">
+                <StackPanel Name="HandoffForm" Spacing="6" IsVisible="False">
+                    <TextBlock Name="DeliveryDescription" TextWrapping="Wrap" />
+                    <CheckBox Name="IncludeDiPrintGradeInHandoff" Content="{i18n:T '包含印片配光'}" />
+                </StackPanel>
+                <Border Name="FinishedForm" Classes="section">
                     <StackPanel Spacing="6">
                         <TextBlock Classes="sectionHead" Text="{i18n:T '格式'}" />
                         <Grid ColumnDefinitions="*,8,*" RowDefinitions="Auto,8,Auto"
@@ -266,16 +276,6 @@
                                     <ComboBoxItem Content="{i18n:T 'Deflate（无损，文件更小、更慢）'}" />
                                     <ComboBoxItem Content="{i18n:T '不压缩（最快、最大）'}" />
                                 </ComboBox>
-                            </Grid>
-                            <!-- The roll determines the encoding of the float32 TIFF handoff. -->
-                            <Grid ColumnDefinitions="86,*">
-                                <StackPanel Grid.Column="1" Spacing="3">
-                                    <CheckBox Name="LinearChk"
-                                              IsCheckedChanged="OnAnyChanged">
-                                        <TextBlock Name="HandoffLabel" TextWrapping="Wrap" />
-                                    </CheckBox>
-                                    <TextBlock Name="HandoffHint" Classes="groupHint" TextWrapping="Wrap" />
-                                </StackPanel>
                             </Grid>
                         </StackPanel>
 

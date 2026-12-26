@@ -187,19 +187,16 @@ public partial class MainWindow : Window
         // hidden past the fold without any obvious sign.
         // One scroller for the whole panel now, so one thing to watch.
         WireMoreBelowHint(PanelScroll, TabsMoreHint);
+        DeliveryNode.PropertyChanged += (_, args) =>
+        {
+            if (args.Property == Expander.IsExpandedProperty) SyncInspector();
+        };
+        ActualThemeVariantChanged += (_, _) => UpdateWorkbench();
+        Loc.Changed += UpdateWorkbench;
         PanelTabs.SelectionChanged += (_, e) =>
         {
             if (e.Source != PanelTabs) return;
-            bool calibration = PanelTabs.SelectedIndex == 0;
-            bool finishing = PanelTabs.SelectedIndex == 1;
-            bool geometry = PanelTabs.SelectedIndex == 2;
-            CalibrationSyncFooter.IsVisible = calibration;
-            SceneSyncFooter.IsVisible = finishing;
-            GeometrySyncFooter.IsVisible = geometry;
-            SyncOptionsFlyoutBtn.IsVisible = calibration || finishing;
-            InspectorSyncFooter.IsVisible = calibration || finishing || geometry;
-            if (calibration || finishing)
-                _clipboardUsesCalibration = calibration;
+            SyncInspector();
             PanelScroll.Offset = default;
             Dispatcher.UIThread.Post(() => TabsMoreHint.IsVisible = HasMoreBelow(PanelScroll));
         };
@@ -275,7 +272,16 @@ public partial class MainWindow : Window
                         _manualDust.SpotsChanged();
                     if (DustToolbar.IsVisible && args.PropertyName is nameof(MainViewModel.PreviewScene) or nameof(MainViewModel.Patch))
                         _manualDust.UpdateDetail();
-                    if (args.PropertyName == nameof(MainViewModel.HasImage)) UpdateWorkspaceLayout();
+                    if (args.PropertyName == nameof(MainViewModel.ActiveWorkbenchView) && _mode != SampleMode.None) ExitMode();
+                    if (args.PropertyName is nameof(MainViewModel.HasImage) or nameof(MainViewModel.ActiveWorkbenchView)
+                        or nameof(MainViewModel.CanChooseRenderWorkflow) or nameof(MainViewModel.IsCinemaDiWorkflow)
+                        or nameof(MainViewModel.ObservationMode) or nameof(MainViewModel.CalibrationLocked)
+                        or nameof(MainViewModel.IsCurrentFrameCalibrationOverridden) or nameof(MainViewModel.CurrentFrame))
+                        UpdateWorkbench();
+                    if (args.PropertyName is nameof(MainViewModel.PrintLutIndex) or nameof(MainViewModel.CurrentFramePosition))
+                        RefreshTimeline();
+                    if (args.PropertyName is nameof(MainViewModel.IsOnboardingActive) or nameof(MainViewModel.OnboardingStep))
+                        UpdateTour();
                     if (args.PropertyName == nameof(MainViewModel.Histogram))
                         Curves.SetHistogram(vm.Histogram);
                     else if (args.PropertyName == nameof(MainViewModel.PreviewImage))
@@ -312,8 +318,11 @@ public partial class MainWindow : Window
                     }
                     OnWindowsPresentationViewModelPropertyChanged(vm, args.PropertyName);
                 };
+                UpdateWorkbench();
+                RenumberTimeline();
                 vm.Frames.CollectionChanged += (_, args) =>
                 {
+                    RenumberTimeline();
                     if (_stashedDustDrafts.Count == 0 ||
                         (args.OldItems is null && args.Action != NotifyCollectionChangedAction.Reset))
                         return;
@@ -342,8 +351,7 @@ public partial class MainWindow : Window
             }
         };
         InitializeDustToolbar();
-        // Onboarding is an inline, dismissible task cue; it never blocks the workspace or an
-        // update notice behind a modal document window.
+
         Opened += async (_, _) =>
         {
             Vm?.CheckOnboardingOnStartup();
@@ -385,15 +393,26 @@ public partial class MainWindow : Window
         // Right-clicking a thumbnail must first make it the current frame — otherwise the
         // context menu (which acts on the selection) would silently operate on whatever was
         // selected before, which is exactly the kind of surprise that loses an edit.
-        FilmStrip.AddHandler(PointerPressedEvent, OnFilmStripPointerPressed,
-                             RoutingStrategies.Tunnel);
-
-        // Drag-to-reorder. Tunnelled like the above so the gesture is seen before the ListBox
-        // turns the press into a selection change, and handled on the ListBox rather than on the
-        // items so a drag that leaves the thumbnail it started on keeps tracking.
-        FilmStrip.AddHandler(PointerMovedEvent, OnFilmStripPointerMoved, RoutingStrategies.Tunnel);
-        FilmStrip.AddHandler(PointerReleasedEvent, OnFilmStripPointerReleased, RoutingStrategies.Tunnel);
-        FilmStrip.PointerCaptureLost += (_, _) => EndFrameDrag(commit: false);
+        DiTimelineList.ContextMenu = FilmStrip.ContextMenu;
+        foreach (var strip in new[] { FilmStrip, DiTimelineList })
+        {
+            strip.AddHandler(PointerPressedEvent, OnFilmStripPointerPressed, RoutingStrategies.Tunnel);
+            strip.AddHandler(PointerMovedEvent, OnFilmStripPointerMoved, RoutingStrategies.Tunnel);
+            strip.AddHandler(PointerReleasedEvent, OnFilmStripPointerReleased, RoutingStrategies.Tunnel);
+            strip.PointerCaptureLost += (_, _) => EndFrameDrag(commit: false);
+        }
+        DiTimelineSplitter.AddHandler(PointerPressedEvent, (_, _) => _resizingTimeline = true, RoutingStrategies.Tunnel);
+        DiTimelineSplitter.AddHandler(PointerReleasedEvent, (_, _) => FinishTimelineResize(), RoutingStrategies.Bubble, true);
+        DiTimelineSplitter.PointerCaptureLost += (_, _) => FinishTimelineResize();
+        DiTimelineContainer.SizeChanged += (_, args) =>
+        {
+            if (Vm is { } vm && args.NewSize.Height >= 80) vm.TimelineStageSize = args.NewSize.Height - 52;
+        };
+        AddHandler(PointerWheelChangedEvent, RouteWorkspaceWheel, RoutingStrategies.Tunnel);
+        AddHandler(PointerPressedEvent, (_, args) => _halfPoint = args.KeyModifiers.HasFlag(KeyModifiers.Shift), RoutingStrategies.Tunnel);
+        AddHandler(KeyDownEvent, OnTourKey, RoutingStrategies.Tunnel);
+        OnboardingOverlay.SizeChanged += (_, _) => PositionTour();
+        TourPopover.SizeChanged += (_, _) => PositionTour();
 
         // Crop handles: eight identical squares, built here rather than in XAML because they
         // are positioned entirely from code anyway and eight near-duplicate elements in the
@@ -413,20 +432,6 @@ public partial class MainWindow : Window
 
         SyncViewerBgChecks();
         InitializeWindowsPresentation();
-    }
-
-    /// <summary>First-ever launch: reveal the inline checklist until the user starts or dismisses it.</summary>
-    private async Task MaybeShowOnboarding()
-    {
-        try
-        {
-            string dir = Services.Settings.DataDir;
-            string marker = System.IO.Path.Combine(dir, "onboarded");
-            if (System.IO.File.Exists(marker)) return;
-            FirstUseGuide.IsVisible = true;
-            await Task.CompletedTask;
-        }
-        catch { /* onboarding is best-effort */ }
     }
 
     private void CompleteOnboarding()
@@ -886,7 +891,7 @@ public partial class MainWindow : Window
         if (!_restoreNativeAfterCropPresentation || _mode == SampleMode.Crop) return;
         _restoreNativeAfterCropPresentation = false;
         _managedCropOverlay = false;
-        WindowsPreview.SetManagedOverlayActive(false);
+        WindowsPreview.SetManagedOverlayActive(Vm?.IsOnboardingActive == true);
     }
 
     private void CommitCrop()
@@ -1118,10 +1123,10 @@ public partial class MainWindow : Window
 
     private void UpdateModeButtons()
     {
-        FilmBaseBtn.IsChecked = _mode == SampleMode.FilmBase;
-        DMaxBtn.IsChecked = _mode == SampleMode.DMax;
-        GreyBtn.IsChecked = _mode == SampleMode.NeutralGrey;
-        NeutralBtn.IsChecked = _mode == SampleMode.DisplayNeutral;
+        CalBase.IsChecked = FilmBaseBtn.IsChecked = _mode == SampleMode.FilmBase;
+        CalMax.IsChecked = DMaxBtn.IsChecked = _mode == SampleMode.DMax;
+        CalGrey.IsChecked = GreyBtn.IsChecked = _mode == SampleMode.NeutralGrey;
+        DiNeutralBtn.IsChecked = NeutralBtn.IsChecked = _mode == SampleMode.DisplayNeutral;
         BlackBtn.IsChecked = _mode == SampleMode.Black;
         WhiteBtn.IsChecked = _mode == SampleMode.White;
         QuickCropBtn.IsChecked = CropBtn.IsChecked = _mode == SampleMode.Crop;
@@ -1329,7 +1334,12 @@ public partial class MainWindow : Window
 
     private void ToggleSampling(object? sender, SampleMode mode, string banner, bool useNegative)
     {
-        if (Vm?.HasImage != true) { UpdateModeButtons(); return; }
+        if (Vm?.HasImage != true || (Vm.IsFilmCalibrationOpen &&
+            (!Vm.CanEditCalibration || mode is not (SampleMode.FilmBase or SampleMode.DMax or SampleMode.NeutralGrey))))
+        {
+            UpdateModeButtons();
+            return;
+        }
         // ToggleButtons have already flipped. Menu commands toggle the active mode directly.
         bool arm = sender is ToggleButton tb ? tb.IsChecked == true : _mode != mode;
         if (!arm)
@@ -1371,6 +1381,7 @@ public partial class MainWindow : Window
         // 实际只有一个主窗口，但配对的 -= 是这个项目里其余订阅一贯的写法。
         TearDownNativeMenu();
         Loc.Changed -= SyncAutoCalibrationModeUi;
+        Loc.Changed -= UpdateWorkbench;
         base.OnClosing(e);
     }
 
@@ -1472,7 +1483,7 @@ public partial class MainWindow : Window
 
     private void OnHoveredSliderArrow(object? sender, KeyEventArgs e)
     {
-        if (Vm is not { HasImage: true, IsLibraryMode: false }) return;
+        if (Vm is not { HasImage: true, IsLibraryMode: false, IsOnboardingActive: false }) return;
         TryHandleHoveredSliderArrow(e, FocusManager?.GetFocusedElement(), _mode,
             ((IInputRoot)this).PointerOverElement);
     }
@@ -1507,6 +1518,17 @@ public partial class MainWindow : Window
         // A bare letter must not fire while the user is typing in 卷注释 / a numeric field.
         bool typing = IsTextEditing(FocusManager?.GetFocusedElement());
 
+        if (e.Key == Key.Escape)
+        {
+            var flyout = this.GetVisualDescendants().OfType<Button>().Select(b => b.Flyout).FirstOrDefault(f => f?.IsOpen == true);
+            var action = ResolveEscape(Vm?.IsOnboardingActive == true, flyout != null,
+                _mode != SampleMode.None && _mode != SampleMode.Crop && !IsDustMode,
+                _mode == SampleMode.Crop || DustToolbar.IsVisible || IsDustMode || _panning, Vm?.IsFilmCalibrationOpen == true);
+            if (action == EscapeAction.Tour) { Vm?.CompleteOnboarding(); e.Handled = true; return; }
+            if (action == EscapeAction.Flyout) { flyout?.Hide(); e.Handled = true; return; }
+            if (action == EscapeAction.Sample) { ExitMode(); e.Handled = true; return; }
+            if (action == EscapeAction.Calibration) { Vm?.ExitFilmCalibration(false); e.Handled = true; return; }
+        }
         if (!typing && img && DustToolbar.IsVisible && _manualDust.KeyDown(e)) { e.Handled = true; return; }
         if (e.Key == Key.Escape && IsDustComparing) { EndDustComparison(); e.Handled = true; }
         else if (e.Key == Key.Escape && _mode == SampleMode.Crop) { CancelCropDraft(); e.Handled = true; }
@@ -1530,7 +1552,7 @@ public partial class MainWindow : Window
             }
             e.Handled = true;
         }
-        else if (bare && !typing && e.Key == Key.L && img && Vm is { CanToggleLogView: true } logVm)
+        else if (bare && !typing && e.Key == Key.L && img && ViewLogBtn.IsVisible && Vm is { CanToggleLogView: true } logVm)
         {
             ViewNegBtn.IsChecked = false;
             _negativeShown = false;
@@ -1589,12 +1611,12 @@ public partial class MainWindow : Window
 
     private void OnCopyActiveClick(object? sender, RoutedEventArgs e)
     {
-        if (_clipboardUsesCalibration) Vm?.CopyCalibration(); else Vm?.CopyScene();
+        if (ClipboardUsesCalibration) Vm?.CopyCalibration(); else Vm?.CopyScene();
     }
 
     private void OnPasteActiveClick(object? sender, RoutedEventArgs e)
     {
-        if (_clipboardUsesCalibration) Vm?.PasteCalibrationToCurrent(); else Vm?.PasteSceneToCurrent();
+        if (ClipboardUsesCalibration) Vm?.PasteCalibrationToCurrent(); else Vm?.PasteSceneToCurrent();
     }
 
     private void OnPasteCalToCurrentClick(object? sender, RoutedEventArgs e) =>
@@ -1629,26 +1651,27 @@ public partial class MainWindow : Window
         ToggleSampling(sender, SampleMode.FilmBase,
             Vm?.IsPositiveFilm == true
                 ? Loc.T("框选光源透光区；Esc 取消。")
-                : Loc.T("片基采样：预览已切到负片。对准【最亮的橙色片基】（边缘/帧间未曝光处）拖框，松开即采样。按 Esc 取消。"),
+                : Loc.T("框选未曝光的裸片基。Esc 取消。"),
             useNegative: true);
 
     private void OnSampleDMaxClick(object? sender, RoutedEventArgs e) =>
         ToggleSampling(sender, SampleMode.DMax,
             Vm?.IsPositiveFilm == true
                 ? Loc.T("框选未曝光黑片基；Esc 取消。")
-                : Loc.T("高光采样：预览已切到负片。对准负片【最暗处】（=场景高光）拖框，松开即采样。按 Esc 取消。"),
+                : Loc.T("框选负片最暗处作为高光白点。Esc 取消。"),
             useNegative: true);
 
     private void OnSampleNeutralGreyClick(object? sender, RoutedEventArgs e) =>
         ToggleSampling(sender, SampleMode.NeutralGrey,
             Vm?.IsPositiveFilm == true
                 ? Loc.T("中性灰采样：预览已切到原始正片。对准画面里的【灰卡 / 中性物】拖框，松开即采样。按 Esc 取消。")
-                : Loc.T("中性灰采样：预览已切到负片。对准画面里的【灰卡 / 中性物】拖框，松开即采样。按 Esc 取消。"),
+                : Loc.T("框选灰卡或中性区域。Esc 取消。"),
             useNegative: true);
 
     private void OnSampleDisplayNeutralClick(object? sender, RoutedEventArgs e) =>
         ToggleSampling(sender, SampleMode.DisplayNeutral,
-            Loc.T("白平衡吸管：在正片上框选一块【本应中性】的地方（灰墙、白纸、路面），松开即解出色温 / 色调。按 Esc 取消。"),
+            Vm?.IsCinemaDiWorkflow == true ? Loc.T("框选中性区域以平衡印片光。Esc 取消。")
+                : Loc.T("框选中性区域以设置白平衡。Esc 取消。"),
             useNegative: false);
 
     private void OnSampleBlackClick(object? sender, RoutedEventArgs e) =>
@@ -1864,16 +1887,21 @@ public partial class MainWindow : Window
     private Models.RollFrame? _stripSelectionAnchor;
     private const double FrameDragThreshold = 5;
 
-    /// <summary>Select the thumbnail under a right-click before its context menu opens, and arm a
-    /// left-press for a possible reorder drag.</summary>
+    private bool _horizontalDrag;
+    private ListBox DragList => _horizontalDrag ? DiTimelineList : FilmStrip;
+    private Rectangle DragLine => _horizontalDrag ? TimelineDropLine : DropLine;
+    private double Axis(Point p) => _horizontalDrag ? p.X : p.Y;
+    private double Span(Size size) => _horizontalDrag ? size.Width : size.Height;
+
     private void OnFilmStripPointerPressed(object? sender, PointerPressedEventArgs e)
     {
-        var props = e.GetCurrentPoint(FilmStrip).Properties;
+        _horizontalDrag = sender == DiTimelineList;
+        var props = e.GetCurrentPoint(DragList).Properties;
         if (e.Source is not Visual v) return;
         ListBoxItem? item = v.GetSelfAndVisualAncestors().OfType<ListBoxItem>().FirstOrDefault();
         if (item?.DataContext is not Models.RollFrame frame) return;
 
-        if (props.IsRightButtonPressed) { FilmStrip.SelectedItem = frame; return; }
+        if (props.IsRightButtonPressed) { DragList.SelectedItem = frame; return; }
         if (!props.IsLeftButtonPressed) return;
 
         bool ctrl = e.KeyModifiers.HasFlag(Accel);
@@ -1890,7 +1918,7 @@ public partial class MainWindow : Window
             if (Vm is { } vm)
                 ApplyFilmStripMultiSelection(vm.Frames, anchor, frame, range: shift, additive: ctrl);
             if (!shift) _stripSelectionAnchor = frame;
-            FilmStrip.SelectedItem = frame;
+            DragList.SelectedItem = frame;
             e.Handled = true;
             return;
         }
@@ -1901,7 +1929,7 @@ public partial class MainWindow : Window
         if (v.GetSelfAndVisualAncestors().OfType<CheckBox>().Any()) return;
 
         _dragFrom = Vm?.Frames.IndexOf(frame) ?? -1;
-        _dragOrigin = _dragPos = e.GetPosition(FilmStrip);
+        _dragOrigin = _dragPos = e.GetPosition(DragList);
     }
 
     /// <summary>Apply the file-manager-style modifier gesture to the strip's batch ticks.</summary>
@@ -1929,19 +1957,19 @@ public partial class MainWindow : Window
     private void OnFilmStripPointerMoved(object? sender, PointerEventArgs e)
     {
         if (_dragFrom < 0) return;
-        if (!e.GetCurrentPoint(FilmStrip).Properties.IsLeftButtonPressed)
+        if (!e.GetCurrentPoint(DragList).Properties.IsLeftButtonPressed)
         {
             EndFrameDrag(commit: false);   // the button went up somewhere we never saw
             return;
         }
 
-        Point p = e.GetPosition(FilmStrip);
+        Point p = e.GetPosition(DragList);
         if (!_frameDragActive)
         {
             if (Math.Abs(p.Y - _dragOrigin.Y) < FrameDragThreshold &&
                 Math.Abs(p.X - _dragOrigin.X) < FrameDragThreshold) return;
             _frameDragActive = true;
-            e.Pointer.Capture(FilmStrip);   // keep the gesture even when it leaves the strip
+            e.Pointer.Capture(DragList);   // keep the gesture even when it leaves the strip
             _dragScroll ??= new DispatcherTimer(TimeSpan.FromMilliseconds(40),
                                                 DispatcherPriority.Normal, (_, _) => AutoScrollStrip());
             _dragScroll.Start();
@@ -1962,24 +1990,22 @@ public partial class MainWindow : Window
     /// </summary>
     private void AutoScrollStrip()
     {
-        if (!_frameDragActive || FilmStrip.Scroll is not { } scroll) return;
+        if (!_frameDragActive || DragList.Scroll is not { } scroll) return;
         const double Edge = 28, Step = 16;
-        double dy = _dragPos.Y < Edge ? -Step
-                  : _dragPos.Y > FilmStrip.Bounds.Height - Edge ? Step
-                  : 0;
-        if (dy == 0) return;
-        Vector o = scroll.Offset;
-        double max = Math.Max(0, scroll.Extent.Height - scroll.Viewport.Height);
-        double y = Math.Clamp(o.Y + dy, 0, max);
-        if (y == o.Y) return;
-        scroll.Offset = o.WithY(y);
+        double pos = Axis(_dragPos);
+        double step = pos < Edge ? -Step : pos > Span(DragList.Bounds.Size) - Edge ? Step : 0;
+        if (step == 0) return;
+        var offset = scroll.Offset;
+        double max = Math.Max(0, Span(scroll.Extent) - Span(scroll.Viewport));
+        double next = Math.Clamp((_horizontalDrag ? offset.X : offset.Y) + step, 0, max);
+        scroll.Offset = _horizontalDrag ? offset.WithX(next) : offset.WithY(next);
         ShowDropLine(_dragPos);   // the item under the pointer changed without the pointer moving
     }
 
     private void OnFilmStripPointerReleased(object? sender, PointerReleasedEventArgs e)
     {
         if (_frameDragActive) e.Handled = true;   // this release finished a drag, not a click
-        EndFrameDrag(commit: true, drop: e.GetPosition(FilmStrip));
+        EndFrameDrag(commit: true, drop: e.GetPosition(DragList));
     }
 
     /// <summary>
@@ -1994,7 +2020,7 @@ public partial class MainWindow : Window
         _dragFrom = -1;
         _frameDragActive = false;
         _dragScroll?.Stop();
-        DropLine.IsVisible = false;
+        DragLine.IsVisible = false;
         if (!wasDragging || !commit || drop is not { } pos || from < 0) return;
         if (DropTarget(pos) is { } to) Vm?.MoveFrame(from, to);
     }
@@ -2002,11 +2028,12 @@ public partial class MainWindow : Window
     /// <summary>Position the insertion line for a pointer at <paramref name="p"/>.</summary>
     private void ShowDropLine(Point p)
     {
-        if (NearestItem(p) is not { } hit) { DropLine.IsVisible = false; return; }
+        if (NearestItem(p) is not { } hit) { DragLine.IsVisible = false; return; }
         (ListBoxItem item, bool after) = hit;
-        Point origin = item.TranslatePoint(default, FilmStrip) ?? default;
-        DropLine.Margin = new Thickness(6, origin.Y + (after ? item.Bounds.Height : 0) - 1, 6, 0);
-        DropLine.IsVisible = true;
+        Point origin = item.TranslatePoint(default, DragList) ?? default;
+        double edge = Axis(origin) + (after ? Span(item.Bounds.Size) : 0) - 1;
+        DragLine.Margin = _horizontalDrag ? new Thickness(edge, 2, 0, 2) : new Thickness(6, edge, 6, 0);
+        DragLine.IsVisible = true;
     }
 
     /// <summary>The insertion point (a gap between frames, 0..Count) a drop at <paramref name="p"/>
@@ -2017,7 +2044,7 @@ public partial class MainWindow : Window
         if (NearestItem(p) is not { } hit) return null;
         if (hit.Item.DataContext is not Models.RollFrame frame || Vm is null) return null;
         int idx = Vm.Frames.IndexOf(frame);
-        return hit.After ? idx + 1 : idx;
+        return idx < 0 ? null : Vm.FilmstripSelection.ComputeInsertionGap(idx, hit.After);
     }
 
     /// <summary>
@@ -2030,16 +2057,16 @@ public partial class MainWindow : Window
         ListBoxItem? best = null;
         double bestDist = double.MaxValue;
         bool after = false;
-        foreach (ListBoxItem item in FilmStrip.GetVisualDescendants().OfType<ListBoxItem>())
+        foreach (ListBoxItem item in DragList.GetVisualDescendants().OfType<ListBoxItem>())
         {
             if (!item.IsVisible || item.Bounds.Height <= 0) continue;
-            Point origin = item.TranslatePoint(default, FilmStrip) ?? default;
-            double top = origin.Y, mid = top + item.Bounds.Height / 2, bottom = top + item.Bounds.Height;
-            double dist = p.Y < top ? top - p.Y : p.Y > bottom ? p.Y - bottom : 0;
+            Point origin = item.TranslatePoint(default, DragList) ?? default;
+            double start = Axis(origin), end = start + Span(item.Bounds.Size);
+            double dist = Math.Abs(Axis(p) - Math.Clamp(Axis(p), start, end));
             if (dist >= bestDist) continue;
             bestDist = dist;
             best = item;
-            after = p.Y > mid;
+            after = InsertAfter(p, new Rect(origin, item.Bounds.Size), _horizontalDrag);
         }
         return best is null ? null : (best, after);
     }
@@ -2086,6 +2113,11 @@ public partial class MainWindow : Window
 
     private void OnRotateCwClick(object? sender, RoutedEventArgs e)
     {
+        if (Vm is { IsFilmCalibrationOpen: true } calibration)
+        {
+            calibration.ApplyOrientationActionToScope(MainViewModel.OrientationAction.Right);
+            return;
+        }
         CancelActiveCropDrag();
         if (Vm is { } vm) _cropDraft = vm.RotateCw(_cropDraft);
         InvertCropAspect();
@@ -2094,6 +2126,11 @@ public partial class MainWindow : Window
 
     private void OnRotateCcwClick(object? sender, RoutedEventArgs e)
     {
+        if (Vm is { IsFilmCalibrationOpen: true } calibration)
+        {
+            calibration.ApplyOrientationActionToScope(MainViewModel.OrientationAction.Left);
+            return;
+        }
         CancelActiveCropDrag();
         if (Vm is { } vm) _cropDraft = vm.RotateCcw(_cropDraft);
         InvertCropAspect();
@@ -2102,6 +2139,11 @@ public partial class MainWindow : Window
 
     private void OnFlipHClick(object? sender, RoutedEventArgs e)
     {
+        if (Vm is { IsFilmCalibrationOpen: true } calibration)
+        {
+            calibration.ApplyOrientationActionToScope(MainViewModel.OrientationAction.Horizontal);
+            return;
+        }
         CancelActiveCropDrag();
         if (Vm is { } vm) _cropDraft = vm.FlipHorizontal(_cropDraft);
         RenderCropFrame();
@@ -2109,6 +2151,11 @@ public partial class MainWindow : Window
 
     private void OnFlipVClick(object? sender, RoutedEventArgs e)
     {
+        if (Vm is { IsFilmCalibrationOpen: true } calibration)
+        {
+            calibration.ApplyOrientationActionToScope(MainViewModel.OrientationAction.Vertical);
+            return;
+        }
         CancelActiveCropDrag();
         if (Vm is { } vm) _cropDraft = vm.FlipVertical(_cropDraft);
         RenderCropFrame();
@@ -2577,7 +2624,10 @@ public partial class MainWindow : Window
                 case SampleMode.FilmBase: Vm.SampleFilmBase(rect.Value); break;
                 case SampleMode.DMax: Vm.SampleDMax(rect.Value); break;
                 case SampleMode.NeutralGrey: Vm.SampleNeutralGrey(rect.Value); break;
-                case SampleMode.DisplayNeutral: Vm.SampleDisplayNeutral(rect.Value); break;
+                case SampleMode.DisplayNeutral:
+                    if (Vm.IsCinemaDiWorkflow) Vm.SampleDiNeutral(rect.Value);
+                    else Vm.SampleDisplayNeutral(rect.Value);
+                    break;
                 case SampleMode.Black: Vm.SampleBlack(rect.Value); break;
                 case SampleMode.White: Vm.SampleWhite(rect.Value); break;
             }
