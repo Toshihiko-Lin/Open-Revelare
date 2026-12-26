@@ -484,6 +484,7 @@ public static class RegionRender
     {
         // The geometry helpers never read OutputIntent, so the realised ROI is unaffected by the
         // gate being closed here.
+        cal = EffectiveFrameParameters.Resolve(cal, pipelineVersion);
         FrameParams scene = cal.Clone();
         scene.OutputIntent = OutputIntent.None;
         var (pixels, realised) = RenderFromSlice(

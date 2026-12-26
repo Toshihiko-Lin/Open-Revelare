@@ -19,7 +19,8 @@ internal static class ProjectCodec
             ["version"] = ProjectMigrations.FormatVersionFor(d),
             ["color_pipeline_version"] = (int)colorPipelineVersion,
             ["created"] = DateTime.Now.ToString("yyyy-MM-dd"),
-            ["roll_meta"] = SerRollMeta(d.Meta),
+            ["roll_meta"] = SerRollMeta(d.Meta, colorPipelineVersion == ColorPipelineVersion.DiV3
+                && (d.Frames.Count == 0 || d.Frames.Any(f => !f.Params.IsPositiveFilm))),
             ["frames"] = new JsonArray(d.Frames.Select(f => SerFrame(f, colorPipelineVersion)).ToArray()),
             ["export"] = new JsonObject
             {
@@ -66,10 +67,13 @@ internal static class ProjectCodec
             foreach (JsonNode? f in frames)
                 if (f is JsonObject fo)
                 {
-                    d.Frames.Add(DesFrame(fo));
+                    d.Frames.Add(DesFrame(fo, d.ColorPipelineVersion, d.Meta));
                     // 任何一帧是旧模型就标记整卷：标定是卷级的，逐帧提示没有意义。
                     if (ProjectMigrations.NeedsRecalibration(fo)) d.NeedsRecalibration = true;
                 }
+        if (d.ColorPipelineVersion == ColorPipelineVersion.DiV3 && d.Meta.RollWorkflow is null
+            && d.Frames.Any(f => !f.Params.IsPositiveFilm) && d.Frames.All(f => f.Params.RenderWorkflow == d.Frames[0].Params.RenderWorkflow))
+            d.Meta.RollWorkflow = d.Frames[0].Params.RenderWorkflow;
         ProjectResourceResolver.ResolveRelativePaths(d, projectPath);
         return d;
     }
@@ -78,15 +82,24 @@ internal static class ProjectCodec
     {
         UseRelativePaths = data.UseRelativePaths, ColorPipelineVersion = data.ColorPipelineVersion,
         NeedsRecalibration = data.NeedsRecalibration, Meta = DesRollMeta(SerRollMeta(data.Meta)),
-        Frames = data.Frames.Select(f => new Project.Frame
-        {
-            SourcePath = f.SourcePath, IsVirtual = f.IsVirtual, LccEnabled = f.LccEnabled,
-            SourceFingerprint = f.SourceFingerprint, Params = f.Params.Clone(),
-        }).ToList(),
+        Frames = data.Frames.Select(SnapshotFrame).ToList(),
     };
 
+    private static Project.Frame SnapshotFrame(Project.Frame frame)
+    {
+        var parameters = frame.Params.Clone();
+        if (frame.CalibrationOverride is { } rescue) parameters.CalibrationOverride = rescue.Clone();
+        return new Project.Frame
+        {
+            PhysicalFrameId = frame.PhysicalFrameId, CalibrationOverride = parameters.CalibrationOverride,
+            SourcePath = frame.SourcePath, IsVirtual = frame.IsVirtual, LccEnabled = frame.LccEnabled,
+            SourceFingerprint = frame.SourceFingerprint, Params = parameters,
+            AllowLegacySplitInference = frame.AllowLegacySplitInference,
+        };
+    }
+
     // ── roll_meta ─────────────────────────────────────────────────────────────
-    private static JsonObject SerRollMeta(Project.RollMeta rm)
+    private static JsonObject SerRollMeta(Project.RollMeta rm, bool di = true)
     {
         rm.CaptureWorkflow?.Validate();
         var d = new JsonObject
@@ -95,6 +108,13 @@ internal static class ProjectCodec
             ["source_path"] = rm.SourcePath,
             ["tiff_is_linear"] = rm.TiffIsLinear,
         };
+        if (di && rm.RollWorkflow is { } workflow)
+            d["render_workflow"] = RenderWorkflowModes.ToProjectString(workflow);
+        if (di && rm.RollCalibration is { } roll)
+        {
+            roll.Validate();
+            d["roll_calibration"] = JsonSerializer.SerializeToNode(roll, WorkflowJson);
+        }
         if (rm.CalSourcePath is not null) d["cal_source_path"] = rm.CalSourcePath;
         if (rm.CalRgbPaths is not null)
         {
@@ -128,6 +148,8 @@ internal static class ProjectCodec
         }
         var result = new Project.RollMeta
         {
+            RollWorkflow = ReadWorkflow(d),
+            RollCalibration = d["roll_calibration"]?.Deserialize<RollCalibration>(WorkflowJson),
             CaptureWorkflow = d["capture_workflow"]?.Deserialize<CaptureWorkflowRun>(),
             InputType = Str(d, "input_type", "raw"),
             SourcePath = Str(d, "source_path", "B"),
@@ -143,6 +165,7 @@ internal static class ProjectCodec
             RollNote = Str(d, "roll_note", ""), Format = Str(d, "format", ""),
         };
         DesCalibrationDiagnostics(d["calibration_diagnostics"] as JsonObject, result);
+        result.RollCalibration?.Validate();
         result.CaptureWorkflow?.Validate();
         return result;
     }
@@ -227,6 +250,8 @@ internal static class ProjectCodec
         // current source; retain the previous evidence only while the source is unavailable.
         e.SourceFingerprint = SourceFingerprint.TryCapture(e.SourcePath) ?? e.SourceFingerprint;
         FrameParams p = e.Params;
+        bool di = version == ColorPipelineVersion.DiV3 && !p.IsPositiveFilm;
+        FinishAdjustments finish = di ? p.ActiveFinish : p.ModernSettings.Finish;
         var o = new JsonObject
         {
             ["filename"] = System.IO.Path.GetFileName(e.SourcePath),
@@ -292,18 +317,18 @@ internal static class ProjectCodec
             // SceneBase adjustments
             ["wb_gains"] = Arr(p.WbGains),
             ["exposure_ev"] = p.ExposureEv,
-            ["black_point"] = p.BlackPoint,
-            ["white_point"] = p.WhitePoint,
+            ["black_point"] = finish.BlackPoint,
+            ["white_point"] = finish.WhitePoint,
             ["contrast"] = p.Contrast,
-            ["highlights"] = p.Highlights,
-            ["shadows"] = p.Shadows,
-            ["saturation"] = p.Saturation,
-            ["curve_points_m"] = Pts(p.CurvePointsM),
-            ["curve_points_r"] = Pts(p.CurvePointsR),
-            ["curve_points_g"] = Pts(p.CurvePointsG),
-            ["curve_points_b"] = Pts(p.CurvePointsB),
-            ["curve_preserve_hue"] = p.CurvePreserveHue,
-            ["curve_has_endpoints"] = p.CurveHasEndpoints,
+            ["highlights"] = finish.Highlights,
+            ["shadows"] = finish.Shadows,
+            ["saturation"] = finish.Saturation,
+            ["curve_points_m"] = Pts(finish.CurvePointsM),
+            ["curve_points_r"] = Pts(finish.CurvePointsR),
+            ["curve_points_g"] = Pts(finish.CurvePointsG),
+            ["curve_points_b"] = Pts(finish.CurvePointsB),
+            ["curve_preserve_hue"] = finish.CurvePreserveHue,
+            ["curve_has_endpoints"] = finish.CurveHasEndpoints,
             // Geometry
             ["auto_crop_review"] = p.AutoCropReviewReason,
             ["auto_crop_recovery"] = p.AutoCropRecovery is null ? null : JsonSerializer.SerializeToNode(p.AutoCropRecovery),
@@ -326,12 +351,25 @@ internal static class ProjectCodec
         };
 
         if (version == ColorPipelineVersion.DiV3)
-            o["render_workflow"] = p.RenderWorkflow switch
+            o["render_workflow"] = p.IsPositiveFilm && p.RenderWorkflow == RenderWorkflowMode.Modern
+                ? "native" : RenderWorkflowModes.ToProjectString(p.RenderWorkflow);
+        if (di)
+        {
+            if (!string.IsNullOrEmpty(e.PhysicalFrameId)) o["physical_frame_id"] = e.PhysicalFrameId;
+            if ((e.CalibrationOverride ?? p.CalibrationOverride) is { } rescue)
             {
-                RenderWorkflowMode.Native => "native",
-                RenderWorkflowMode.CinemaDi => "cinema_di",
-                _ => throw new InvalidDataException("Invalid render_workflow."),
-            };
+                rescue.Validate();
+                o["calibration_override"] = JsonSerializer.SerializeToNode(rescue, WorkflowJson);
+            }
+            p.ModernSettings.Validate();
+            p.CinemaDiSettings.Validate();
+            p.DarkroomSettings.Validate();
+            o["modern"] = JsonSerializer.SerializeToNode(p.ModernSettings, WorkflowJson);
+            o["cinema_di"] = JsonSerializer.SerializeToNode(p.CinemaDiSettings, WorkflowJson);
+            o["darkroom"] = JsonSerializer.SerializeToNode(p.DarkroomSettings, WorkflowJson);
+            if (p.PrintContrast != 0) o["print_contrast"] = p.PrintContrast;
+            if (p.Vibrance != 0) o["vibrance"] = p.Vibrance;
+        }
         if (p.PrintExposureEv != 0 || p.PrinterLights.Any(point => point != 0))
         {
             o["print_exposure_ev"] = p.PrintExposureEv;
@@ -348,10 +386,51 @@ internal static class ProjectCodec
         return o;
     }
 
-    private static Project.Frame DesFrame(JsonObject d)
+    private static readonly JsonSerializerOptions WorkflowJson = new()
     {
+        PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower,
+        Converters = { new CurvePointConverter() },
+    };
+
+    private sealed class CurvePointConverter : System.Text.Json.Serialization.JsonConverter<(double X, double Y)>
+    {
+        public override (double X, double Y) Read(ref Utf8JsonReader reader, Type type, JsonSerializerOptions options)
+        {
+            if (reader.TokenType != JsonTokenType.StartArray || !reader.Read()) throw new JsonException();
+            double x = reader.GetDouble();
+            if (!reader.Read()) throw new JsonException();
+            double y = reader.GetDouble();
+            if (!reader.Read() || reader.TokenType != JsonTokenType.EndArray) throw new JsonException();
+            return (x, y);
+        }
+
+        public override void Write(Utf8JsonWriter writer, (double X, double Y) value, JsonSerializerOptions options)
+        {
+            writer.WriteStartArray();
+            writer.WriteNumberValue(value.X);
+            writer.WriteNumberValue(value.Y);
+            writer.WriteEndArray();
+        }
+    }
+
+    private static RenderWorkflowMode? ReadWorkflow(JsonObject d)
+    {
+        if (!d.TryGetPropertyValue("render_workflow", out var workflow)) return null;
+        if (workflow is JsonValue value && value.TryGetValue<string>(out var name)
+            && RenderWorkflowModes.TryParseProject(name, out var mode)) return mode;
+        throw new InvalidDataException("Invalid render_workflow.");
+    }
+
+    private static Project.Frame DesFrame(JsonObject d, ColorPipelineVersion version, Project.RollMeta meta)
+    {
+        bool di = version == ColorPipelineVersion.DiV3 && !Bool(d, "is_positive_film", false);
+        var explicitMode = ReadWorkflow(d);
+        var workflow = di ? meta.RollWorkflow ?? explicitMode : explicitMode;
         var p = new FrameParams
         {
+            RenderWorkflow = di ? workflow ?? RenderWorkflowMode.Modern : RenderWorkflowMode.Modern,
+            PrintContrast = di ? Dbl(d, "print_contrast", 0) : 0,
+            Vibrance = di ? Dbl(d, "vibrance", 0) : 0,
             // TBase 恒为中性：片基改由黑端以绝对密度承载。旧工程存在 t_base 里的片基由
             // RebaseToNeutral 折进两端——把片基从除数移到减数是同一个仿射变换，所以这一步
             // 渲染逐位不变（与 NeedsRecalibration 提示的那种真正会变的迁移不同）。
@@ -432,28 +511,40 @@ internal static class ProjectCodec
             FlipH = Bool(d, "flip_h", false),
             FlipV = Bool(d, "flip_v", false),
         };
-        if (d.TryGetPropertyValue("render_workflow", out var workflow))
+        if (workflow is null && ProjectMigrations.HasDiSettings(p))
         {
-            if (workflow is not JsonValue value || !value.TryGetValue<string>(out var name))
-                throw new InvalidDataException("Expected a string for render_workflow.");
-            p.RenderWorkflow = name switch
+            workflow = RenderWorkflowMode.CinemaDi;
+            if (di)
             {
-                "native" => RenderWorkflowMode.Native,
-                "cinema_di" => RenderWorkflowMode.CinemaDi,
-                _ => throw new InvalidDataException("Invalid render_workflow. Expected native or cinema_di."),
-            };
+                p.CinemaDiSettings.Finish = p.ModernSettings.Finish;
+                p.ModernSettings.Finish = new();
+            }
         }
-        else if (ProjectMigrations.HasDiSettings(p))
+        p.RenderWorkflow = workflow ?? RenderWorkflowMode.Modern;
+        if (di)
         {
-            p.RenderWorkflow = RenderWorkflowMode.CinemaDi;
+            p.ModernSettings = d["modern"]?.Deserialize<ModernModeSettings>(WorkflowJson) ?? p.ModernSettings;
+            string flatLut = p.PrintLut;
+            p.CinemaDiSettings = d["cinema_di"]?.Deserialize<CinemaDiModeSettings>(WorkflowJson) ?? p.CinemaDiSettings;
+            // Portable projects may have been relinked by a tool that edits only the flat path.
+            if (string.IsNullOrEmpty(p.PrintLut)) p.PrintLut = flatLut;
+            p.DarkroomSettings = d["darkroom"]?.Deserialize<DarkroomModeSettings>(WorkflowJson) ?? p.DarkroomSettings;
+            p.CalibrationOverride = d["calibration_override"]?.Deserialize<FrameCalibrationOverride>(WorkflowJson);
+            p.ModernSettings.Validate();
+            p.CinemaDiSettings.Validate();
+            p.DarkroomSettings.Validate();
+            p.CalibrationOverride?.Validate();
         }
         if (d.ContainsKey("is_split_frame"))
             p.IsSplitFrame = Bool(d, "is_split_frame", false);
         ProjectMigrations.RebaseToNeutral(d, p);
         // lcc_enabled is stored, but the flat-field object is roll-level and re-baked by the loader.
+        if (di) meta.RollCalibration?.Baseline.ApplyTo(p);
         string src = d["source_path"]?.GetValue<string>() ?? Str(d, "filename", "");
         return new Project.Frame
         {
+            PhysicalFrameId = di ? d["physical_frame_id"]?.GetValue<string>() : null,
+            CalibrationOverride = p.CalibrationOverride,
             SourcePath = src, IsVirtual = Bool(d, "is_virtual", false), Params = p,
             AllowLegacySplitInference = !d.ContainsKey("is_split_frame") && !d.ContainsKey("split_cell"),
             LccEnabled = d["lcc_enabled"]?.GetValue<bool>(),

@@ -1,7 +1,10 @@
+using BitMiracle.LibTiff.Classic;
+
 namespace OpenRevelare.Core;
 
 /// <summary>
-/// Writes the finished positive as a LINEAR DNG — a 16-bit LinearRaw image plus the colour tags
+/// <see cref="WriteSceneLinear"/> stores a reconstructed positive as float32 with a separate SDR thumbnail.
+/// <see cref="Write"/> writes the finished positive as a LINEAR DNG — a 16-bit LinearRaw image plus the colour tags
 /// that say what its numbers mean.
 ///
 /// The main image carries the finished SDR grade in linear light. The embedded profile requests
@@ -40,6 +43,27 @@ public static class LinearDng
     /// <summary>DNG's code for "linear, demosaiced, still raw" — the photometric this file exists
     /// to write. 34892 in the TIFF/EP registry.</summary>
     private const ushort PhotometricLinearRaw = 34892;
+    public const float SceneLinearScale = 16f;
+    public const string LinearPositiveMarker = "OR_LINEAR_POSITIVE=1";
+
+    public static bool IsOpenRevelareLinearPositiveDng(string path)
+    {
+        try
+        {
+            using var tiff = TiffIO.OpenRead(path);
+            if (tiff?.GetField((TiffTag)50706) is null) return false;
+            return tiff.GetField(TiffTag.IMAGEDESCRIPTION)?[0].ToString().Contains(LinearPositiveMarker, StringComparison.Ordinal) == true
+                || tiff.GetField(TiffTag.MODEL)?[0].ToString().StartsWith("OpenRevelare SceneLinear", StringComparison.Ordinal) == true;
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException) { return false; }
+    }
+
+    public static void WriteSceneLinear(ImageBuffer sceneLinear, ImageBuffer previewDisplayReferred,
+        ColorSpaceDef workingSpace, ColorSpaceDef previewSpace, string path,
+        string? cameraModel = null, SourceExif? sourceExif = null) =>
+        WriteDng(sceneLinear, previewDisplayReferred, workingSpace, previewSpace, path,
+            cameraModel ?? $"OpenRevelare SceneLinear {workingSpace.Name}", sourceExif, false, scene: true);
+
 
     /// <summary>
     /// Write <paramref name="displayReferred"/> — a finished render, encoded with
@@ -53,9 +77,13 @@ public static class LinearDng
     /// Omit the tag for RAW readers such as PhotoLab that reject it.</param>
     public static void Write(ImageBuffer displayReferred, ColorSpaceDef space, string path,
                              string? cameraModel = null, SourceExif? sourceExif = null,
-                             bool markOutputReferred = true)
+                             bool markOutputReferred = true) =>
+        WriteDng(displayReferred, displayReferred, space, space, path, cameraModel, sourceExif, markOutputReferred, scene: false);
+
+    private static void WriteDng(ImageBuffer main, ImageBuffer preview, ColorSpaceDef space, ColorSpaceDef previewSpace,
+        string path, string? cameraModel, SourceExif? sourceExif, bool markOutputReferred, bool scene)
     {
-        ImageBuffer thumbSource = Resample.ToLongEdge(displayReferred, ThumbnailLongEdge, allowUpscale: false);
+        ImageBuffer thumbSource = Resample.ToLongEdge(preview, ThumbnailLongEdge, allowUpscale: false);
         byte[] thumb = Quantise8(thumbSource);
 
         var ifd0 = new List<Entry>
@@ -75,38 +103,47 @@ public static class LinearDng
             Entry.Short(284, 1),                                   // PlanarConfiguration: chunky
             Entry.Placeholder(330, EntryType.Long, 1),             // SubIFDs — patched below
             Entry.Bytes(50706, 1, 4, 0, 0),                        // DNGVersion 1.4.0.0
-            Entry.Bytes(50707, 1, 1, 0, 0),                        // DNGBackwardVersion 1.1.0.0
+            Entry.Bytes(50707, 1, scene ? (byte)4 : (byte)1, 0, 0),     // DNGBackwardVersion
             Entry.Ascii(50708, cameraModel ?? $"OpenRevelare {space.Name}"),  // UniqueCameraModel
             Entry.Rationals(50728, 1d, 1d, 1d),                    // AsShotNeutral: already balanced
             Entry.SignedRationals(50721, ColorMatrixD50(space)),   // ColorMatrix1
             Entry.Short(50778, 23),                                // CalibrationIlluminant1: D50
-            Entry.Floats(50940, 0f, 0f, 1f, 1f),                   // ProfileToneCurve: identity
             Entry.Long(51110, 1),                                  // DefaultBlackRender: none
             // The PREVIEW's profile, not the raw's: IFD0 holds display-referred pixels encoded in
             // the output space, and a file browser that assumed sRGB would show an Adobe RGB or P3
             // roll's thumbnail undersaturated. The raw itself is described by ColorMatrix1 above.
-            Entry.Undefined(34675, IccProfiles.Build(space)),       // InterColorProfile
+            Entry.Undefined(34675, IccProfiles.Build(previewSpace)),       // InterColorProfile
         };
+        if (scene)
+        {
+            ifd0.Add(Entry.Ascii(270, "OpenRevelare Reconstructed Scene-Linear Positive DNG 1.4 " +
+                $"(ACEScg working approximation; scale=1/16, BaselineExposure=+4 EV; {LinearPositiveMarker})"));
+            ifd0.Add(Entry.Ascii(305, TiffIO.SoftwareTag));
+            ifd0.Add(Entry.SignedRationals(50730, [4d]));
+            ifd0.Add(Entry.Rationals(50734, 1d));
+            ifd0.Add(Entry.Short(50879, 0));
+        }
+        else ifd0.Add(Entry.Floats(50940, 0f, 0f, 1f, 1f));
         if (markOutputReferred)
             ifd0.Add(Entry.Short(50879, 1));                         // ColorimetricReference: output-referred
 
         var subIfd = new List<Entry>
         {
             Entry.Long(254, 0),                                    // NewSubfileType: the main image (LONG)
-            Entry.Long(256, (uint)displayReferred.Width),
-            Entry.Long(257, (uint)displayReferred.Height),
-            Entry.Shorts(258, 16, 16, 16),
+            Entry.Long(256, (uint)main.Width),
+            Entry.Long(257, (uint)main.Height),
+            scene ? Entry.Shorts(258, 32, 32, 32) : Entry.Shorts(258, 16, 16, 16),
             Entry.Short(259, 1),                                   // Compression: none (see the remarks)
             Entry.Short(262, PhotometricLinearRaw),
             Entry.Placeholder(273, EntryType.Long, 1),             // StripOffsets — patched below
             Entry.Short(277, 3),
-            Entry.Long(278, (uint)displayReferred.Height),
-            Entry.Long(279, (uint)displayReferred.Data.Length * sizeof(ushort)),
+            Entry.Long(278, (uint)main.Height),
+            Entry.Placeholder(279, EntryType.Long, 1),
             Entry.Short(284, 1),
-            Entry.Shorts(339, 1, 1, 1),                            // SampleFormat: unsigned integer
+            scene ? Entry.Shorts(339, 3, 3, 3) : Entry.Shorts(339, 1, 1, 1), // SampleFormat
             Entry.Shorts(50713, 1, 1),                             // BlackLevelRepeatDim
             Entry.Rationals(50714, 0d, 0d, 0d),                    // BlackLevel, one per sample
-            Entry.Longs(50717, 65535, 65535, 65535),               // WhiteLevel, one per sample
+            scene ? Entry.Longs(50717, 1, 1, 1) : Entry.Longs(50717, 65535, 65535, 65535),
         };
 
         ifd0.Sort(static (a, b) => a.Tag.CompareTo(b.Tag));        // TIFF requires ascending tags
@@ -114,8 +151,8 @@ public static class LinearDng
 
         ExportFile.Write(path, staging =>
         {
-            WriteFile(staging, ifd0, subIfd, thumb, displayReferred.Data, space);
-            sourceExif?.ApplyToTiff(staging, displayReferred.Width, displayReferred.Height, exactSrgb: false);
+            WriteFile(staging, ifd0, subIfd, thumb, main.Data, space, scene);
+            sourceExif?.ApplyToTiff(staging, main.Width, main.Height, exactSrgb: false, preserveCameraIdentity: scene);
         });
     }
 
@@ -236,7 +273,7 @@ public static class LinearDng
     }
 
     private static void WriteFile(string path, List<Entry> ifd0, List<Entry> subIfd,
-                                  byte[] thumb, float[] raw, ColorSpaceDef space)
+                                  byte[] thumb, float[] raw, ColorSpaceDef space, bool scene)
     {
         // ── Layout. Everything is a function of the entry counts, so no seeking back is needed
         // except to fill the placeholders, which happens before a byte is written.
@@ -257,6 +294,8 @@ public static class LinearDng
         cursor += (uint)thumb.Length;
         if (cursor % 2 != 0) cursor++;            // the raw strip starts on an even boundary
         uint rawOffset = cursor;
+        uint rawBytes = scene ? SceneStripBytes(rawOffset, raw.Length) : (uint)raw.Length * sizeof(ushort);
+        Patch(subIfd, 279, rawBytes);
 
         Patch(ifd0, 330, subIfdOffset);
         Patch(ifd0, 273, thumbOffset);
@@ -279,7 +318,33 @@ public static class LinearDng
 
         w.Write(thumb);
         if (fs.Position % 2 != 0) w.Write((byte)0);
-        WriteRawSamples(w, raw, space);
+        if (scene) WriteSceneSamples(w, raw);
+        else WriteRawSamples(w, raw, space);
+    }
+
+    internal static uint SceneStripBytes(uint rawOffset, int samples)
+    {
+        ulong rawBytes = (ulong)samples * sizeof(float);
+        if (rawOffset + rawBytes > uint.MaxValue)
+            throw new InvalidOperationException("Scene-linear DNG exceeds Classic TIFF 4 GiB limit.");
+        return (uint)rawBytes;
+    }
+
+    private static void WriteSceneSamples(BinaryWriter writer, float[] raw)
+    {
+        var block = new byte[64 * 1024];
+        for (int offset = 0; offset < raw.Length;)
+        {
+            int count = Math.Min(block.Length / sizeof(float), raw.Length - offset);
+            for (int i = 0; i < count; i++)
+            {
+                float e = raw[offset + i];
+                System.Buffers.Binary.BinaryPrimitives.WriteSingleLittleEndian(block.AsSpan(i * sizeof(float)),
+                    float.IsFinite(e) && e > 0 ? e / SceneLinearScale : 0);
+            }
+            writer.Write(block, 0, count * sizeof(float));
+            offset += count;
+        }
     }
 
     /// <summary>Pads a value to an even length: TIFF requires every value offset to be

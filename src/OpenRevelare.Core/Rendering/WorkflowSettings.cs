@@ -1,0 +1,269 @@
+using System.Text.Json.Serialization;
+
+namespace OpenRevelare.Core;
+
+public static class RenderWorkflowModes
+{
+    public static bool TryParseProject(string? text, out RenderWorkflowMode mode)
+    {
+        mode = text switch
+        {
+            "modern" or "native" or "standard" => RenderWorkflowMode.Modern,
+            "cinema_di" => RenderWorkflowMode.CinemaDi,
+            "darkroom" => RenderWorkflowMode.Darkroom,
+            _ => (RenderWorkflowMode)(-1),
+        };
+        return Enum.IsDefined(mode);
+    }
+
+    public static string ToProjectString(RenderWorkflowMode mode) => mode switch
+    {
+        RenderWorkflowMode.Modern => "modern",
+        RenderWorkflowMode.CinemaDi => "cinema_di",
+        RenderWorkflowMode.Darkroom => "darkroom",
+        _ => throw new InvalidDataException("Invalid render_workflow."),
+    };
+
+    public static bool TryParseCli(string? text, out RenderWorkflowMode mode)
+    {
+        string? key = text?.ToLowerInvariant();
+        return TryParseProject(key is "di" or "cinema-di" or "cinemadi" ? "cinema_di" : key, out mode);
+    }
+}
+
+internal static class WorkflowValidation
+{
+    internal static void Scalar(double value, string name, double min = double.MinValue, double max = double.MaxValue)
+    {
+        if (!double.IsFinite(value)) throw new ArgumentException("Expected a finite value.", name);
+        if (value < min || value > max) throw new ArgumentOutOfRangeException(name);
+    }
+
+    internal static void Triple(double[] values, string name)
+    {
+        if (values is not { Length: 3 } || !values.All(double.IsFinite))
+            throw new ArgumentException("Expected three finite values.", name);
+    }
+}
+
+public sealed class FinishAdjustments
+{
+    public double BlackPoint { get; set; }
+    public double WhitePoint { get; set; } = 1;
+    public double Highlights { get; set; }
+    public double Shadows { get; set; }
+    public double Saturation { get; set; }
+    public List<(double X, double Y)> CurvePointsM { get; set; } = [];
+    public List<(double X, double Y)> CurvePointsR { get; set; } = [];
+    public List<(double X, double Y)> CurvePointsG { get; set; } = [];
+    public List<(double X, double Y)> CurvePointsB { get; set; } = [];
+    public bool CurvePreserveHue { get; set; } = true;
+    public bool CurveHasEndpoints { get; set; }
+
+    [JsonIgnore]
+    public bool IsNeutral => BlackPoint == 0 && WhitePoint == 1 && Highlights == 0 && Shadows == 0 &&
+        Saturation == 0 && CurvePointsM.Count + CurvePointsR.Count + CurvePointsG.Count + CurvePointsB.Count == 0;
+
+    public FinishAdjustments Clone() => new()
+    {
+        BlackPoint = BlackPoint, WhitePoint = WhitePoint, Highlights = Highlights, Shadows = Shadows,
+        Saturation = Saturation, CurvePreserveHue = CurvePreserveHue, CurveHasEndpoints = CurveHasEndpoints,
+        CurvePointsM = [.. CurvePointsM], CurvePointsR = [.. CurvePointsR],
+        CurvePointsG = [.. CurvePointsG], CurvePointsB = [.. CurvePointsB],
+    };
+
+    internal void ClearChannelCurves()
+    {
+        CurvePointsR.Clear();
+        CurvePointsG.Clear();
+        CurvePointsB.Clear();
+    }
+
+    public void Reset()
+    {
+        BlackPoint = Highlights = Shadows = Saturation = 0;
+        WhitePoint = 1;
+        CurvePointsM.Clear();
+        ClearChannelCurves();
+        CurvePreserveHue = true;
+        CurveHasEndpoints = false;
+    }
+
+    public void Validate()
+    {
+        WorkflowValidation.Scalar(BlackPoint, nameof(BlackPoint));
+        WorkflowValidation.Scalar(WhitePoint, nameof(WhitePoint));
+        WorkflowValidation.Scalar(Highlights, nameof(Highlights));
+        WorkflowValidation.Scalar(Shadows, nameof(Shadows));
+        WorkflowValidation.Scalar(Saturation, nameof(Saturation));
+        foreach (var curve in new[] { CurvePointsM, CurvePointsR, CurvePointsG, CurvePointsB })
+            if (curve is null || curve.Any(p => !double.IsFinite(p.X) || !double.IsFinite(p.Y)))
+                throw new ArgumentException("Expected finite curve coordinates.");
+    }
+}
+
+public sealed class ModernModeSettings
+{
+    public double[] WbGains { get; set; } = [1, 1, 1];
+    public double ExposureEv { get; set; }
+    public double Contrast { get; set; }
+    public double Vibrance { get; set; }
+    public FinishAdjustments Finish { get; set; } = new();
+
+    public ModernModeSettings Clone() => new()
+    {
+        WbGains = [.. WbGains], ExposureEv = ExposureEv, Contrast = Contrast,
+        Vibrance = Vibrance, Finish = Finish.Clone(),
+    };
+
+    public void Validate()
+    {
+        WorkflowValidation.Triple(WbGains, nameof(WbGains));
+        WorkflowValidation.Scalar(ExposureEv, nameof(ExposureEv));
+        WorkflowValidation.Scalar(Contrast, nameof(Contrast));
+        WorkflowValidation.Scalar(Vibrance, nameof(Vibrance), -1, 1);
+        ArgumentNullException.ThrowIfNull(Finish);
+        Finish.Validate();
+    }
+}
+
+public sealed class CinemaDiModeSettings
+{
+    public double PrintExposureEv { get; set; }
+    public double[] PrinterLights { get; set; } = [0, 0, 0];
+    public double PrintContrast { get; set; }
+    public string PrintLut { get; set; } = "";
+    public string PrintLutOutput { get; set; } = "";
+    public FinishAdjustments Finish { get; set; } = new();
+
+    public CinemaDiModeSettings Clone() => new()
+    {
+        PrintExposureEv = PrintExposureEv, PrinterLights = [.. PrinterLights], PrintContrast = PrintContrast,
+        PrintLut = PrintLut, PrintLutOutput = PrintLutOutput, Finish = Finish.Clone(),
+    };
+
+    public void Validate()
+    {
+        WorkflowValidation.Triple(PrinterLights, nameof(PrinterLights));
+        WorkflowValidation.Scalar(PrintExposureEv, nameof(PrintExposureEv));
+        WorkflowValidation.Scalar(PrintContrast, nameof(PrintContrast), -1, 1);
+        ArgumentNullException.ThrowIfNull(Finish);
+        Finish.Validate();
+    }
+}
+
+public sealed class DarkroomModeSettings
+{
+    public string PaperStock { get; set; } = "";
+    public double PaperSurfaceMatte { get; set; }
+    public double PaperGrade { get; set; } = 2;
+    public double PaperPreflash { get; set; }
+    public double[] EnlargerLogExposure { get; set; } = [0, 0, 0];
+    public string BwToning { get; set; } = "";
+    public FinishAdjustments Finish { get; set; } = new();
+
+    public DarkroomModeSettings Clone() => new()
+    {
+        PaperStock = PaperStock, PaperSurfaceMatte = PaperSurfaceMatte, PaperGrade = PaperGrade,
+        PaperPreflash = PaperPreflash, EnlargerLogExposure = [.. EnlargerLogExposure],
+        BwToning = BwToning, Finish = Finish.Clone(),
+    };
+
+    public void Validate()
+    {
+        WorkflowValidation.Triple(EnlargerLogExposure, nameof(EnlargerLogExposure));
+        WorkflowValidation.Scalar(PaperSurfaceMatte, nameof(PaperSurfaceMatte), 0, 1);
+        WorkflowValidation.Scalar(PaperGrade, nameof(PaperGrade), -1, 5);
+        WorkflowValidation.Scalar(PaperPreflash, nameof(PaperPreflash), 0, .1);
+        ArgumentNullException.ThrowIfNull(Finish);
+        Finish.Validate();
+    }
+}
+
+public sealed class FilmCalibrationSnapshot
+{
+    public double[] TBase { get; set; } = [1, 1, 1];
+    public double[] DMinPerChannel { get; set; } = [0, 0, 0];
+    public double[] DMaxPerChannel { get; set; } = [2, 2, 2];
+    public double[] ChromaChannelScale { get; set; } = [1, 1, 1];
+    public bool UseC41Crosstalk { get; set; }
+    public bool SprocketEnabled { get; set; }
+    public double? SprocketThreshold { get; set; } = .9;
+    public string Source { get; set; } = "default";
+
+    public FilmCalibrationSnapshot Clone() => new()
+    {
+        TBase = [.. TBase], DMinPerChannel = [.. DMinPerChannel], DMaxPerChannel = [.. DMaxPerChannel],
+        ChromaChannelScale = [.. ChromaChannelScale], UseC41Crosstalk = UseC41Crosstalk,
+        SprocketEnabled = SprocketEnabled, SprocketThreshold = SprocketThreshold, Source = Source,
+    };
+
+    public static FilmCalibrationSnapshot From(FrameParams cal) => new()
+    {
+        TBase = [.. cal.TBase], DMinPerChannel = [.. cal.DMinPerChannel], DMaxPerChannel = [.. cal.DMaxPerChannel],
+        ChromaChannelScale = [.. cal.ChromaChannelScale], UseC41Crosstalk = cal.UseC41Crosstalk,
+        SprocketEnabled = cal.SprocketEnabled, SprocketThreshold = cal.SprocketThreshold,
+    };
+
+    public void ApplyTo(FrameParams cal)
+    {
+        cal.TBase = [.. TBase];
+        cal.DMinPerChannel = [.. DMinPerChannel];
+        cal.DMaxPerChannel = [.. DMaxPerChannel];
+        cal.ChromaChannelScale = [.. ChromaChannelScale];
+        cal.UseC41Crosstalk = UseC41Crosstalk;
+        cal.SprocketEnabled = SprocketEnabled;
+        cal.SprocketThreshold = SprocketThreshold;
+    }
+
+    public void Validate()
+    {
+        WorkflowValidation.Triple(TBase, nameof(TBase));
+        WorkflowValidation.Triple(DMinPerChannel, nameof(DMinPerChannel));
+        WorkflowValidation.Triple(DMaxPerChannel, nameof(DMaxPerChannel));
+        WorkflowValidation.Triple(ChromaChannelScale, nameof(ChromaChannelScale));
+        if (SprocketThreshold is double value) WorkflowValidation.Scalar(value, nameof(SprocketThreshold));
+        for (int c = 0; c < 3; c++)
+            if (TBase[c] <= 0 || DMaxPerChannel[c] <= DMinPerChannel[c])
+                throw new ArgumentException("Expected positive TBase and increasing density endpoints.");
+    }
+}
+
+public sealed class RollCalibration
+{
+    public FilmCalibrationSnapshot Baseline { get; set; } = new();
+    public int Revision { get; set; }
+    public bool CalibrationLocked { get; set; }
+    public string HealthSummary { get; set; } = "";
+
+    public RollCalibration Clone() => new()
+    {
+        Baseline = Baseline.Clone(), Revision = Revision, CalibrationLocked = CalibrationLocked, HealthSummary = HealthSummary,
+    };
+
+    public void Validate()
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(Revision);
+        ArgumentNullException.ThrowIfNull(Baseline);
+        Baseline.Validate();
+    }
+}
+
+public sealed class FrameCalibrationOverride
+{
+    public FilmCalibrationSnapshot Calibration { get; set; } = new();
+    public int BaseRevision { get; set; }
+    public string Reason { get; set; } = "frame_rescue";
+
+    public FrameCalibrationOverride Clone() => new()
+    {
+        Calibration = Calibration.Clone(), BaseRevision = BaseRevision, Reason = Reason,
+    };
+
+    public void Validate()
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(BaseRevision);
+        ArgumentNullException.ThrowIfNull(Calibration);
+        Calibration.Validate();
+    }
+}

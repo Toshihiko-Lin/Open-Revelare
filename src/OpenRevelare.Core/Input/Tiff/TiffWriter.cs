@@ -106,7 +106,9 @@ internal static class TiffWriter
         byte[]? profileBytes = ExportColorPolicy.ResolveProfileBytes(frame, profilePolicy);
         if (frame.Recipe.OmitIccOnExport)
         {
-            const string signal = "OpenRevelare DiV3 Cineon Printing Density Log (95..1023, 0.002 D/code; uncharacterized capture primaries, untagged float32)";
+            string grade = frame.Recipe.DeliveryIntent == ExportDeliveryIntent.CineonGraded
+                ? "graded pre-LUT: exposure+lights then contrast around 470" : "ungraded base";
+            string signal = $"OpenRevelare DiV3 Cineon Printing Density Log (95..1023, 0.002 D/code; normalized q/1023 signed float32; {grade}; uncharacterized capture primaries, untagged float32)";
             description = string.IsNullOrWhiteSpace(description) ? signal : description + "\n" + signal;
         }
         ExportFile.Write(path, target =>

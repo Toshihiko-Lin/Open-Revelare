@@ -209,7 +209,7 @@ public sealed class ProjectColorPipelineVersionTests
     }
 
     [Theory]
-    [InlineData(RenderWorkflowMode.Native, "native")]
+    [InlineData(RenderWorkflowMode.Modern, "modern")]
     [InlineData(RenderWorkflowMode.CinemaDi, "cinema_di")]
     public void Explicit_workflow_wins_over_stored_settings_and_invalid_values_fail(RenderWorkflowMode mode, string key)
     {

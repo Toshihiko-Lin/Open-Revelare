@@ -19,6 +19,8 @@ public sealed record PhotoExportRequest
     public bool PhotoLabCompatibleDng { get; init; }
     public ColorSpaceDef? DngColorSpace { get; init; }
     public ColorSpaceDef? GainMapBaseSpace { get; init; }
+    public ExportDeliveryIntent? DeliveryIntent { get; init; }
+    public bool IncludeDiPrintGradeInHandoff { get; init; } = true;
     public bool ExportLinear { get; init; }
     public ExportProfilePolicy ProfilePolicy { get; init; } = ExportProfilePolicy.EmbedExact;
     public bool Downsample { get; init; }
@@ -49,20 +51,19 @@ public static class PhotoExportService
         ArgumentNullException.ThrowIfNull(colorManagement);
         ct.ThrowIfCancellationRequested();
 
-        FrameParams ep = request.Parameters;
-        if (request.ExportLinear && ep.OutputIntent != OutputIntent.None)
-        {
-            ep = ep.Clone();
-            ep.OutputIntent = OutputIntent.None;
-        }
+        var intent = ResolveDeliveryIntent(request);
+        var ep = EffectiveFrameParameters.Resolve(request.Parameters, request.PipelineVersion);
+        if (request.DeliveryIntent == ExportDeliveryIntent.Finished) ep.OutputIntent = OutputIntent.Basic;
+        else if (request.ExportLinear) ep.OutputIntent = OutputIntent.None;
+        CheckSources(request.VerifySourcesCurrent, ct);
+        if (intent != ExportDeliveryIntent.Finished)
+            return ExportHandoff(request, ep, intent, colorManagement, ct);
 
         if (request.Container == PhotoExportContainer.Heic)
             ValidateHeicIntent(ep, request.PipelineVersion);
-        if (request.Container == PhotoExportContainer.Dng && request.PipelineVersion == ColorPipelineVersion.DiV3
-            && !ep.IsPositiveFilm && ep.OutputIntent == OutputIntent.None)
-            throw new ArgumentException("Cineon printing density requires a float32 TIFF handoff.");
-
-        CheckSources(request.VerifySourcesCurrent, ct);
+        if (ep.OutputIntent != OutputIntent.None && ExportDependencyCheck.RequiresPrintLut(ep, request.PipelineVersion, intent)
+            && request.PipelineVersion != ColorPipelineVersion.LegacyV1)
+            _ = ColorPipeline.PrintLutFor(ep, ep.ResolvedOutputTarget, request.PipelineVersion);
         if (request.Container == PhotoExportContainer.Dng)
         {
             ColorSpaceDef dngSpace = request.DngColorSpace ?? ep.ResolvedOutputSpace;
@@ -79,7 +80,7 @@ public static class PhotoExportService
 
         bool gainMapRequested = (request.Container == PhotoExportContainer.Jpeg
             || (request.Container == PhotoExportContainer.Heic && request.HeicAdaptiveHdr))
-            && !request.ExportLinear && ep.OutputIntent != OutputIntent.None;
+            && ep.OutputIntent != OutputIntent.None;
         ColorSpaceDef baseSpace = request.GainMapBaseSpace ?? ColorSpaces.Srgb;
         var (master, sdrBase) = RenderRenditions(request.Working, ep, request.PipelineVersion,
             colorManagement, gainMapRequested, baseSpace, request.PreRenderedMaster, request.VerifySourcesCurrent, ct);
@@ -105,6 +106,63 @@ public static class PhotoExportService
         return new PhotoExportResult(master, sdrBase, WriteGainMap(master, sdrBase, baseSpace, ep.ResolvedOutputTarget, request));
     }
 
+    public static ExportDeliveryIntent ResolveDeliveryIntent(PhotoExportRequest request)
+    {
+        var p = request.Parameters;
+        bool negative = request.PipelineVersion == ColorPipelineVersion.DiV3 && !p.IsPositiveFilm;
+        var intent = request.DeliveryIntent ?? (!negative || (!request.ExportLinear && p.OutputIntent != OutputIntent.None)
+            ? ExportDeliveryIntent.Finished
+            : request.IncludeDiPrintGradeInHandoff && p.RenderWorkflow == RenderWorkflowMode.CinemaDi
+                ? ExportDeliveryIntent.CineonGraded : ExportDeliveryIntent.CineonBase);
+        if (!Enum.IsDefined(intent)) throw new ArgumentOutOfRangeException(nameof(request.DeliveryIntent));
+        if (intent == ExportDeliveryIntent.Finished) return intent;
+        if (!negative) throw new ArgumentException("Scientific delivery requires a DiV3 negative.");
+        if (intent == ExportDeliveryIntent.SceneLinearDng)
+        {
+            if (request.Container != PhotoExportContainer.Dng)
+                throw new ArgumentException("Scene-linear DNG requires a DNG container.");
+        }
+        else
+        {
+            if (request.Container != PhotoExportContainer.Tiff)
+                throw new ArgumentException("--intent none produces DI Cineon printing density log and requires a float32 TIFF handoff.");
+            if (intent == ExportDeliveryIntent.CineonGraded && p.RenderWorkflow != RenderWorkflowMode.CinemaDi)
+                throw new ArgumentException("A graded Cineon handoff requires Cinema DI.");
+        }
+        return intent;
+    }
+
+    private static PhotoExportResult ExportHandoff(PhotoExportRequest request, FrameParams ep,
+        ExportDeliveryIntent intent, IColorManagementEngine cmm, CancellationToken ct)
+    {
+        bool scene = intent == ExportDeliveryIntent.SceneLinearDng;
+        var signal = scene ? RenderSignalKind.ReconstructedSceneLinear : RenderSignalKind.CineonPrintingDensityLog;
+        var master = request.PreRenderedMaster;
+        if (master is null || master.Recipe.PipelineVersion != request.PipelineVersion ||
+            master.Recipe.SignalKind != signal || master.Recipe.OmitIccOnExport != !scene ||
+            master.Recipe.DeliveryIntent != intent || master.Encoding.Range != NumericRange.Extended)
+            master = Pipeline.RenderForDelivery(request.Working, ep, request.PipelineVersion, cmm, intent);
+        if (request.Downsample)
+            master = master.WithPixels(Resample.ToLongEdge(master.Pixels, request.MaxLongEdge, request.AllowUpscale));
+        CheckSources(request.VerifySourcesCurrent, ct);
+        if (scene)
+        {
+            ep.RenderWorkflow = RenderWorkflowMode.Modern;
+            ep.ModernSettings = new();
+            ep.OutputIntent = OutputIntent.Basic;
+            ep.HdrPeakNits = 0;
+            ep.OutputSpace = ColorSpaces.Srgb.Name;
+            var preview = Pipeline.RenderSdrRendition(request.Working, ep, request.PipelineVersion, cmm);
+            CheckSources(request.VerifySourcesCurrent, ct);
+            LinearDng.WriteSceneLinear(master.Pixels, preview.Pixels, ColorPipeline.Working, ColorSpaces.Srgb,
+                request.OutputPath, request.DngCameraModel, request.SourceExif);
+        }
+        else
+            TiffIO.ExportTiff(master, request.OutputPath, request.TiffCompression, request.Description,
+                request.ProfilePolicy, request.SourceExif);
+        return new PhotoExportResult(master, null, null);
+    }
+
     internal static (RenderedFrame Master, RenderedFrame? SdrBase) RenderHeic(
         WorkingFrame working, FrameParams parameters, ColorPipelineVersion version,
         IColorManagementEngine colorManagement, bool adaptive, RenderedFrame? preRenderedMaster)
@@ -127,10 +185,13 @@ public static class PhotoExportService
         bool gainMapRequested, ColorSpaceDef baseSpace, RenderedFrame? preRenderedMaster,
         Action? verifySourcesCurrent, CancellationToken ct)
     {
-        // A display preview supplied alongside ExportLinear cannot stand in for a DI handoff.
-        if (version == ColorPipelineVersion.DiV3 && preRenderedMaster is not null
-            && (preRenderedMaster.Recipe.PipelineVersion != version ||
-                preRenderedMaster.Recipe.OmitIccOnExport != (ep.OutputIntent == OutputIntent.None && !ep.IsPositiveFilm)))
+        var signal = ep.OutputIntent == OutputIntent.None
+            ? version == ColorPipelineVersion.DiV3 ? RenderSignalKind.PositiveSceneLinear : RenderSignalKind.LegacyOrAssumedWorking
+            : version != ColorPipelineVersion.LegacyV1 && ep.ResolvedOutputTarget.IsExtended
+                ? RenderSignalKind.ExtendedLinearCarrier : RenderSignalKind.DisplayReferred;
+        if (preRenderedMaster is not null && (preRenderedMaster.Recipe.PipelineVersion != version ||
+            preRenderedMaster.Recipe.DeliveryIntent != ExportDeliveryIntent.Finished ||
+            preRenderedMaster.Recipe.OmitIccOnExport || preRenderedMaster.Recipe.SignalKind != signal))
             preRenderedMaster = null;
 
         if (gainMapRequested && version is (ColorPipelineVersion.ManagedV2 or ColorPipelineVersion.DiV3)

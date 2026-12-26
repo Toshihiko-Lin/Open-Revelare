@@ -57,13 +57,14 @@ internal static class ProjectMigrations
         if (data.ColorPipelineVersion == ColorPipelineVersion.DiV3) return;
         var workflow = data.Frames.Any(f => HasDiSettings(f.Params))
             ? RenderWorkflowMode.CinemaDi : RenderWorkflowMode.Native;
+        data.Meta.RollWorkflow = workflow;
         foreach (var frame in data.Frames) frame.Params.RenderWorkflow = workflow;
         data.ColorPipelineVersion = ColorPipelineVersion.DiV3;
     }
 
     internal static bool HasDiSettings(FrameParams p) =>
         !string.IsNullOrWhiteSpace(p.PrintLut) || Math.Abs(p.PrintExposureEv) > 1e-12
-        || p.PrinterLights.Any(point => Math.Abs(point) > 1e-12);
+        || Math.Abs(p.PrintContrast) > 1e-12 || p.PrinterLights.Any(point => Math.Abs(point) > 1e-12);
 
     internal static ColorPipelineVersion DesColorPipelineVersion(JsonNode? node)
     {

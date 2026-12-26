@@ -5,6 +5,21 @@ namespace OpenRevelare.Tests;
 
 public class Stage2ParametersTests
 {
+    [Theory]
+    [InlineData(RenderWorkflowMode.CinemaDi)]
+    [InlineData(RenderWorkflowMode.Modern)]
+    public void Di_negatives_have_no_stage_two_light_scaling(RenderWorkflowMode mode)
+    {
+        var p = new FrameParams { RenderWorkflow = mode, WbGains = [2, 1, 2], ExposureEv = 1, Vibrance = .4 };
+        var plan = Stage2OpPlan.From(p, ColorPipelineVersion.DiV3);
+        Assert.False(plan.LightScaling.HasAny);
+        Assert.Equal(mode == RenderWorkflowMode.Modern, Stage2.HasDisplayReferredAdjustments(p, ColorPipelineVersion.DiV3));
+        p.Monochrome = true;
+        Assert.False(Stage2.HasDisplayReferredAdjustments(p, ColorPipelineVersion.DiV3));
+        p.BlackPoint = p.WhitePoint;
+        Assert.False(Stage2OpPlan.From(p, ColorPipelineVersion.DiV3).DoLevels);
+    }
+
     [Fact]
     public void LightScaling_applies_WB_tolerance_and_suppresses_slide_exposure()
     {

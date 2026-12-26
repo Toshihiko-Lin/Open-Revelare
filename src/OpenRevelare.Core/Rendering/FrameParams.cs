@@ -2,10 +2,11 @@
 
 public enum RenderWorkflowMode
 {
-    /// <summary>Native optical-to-digital analytic rendering without a print LUT or printer lights.</summary>
-    Native = 0,
-    /// <summary>Cineon printing density with pre-LUT exposure, printer lights and an optional print LUT.</summary>
+    /// <summary>Scene-linear optical-to-digital rendering.</summary>
+    Modern = 0,
+    Native = Modern,
     CinemaDi = 1,
+    Darkroom = 2,
 }
 
 /// <summary>
@@ -97,17 +98,31 @@ public sealed class FrameParams
     public static double CineonWhiteCodeFor(ColorPipelineVersion version) =>
         version == ColorPipelineVersion.DiV3 ? CineonStandardWhiteCode : CineonWhiteCode;
 
-    public RenderWorkflowMode RenderWorkflow { get; set; } = RenderWorkflowMode.Native;
+    public RenderWorkflowMode RenderWorkflow { get; set; } = RenderWorkflowMode.Modern;
+    public ModernModeSettings ModernSettings { get; set; } = new();
+    public CinemaDiModeSettings CinemaDiSettings { get; set; } = new();
+    public DarkroomModeSettings DarkroomSettings { get; set; } = new();
+    public FrameCalibrationOverride? CalibrationOverride { get; set; }
+
+    public FinishAdjustments ActiveFinish => RenderWorkflow switch
+    {
+        RenderWorkflowMode.CinemaDi => CinemaDiSettings.Finish,
+        RenderWorkflowMode.Darkroom => DarkroomSettings.Finish,
+        _ => ModernSettings.Finish,
+    };
+
+    public double Vibrance { get => ModernSettings.Vibrance; set => ModernSettings.Vibrance = value; }
+    public double PrintContrast { get => CinemaDiSettings.PrintContrast; set => CinemaDiSettings.PrintContrast = value; }
 
     /// <summary>Whether the stored LUT is a rendering dependency in this pipeline (D-039).</summary>
     public bool AllowsPrintLut(ColorPipelineVersion version) =>
         version != ColorPipelineVersion.DiV3 || (!IsPositiveFilm && RenderWorkflow == RenderWorkflowMode.CinemaDi);
 
     /// <summary>DiV3 negative exposure in stops, before the LUT or analytic rendering.</summary>
-    public double PrintExposureEv { get; set; }
+    public double PrintExposureEv { get => CinemaDiSettings.PrintExposureEv; set => CinemaDiSettings.PrintExposureEv = value; }
 
     /// <summary>DiV3 colour negative RGB offsets in cinema printer points.</summary>
-    public double[] PrinterLights { get; set; } = { 0.0, 0.0, 0.0 };
+    public double[] PrinterLights { get => CinemaDiSettings.PrinterLights; set => CinemaDiSettings.PrinterLights = value; }
 
     /// <summary>
     /// Cineon 的 18% 标准灰码值。灰卡采样「锚定标准灰」时把灰卡钉在这里。
@@ -376,7 +391,7 @@ public sealed class FrameParams
     /// with the app — vendors license them individually — and because a path generalises to any
     /// stock the user owns without this enum growing a case per film.
     /// </summary>
-    public string PrintLut { get; set; } = "";
+    public string PrintLut { get => CinemaDiSettings.PrintLut; set => CinemaDiSettings.PrintLut = value; }
 
     /// <summary>
     /// The roll's declaration of what <see cref="PrintLut"/> emits — a
@@ -385,7 +400,7 @@ public sealed class FrameParams
     /// keeps those rendering exactly as they did: the header is what they rendered with. The
     /// input side has no field: it is Cineon, always (<see cref="LutInputEncoding"/>).
     /// </summary>
-    public string PrintLutOutput { get; set; } = "";
+    public string PrintLutOutput { get => CinemaDiSettings.PrintLutOutput; set => CinemaDiSettings.PrintLutOutput = value; }
 
     /// <summary>
     /// The contract <paramref name="lut"/> is rendered through on this roll: the roll's own
@@ -522,31 +537,31 @@ public sealed class FrameParams
 
     // ── SceneBase adjustments (Stage 2, active only when intent == BASIC) ──────
     /// <summary>Per-channel white-balance gains (linear). Default 1 = pass-through.</summary>
-    public double[] WbGains { get; set; } = { 1.0, 1.0, 1.0 };
+    public double[] WbGains { get => ModernSettings.WbGains; set => ModernSettings.WbGains = value; }
     /// <summary>Exposure in stops (linear ×2^ev). 0 = pass-through.</summary>
-    public double ExposureEv { get; set; } = 0.0;
+    public double ExposureEv { get => ModernSettings.ExposureEv; set => ModernSettings.ExposureEv = value; }
     /// <summary>Levels black point (remap [black,white]→[0,1]). 0 = default.</summary>
-    public double BlackPoint { get; set; } = 0.0;
+    public double BlackPoint { get => ActiveFinish.BlackPoint; set => ActiveFinish.BlackPoint = value; }
     /// <summary>Levels white point. 1 = default.</summary>
-    public double WhitePoint { get; set; } = 1.0;
+    public double WhitePoint { get => ActiveFinish.WhitePoint; set => ActiveFinish.WhitePoint = value; }
     /// <summary>Contrast about mid-grey (gain 2^contrast). 0 = pass-through.</summary>
-    public double Contrast { get; set; } = 0.0;
+    public double Contrast { get => ModernSettings.Contrast; set => ModernSettings.Contrast = value; }
     /// <summary>Highlights lift/crush [-1,1]. 0 = pass-through.</summary>
-    public double Highlights { get; set; } = 0.0;
+    public double Highlights { get => ActiveFinish.Highlights; set => ActiveFinish.Highlights = value; }
     /// <summary>Shadows lift/crush [-1,1]. 0 = pass-through.</summary>
-    public double Shadows { get; set; } = 0.0;
+    public double Shadows { get => ActiveFinish.Shadows; set => ActiveFinish.Shadows = value; }
     /// <summary>Dedicated chroma scale (factor 1+sat). 0 = pass-through.</summary>
-    public double Saturation { get; set; } = 0.0;
+    public double Saturation { get => ActiveFinish.Saturation; set => ActiveFinish.Saturation = value; }
 
     // Per-channel tone curves: control points (x,y) in [0,1]. LegacyV1 preserves its historical
     // private gamma-2.2 interpretation; ManagedV2 samples these coordinates directly in the exact
     // target-profile encoding. Empty = identity. Master (M) applies first, then R/G/B.
-    public List<(double X, double Y)> CurvePointsM { get; set; } = new();
-    public List<(double X, double Y)> CurvePointsR { get; set; } = new();
-    public List<(double X, double Y)> CurvePointsG { get; set; } = new();
-    public List<(double X, double Y)> CurvePointsB { get; set; } = new();
+    public List<(double X, double Y)> CurvePointsM { get => ActiveFinish.CurvePointsM; set => ActiveFinish.CurvePointsM = value; }
+    public List<(double X, double Y)> CurvePointsR { get => ActiveFinish.CurvePointsR; set => ActiveFinish.CurvePointsR = value; }
+    public List<(double X, double Y)> CurvePointsG { get => ActiveFinish.CurvePointsG; set => ActiveFinish.CurvePointsG = value; }
+    public List<(double X, double Y)> CurvePointsB { get => ActiveFinish.CurvePointsB; set => ActiveFinish.CurvePointsB = value; }
     /// <summary>Master curve: true = hue-preserving luminance map; false = per-channel RGB.</summary>
-    public bool CurvePreserveHue { get; set; } = true;
+    public bool CurvePreserveHue { get => ActiveFinish.CurvePreserveHue; set => ActiveFinish.CurvePreserveHue = value; }
 
     /// <summary>
     /// The curves' first and last points are the user's own endpoints — do NOT anchor to (0,0)
@@ -562,7 +577,7 @@ public sealed class FrameParams
     /// geometry, and guessing wrong either bends a straight line or silently re-renders every
     /// S-curve ever saved.
     /// </summary>
-    public bool CurveHasEndpoints { get; set; }
+    public bool CurveHasEndpoints { get => ActiveFinish.CurveHasEndpoints; set => ActiveFinish.CurveHasEndpoints = value; }
 
     // ── Geometry (export path: orientation → rotation → crop) ──────────────────
     /// <summary>Normalised crop rect (x,y,w,h) in [0,1]; null = no crop.</summary>
@@ -629,10 +644,10 @@ public sealed class FrameParams
         OutputSpace = OutputSpace,
         HdrPeakNits = HdrPeakNits,
         RenderWorkflow = RenderWorkflow,
-        PrintExposureEv = PrintExposureEv,
-        PrinterLights = (double[])PrinterLights.Clone(),
-        PrintLut = PrintLut,
-        PrintLutOutput = PrintLutOutput,
+        ModernSettings = ModernSettings.Clone(),
+        CinemaDiSettings = CinemaDiSettings.Clone(),
+        DarkroomSettings = DarkroomSettings.Clone(),
+        CalibrationOverride = CalibrationOverride?.Clone(),
         DistortionK1 = DistortionK1,
         EmbeddedLens = EmbeddedLens?.Copy(),
         Lensfun = Lensfun,
@@ -656,20 +671,6 @@ public sealed class FrameParams
         DustEnabled = DustEnabled,
         DustSpots = DustSpots.ConvertAll(s => s with { Path = s.Path?.ToArray() }),
         AutomaticDustMask = AutomaticDustMask,
-        WbGains = (double[])WbGains.Clone(),
-        ExposureEv = ExposureEv,
-        BlackPoint = BlackPoint,
-        WhitePoint = WhitePoint,
-        Contrast = Contrast,
-        Highlights = Highlights,
-        Shadows = Shadows,
-        Saturation = Saturation,
-        CurvePointsM = new List<(double, double)>(CurvePointsM),
-        CurvePointsR = new List<(double, double)>(CurvePointsR),
-        CurvePointsG = new List<(double, double)>(CurvePointsG),
-        CurvePointsB = new List<(double, double)>(CurvePointsB),
-        CurvePreserveHue = CurvePreserveHue,
-        CurveHasEndpoints = CurveHasEndpoints,
         AutoCropReviewReason = AutoCropReviewReason,
         AutoCropRecovery = AutoCropRecovery,
         CropRect = CropRect,
@@ -686,11 +687,10 @@ public sealed class FrameParams
     {
         if (!Enum.IsDefined(RenderWorkflow))
             throw new ArgumentOutOfRangeException(nameof(RenderWorkflow));
-        Require3(PrinterLights, nameof(PrinterLights));
-        if (!double.IsFinite(PrintExposureEv))
-            throw new ArgumentException("Print exposure must be finite.", nameof(PrintExposureEv));
-        if (PrinterLights.Any(v => !double.IsFinite(v)))
-            throw new ArgumentException("Printer lights must be finite.", nameof(PrinterLights));
+        ModernSettings.Validate();
+        CinemaDiSettings.Validate();
+        DarkroomSettings.Validate();
+        CalibrationOverride?.Validate();
         Require3(TBase, nameof(TBase));
         Require3(DMaxPerChannel, nameof(DMaxPerChannel));
         Require3(DMinPerChannel, nameof(DMinPerChannel));

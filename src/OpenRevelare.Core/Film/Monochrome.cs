@@ -85,9 +85,9 @@ public static class Monochrome
         // user's grade back exactly as they left it.
         mono.PrinterLights = new double[3];
         mono.WbGains = new[] { 1.0, 1.0, 1.0 };
-        mono.CurvePointsR = new List<(double X, double Y)>();
-        mono.CurvePointsG = new List<(double X, double Y)>();
-        mono.CurvePointsB = new List<(double X, double Y)>();
+        mono.Vibrance = 0;
+        foreach (var finish in new[] { mono.ModernSettings.Finish, mono.CinemaDiSettings.Finish, mono.DarkroomSettings.Finish })
+            finish.ClearChannelCurves();
         return mono;
     }
 

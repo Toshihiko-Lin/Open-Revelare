@@ -48,7 +48,9 @@ internal readonly struct Stage2LightScaling
         ExposureGain = (float)Math.Pow(2.0, cal.ExposureEv);
     }
 
-    internal static Stage2LightScaling From(FrameParams cal) => new(cal);
+    internal static Stage2LightScaling Empty => default;
+    internal static Stage2LightScaling From(FrameParams cal, ColorPipelineVersion version = ColorPipelineVersion.ManagedV2) =>
+        version == ColorPipelineVersion.DiV3 && !cal.IsPositiveFilm ? Empty : new(cal);
 
     internal static FrameParams WithoutLightScaling(FrameParams cal)
     {
@@ -87,27 +89,34 @@ internal readonly struct Stage2OpPlan
     internal float SaturationFactor { get; }
 
     internal bool HasDisplayReferredAdjustments =>
-        DoLevels || DoContrast || DoHighlightsShadows || DoCurves || DoSaturation;
+        DoLevels || DoContrast || DoHighlightsShadows || DoCurves || DoSaturation || Vibrance != 0;
 
     internal bool HasAnyOp => LightScaling.HasAny || HasDisplayReferredAdjustments;
 
-    private Stage2OpPlan(FrameParams cal)
+    internal float Vibrance { get; }
+    internal float SoftContrastAmount { get; }
+
+    private Stage2OpPlan(FrameParams cal, ColorPipelineVersion version)
     {
         // ── Hoisted enables + per-op constants ───────────────────────────────────
-        LightScaling = Stage2LightScaling.From(cal);
+        LightScaling = Stage2LightScaling.From(cal, version);
+        var display = EffectiveFrameParameters.Display(cal, version);
+        var finish = display.Finish;
+        Vibrance = (float)display.Vibrance;
+        SoftContrastAmount = Math.Clamp((float)display.Contrast * .9f, -.95f, .95f);
 
         // Levels' own degenerate guard (black >= white) folds into the enable flag.
-        DoLevels = (cal.BlackPoint != 0.0 || cal.WhitePoint != 1.0)
-                   && cal.BlackPoint < cal.WhitePoint;
-        Black = (float)cal.BlackPoint;
-        LevelsScale = DoLevels ? (float)(1.0 / (cal.WhitePoint - cal.BlackPoint)) : 1.0f;
+        DoLevels = (finish.BlackPoint != 0.0 || finish.WhitePoint != 1.0)
+                   && finish.BlackPoint < finish.WhitePoint;
+        Black = (float)finish.BlackPoint;
+        LevelsScale = DoLevels ? (float)(1.0 / (finish.WhitePoint - finish.BlackPoint)) : 1.0f;
 
-        DoContrast = cal.Contrast != 0.0;
-        ContrastGain = (float)Math.Pow(2.0, cal.Contrast);
+        DoContrast = display.Contrast != 0.0;
+        ContrastGain = (float)Math.Pow(2.0, display.Contrast);
 
-        DoHighlightsShadows = cal.Highlights != 0.0 || cal.Shadows != 0.0;
-        Highlights = (float)cal.Highlights;
-        Shadows = (float)cal.Shadows;
+        DoHighlightsShadows = finish.Highlights != 0.0 || finish.Shadows != 0.0;
+        Highlights = (float)finish.Highlights;
+        Shadows = (float)finish.Shadows;
         // These two are constant for the whole frame. They used to be evaluated INSIDE
         // HsTargetLuma, i.e. twice per pixel — 3.4 million redundant double-precision Pow
         // calls on a 1.7 MP preview, which made highlights/shadows cost more than the entire
@@ -118,19 +127,20 @@ internal readonly struct Stage2OpPlan
         ShadowAmount = Math.Abs(Shadows);
         HighlightAmount = Math.Abs(Highlights);
 
-        bool curveEnds = cal.CurveHasEndpoints;
-        LutM = Stage2CurveLut.Build(cal.CurvePointsM, curveEnds);
-        LutR = Stage2CurveLut.Build(cal.CurvePointsR, curveEnds);
-        LutG = Stage2CurveLut.Build(cal.CurvePointsG, curveEnds);
-        LutB = Stage2CurveLut.Build(cal.CurvePointsB, curveEnds);
+        bool curveEnds = finish.CurveHasEndpoints;
+        LutM = Stage2CurveLut.Build(finish.CurvePointsM, curveEnds);
+        LutR = display.SkipChannelCurves ? null : Stage2CurveLut.Build(finish.CurvePointsR, curveEnds);
+        LutG = display.SkipChannelCurves ? null : Stage2CurveLut.Build(finish.CurvePointsG, curveEnds);
+        LutB = display.SkipChannelCurves ? null : Stage2CurveLut.Build(finish.CurvePointsB, curveEnds);
         DoCurves = LutM != null || LutR != null || LutG != null || LutB != null;
-        PreserveHue = cal.CurvePreserveHue;
+        PreserveHue = finish.CurvePreserveHue;
 
-        DoSaturation = cal.Saturation != 0.0;
-        SaturationFactor = 1.0f + (float)cal.Saturation;
+        DoSaturation = finish.Saturation != 0.0;
+        SaturationFactor = 1.0f + (float)finish.Saturation;
     }
 
-    internal static Stage2OpPlan From(FrameParams cal) => new(cal);
+    internal static Stage2OpPlan From(FrameParams cal, ColorPipelineVersion version = ColorPipelineVersion.ManagedV2) =>
+        new(cal, version);
 }
 
 internal static class Stage2CurveLut

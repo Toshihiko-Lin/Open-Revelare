@@ -263,8 +263,13 @@ public sealed class CliHeicAndExportTests
     }
 
     [Theory]
-    [InlineData(null, null, "native")]
-    [InlineData("--workflow", "Native", "native")]
+    [InlineData(null, null, "modern")]
+    [InlineData("--workflow", "Native", "modern")]
+    [InlineData("--workflow", "modern", "modern")]
+    [InlineData("--workflow", "standard", "modern")]
+    [InlineData("--workflow", "cinema_di", "di")]
+    [InlineData("--print-contrast", "0.5", "di")]
+    [InlineData("--vibrance", "-0.5", "modern")]
     [InlineData("--workflow", "di", "di")]
     [InlineData("--workflow", "Cinema-DI", "di")]
     [InlineData("--workflow", "cinemadi", "di")]
@@ -286,6 +291,7 @@ public sealed class CliHeicAndExportTests
     }
 
     [Theory]
+    [InlineData("--print-contrast")]
     [InlineData("--print-lut")]
     [InlineData("--print-exposure")]
     [InlineData("--printer-lights")]
@@ -295,6 +301,75 @@ public sealed class CliHeicAndExportTests
         var result = await RunCli(option is null ? ["--workflow", "unknown"] : ["--workflow", "native", option, "0"]);
         Assert.Equal(2, result.Code);
         Assert.Contains(option is null ? "--workflow expects" : "--workflow native does not allow", result.Error);
+    }
+
+    [Theory]
+    [InlineData("--workflow darkroom", ".tif", "Phase C")]
+    [InlineData("--workflow di --vibrance 0", ".tif", "--vibrance")]
+    [InlineData("--print-contrast 0 --vibrance 0", ".tif", "--vibrance")]
+    [InlineData("--workflow standard --print-contrast 0", ".tif", "--workflow")]
+    [InlineData("--print-contrast 1.001", ".tif", "--print-contrast")]
+    [InlineData("--print-contrast NaN", ".tif", "--print-contrast")]
+    [InlineData("--print-contrast", ".tif", "--print-contrast")]
+    [InlineData("--vibrance -1.01", ".tif", "--vibrance")]
+    [InlineData("--vibrance Infinity", ".tif", "--vibrance")]
+    [InlineData("--vibrance", ".tif", "--vibrance")]
+    [InlineData("--dng-scene-linear", ".tif", ".dng")]
+    [InlineData("--dng-scene-linear --positive", ".dng", "v3 negative")]
+    [InlineData("--pipeline-version v2 --dng-scene-linear", ".dng", "v3 negative")]
+    [InlineData("--dng-scene-linear --intent none", ".dng", "--dng-scene-linear")]
+    [InlineData("--dng-scene-linear --raw-handoff", ".dng", "--dng-scene-linear")]
+    [InlineData("--dng-scene-linear --include-di-grade", ".dng", "--dng-scene-linear")]
+    [InlineData("--raw-handoff --include-di-grade", ".tif", "--raw-handoff")]
+    [InlineData("--raw-handoff", ".jpg", "--raw-handoff")]
+    [InlineData("--intent none --include-di-grade --no-include-di-grade", ".tif", "--include-di-grade")]
+    public async Task Invalid_delivery_or_workflow_fails_before_input(string options, string extension, string diagnostic)
+    {
+        var result = await RunCli(["-i", "unused.tiff", "-o", "unused" + extension, .. options.Split(' ')]);
+        Assert.Equal(2, result.Code);
+        Assert.Contains(diagnostic, result.Error);
+    }
+
+    [Theory]
+    [InlineData("--raw-handoff", "ungraded base")]
+    [InlineData("--intent none --no-include-di-grade", "ungraded base")]
+    [InlineData("--intent none --include-di-grade false", "ungraded base")]
+    [InlineData("--intent none --include-di-grade true", "graded pre-LUT")]
+    [InlineData("--intent none --include-di-grade", "graded pre-LUT")]
+    public async Task Cli_scientific_tiff_honors_grade_without_opening_a_missing_LUT(string options, string grade)
+    {
+        var dir = Directory.CreateTempSubdirectory("cli-cineon-");
+        try
+        {
+            string output = Path.Combine(dir.FullName, "out.tif");
+            var result = await RunCli(["-i", WriteInput(dir.FullName), "-o", output, "--input-linear", "--bench", "1",
+                "--print-lut", "missing.cube", "--print-contrast", "1", .. options.Split(' ')]);
+            Assert.True(result.Code == 0, result.Error);
+            using var file = Tiff.Open(output, "r")!;
+            Assert.Contains(grade, file.GetField(TiffTag.IMAGEDESCRIPTION)[0].ToString());
+            Assert.Equal(32, file.GetField(TiffTag.BITSPERSAMPLE)[0].ToInt());
+            Assert.Null(TiffIO.ReadIccBytes(file));
+        }
+        finally { dir.Delete(recursive: true); }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Dng_extension_selects_finished_or_reconstructed_positive(bool scene)
+    {
+        var dir = Directory.CreateTempSubdirectory("cli-scene-");
+        try
+        {
+            string output = Path.Combine(dir.FullName, "out.dng");
+            var args = new List<string> { "-i", WriteInput(dir.FullName), "-o", output, "--input-linear" };
+            if (scene) args.AddRange(["--dng-scene-linear", "--print-lut", "missing.cube", "--bench", "1"]);
+            var result = await RunCli(args);
+            Assert.True(result.Code == 0, result.Error);
+            Assert.True(File.Exists(output));
+            Assert.Equal(scene, LinearDng.IsOpenRevelareLinearPositiveDng(output));
+        }
+        finally { dir.Delete(recursive: true); }
     }
 
     private static async Task<(int Code, string Error)> RunCli(IEnumerable<string> args)

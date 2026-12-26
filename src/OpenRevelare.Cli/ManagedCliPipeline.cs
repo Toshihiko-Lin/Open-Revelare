@@ -40,9 +40,12 @@ internal static class ManagedCliPipeline
         WorkingFrame source,
         FrameParams parameters,
         IColorManagementEngine colorManagement,
-        ColorPipelineVersion version = PipelineVersion)
+        ColorPipelineVersion version = PipelineVersion,
+        ExportDeliveryIntent? deliveryIntent = null)
     {
         ArgumentNullException.ThrowIfNull(source);
+        if (deliveryIntent is { } intent)
+            return Pipeline.RenderForDelivery(source, parameters, version, colorManagement, intent);
         ArgumentNullException.ThrowIfNull(parameters);
         ArgumentNullException.ThrowIfNull(colorManagement);
         return OpenRevelare.Core.Pipeline.Render(

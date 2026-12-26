@@ -13,45 +13,53 @@ public static class LogEncoding
     /// float. NOT 1024: the code range is 0..1023, so 1023 is what maps to 1.0.</summary>
     private const double CodeFullScale = FrameParams.CineonStandardWhiteCode;
 
-    private static float[] DiShifts(FrameParams? cal)
+    private static (float[] Shift, float ContrastScale) DiGrade(FrameParams? cal)
     {
         var shifts = new float[3];
-        if (cal is null || cal.IsPositiveFilm || cal.RenderWorkflow != RenderWorkflowMode.CinemaDi) return shifts;
+        if (cal is null || cal.IsPositiveFilm || cal.RenderWorkflow != RenderWorkflowMode.CinemaDi) return (shifts, 1f);
         for (int c = 0; c < 3; c++)
         {
             double points = cal.Monochrome ? 0 : cal.PrinterLights[c];
             shifts[c] = (float)(cal.PrintExposureEv * FrameParams.CineonCodesPerStop
                 + points * FrameParams.CineonCodesPerPrinterPoint);
         }
-        return shifts;
+        return (shifts, MathF.Pow(2f, (float)cal.PrintContrast));
     }
 
-    /// <summary>Encode exponential printing density. Only the floor is bounded. The cube
-    /// domain or the analytic shoulder decides what happens to super-white samples.</summary>
+    /// <summary>Encode positive exponential density as signed q/1023. Only cube sampling
+    /// limits valid codes to the declared domain.</summary>
     public static void ToCineonDi(float[] data, FrameParams? cal = null)
     {
-        float[] shift = DiShifts(cal);
+        var (shift, contrast) = DiGrade(cal);
+        const float pivot = (float)FrameParams.CineonGreyCode;
         const float codesPerDensity = (float)(1 / DensityPerCode);
         ParallelSweep.Over(data.Length, (from, to) =>
         {
             for (int i = from; i < to; i++)
             {
                 float v = data[i];
-                float code = v > 0 ? (float)CodeFullScale + MathF.Log10(v) * codesPerDensity + shift[i % 3] : 0f;
-                data[i] = MathF.Max(code, 0f) / (float)CodeFullScale;
+                if (!float.IsFinite(v) || v <= 0f)
+                {
+                    data[i] = 0f;
+                    continue;
+                }
+                float code = (float)CodeFullScale + MathF.Log10(v) * codesPerDensity + shift[i % 3];
+                data[i] = (pivot + contrast * (code - pivot)) / (float)CodeFullScale;
             }
         });
     }
 
-    /// <summary>Undo the DI grade and encoding for samples above the code-zero floor.</summary>
+    /// <summary>Undo contrast first, then printer offsets, including signed codes below zero.</summary>
     public static void FromCineonDi(float[] data, FrameParams? cal = null)
     {
-        float[] shift = DiShifts(cal);
+        var (shift, contrast) = DiGrade(cal);
+        const float pivot = (float)FrameParams.CineonGreyCode;
+        float inverse = 1f / contrast;
         ParallelSweep.Over(data.Length, (from, to) =>
         {
             for (int i = from; i < to; i++)
             {
-                float code = data[i] * (float)CodeFullScale - shift[i % 3];
+                float code = pivot + (data[i] * (float)CodeFullScale - pivot) * inverse - shift[i % 3];
                 data[i] = MathF.Pow(10f, (code - (float)CodeFullScale) * (float)DensityPerCode);
             }
         });

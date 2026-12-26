@@ -54,7 +54,7 @@ public static class ColorPipeline
                                      bool positiveFilm = false)
     {
         LogEncoding.ToCineon(data);
-        CineonToDisplay(data, shoulderAsymptote: 1.0f, positiveFilm);
+        CineonToDisplay(data, shoulderAsymptote: 1.0f, positiveFilm, frozen: true);
         OutputRender.Convert(data, Working, output, mapping);
         OutputRender.Encode(data, output);
     }
@@ -144,7 +144,7 @@ public static class ColorPipeline
     /// calibrated clear end (code 1032), not the negative's diffuse-white code 685.
     /// </summary>
     public static void CineonToDisplay(float[] data, bool positiveFilm) =>
-        CineonToDisplay(data, shoulderAsymptote: 1.0f, positiveFilm);
+        CineonToDisplay(data, shoulderAsymptote: 1.0f, positiveFilm, frozen: true);
 
     /// <summary>
     /// <see cref="CineonToDisplay"/> aimed at an explicit shoulder asymptote.
@@ -198,9 +198,43 @@ public static class ColorPipeline
     /// </summary>
     public const double PositiveResponseGamma = 2.04459170208853;
 
-    internal static void CineonToDisplay(float[] data, float shoulderAsymptote, bool positiveFilm = false)
+    private static readonly float CineonBlackLinear = MathF.Pow(10f, (float)((FrameParams.CineonBlackCode
+        - FrameParams.CineonDiffuseWhiteCode) * FrameParams.CineonDensityPerCode / ResponseGamma));
+    private static readonly float CineonLinearSpan = 1f - CineonBlackLinear;
+
+    public static float DecodeSceneLinearFromCineon(float normalizedCineonCode)
     {
-        var decode = new CineonDecoder(positiveFilm);
+        if (!float.IsFinite(normalizedCineonCode)) return 0;
+        float code = normalizedCineonCode * (float)FrameParams.CineonStandardWhiteCode;
+        float exponent = (code - (float)FrameParams.CineonDiffuseWhiteCode)
+            * (float)(FrameParams.CineonDensityPerCode / ResponseGamma);
+        float raw = (MathF.Pow(10f, exponent) - CineonBlackLinear) / CineonLinearSpan;
+        return float.IsFinite(raw) && raw > 0 ? raw : 0;
+    }
+
+    public static float DecodeSceneLinearFromDensity(float exponentialDensity)
+    {
+        if (!float.IsFinite(exponentialDensity) || exponentialDensity <= 0) return 0;
+        const float invCodeSpan = (float)(1 / (FrameParams.CineonDensityPerCode * FrameParams.CineonStandardWhiteCode));
+        return DecodeSceneLinearFromCineon(1f + MathF.Log10(exponentialDensity) * invCodeSpan);
+    }
+
+    public static float DecodeSceneLinearSample(float exponentialDensity) =>
+        DecodeSceneLinearFromDensity(exponentialDensity);
+
+    public static void DecodeSceneLinearFromPrepared(float[] data)
+    {
+        ArgumentNullException.ThrowIfNull(data);
+        ParallelSweep.Over(data.Length, (from, to) =>
+        {
+            for (int i = from; i < to; i++) data[i] = DecodeSceneLinearFromDensity(data[i]);
+        });
+    }
+
+    internal static void CineonToDisplay(float[] data, float shoulderAsymptote, bool positiveFilm = false,
+        bool frozen = false)
+    {
+        var decode = new CineonDecoder(positiveFilm, frozen);
         ParallelSweep.Over(data.Length, (from, to) =>
         {
             for (int i = from; i < to; i++)
@@ -221,8 +255,11 @@ public static class ColorPipeline
     {
         private readonly float _scale, _white, _blackLin, _span;
 
-        public CineonDecoder(bool positiveFilm)
+        private readonly bool _reconstruct;
+
+        public CineonDecoder(bool positiveFilm, bool frozen = false)
         {
+            _reconstruct = !positiveFilm && !frozen;
             double refWhite = positiveFilm ? FrameParams.CineonWhiteCode : FrameParams.CineonDiffuseWhiteCode;
             double responseGamma = positiveFilm ? PositiveResponseGamma : ResponseGamma;
             const double codeFullScale = FrameParams.CineonStandardWhiteCode;
@@ -235,6 +272,7 @@ public static class ColorPipeline
 
         public float BeforeShoulder(float code)
         {
+            if (_reconstruct) return Toe(DecodeSceneLinearFromCineon(code));
             float lin = MathF.Pow(10.0f, (code - _white) * _scale);
             return Toe(MathF.Max((lin - _blackLin) / _span, 0.0f));
         }
@@ -460,6 +498,36 @@ public static class ColorPipeline
     private static void ToDiTarget(float[] data, FrameParams cal, OutputTarget target,
         IColorManagementEngine colorManagement)
     {
+        cal = EffectiveFrameParameters.Resolve(cal, ColorPipelineVersion.DiV3);
+        if (cal.RenderWorkflow == RenderWorkflowMode.Modern)
+        {
+            float ev = (float)cal.ExposureEv;
+            float exposure = float.IsFinite(ev) ? MathF.Pow(2f, ev) : 1f;
+            float Gain(int channel)
+            {
+                float wb = (float)cal.WbGains[channel];
+                return exposure * (float.IsFinite(wb) && wb > 0 ? wb : 1f);
+            }
+            float red = Gain(0), green = Gain(1), blue = Gain(2);
+            float Map(float density, float gain)
+            {
+                float e = DecodeSceneLinearFromDensity(density) * gain;
+                return HighlightRolloff.Of(Toe(e > 0 ? e : 0), target.HighlightHeadroom);
+            }
+            ParallelSweep.OverPixels(data.Length / 3, (from, to) =>
+            {
+                for (int p = from; p < to; p += 3)
+                {
+                    data[p] = Map(data[p], red);
+                    data[p + 1] = Map(data[p + 1], green);
+                    data[p + 2] = Map(data[p + 2], blue);
+                }
+            });
+            OutputRender.Convert(data, Working, target.Space,
+                target.IsExtended ? GamutMapping.PreserveExtended : GamutMapping.Desaturate);
+            if (!target.IsExtended) OutputRender.Encode(data, target.Space);
+            return;
+        }
         var applied = PrintLutFor(cal, target, ColorPipelineVersion.DiV3);
         if (target.IsExtended && applied is { Contract.IsExtendedOutput: false } print)
         {
@@ -556,7 +624,7 @@ public static class ColorPipeline
     private static void ToExtendedOutputTarget(float[] data, OutputTarget target, bool positiveFilm)
     {
         LogEncoding.ToCineon(data);
-        CineonToDisplay(data, target.HighlightHeadroom, positiveFilm);
+        CineonToDisplay(data, target.HighlightHeadroom, positiveFilm, frozen: true);
         OutputRender.Convert(data, Working, target.Space, GamutMapping.PreserveExtended);
     }
 
@@ -641,10 +709,10 @@ public static class ColorPipeline
         float[] sdr = (float[])data.Clone();
         float[] hdr = (float[])data.Clone();
         LogEncoding.ToCineon(sdr);
-        CineonToDisplay(sdr, shoulderAsymptote: 1.0f, positiveFilm);
+        CineonToDisplay(sdr, shoulderAsymptote: 1.0f, positiveFilm, frozen: true);
         OutputRender.Convert(sdr, Working, target.Space, GamutMapping.PreserveExtended);
         LogEncoding.ToCineon(hdr);
-        CineonToDisplay(hdr, target.HighlightHeadroom, positiveFilm);
+        CineonToDisplay(hdr, target.HighlightHeadroom, positiveFilm, frozen: true);
         OutputRender.Convert(hdr, Working, target.Space, GamutMapping.PreserveExtended);
 
         // The print, exactly as the SDR target renders it, decoded into the same linear light.

@@ -11,6 +11,81 @@ namespace OpenRevelare.Tests;
 public sealed class LinearDngTests
 {
     /// <summary>A display-referred frame: sRGB-encoded, the way a finished render arrives here.</summary>
+    [Fact]
+    public void Scene_linear_DNG_has_independent_preview_and_exact_float_raw_tags_and_samples()
+    {
+        string path = NewPath();
+        float[] samples = [0, .18f, 1, 13.52f, 16, 20, -1, float.NaN, float.PositiveInfinity];
+        var raw = new ImageBuffer(3, 1, [.. samples]);
+        var preview = Encoded(2, 2, (_, _) => (1, .5f, 0));
+        LinearDng.WriteSceneLinear(raw, preview, ColorPipeline.Working, ColorSpaces.Srgb, path, "Test model");
+        Assert.Equal(samples, raw.Data);
+        Assert.True(LinearDng.IsOpenRevelareLinearPositiveDng(path));
+        Assert.False(LinearDng.IsOpenRevelareLinearPositiveDng(path + ".missing"));
+        byte[] file = File.ReadAllBytes(path);
+        int Int(int offset) => BitConverter.ToInt32(file, offset);
+        int Short(int offset) => BitConverter.ToUInt16(file, offset);
+        int Tag(int directory, int tag, int type, int count)
+        {
+            int entry = Enumerable.Range(0, Short(directory)).Select(i => directory + 2 + 12 * i)
+                .Single(offset => Short(offset) == tag);
+            Assert.Equal(type, Short(entry + 2));
+            Assert.Equal(count, Int(entry + 4));
+            int size = type switch { 3 => 2, 4 => 4, 5 or 10 => 8, _ => 1 };
+            return count * size <= 4 ? entry + 8 : Int(entry + 8);
+        }
+        int root = Int(4), main = Int(Tag(root, 330, 4, 1));
+        foreach (int tag in new[] { 50706, 50707 })
+            Assert.Equal(0x0401, Int(Tag(root, tag, 1, 4)));
+        Assert.Equal(1, Int(Tag(root, 254, 4, 1)));
+        Assert.Equal(0, Int(Tag(main, 254, 4, 1)));
+        Assert.Equal(0, Short(Tag(root, 50879, 3, 1)));
+        Assert.Equal(23, Short(Tag(root, 50778, 3, 1)));
+        Assert.Equal(1, Int(Tag(root, 51110, 4, 1)));
+        Assert.Equal(34892, Short(Tag(main, 262, 3, 1)));
+        Assert.Equal(1, Short(Tag(main, 259, 3, 1)));
+        Assert.Equal(36, Int(Tag(main, 279, 4, 1)));
+        void Rational(int offset, int numerator)
+        {
+            Assert.Equal(numerator, Int(offset));
+            Assert.Equal(1_000_000, Int(offset + 4));
+        }
+        Rational(Tag(root, 50730, 10, 1), 4_000_000);
+        Rational(Tag(root, 50734, 5, 1), 1_000_000);
+        double[,] matrix = ColorSpaces.Invert3(ColorSpaces.ToXyzD50(ColorPipeline.Working));
+        for (int i = 0; i < 9; i++)
+            Rational(Tag(root, 50721, 10, 9) + 8 * i, (int)Math.Round(matrix[i / 3, i % 3] * 1_000_000));
+        for (int i = 0; i < 3; i++)
+        {
+            Assert.Equal(8, Short(Tag(root, 258, 3, 3) + 2 * i));
+            Assert.Equal(32, Short(Tag(main, 258, 3, 3) + 2 * i));
+            Assert.Equal(3, Short(Tag(main, 339, 3, 3) + 2 * i));
+            Assert.Equal(1, Int(Tag(main, 50717, 4, 3) + 4 * i));
+            Rational(Tag(main, 50714, 5, 3) + 8 * i, 0);
+            Rational(Tag(root, 50728, 5, 3) + 8 * i, 1_000_000);
+        }
+        int thumb = Int(Tag(root, 273, 4, 1));
+        Assert.Equal(new byte[] { 255, 128, 0 }, file[thumb..(thumb + 3)]);
+        var icc = IccProfiles.Build(ColorSpaces.Srgb);
+        int profile = Tag(root, 34675, 7, icc.Length);
+        Assert.Equal(icc, file[profile..(profile + icc.Length)]);
+        Assert.Contains(LinearDng.LinearPositiveMarker, System.Text.Encoding.ASCII.GetString(file));
+        int strip = Int(Tag(main, 273, 4, 1));
+        for (int i = 0; i < samples.Length; i++)
+            Assert.Equal(float.IsFinite(samples[i]) && samples[i] > 0 ? samples[i] / 16 : 0,
+                BitConverter.ToSingle(file, strip + i * 4));
+        LinearDng.Write(preview, ColorSpaces.Srgb, path);
+        Assert.False(LinearDng.IsOpenRevelareLinearPositiveDng(path));
+    }
+
+    [Fact]
+    public void Scene_strip_checks_the_end_offset_before_narrowing_the_byte_count()
+    {
+        Assert.Equal(12u, LinearDng.SceneStripBytes(uint.MaxValue - 12, 3));
+        Assert.Throws<InvalidOperationException>(() => LinearDng.SceneStripBytes(uint.MaxValue - 11, 3));
+        Assert.Throws<InvalidOperationException>(() => LinearDng.SceneStripBytes(1024, 1 << 30));
+    }
+
     private static ImageBuffer Encoded(int w, int h, Func<int, int, (float R, float G, float B)> f)
     {
         var img = new ImageBuffer(w, h);

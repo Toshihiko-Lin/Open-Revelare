@@ -13,7 +13,15 @@ using OpenRevelare.Core;
 //
 //   OpenRevelare.Cli -i neg.tiff -o pos.tiff --input-srgb --color-space sRGB
 
-return args.FirstOrDefault() == "audit-input" ? InputAuditCommand.Run(args[1..]) : Run(args);
+try
+{
+    return args.FirstOrDefault() == "audit-input" ? InputAuditCommand.Run(args[1..]) : Run(args);
+}
+catch (Exception ex) when (ex is ArgumentException or FormatException or OverflowException)
+{
+    Console.Error.WriteLine($"error: {ex.Message}");
+    return 2;
+}
 
 static int Run(string[] args)
 {
@@ -43,6 +51,19 @@ static int Run(string[] args)
             case "--d-min-per-channel": opts["d-min-per-channel"] = Next(args, ref i, a); break;
             case "--scan-exposure-ev": opts["scan-exposure-ev"] = Next(args, ref i, a); break;
             case "--wb-gains": opts["wb-gains"] = Next(args, ref i, a); break;
+            case "--dng-scene-linear": case "--raw-handoff": case "--no-include-di-grade":
+                flags.Add(a[2..]);
+                break;
+            case "--include-di-grade":
+                bool include = true;
+                if (i + 1 < args.Length && bool.TryParse(args[i + 1], out bool value))
+                {
+                    include = value;
+                    i++;
+                }
+                flags.Add(include ? "include-di-grade" : "no-include-di-grade");
+                break;
+            case "--print-contrast": case "--vibrance":
             case "--workflow": case "--pipeline-version": case "--print-exposure": case "--printer-lights":
                 opts[a[2..]] = i + 1 < args.Length ? Next(args, ref i, a) : "";
                 break;
@@ -123,27 +144,56 @@ static int Run(string[] args)
         }
     }
 
-    bool hasDiFlags = opts.ContainsKey("print-lut") || opts.ContainsKey("print-exposure") || opts.ContainsKey("printer-lights");
-    var workflow = hasDiFlags ? RenderWorkflowMode.CinemaDi : RenderWorkflowMode.Native;
+    static int UsageError(string message)
+    {
+        Console.Error.WriteLine("error: " + message);
+        return 2;
+    }
+
+    bool hasDiFlags = opts.ContainsKey("print-lut") || opts.ContainsKey("print-exposure")
+        || opts.ContainsKey("printer-lights") || opts.ContainsKey("print-contrast");
+    var workflow = hasDiFlags ? RenderWorkflowMode.CinemaDi : RenderWorkflowMode.Modern;
     if (opts.TryGetValue("workflow", out var mode))
     {
-        switch (mode.ToLowerInvariant())
-        {
-            case "native" when hasDiFlags:
-                Console.Error.WriteLine("error: --workflow native does not allow --print-lut, --print-exposure, or --printer-lights; use --workflow di.");
-                return 2;
-            case "native": break;
-            case "di": case "cinema-di": case "cinemadi":
-                workflow = RenderWorkflowMode.CinemaDi;
-                break;
-            default:
-                Console.Error.WriteLine($"error: --workflow expects native or di, got '{mode}'.");
-                return 2;
-        }
+        if (!RenderWorkflowModes.TryParseCli(mode, out workflow))
+            return UsageError($"--workflow expects modern, native, di, or darkroom, got '{mode}'.");
+        if (workflow == RenderWorkflowMode.Darkroom)
+            return UsageError("--workflow darkroom is not yet enabled (planned for Phase C).");
+        if (workflow == RenderWorkflowMode.Modern && hasDiFlags)
+            return UsageError($"--workflow {mode} does not allow DI print options. Use --workflow di.");
     }
+    if (workflow == RenderWorkflowMode.CinemaDi && opts.ContainsKey("vibrance"))
+        return UsageError("--vibrance requires --workflow modern.");
+    bool scene = flags.Contains("dng-scene-linear");
+    bool raw = flags.Contains("raw-handoff");
+    bool gradeRequested = flags.Contains("include-di-grade");
+    bool noGrade = flags.Contains("no-include-di-grade");
+    string? outputExtension = Path.GetExtension(opts.GetValueOrDefault("output"))?.ToLowerInvariant();
+    string intent = opts.GetValueOrDefault("intent", "basic").ToLowerInvariant();
+    if (intent is not ("basic" or "none")) return UsageError("--intent expects basic or none.");
+    if (scene && (outputExtension != ".dng" || raw || gradeRequested || noGrade || intent == "none"))
+        return UsageError("--dng-scene-linear requires .dng and excludes --intent none, --raw-handoff and DI grade switches.");
+    if ((scene || raw || gradeRequested || noGrade || opts.ContainsKey("print-contrast") || opts.ContainsKey("vibrance"))
+        && (version != ColorPipelineVersion.DiV3 || flags.Contains("positive")))
+        return UsageError("Scene-linear DNG, DI handoff options, --print-contrast and --vibrance require a v3 negative.");
+    if ((gradeRequested && (noGrade || raw)) || ((gradeRequested || noGrade) && !raw && intent != "none"))
+        return UsageError("Use one --include-di-grade or --no-include-di-grade switch with --intent none. --raw-handoff excludes --include-di-grade.");
+    if (raw && opts.ContainsKey("intent") && intent != "none")
+        return UsageError("--raw-handoff conflicts with --intent basic.");
+    if ((raw || intent == "none") && version == ColorPipelineVersion.DiV3 && !flags.Contains("positive")
+        && outputExtension is not (".tif" or ".tiff"))
+        return UsageError("--raw-handoff or --intent none produces DI Cineon printing density log and requires .tif or .tiff.");
 
     static bool TryFinite(string text, out double value) =>
         double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out value) && double.IsFinite(value);
+
+    double printContrast = 0, vibrance = 0;
+    if (opts.TryGetValue("print-contrast", out var contrastValue)
+        && (!TryFinite(contrastValue, out printContrast) || printContrast is < -1 or > 1))
+        return UsageError("--print-contrast requires a finite number in [-1, 1].");
+    if (opts.TryGetValue("vibrance", out var vibranceValue)
+        && (!TryFinite(vibranceValue, out vibrance) || vibrance is < -1 or > 1))
+        return UsageError("--vibrance requires a finite number in [-1, 1].");
 
     double printExposure = 0;
     if (opts.TryGetValue("print-exposure", out var ev) && !TryFinite(ev, out printExposure))
@@ -215,9 +265,12 @@ static int Run(string[] args)
     {
         Monochrome = flags.Contains("monochrome"),
         IsPositiveFilm = flags.Contains("positive"),
-        RenderWorkflow = workflow,
+        RenderWorkflow = version == ColorPipelineVersion.DiV3 && !flags.Contains("positive")
+            ? workflow : RenderWorkflowMode.Modern,
         PrintExposureEv = printExposure,
         PrinterLights = printerLights,
+        PrintContrast = printContrast,
+        Vibrance = vibrance,
         HdrPeakNits = peakNits
     };
     if (opts.TryGetValue("t-base", out var tb)) cal.TBase = ParseTriple(tb);
@@ -265,7 +318,7 @@ static int Run(string[] args)
         cal.SprocketEnabled = true;
         cal.SprocketThreshold = ParseD(sp);
     }
-    cal.OutputIntent = opts.TryGetValue("intent", out var it) && it.Equals("none", StringComparison.OrdinalIgnoreCase)
+    cal.OutputIntent = raw || intent == "none"
         ? OutputIntent.None
         : OutputIntent.Basic;
 
@@ -292,7 +345,7 @@ static int Run(string[] args)
     // Validated here rather than left to the render path, which deliberately degrades a bad LUT
     // to pass-through: silently exporting an un-emulated file would be the wrong answer for a
     // batch run that asked for one.
-    if (opts.TryGetValue("print-lut", out var lutPath))
+    if (!scene && cal.OutputIntent != OutputIntent.None && opts.TryGetValue("print-lut", out var lutPath))
     {
         try
         {
@@ -330,9 +383,11 @@ static int Run(string[] args)
         }
     }
 
+    try { cal.Validate(); }
+    catch (ArgumentException ex) { return UsageError(ex.Message); }
+
     try
     {
-        cal.Validate();
 
         if (opts.TryGetValue("lcc", out var lccPath))
         {
@@ -703,7 +758,7 @@ static int ExportPhoto(Dictionary<string, string> opts, HashSet<string> flags,
         var sw = Stopwatch.StartNew();
         if (version == ColorPipelineVersion.DiV3 && !cal.IsPositiveFilm)
             Console.WriteLine(cal.RenderWorkflow == RenderWorkflowMode.CinemaDi
-                ? "workflow: di (CinemaDi)" : "workflow: native (Native)");
+                ? "workflow: di (CinemaDi)" : "workflow: modern (Modern)");
         bool isRaw = RawDecode.IsRawExtension(opts["input"]);
         WorkingFrame working = ManagedCliPipeline.LoadWorking(
             opts["input"], tiffInputAssumption, colorManagement, version);
@@ -715,22 +770,28 @@ static int ExportPhoto(Dictionary<string, string> opts, HashSet<string> flags,
         string ext = Path.GetExtension(outPath).ToLowerInvariant();
         var container = ext switch
         {
+            ".dng" => PhotoExportContainer.Dng,
             ".jpg" or ".jpeg" => PhotoExportContainer.Jpeg,
             ".heic" or ".heif" => PhotoExportContainer.Heic,
             _ => PhotoExportContainer.Tiff,
         };
+        bool includeGrade = !flags.Contains("raw-handoff") && !flags.Contains("no-include-di-grade");
+        ExportDeliveryIntent? delivery = flags.Contains("dng-scene-linear") ? ExportDeliveryIntent.SceneLinearDng
+            : version != ColorPipelineVersion.DiV3 || cal.IsPositiveFilm || cal.OutputIntent != OutputIntent.None ? null
+            : includeGrade && cal.RenderWorkflow == RenderWorkflowMode.CinemaDi
+                ? ExportDeliveryIntent.CineonGraded : ExportDeliveryIntent.CineonBase;
         RenderedFrame? benchmarkMaster = null;
         if (opts.TryGetValue("bench", out var bn) && int.TryParse(bn, out int iters) && iters > 0)
         {
             ct.ThrowIfCancellationRequested();
             // Warm-up (JIT + first-touch), then N timed in-process runs; report min/median.
-            ManagedCliPipeline.Render(working, cal, colorManagement, version);
+            ManagedCliPipeline.Render(working, cal, colorManagement, version, delivery);
             var times = new double[iters];
             for (int k = 0; k < iters; k++)
             {
                 ct.ThrowIfCancellationRequested();
                 var s = Stopwatch.StartNew();
-                benchmarkMaster = ManagedCliPipeline.Render(working, cal, colorManagement, version);
+                benchmarkMaster = ManagedCliPipeline.Render(working, cal, colorManagement, version, delivery);
                 times[k] = s.Elapsed.TotalMilliseconds;
             }
             Array.Sort(times);
@@ -757,6 +818,8 @@ static int ExportPhoto(Dictionary<string, string> opts, HashSet<string> flags,
             Parameters = cal,
             OutputPath = outPath,
             Container = container,
+            DeliveryIntent = delivery,
+            IncludeDiPrintGradeInHandoff = includeGrade,
             TiffCompression = compress,
             JpegQuality = quality,
             HeicQuality = quality,
@@ -771,12 +834,14 @@ static int ExportPhoto(Dictionary<string, string> opts, HashSet<string> flags,
         string sampleStorage = result.Master.Encoding.Range == NumericRange.Extended ? "32-bit float" : "16-bit unsigned";
         string format = container switch
         {
+            PhotoExportContainer.Dng => delivery == ExportDeliveryIntent.SceneLinearDng
+                ? "scene-linear positive DNG 1.4, 32-bit float" : "finished linear DNG, 16-bit unsigned",
             PhotoExportContainer.Jpeg => result.SdrBase is null ? $"JPEG q{quality}" : $"gain-map JPEG q{quality}",
             PhotoExportContainer.Heic => $"10-bit HEIC q{quality}",
             _ when result.Master.Recipe.OmitIccOnExport =>
-                cal.RenderWorkflow == RenderWorkflowMode.CinemaDi
+                result.Master.Recipe.DeliveryIntent == ExportDeliveryIntent.CineonGraded
                     ? "DI Cineon printing-density log (95..1023, 0.002 D/code, untagged float32 TIFF)"
-                    : "native Cineon density log (95..1023, 0.002 D/code, untagged float32 TIFF)",
+                    : "ungraded base Cineon density log (95..1023, 0.002 D/code, untagged float32 TIFF)",
             _ => $"TIFF {sampleStorage}, {compress}, exact ICC {result.Master.OutputProfile.Description}",
         };
         Console.WriteLine($"wrote {outPath} ({format}) in {sw.Elapsed.TotalMilliseconds:F1} ms");
@@ -937,8 +1002,13 @@ static void PrintUsage()
         "  --positive                  positive (slide / reversal) film mode: D_min maps to white,\n" +
         "                              D_max maps to black\n" +
         "  --pipeline-version <v2|v3>  managed v2 or DI v3 (default: v3)\n" +
-        "  --workflow <native|di>      v3 negatives default to native optical rendering without a LUT.\n" +
-        "                              --print-lut, --print-exposure or --printer-lights imply di.\n" +
+        "  --workflow <modern|native|standard|di|cinema-di|darkroom>  default modern. Darkroom awaits Phase C.\n" +
+        "                              Print LUT, exposure, lights or contrast imply di (also cinemadi, cinema_di).\n" +
+        "  --vibrance <-1..1>          Modern OKLCh vibrance (v3 negatives)\n" +
+        "  --print-contrast <-1..1>    DI contrast around code 470 after exposure and printer lights\n" +
+        "  --dng-scene-linear          v3 negative to scene-linear float32 DNG 1.4 (.dng)\n" +
+        "  --raw-handoff               v3 ungraded Cineon float32 TIFF, implies --intent none\n" +
+        "  --include-di-grade [true|false] / --no-include-di-grade  include pre-LUT grade with --intent none (default true)\n" +
         "  --print-exposure <ev>       pre-LUT print exposure in stops (v3 negatives)\n" +
         "  --printer-lights <r,g,b>    pre-LUT RGB printer points (v3 colour negatives, 12 per stop)\n" +
         "  --intent <basic|none>       output intent (default: basic). none writes float32 TIFF:\n" +

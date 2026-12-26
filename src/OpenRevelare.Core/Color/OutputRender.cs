@@ -129,7 +129,7 @@ public static class OutputRender
     /// cannot be fixed by desaturating (its grey is out of range too), so it is tone-limited and
     /// then desaturated against the limited grey.
     /// </summary>
-    private static void Desaturate(ref float r, ref float g, ref float b,
+    internal static void Desaturate(ref float r, ref float g, ref float b,
                                    float ly, float lg, float lb)
     {
         if (r >= 0f && r <= 1f && g >= 0f && g <= 1f && b >= 0f && b <= 1f) return;

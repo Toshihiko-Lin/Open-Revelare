@@ -189,7 +189,10 @@ public sealed class SourceExif
     /// Existing strip/SubIFD offsets and DNG calibration stay absolute and untouched. Only
     /// the root directory moves; the caller still owns atomic replacement of the final file.
     /// </summary>
-    public void ApplyToTiff(string path, int width, int height, bool exactSrgb)
+    public void ApplyToTiff(string path, int width, int height, bool exactSrgb) =>
+        ApplyToTiff(path, width, height, exactSrgb, preserveCameraIdentity: false);
+
+    internal void ApplyToTiff(string path, int width, int height, bool exactSrgb, bool preserveCameraIdentity)
     {
         using var stream = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
         using var reader = new BinaryReader(stream, Encoding.UTF8, leaveOpen: true);
@@ -229,6 +232,8 @@ public sealed class SourceExif
             // IFD0 in DNG is the newly generated preview, so keep its own dimensions.
             // An explicit export description also takes precedence over a source caption.
             if (entry.Tag is 256 or 257 or 270 && original.ContainsKey(entry.Tag)) continue;
+            // The scene-linear DNG's synthetic camera identity belongs to its ColorMatrix1.
+            if (preserveCameraIdentity && entry.Tag is 271 or 272) continue;
             original[entry.Tag] = entry;
         }
         if (MergeXmp(null) is { } xmp) original[700] = Bytes(700, 1, xmp);

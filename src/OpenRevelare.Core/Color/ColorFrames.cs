@@ -108,6 +108,7 @@ public enum RenderSignalKind
     DisplayReferred,
     ExtendedLinearCarrier,
     PositiveSceneLinear,
+    ReconstructedSceneLinear,
 }
 
 public sealed record OutputRecipe
@@ -121,6 +122,8 @@ public sealed record OutputRecipe
     public bool PixelProfileMismatch { get; }
     /// <summary>Authoritative sample interpretation, including non-ICC DI handoffs.</summary>
     public RenderSignalKind SignalKind { get; init; }
+    public ExportDeliveryIntent DeliveryIntent { get; init; } = ExportDeliveryIntent.Finished;
+    internal bool IsPositiveFilm { get; init; }
     public bool OmitIccOnExport { get; init; }
 
     public OutputRecipe(
@@ -214,6 +217,7 @@ public abstract record RenderFingerprint
         {
             AppendInt32(hash, (int)recipe.SignalKind);
             AppendBoolean(hash, recipe.OmitIccOnExport);
+            if (!recipe.IsPositiveFilm) AppendInt32(hash, (int)recipe.DeliveryIntent);
         }
 
         return new Computed(Convert.ToHexString(hash.GetHashAndReset()).ToLowerInvariant());

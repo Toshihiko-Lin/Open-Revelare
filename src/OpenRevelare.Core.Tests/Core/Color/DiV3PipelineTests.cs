@@ -16,7 +16,7 @@ public sealed class DiV3PipelineTests
     {
         var p = new FrameParams();
         Assert.Equal(RenderWorkflowMode.Native, p.RenderWorkflow);
-        p.RenderWorkflow = (RenderWorkflowMode)2;
+        p.RenderWorkflow = (RenderWorkflowMode)3;
         Assert.Throws<ArgumentOutOfRangeException>(p.Validate);
     }
 
@@ -41,7 +41,7 @@ public sealed class DiV3PipelineTests
             Assert.Null(ColorPipeline.PrintLutFor(p, p.ResolvedOutputTarget, Di));
             var actual = Pipeline.Render(source, p, Di, cmm);
             Assert.Empty(actual.Recipe.PrintLutIdentity);
-            Assert.Contains("native optical-to-digital", actual.Recipe.GamutPolicy);
+            Assert.Contains(intent == OutputIntent.None ? "ungraded base" : "native optical-to-digital", actual.Recipe.GamutPolicy);
             Assert.Equal(neutral.Fingerprint, actual.Fingerprint);
             Assert.Equal(neutral.Pixels.Data.Select(BitConverter.SingleToInt32Bits),
                 actual.Pixels.Data.Select(BitConverter.SingleToInt32Bits));
@@ -74,7 +74,7 @@ public sealed class DiV3PipelineTests
     private static float Density(double code) => (float)Math.Pow(10, (code - 1023) * 0.002);
     private static float Y(float[] rgb, int i) => 0.2126f * rgb[i] + 0.7152f * rgb[i + 1] + 0.0722f * rgb[i + 2];
 
-    private static WorkingFrame Negative()
+    internal static WorkingFrame Negative()
     {
         var encoding = new UncharacterizedPixelEncoding(CaptureKind.Synthetic, "di",
             CompatibilityPolicy.LegacyTreatNumbersAsWorking, TransferState.Unknown, NumericRange.Extended);
@@ -111,7 +111,7 @@ public sealed class DiV3PipelineTests
         Assert.True(samples[6] > 1f);
         float[] floor = { 0, -1, 0.0001f };
         LogEncoding.ToCineonDi(floor);
-        Assert.Equal(new float[3], floor);
+        Assert.Equal(new float[] { 0, 0, -977f / 1023 }, floor);
     }
 
     [Theory]
@@ -391,8 +391,92 @@ public sealed class DiV3PipelineTests
                         (graded.Pixels.Data[c] - frame.Pixels.Data[c]) * 1023, 1e-4f);
             if (version == ColorPipelineVersion.LegacyV1) continue;
             foreach (var changed in new[] { frame.Recipe with { SignalKind = RenderSignalKind.DisplayReferred },
-                         frame.Recipe with { OmitIccOnExport = !frame.Recipe.OmitIccOnExport } })
+                         frame.Recipe with { OmitIccOnExport = !frame.Recipe.OmitIccOnExport },
+                         frame.Recipe with { DeliveryIntent = ExportDeliveryIntent.CineonBase } })
                 Assert.Equal(version == V2, frame.Fingerprint == RenderFingerprint.ComputeManaged(frame.Pixels, frame.Encoding, changed));
         }
+    }
+
+    [Fact]
+    public void Signed_print_contrast_is_reversible_even_below_zero_and_above_white()
+    {
+        var p = new FrameParams { RenderWorkflow = RenderWorkflowMode.CinemaDi, PrintContrast = 1 };
+        float[] original = new[] { 95d, 235, 470, 685, 1023, 1300 }.Select(Density).ToArray();
+        float[] graded = [.. original];
+        LogEncoding.ToCineonDi(graded, p);
+        Assert.Equal(-280f / 1023, graded[0], 1e-6f);
+        Assert.Equal(0, graded[1], 1e-6f);
+        Assert.Equal(1576f / 1023, graded[4], 1e-6f);
+        LogEncoding.FromCineonDi(graded, p);
+        for (int i = 0; i < original.Length; i++) Assert.Equal(original[i], graded[i], 2e-6f);
+        float[] invalid = [float.NaN, float.PositiveInfinity, float.NegativeInfinity, -1, 0];
+        LogEncoding.ToCineonDi(invalid, p);
+        Assert.Equal(new float[invalid.Length], invalid);
+        p.PrintExposureEv = .75;
+        p.PrinterLights = [3, -2, 1];
+        float[] shifted = [.. original];
+        LogEncoding.ToCineonDi(shifted, p);
+        Assert.Equal((float)(470 + 2 * (.75 * FrameParams.CineonCodesPerStop + 7.5)), shifted[2] * 1023, .001f);
+        LogEncoding.FromCineonDi(shifted, p);
+        for (int i = 0; i < original.Length; i++) Assert.Equal(original[i], shifted[i], 3e-6f);
+    }
+
+    [Theory]
+    [InlineData(-1)]
+    [InlineData(0)]
+    [InlineData(1)]
+    public void Analytic_gain_is_monotone_across_cube_boundaries_even_when_the_print_is_not(int contrast)
+    {
+        using var cmm = new LittleCmsEngine();
+        var codes = new List<double> { 993, 683, 333, 1023, 713, 363 };
+        for (int c = -800; c <= 1700; c += 10)
+            codes.AddRange([c, c - 310, c - 660, c + 30, c - 280, c - 630]);
+        var stocks = PrintLuts.Bundled();
+        Assert.Equal(6, stocks.Count);
+        foreach (int peak in new[] { 600, 1000, 2000 })
+        foreach (var (id, _) in stocks)
+        {
+            var p = new FrameParams { RenderWorkflow = RenderWorkflowMode.CinemaDi, PrintContrast = contrast,
+                HdrPeakNits = peak, PrintLut = id };
+            var target = p.ResolvedOutputTarget;
+            float[] actual = codes.Select(Density).ToArray();
+            float[] graded = [.. actual];
+            LogEncoding.ToCineonDi(graded, p);
+            Assert.True(graded.Min() < 0 && graded.Max() > 1);
+            float[] print = [.. graded];
+            var (lut, contract) = ColorPipeline.PrintLutFor(p, target, Di)!.Value;
+            lut.Apply(print);
+            ColorPipeline.ConvertPrintLutNativeOutput(print, ColorPipeline.NativeSpaceOf(contract.Output), target.Space, cmm);
+            ColorPipeline.ToOutputTargetFor(actual, p, target, Di, cmm);
+            // Both shoulders see the same graded pre-LUT signal. The cube can change colour at its edge.
+            static float Decode(float x)
+            {
+                float e = ColorPipeline.DecodeSceneLinearFromCineon(x);
+                return e >= .05f ? e : .05f * MathF.Pow(e / .05f, 1.3f);
+            }
+            float previous = 0;
+            for (int i = 0; i < actual.Length; i += 3)
+            {
+                float y = .2126f * Decode(graded[i]) + .7152f * Decode(graded[i + 1]) + .0722f * Decode(graded[i + 2]);
+                float sdr = HighlightRolloff.Of(y, 1);
+                float gain = sdr > 1e-6f ? MathF.Max(HighlightRolloff.Of(y, target.HighlightHeadroom) / sdr, 1) : 1;
+                if (i % 6 == 3) Assert.True(gain >= previous);
+                previous = gain;
+                for (int j = 0; j < 3; j++)
+                    Assert.Equal(print[i + j] * gain, actual[i + j], 1e-5f);
+            }
+        }
+    }
+
+    [Fact]
+    public void Kodak_2383_D65_corner_can_reverse_print_luma_despite_increasing_analytic_gain()
+    {
+        using var cmm = new LittleCmsEngine();
+        var p = new FrameParams { RenderWorkflow = RenderWorkflowMode.CinemaDi, PrintLut = Kodak,
+            PrintContrast = 1, HdrPeakNits = 1000 };
+        double[] codes = [993, 683, 333, 1023, 713, 363];
+        var actual = codes.Select(Density).ToArray();
+        ColorPipeline.ToOutputTargetFor(actual, p, p.ResolvedOutputTarget, Di, cmm);
+        Assert.True(Y(actual, 3) < Y(actual, 0), $"{Y(actual, 0)} -> {Y(actual, 3)}");
     }
 }

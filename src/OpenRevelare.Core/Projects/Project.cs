@@ -19,6 +19,8 @@ public static class Project
     // ── Public data model ───────────────────────────────────────────────────────
     public sealed class RollMeta
     {
+        public RenderWorkflowMode? RollWorkflow;
+        public RollCalibration? RollCalibration;
         public CaptureWorkflowRun? CaptureWorkflow;
         public string InputType = "raw";      // "raw" | "tiff"
         public string SourcePath = "B";       // "A" (RGB light) | "B" (white light)
@@ -46,6 +48,8 @@ public static class Project
     public sealed class Frame
     {
         public string SourcePath = "";
+        public string? PhysicalFrameId;
+        public FrameCalibrationOverride? CalibrationOverride;
         public bool IsVirtual;
         // Only frames from files with neither split metadata key can use crop-based migration.
         public bool AllowLegacySplitInference { get; init; }
@@ -53,6 +57,10 @@ public static class Project
         public string? SourceFingerprint;
         public FrameParams Params = new();
     }
+
+    public static FilmCalibrationSnapshot ResolveEffectiveCalibration(RollMeta? meta, Frame frame) =>
+        (frame.CalibrationOverride ?? frame.Params.CalibrationOverride)?.Calibration
+        ?? meta?.RollCalibration?.Baseline ?? FilmCalibrationSnapshot.From(frame.Params);
 
     public sealed class Data
     {

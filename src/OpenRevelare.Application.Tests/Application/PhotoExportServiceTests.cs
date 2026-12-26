@@ -341,6 +341,119 @@ public sealed class PhotoExportServiceTests : IDisposable
         Assert.False(File.Exists(request.OutputPath));
     }
 
+    [Fact]
+    public void Handoff_intent_controls_grading_LUT_dependencies_and_master_reuse()
+    {
+        var request = Request(PhotoExportContainer.Tiff, "handoff.tif") with
+        {
+            PipelineVersion = ColorPipelineVersion.DiV3, ExportLinear = true,
+            ApplySharpen = true, Sharpen = OutputSharpen.Level.High,
+        };
+        var p = request.Parameters;
+        p.RenderWorkflow = RenderWorkflowMode.CinemaDi;
+        p.PrintLut = "missing-print.cube";
+        p.PrintExposureEv = .3;
+        p.PrintContrast = 1;
+        p.PrinterLights = [2, -3, 1];
+        p.Saturation = .5;
+        foreach (var intent in Enum.GetValues<ExportDeliveryIntent>())
+            Assert.Equal(intent == ExportDeliveryIntent.Finished,
+                ExportDependencyCheck.RequiresPrintLut(p, request.PipelineVersion, intent));
+        var graded = PhotoExportService.Export(request, _colorManagement).Master;
+        Assert.Equal(ExportDeliveryIntent.CineonGraded, graded.Recipe.DeliveryIntent);
+        Assert.Equal(Pipeline.RenderForDelivery(request.Working, p, request.PipelineVersion, _colorManagement,
+            ExportDeliveryIntent.CineonGraded).Pixels.Data, graded.Pixels.Data);
+        request = request with { PreRenderedMaster = graded, IncludeDiPrintGradeInHandoff = false };
+        var raw = PhotoExportService.Export(request, _colorManagement).Master;
+        Assert.Equal(ExportDeliveryIntent.CineonBase, raw.Recipe.DeliveryIntent);
+        Assert.NotEqual(graded.Fingerprint, raw.Fingerprint);
+        Assert.Equal(Pipeline.RenderForDelivery(request.Working, p, request.PipelineVersion, _colorManagement,
+            ExportDeliveryIntent.CineonBase).Pixels.Data, raw.Pixels.Data);
+        Assert.Same(raw, PhotoExportService.Export(request with { PreRenderedMaster = raw }, _colorManagement).Master);
+        using var file = Tiff.Open(request.OutputPath, "r")!;
+        string text = file.GetField(TiffTag.IMAGEDESCRIPTION)[0].ToString();
+        Assert.Contains("ungraded base", text);
+        Assert.Contains("q/1023 signed float32", text);
+        Assert.Contains("uncharacterized capture primaries", text);
+    }
+
+    [Fact]
+    public void Scene_linear_export_ignores_all_creative_settings_and_has_a_neutral_preview()
+    {
+        var request = Request(PhotoExportContainer.Dng, "scene.dng", 1000) with
+        {
+            PipelineVersion = ColorPipelineVersion.DiV3, DeliveryIntent = ExportDeliveryIntent.SceneLinearDng,
+            ApplySharpen = true, Sharpen = OutputSharpen.Level.High,
+        };
+        var p = request.Parameters;
+        p.SprocketEnabled = true;
+        p.SprocketThreshold = .2;
+        var first = PhotoExportService.Export(request, _colorManagement).Master;
+        byte[] expected = File.ReadAllBytes(request.OutputPath);
+        var physical = Pipeline.PrepareFilm(request.Working, p, request.PipelineVersion);
+        ColorPipeline.DecodeSceneLinearFromPrepared(physical.Pixels.Data);
+        Assert.Contains(16f, first.Pixels.Data);
+        for (int i = 0; i < first.Pixels.Data.Length; i++)
+            Assert.Equal(physical.Fill![i / 3] ? 16f : physical.Pixels.Data[i], first.Pixels.Data[i]);
+        p.WbGains = [.4, 2, 1];
+        p.ExposureEv = -3;
+        p.Vibrance = .5;
+        p.RenderWorkflow = RenderWorkflowMode.CinemaDi;
+        p.PrintLut = "missing.cube";
+        p.PrintContrast = .9;
+        p.Saturation = -.7;
+        var second = PhotoExportService.Export(request, _colorManagement).Master;
+        Assert.Equal(first.Fingerprint, second.Fingerprint);
+        Assert.Equal(RenderSignalKind.ReconstructedSceneLinear, second.Recipe.SignalKind);
+        Assert.False(second.Recipe.OmitIccOnExport);
+        Assert.Equal(expected, File.ReadAllBytes(request.OutputPath));
+        Assert.True(LinearDng.IsOpenRevelareLinearPositiveDng(request.OutputPath));
+    }
+
+    [Fact]
+    public void Invalid_scientific_deliveries_and_darkroom_do_not_create_files()
+    {
+        var request = Request(PhotoExportContainer.Tiff, "invalid") with { PipelineVersion = ColorPipelineVersion.DiV3 };
+        void Reject(PhotoExportRequest invalid) =>
+            Assert.Throws<ArgumentException>(() => PhotoExportService.Export(invalid, _colorManagement));
+        foreach (var container in new[] { PhotoExportContainer.Dng, PhotoExportContainer.Heic, PhotoExportContainer.Jpeg })
+            Reject(request with { Container = container, DeliveryIntent = ExportDeliveryIntent.CineonBase });
+        Reject(request with { DeliveryIntent = ExportDeliveryIntent.SceneLinearDng });
+        Reject(request with { DeliveryIntent = ExportDeliveryIntent.CineonGraded });
+        Reject(request with { PipelineVersion = ColorPipelineVersion.ManagedV2, DeliveryIntent = ExportDeliveryIntent.CineonBase });
+        request.Parameters.IsPositiveFilm = true;
+        Reject(request with { Container = PhotoExportContainer.Dng, DeliveryIntent = ExportDeliveryIntent.SceneLinearDng });
+        request.Parameters.IsPositiveFilm = false;
+        request.Parameters.RenderWorkflow = RenderWorkflowMode.Darkroom;
+        Assert.Throws<NotSupportedException>(() => PhotoExportService.Export(request, _colorManagement));
+        Assert.False(File.Exists(request.OutputPath));
+    }
+
+    [Fact]
+    public void Finished_delivery_rejects_a_scientific_master_and_checks_only_active_print_dependencies()
+    {
+        var request = Request(PhotoExportContainer.Tiff, "finished.tif") with
+        {
+            PipelineVersion = ColorPipelineVersion.DiV3, DeliveryIntent = ExportDeliveryIntent.Finished,
+        };
+        var p = request.Parameters;
+        p.PrintLut = "missing.cube";
+        p.OutputIntent = OutputIntent.None;
+        var raw = Pipeline.Render(request.Working, p, request.PipelineVersion, _colorManagement);
+        request = request with { PreRenderedMaster = raw };
+        var finished = PhotoExportService.Export(request, _colorManagement).Master;
+        Assert.Equal(RenderSignalKind.DisplayReferred, finished.Recipe.SignalKind);
+        Assert.Equal(ExportDeliveryIntent.Finished, finished.Recipe.DeliveryIntent);
+        Assert.False(ExportDependencyCheck.RequiresPrintLut(p, request.PipelineVersion, ExportDeliveryIntent.Finished));
+        p.RenderWorkflow = RenderWorkflowMode.CinemaDi;
+        Assert.Throws<NotSupportedException>(() => PhotoExportService.Export(request, _colorManagement));
+        p.PrintLut = ":kodak-2383";
+        p.PrintLutOutput = nameof(LutOutputEncoding.Rec2020Pq);
+        Assert.False(ExportDependencyCheck.RequiresPrintLut(p, request.PipelineVersion, ExportDeliveryIntent.Finished));
+        p.HdrPeakNits = 1000;
+        Assert.True(ExportDependencyCheck.RequiresPrintLut(p, request.PipelineVersion, ExportDeliveryIntent.Finished));
+    }
+
     private PhotoExportRequest Request(PhotoExportContainer container, string name, double peak = 0)
     {
         var pixels = new ImageBuffer(48, 40);

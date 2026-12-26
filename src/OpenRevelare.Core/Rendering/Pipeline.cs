@@ -46,6 +46,7 @@ public static class Pipeline
         if (version is not (ColorPipelineVersion.ManagedV2 or ColorPipelineVersion.DiV3))
             throw new ArgumentOutOfRangeException(nameof(version));
         ct.ThrowIfCancellationRequested();
+        parameters = EffectiveFrameParameters.Resolve(parameters, version);
         FrameParams sdr = parameters.SdrRendition(baseSpace, version);
         PreparedFilmFrame physical = PrepareFilm(source, parameters, version);
         ct.ThrowIfCancellationRequested();
@@ -69,6 +70,7 @@ public static class Pipeline
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(cal);
 
+        cal = EffectiveFrameParameters.Resolve(cal, ColorPipelineVersion.LegacyV1);
         ImageBuffer pixels = ProcessFrame(source.Pixels, cal);
         return DescribeRenderedPixels(pixels, cal, ColorPipelineVersion.LegacyV1);
     }
@@ -86,6 +88,7 @@ public static class Pipeline
         ArgumentNullException.ThrowIfNull(pixels);
         ArgumentNullException.ThrowIfNull(cal);
 
+        cal = EffectiveFrameParameters.Resolve(cal, pipelineVersion);
         return pipelineVersion switch
         {
             ColorPipelineVersion.LegacyV1 => DescribeLegacyPixels(pixels, cal),
@@ -185,10 +188,8 @@ public static class Pipeline
                 ColorReference.SceneReferred,
                 TransferState.LinearInProfilePrimaries,
                 NumericRange.Extended);
-            gamutPolicy = native
-                ? "native optical-to-digital Cineon density log (95..1023, 0.002 D/code; uncharacterized capture primaries, untagged float32 TIFF)"
-                : signal == RenderSignalKind.CineonPrintingDensityLog
-                ? "DI Cineon printing-density log (95..1023, 0.002 D/code; uncharacterized capture primaries, untagged float32 TIFF)"
+            gamutPolicy = signal == RenderSignalKind.CineonPrintingDensityLog
+                ? CineonPolicy(native ? ExportDeliveryIntent.CineonBase : ExportDeliveryIntent.CineonGraded)
                 : "none (scene-linear ACEScg)";
         }
         else
@@ -274,6 +275,9 @@ public static class Pipeline
             pixelProfileMismatch: false)
         {
             SignalKind = signal,
+            IsPositiveFilm = di && cal.IsPositiveFilm,
+            DeliveryIntent = signal != RenderSignalKind.CineonPrintingDensityLog ? ExportDeliveryIntent.Finished
+                : native ? ExportDeliveryIntent.CineonBase : ExportDeliveryIntent.CineonGraded,
             OmitIccOnExport = signal == RenderSignalKind.CineonPrintingDensityLog,
         };
         return new RenderedFrame(
@@ -281,6 +285,54 @@ public static class Pipeline
             encoding,
             recipe,
             () => RenderFingerprint.ComputeManaged(pixels, encoding, recipe));
+    }
+
+    private static string CineonPolicy(ExportDeliveryIntent intent) =>
+        (intent == ExportDeliveryIntent.CineonGraded
+            ? "DI Cineon printing-density log graded pre-LUT (exposure+lights then contrast around 470; "
+            : "DI Cineon printing-density log ungraded base (")
+        + "95..1023, 0.002 D/code, q/1023 signed float32; uncharacterized capture primaries, untagged float32 TIFF)";
+
+    public static RenderedFrame RenderForDelivery(WorkingFrame source, FrameParams cal, ColorPipelineVersion version,
+        IColorManagementEngine colorManagement, ExportDeliveryIntent deliveryIntent)
+    {
+        ArgumentNullException.ThrowIfNull(colorManagement);
+        if (!Enum.IsDefined(deliveryIntent)) throw new ArgumentOutOfRangeException(nameof(deliveryIntent));
+        var effective = EffectiveFrameParameters.Resolve(cal, version);
+        if (deliveryIntent == ExportDeliveryIntent.Finished)
+        {
+            effective.OutputIntent = OutputIntent.Basic;
+            return Render(source, effective, version, colorManagement);
+        }
+        if (version != ColorPipelineVersion.DiV3 || cal.IsPositiveFilm)
+            throw new ArgumentException("Scientific delivery requires a DiV3 negative.");
+        if (deliveryIntent == ExportDeliveryIntent.CineonGraded && effective.RenderWorkflow != RenderWorkflowMode.CinemaDi)
+            throw new ArgumentException("A graded Cineon handoff requires Cinema DI.");
+        if (deliveryIntent != ExportDeliveryIntent.SceneLinearDng)
+        {
+            effective.OutputIntent = OutputIntent.None;
+            if (deliveryIntent == ExportDeliveryIntent.CineonBase)
+                effective.RenderWorkflow = RenderWorkflowMode.Modern;
+            return Render(source, effective, version, colorManagement);
+        }
+
+        var physical = PrepareFilm(source, effective, version);
+        ImageBuffer pixels = physical.Pixels;
+        ColorPipeline.DecodeSceneLinearFromPrepared(pixels.Data);
+        if (physical.Fill is { } fill)
+            for (int i = 0; i < fill.Length; i++)
+                if (fill[i]) pixels.Data.AsSpan(3 * i, 3).Fill(LinearDng.SceneLinearScale);
+        var profile = BuiltInColorProfiles.LinearAcesCg(ProfileRole.Output);
+        var encoding = new CharacterizedPixelEncoding(profile, ColorReference.SceneReferred,
+            TransferState.LinearInProfilePrimaries, NumericRange.Extended);
+        var recipe = new OutputRecipe(version, profile, RenderingIntent.RelativeColorimetric, false,
+            "Unclipped scene-linear reconstruction (uncharacterized capture primaries, ACEScg working approximation)",
+            string.Empty, false)
+        {
+            SignalKind = RenderSignalKind.ReconstructedSceneLinear,
+            DeliveryIntent = deliveryIntent,
+        };
+        return new RenderedFrame(pixels, encoding, recipe, () => RenderFingerprint.ComputeManaged(pixels, encoding, recipe));
     }
 
     /// <summary>
@@ -306,6 +358,7 @@ public static class Pipeline
 
         if (cal.OutputIntent == OutputIntent.None)
         {
+            cal = EffectiveFrameParameters.Resolve(cal, pipelineVersion);
             // A handoff needs neither a separate layout mask nor a prepared-film snapshot.
             ImageBuffer pixels = ProcessFrame(source.Pixels, cal, pipelineVersion);
             FinishManaged(pixels, null, cal, pipelineVersion, colorManagement);
@@ -346,6 +399,7 @@ public static class Pipeline
         // LegacyV1 and ManagedV2 share the same frozen physical calibration.
         if (FrameParams.OutputRangeFor(prepared.PipelineVersion) != FrameParams.OutputRangeFor(version))
             throw new ArgumentException("Prepared film uses a different density range.", nameof(prepared));
+        cal = EffectiveFrameParameters.Resolve(cal, version);
         ImageBuffer original = prepared.Pixels;
         var pixels = new ImageBuffer(original.Width, original.Height, (float[])original.Data.Clone())
             .InheritSourceFrom(original);
@@ -385,13 +439,13 @@ public static class Pipeline
             // left is the same guard the display-referred path ends with: exposure is
             // multiplicative and levels/contrast/curves are open-ended above, so they can push
             // a rendered value back past the ceiling the shoulder established.
-            Stage2.ApplyManagedToExtendedTarget(pixels.Data, cal, target.HighlightHeadroom);
+            Stage2.ApplyManagedToExtendedTarget(pixels.Data, cal, target.HighlightHeadroom, version);
             HighlightRolloff.BoundAbove(pixels.Data, target.HighlightHeadroom);
 
         }
         else
         {
-            Stage2.ApplyManagedAfterTargetEncoding(pixels.Data, cal, target.Space);
+            Stage2.ApplyManagedAfterTargetEncoding(pixels.Data, cal, target.Space, version);
         }
         // Geometry and negative-mask fill are layout white; slides never create a brightness mask.
         if (fill is not null) Sprocket.ApplyMask(pixels.Data, fill);
@@ -433,7 +487,7 @@ public static class Pipeline
         // of endpoints, no white balance, no channel curves. Monochrome.Collapse returns the input
         // untouched for a colour roll, and works on a copy for a black-and-white one, so the user's
         // stored grade survives switching the roll back.
-        cal = Monochrome.Collapse(cal);
+        cal = Monochrome.Collapse(EffectiveFrameParameters.Resolve(cal, pipelineVersion));
 
         // ── Pre-inversion linear-domain corrections (distortion → vignette) ───────
         // Order mirrors pipeline.py: (lensfun) → distortion → (lcc) → vignette → (decouple).

@@ -1,7 +1,9 @@
 namespace OpenRevelare.Core;
 
 /// <summary>
-/// Stage 2 (SceneBase) op-chain — port of negative/levels.py, run in the order
+/// DiV3 negatives enter with light scaling complete. Levels, soft contrast, joint zones,
+/// curves, saturation and vibrance run on the active workflow's display controls.
+/// Frozen Stage 2 (SceneBase) op-chain — port of negative/levels.py, run in the order
 /// pipeline.py::_run_stage2 uses:
 ///   WB → exposure → levels → contrast → highlights/shadows → curves → saturation.
 ///
@@ -81,7 +83,8 @@ public static class Stage2
         bool encodeExit,
         bool curvesAlreadyEncoded,
         float rangeTop = 1f,
-        bool preserveColourHeadroom = true)
+        bool preserveColourHeadroom = true,
+        ColorPipelineVersion version = ColorPipelineVersion.ManagedV2)
     {
         if (!float.IsFinite(rangeTop) || rangeTop < 1f)
             throw new ArgumentOutOfRangeException(nameof(rangeTop), rangeTop, "The range top must be finite and at least 1.");
@@ -96,7 +99,9 @@ public static class Stage2
 
         Stage2Luma luma = Stage2Luma.For(output);
 
-        Stage2OpPlan plan = Stage2OpPlan.From(cal);
+        bool di = version == ColorPipelineVersion.DiV3 && !cal.IsPositiveFilm;
+        Stage2OpPlan plan = Stage2OpPlan.From(cal, version);
+        var vibrance = plan.Vibrance == 0 ? null : new OkLabVibrance(output, extended, plan.Vibrance);
         Stage2LightScaling light = plan.LightScaling;
 
         if (!plan.HasAnyOp)
@@ -156,7 +161,13 @@ public static class Stage2
                 // mid-grey the shadows and mid-tones grade exactly as in SDR (D-036).
                 if (plan.DoContrast)
                 {
-                    if (extended)
+                    if (di)
+                    {
+                        r = SoftContrast(r, plan.SoftContrastAmount);
+                        g = SoftContrast(g, plan.SoftContrastAmount);
+                        bl = SoftContrast(bl, plan.SoftContrastAmount);
+                    }
+                    else if (extended)
                     {
                         r = KeepSign(r, (r - 0.5f) * plan.ContrastGain + 0.5f);
                         g = KeepSign(g, (g - 0.5f) * plan.ContrastGain + 0.5f);
@@ -179,13 +190,15 @@ public static class Stage2
                     float lum = luma.Of(r, g, bl);
                     float lumaC = lum < 0.0f ? 0.0f : (lum > rangeTop ? rangeTop : lum);
                     float outv = lumaC / rangeTop;
-                    if (plan.Shadows != 0.0f)
+                    if (di)
+                        outv = JointZones(outv, plan.Shadows, plan.Highlights);
+                    else if (plan.Shadows != 0.0f)
                     {
                         float c = Math.Clamp(outv, 0.0f, 1.0f);
                         outv = (1.0f - plan.ShadowAmount) * outv
                              + plan.ShadowAmount * (float)Math.Pow(c, plan.ShadowGamma);
                     }
-                    if (plan.Highlights != 0.0f)
+                    if (!di && plan.Highlights != 0.0f)
                     {
                         float c = Math.Clamp(outv, 0.0f, 1.0f);
                         outv = (1.0f - plan.HighlightAmount) * outv
@@ -263,13 +276,13 @@ public static class Stage2
                     // to say about it, so it passes through untouched rather than being flattened.
                     // The legacy (private-gamma) branch only ever runs on an SDR range, so only the
                     // encoded branch scales back up.
-                    r = kr > 0.0f ? kr : curvesAlreadyEncoded
+                    r = di && extended && rn < 0 ? r : kr > 0.0f ? kr : curvesAlreadyEncoded
                         ? Math.Max(cr, 0.0f) * rangeTop
                         : Math.Max((float)Math.Pow(cr, Gamma), 0.0f);
-                    g = kg > 0.0f ? kg : curvesAlreadyEncoded
+                    g = di && extended && gn < 0 ? g : kg > 0.0f ? kg : curvesAlreadyEncoded
                         ? Math.Max(cg, 0.0f) * rangeTop
                         : Math.Max((float)Math.Pow(cg, Gamma), 0.0f);
-                    bl = kb > 0.0f ? kb : curvesAlreadyEncoded
+                    bl = di && extended && bn < 0 ? bl : kb > 0.0f ? kb : curvesAlreadyEncoded
                         ? Math.Max(cb, 0.0f) * rangeTop
                         : Math.Max((float)Math.Pow(cb, Gamma), 0.0f);
                 }
@@ -282,6 +295,8 @@ public static class Stage2
                     g = lum + (g - lum) * plan.SaturationFactor;
                     bl = lum + (bl - lum) * plan.SaturationFactor;
                 }
+
+                vibrance?.Apply(ref r, ref g, ref bl);
 
                 // 8 — output TRC (same shared table Srgb.ApplyForwardInPlace uses), when the
                 // destination is one of the piecewise-curve spaces. Others fall to the sweep below.
@@ -298,6 +313,22 @@ public static class Stage2
 
         // Power-curve spaces: the exit TRC could not ride along in the fused loop, so it runs here.
         if (encodeExit && !lutExit) OutputRender.Encode(d, output);
+    }
+
+    // The linear extensions match the cubic's value and derivative at black and white.
+    internal static float SoftContrast(float x, float a) =>
+        x < 0 ? (1 - a) * x : x > 1 ? 1 + (1 - a) * (x - 1) : x + a * x * (1 - x) * (2 * x - 1);
+
+    internal static float JointZones(float t, float shadows, float highlights)
+    {
+        static float Smoothstep(float start, float end, float x)
+        {
+            float u = Math.Clamp((x - start) / (end - start), 0, 1);
+            return u * u * (3 - 2 * u);
+        }
+        float shadow = Math.Clamp(shadows, -1, 1) * (1 - Smoothstep(0, .7f, t));
+        float highlight = Math.Clamp(highlights, -1, 1) * Smoothstep(.3f, 1, t);
+        return Math.Clamp(t + .85f * (t * (1 - t)) * (shadow + highlight), 0, 1);
     }
 
     /// <summary>
@@ -326,16 +357,23 @@ public static class Stage2
     /// <see cref="ApplyManagedToExtendedTarget"/>.
     /// </para>
     /// </summary>
-    public static bool HasDisplayReferredAdjustments(FrameParams cal)
+    public static bool HasDisplayReferredAdjustments(FrameParams cal) =>
+        HasDisplayReferredAdjustments(cal, ColorPipelineVersion.ManagedV2);
+
+    public static bool HasDisplayReferredAdjustments(FrameParams cal, ColorPipelineVersion version)
     {
         ArgumentNullException.ThrowIfNull(cal);
-        if ((cal.BlackPoint != 0.0 || cal.WhitePoint != 1.0) && cal.BlackPoint < cal.WhitePoint) return true;
-        if (cal.Contrast != 0.0 || cal.Highlights != 0.0 || cal.Shadows != 0.0 || cal.Saturation != 0.0) return true;
-        bool ends = cal.CurveHasEndpoints;
-        return Stage2CurveLut.HasValidCurve(cal.CurvePointsM, ends)
-            || Stage2CurveLut.HasValidCurve(cal.CurvePointsR, ends)
-            || Stage2CurveLut.HasValidCurve(cal.CurvePointsG, ends)
-            || Stage2CurveLut.HasValidCurve(cal.CurvePointsB, ends);
+        var display = EffectiveFrameParameters.Display(cal, version);
+        var finish = display.Finish;
+        if (display.Vibrance != 0) return true;
+        if ((finish.BlackPoint != 0.0 || finish.WhitePoint != 1.0) && finish.BlackPoint < finish.WhitePoint) return true;
+        if (display.Contrast != 0.0 || finish.Highlights != 0.0 || finish.Shadows != 0.0 || finish.Saturation != 0.0) return true;
+        bool ends = finish.CurveHasEndpoints;
+        if (Stage2CurveLut.HasValidCurve(finish.CurvePointsM, ends)) return true;
+        if (display.SkipChannelCurves) return false;
+        return Stage2CurveLut.HasValidCurve(finish.CurvePointsR, ends)
+            || Stage2CurveLut.HasValidCurve(finish.CurvePointsG, ends)
+            || Stage2CurveLut.HasValidCurve(finish.CurvePointsB, ends);
     }
 
     /// <summary>
@@ -390,7 +428,8 @@ public static class Stage2
     /// </summary>
     /// <param name="headroom">The target's highlight headroom in units of diffuse white — the
     /// top of the range the perceptual ops are defined against.</param>
-    internal static void ApplyManagedToExtendedTarget(float[] d, FrameParams cal, float headroom)
+    internal static void ApplyManagedToExtendedTarget(float[] d, FrameParams cal, float headroom,
+        ColorPipelineVersion version = ColorPipelineVersion.ManagedV2)
     {
         ArgumentNullException.ThrowIfNull(d);
         ArgumentNullException.ThrowIfNull(cal);
@@ -398,7 +437,7 @@ public static class Stage2
             throw new ArgumentOutOfRangeException(nameof(headroom), headroom, "Headroom must be finite and positive.");
 
         // Slides apply viewing exposure once, in linear light before the output transform.
-        Stage2LightScaling light = Stage2LightScaling.From(cal);
+        Stage2LightScaling light = Stage2LightScaling.From(cal, version);
         if (light.HasAny)
         {
             ParallelSweep.OverPixels(d.Length / 3, (from, to) =>
@@ -421,7 +460,7 @@ public static class Stage2
             });
         }
 
-        if (!HasDisplayReferredAdjustments(cal)) return;
+        if (!HasDisplayReferredAdjustments(cal, version)) return;
 
         // Enter the encoded domain the ops are defined in, with diffuse white at 1 — the SDR
         // encoding, continued above white. The curve is sRGB's — the same one the SDR ops see
@@ -436,7 +475,8 @@ public static class Stage2
                 d[index] = Srgb.LinearToSrgbExtended(d[index]);
         });
 
-        FrameParams perceptual = Stage2LightScaling.WithoutLightScaling(cal);
+        FrameParams perceptual = version == ColorPipelineVersion.DiV3 && !cal.IsPositiveFilm
+            ? cal : Stage2LightScaling.WithoutLightScaling(cal);
         ApplyOperationChain(
             d,
             perceptual,
@@ -444,7 +484,7 @@ public static class Stage2
             encodeExit: false,
             curvesAlreadyEncoded: true,
             rangeTop: Srgb.LinearToSrgbExtended(headroom),
-            preserveColourHeadroom: true);
+            preserveColourHeadroom: true, version: version);
 
         ParallelSweep.Over(d.Length, (from, to) =>
         {
@@ -463,13 +503,14 @@ public static class Stage2
     internal static void ApplyManagedAfterTargetEncoding(
         float[] d,
         FrameParams cal,
-        ColorSpaceDef output)
+        ColorSpaceDef output,
+        ColorPipelineVersion version = ColorPipelineVersion.ManagedV2)
     {
         ArgumentNullException.ThrowIfNull(d);
         ArgumentNullException.ThrowIfNull(cal);
 
         // Slides apply viewing exposure once, in linear light before the output transform.
-        Stage2LightScaling light = Stage2LightScaling.From(cal);
+        Stage2LightScaling light = Stage2LightScaling.From(cal, version);
         if (light.HasAny)
         {
             OutputRender.Decode(d, output);
@@ -500,16 +541,20 @@ public static class Stage2
             OutputRender.Encode(d, output);
         }
 
-        FrameParams perceptual = Stage2LightScaling.WithoutLightScaling(cal);
-        ApplyOperationChain(
-            d,
-            perceptual,
-            output,
-            encodeExit: false,
-            curvesAlreadyEncoded: true,
-            // SDR ManagedV2 deliberately keeps the carrier open during all Display operations.
-            // The final presentation bound below is the first place that resolves overshoot.
-            preserveColourHeadroom: false);
+        if (version != ColorPipelineVersion.DiV3 || cal.IsPositiveFilm || HasDisplayReferredAdjustments(cal, version))
+        {
+            FrameParams perceptual = version == ColorPipelineVersion.DiV3 && !cal.IsPositiveFilm
+                ? cal : Stage2LightScaling.WithoutLightScaling(cal);
+            ApplyOperationChain(
+                d,
+                perceptual,
+                output,
+                encodeExit: false,
+                curvesAlreadyEncoded: true,
+                // SDR ManagedV2 deliberately keeps the carrier open during all Display operations.
+                // The final presentation bound below is the first place that resolves overshoot.
+                preserveColourHeadroom: false, version: version);
+        }
 
         ParallelSweep.Over(d.Length, (from, to) =>
         {

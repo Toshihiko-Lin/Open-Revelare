@@ -34,7 +34,12 @@ internal static class ProjectResourceResolver
         if (meta?["cal_rgb_paths"] is JsonObject rgb)
             foreach (string key in rgb.Select(p => p.Key).ToArray()) Map(rgb, key);
         if (root["frames"] is JsonArray frames)
-            foreach (var frame in frames) { Map(frame, "source_path"); Map(frame, "print_lut", lut: true); }
+            foreach (var frame in frames)
+            {
+                Map(frame, "source_path");
+                Map(frame, "print_lut", lut: true);
+                Map(frame?["cinema_di"], "print_lut", lut: true);
+            }
     }
 
     internal static IReadOnlyList<string> MissingSources(Project.Data data) =>

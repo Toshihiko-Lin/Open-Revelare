@@ -378,18 +378,26 @@ preview 和 export 必须从同一个 immutable `RenderedFrame` 分叉。exporte
 exporter 只能量化、写 metadata、嵌入 `RenderedFrame.OutputProfile.IccBytes`。它不得重新生成、查找或
 按名称推测另一个 profile。
 
-### 8.2 print LUT 与 LUT 合同（D-033、D-038、D-039）
+### 8.2 工作流、印片 LUT 与信号合同（D-033、D-038 至 D-040）
 
-DiV3 负片在 Stage 1 标定 95..1023（跨度 1.856 D，每码 0.002 D）。D-039 将后续处理分成两条整卷管线，切换只更新输出和显示缓存，复用同一个 `PreparedFilmFrame`。
+D-040 在 schema 6 内确定 DiV3 负片的首次发布语义。Stage 1 将标定端点映射到 95..1023（跨度 1.856 D，每码 0.002 D）。切换工作流可复用 `PreparedFilmFrame`，改变物理标定时必须重新准备。
 
-- `RenderWorkflowMode.Native`（原生光转数）是新卷的默认值。使用解析显示渲染，不载入或执行 3D LUT，印片曝光与 RGB 印片光均不参与计算。成片调整只在 Stage 2 进行。
-- `RenderWorkflowMode.CinemaDi`（电影 DI）先做印片调光，再应用可选的 3D 印片 LUT（无 LUT 时用解析渲染），最后做 Stage 2 成片微调。HDR 印片沿用 D-038 的单调亮度肩部。
+| 信号合同 | 数值含义与使用边界 |
+|---|---|
+| `PreparedFilm` | 已校正、反相并应用几何变换的指数印片密度 $v=10^D$，另带填充掩码 |
+| `CineonPrintingDensity` | 以 $q/1023$ 表示的有符号浮点印片码值，供印片 LUT 或 TIFF 交接使用 |
+| `ReconstructedSceneLinear` | 扣除片基并归一化的场景线性正像 $E$，685 对应 1，1023 约为 13.5217 |
+| `PaperReflectance` | 为 Phase C 预留的相纸反射率，Phase A 不生成该信号 |
+| `DisplayEncoded` | 使用目标色彩空间 TRC 编码的 SDR 成片 |
+| `ExtendedLinear` | 线性扩展 sRGB 载体，保留超白和色域外负分量，最终按目标峰值约束 |
 
-两者的 `OutputIntent.None` 都输出无 ICC 的 float32 Cineon 对数 TIFF，跳过 LUT 和 Stage 2。原生交接仅含标定值，电影 DI 交接包含印片调光。只有电影 DI 按通道在码值域加
-`PrintExposureEv × 90.3089987 + PrinterLights[c] × 7.5`。黑白片只加曝光。除以 1023 后保留超白，
-下限为零。解析显示、SDR 印片、Rec2020Pq LUT 和 DI 交接共享这组码值。指数密度 10^D 不能做
-AP1 → Rec.709 线性矩阵或预裁到 [0,1]，采样边界由 cube 的 DOMAIN_MIN/MAX 决定。
-按 γ=0.6，漫反射白 685 到 1023 约 3.743 档，到旧端点 1032 约 3.842 档。
+`EffectiveFrameParameters` 统一投影整帧、区域、Stage 2、recipe 和导出的有效参数。三套设置分别持有独立的 `FinishAdjustments`。切换模式时保存休眠设置，渲染和指纹只反映当前模式。黑白片禁用彩色白平衡、RGB 印片光、通道曲线和自然饱和度，仍可使用主曲线和印片 LUT。
+
+- `Modern = 0`（兼容别名 `Native`）从密度重建线性光，先乘白平衡和 $2^{EV}$，再经过 toe 和目标高光肩部。低于片基的光量取零，超白保留到肩部。此流程不加载印片 LUT。
+- `CinemaDi = 1` 先计算 $C=1023+500\log_{10}(v)$，再加曝光和印片光 $s_c=90.3089987\,EV+7.5\,P_c$，最后围绕 470 调整反差 $q_c=470+2^{PrintContrast}(C+s_c-470)$。反解时先撤销反差再减去偏移。正有限密度允许得到负码值或超过 1023 的码值。只有采样 cube 时才按其 `DOMAIN_MIN/MAX` 限制输入。未选 LUT 时直接解析渲染。
+- `Darkroom = 2` 保存纸种、表面、反差级、预闪、三通道放大曝光、调色和独立收尾设置。Phase A 的渲染与导出抛出 `NotSupportedException`，CLI 返回 2。
+
+两条可执行的 DiV3 负片路径在 SDR 和 HDR 的 Stage 2 均使用空的 `Stage2LightScaling`。固定顺序为色阶 → Modern 平滑 S 形反差 → 联合分区阴影与高光 → 曲线 → 饱和度与 Modern OKLCh 自然饱和度 → 最终限幅。反差曲线在 0 和 1 处按切线延伸。两个分区共享调整前的感知亮度，阴影在 0.70 及以上归零，高光在 0.30 及以下归零。自然饱和度按 D65 OKLab 色度和肤色权重调节，SDR 越界时向等亮度灰轴收敛，HDR 保留扩展范围。
 
 `.cube` 的语法没有色彩空间。Resolve 的做法是让用户在 LUT 前后放色彩空间转换节点来声明它；本项目同理，
 但**输入这一端没有选择**：本程序的图像处理基于 Cineon，喂给 cube 的永远是 Cineon（`LutInputEncoding` 只有
@@ -421,7 +429,9 @@ cube 是 SDR 的）；带 PQ LUT 关 HDR 的卷仍列出并注明让位；HDR �
 在肩部之前求 Y = 0.2126 R + 0.7152 G + 0.0722 B。载体中的印片 RGB 同乘
 `max(1, HighlightRolloff.Of(Y, headroom) / HighlightRolloff.Of(Y, 1))`，分母 ≤ 1e-6 时取 1。
 先求亮度再算肩部消除旧比值引起的彩色高光亮度反转。增益单调不减，Y ≤ 0.5 时逐位透传，中性轴响应不变，
-保留印片 RGB 比例。外部 LUT 自身的非单调输出不在此保证内。
+保留印片 RGB 比例。单调性保证仅覆盖同向增加曝光时的解析增益 $g$。内置和外部 LUT 在边界处都可能改变亮度顺序。
+例如 Kodak 2383 D65 在 `PrintContrast=+1`、1000 nit 下，输入从 (993,683,333) 增加到 (1023,713,363)，
+红通道已经越过 cube 上界，印片输出亮度略降。六张随附 LUT 在反差 −1、0、+1 和 600、1000、2000 nit 下都按解析增益与印片 RGB 的乘积验证。
 
 recipe 的 `PrintLutIdentity`：内置为记号，外部文件为 `sha256:` + `CubeLut.ContentIdentity`（表的内容哈希，
 注释与 TITLE 不计）；合同进 `GamutPolicy`。此前 `DescribeManagedPixels` 对任何外部文件抛
@@ -447,23 +457,32 @@ PQ 是绝对量：以 203 nits 母版白的 LUT 落在载体 1.0 上、拐点以
 | sRGB JPEG/TIFF | 默认嵌 exact sRGB；允许用户明确省略，但诊断中记录 untagged |
 | Display P3 / Adobe RGB / Rec709 JPEG/TIFF | 强制嵌 exact profile；不提供会产生不可移植文件的普通 UI |
 | scene-linear ACEScg TIFF | 32-bit IEEE floating-point（`SampleFormat=IEEEFP`），保留负值与 `>1` 分量并嵌 deterministic linear ACEScg ICC；若 VFX 工具链要求无 ICC，作为单独 expert preset，而非默认 |
-| DiV3 负片 OutputIntent.None | Cineon Printing Density Log，95/1023..1，可超 1，未表征原色。仅 float32 TIFF，`OmitIccOnExport = true`，ImageDescription 必须注明信号与尺度。正片保持 scene-linear 并嵌入 Linear ACEScg |
+| DiV3 负片 `CineonBase` / `CineonGraded` | 无 ICC 的 float32 TIFF。说明写明 95..1023 名义范围、0.002 D/code、有符号 q/1023、未表征采集原色及是否含 LUT 前调色 |
+| DiV3 负片 `SceneLinearDng` | 重建正像，DNG 1.4.0.0，最低读取版本 1.4.0.0。LinearRaw 子目录存 IEEE float32 的 E/16，白电平 1，黑电平 0，BaselineExposure +4 EV，ColorimetricReference 0 |
 | JPEG scene-linear / DI log | 不支持 |
 | CLI export | 与 GUI 使用同一个 `RenderedFrame`/exporter，不得走无 ICC 的第二条实现 |
 | contact sheet export | 明确固定输出 profile（初始为 sRGB）并嵌同一 bytes |
 
 JPEG 的 YCbCr 编码与有损压缩意味着不能作逐码值等价测试；normalized 输出用 TIFF16 作 round-trip 主验收载体，extended/scene-linear 输出必须用 TIFF32F 验证负值与 `>1` 分量不被钳制。
 
+`ExportDeliveryIntent.Finished` 是常规成片，沿用原有容器和色彩策略。科学交接跳过锐化、LUT 和成片收尾。仅当管线版本、信号类型、ICC 省略标记和交付类型匹配时才复用预渲染母版。DiV3 负片指纹额外包含交付类型。正片的线性交接继续嵌入 Linear ACEScg，旧版和正片的渲染与指纹保持冻结。
+
+`--dng-scene-linear` 的主图跳过创作白平衡、曝光、toe 和肩部。采集原色未经表征，ColorMatrix1 采用 ACEScg 工作近似。IFD0 单独生成最长边 256 像素的中性 SDR 预览并嵌入预览 ICC，描述中的 `OR_LINEAR_POSITIVE=1` 供导入方识别已反相正像。写入前检查主图末尾是否超出 Classic TIFF 的 4 GiB 偏移范围。普通 `.dng` 仍交付 16 位成片。
+
 ### 8.4 legacy project
 
 缺失 `color_pipeline_version` 的项目视为 v1，不得自动改 look。D-013 采用 L2。D-038 将新建 `Project.Data` 的默认值改为 DiV3（schema 6），保留 v1/v2 各自的 schema 下限。
 
-DiV3 帧显式保存 `render_workflow`（`native` 或 `cinema_di`），切换时保留 LUT、输出声明、印片曝光和印片光。缺少字段时，按该帧是否已有 LUT 或非零印片调光推断。显式迁移 v1/v2 时，任一帧使用这些设置即整卷进入电影 DI，否则进入原生光转数。v1/v2 渲染和指纹均忽略此字段。CLI 默认使用 `--workflow native`，提供 `--print-lut`、`--print-exposure` 或 `--printer-lights` 时自动选择 `--workflow di`，显式指定 native 与这些选项冲突时返回 2。
+DiV3 负片工程在 `roll_meta.render_workflow` 声明整卷模式，规范值为 `modern`、`cinema_di`、`darkroom`。读取兼容 `native` 和 `standard`。早期 v6 未声明卷级模式时保留帧级选择，整卷一致时补全卷级值。缺少模式时从 LUT 或非零印片调光推断。旧扁平收尾字段归入当时的活动模式，新文件同时存储三套嵌套设置。显式迁移 v1/v2 时，任一帧已有印片设置即整卷选择 Cinema DI。
+
+`PhysicalFrameId` 标识底片。物理参数优先使用帧级 `FrameCalibrationOverride`，其次使用 `RollCalibration.Baseline`，最后回退到帧自身标定。卷级记录修订号、锁定状态和健康摘要，单帧修复保留所据修订号和原因。
+
+CLI 默认 `--workflow modern`，接受 `native` 和 `standard`。印片 LUT、曝光、印片光或 `--print-contrast` 会隐式选择 `di`，与显式 Modern 冲突。`--vibrance` 仅适用于 Modern。两项新滑块均要求有限值且在 [−1,1] 内。
 
 GUI 新卷和 CLI 默认使用 DiV3。打开和保存旧卷时保留原管线，只有确认迁移才升级到 v3。CLI 可用
 `--pipeline-version v2` 复现旧版色彩管理渲染。`--print-exposure`（档）和 `--printer-lights`（RGB 点数）
 对应成片编辑中的 LUT 前印片调光，复用物理阶段缓存。两端均提示外部 LUT 未声明的输入编码。
-v3 负片的 DI 中间片（CLI `--intent none`）包含印片调光，不含 LUT、成片微调或 ICC。
+`--intent none` 默认交接 Modern 的基础码值或 Cinema DI 的 LUT 前调色码值。`--raw-handoff` 或 `--intent none --no-include-di-grade` 交接基础码值。`--include-di-grade` 可带布尔值。
 仅显式调用 `MigrateColorPipelineToV3` 才升级已有工程；`MigrateColorPipelineToV2` 仍以 v2 为目标。
 原备选方案如下：
 
@@ -832,6 +851,7 @@ macOS 的 `bundle-libraw.sh` 会把 Homebrew 的 `liblcms2.2.dylib` 一并复制
 
 | ID | 状态 | 决定 | 原因 |
 |---|---|---|---|
+| D-040 | Accepted（Phase A，细化 D-039） | §8.2 的六种信号合同与三套独立模式设置，§8.4 的卷级标定和单帧覆盖。Modern 在线性光中应用 WB/EV，Cinema DI 在 470 周围调反差并保留有符号码值。§8.3 明确四种交付类型和场景线性 DNG 1.4 | 消除重复曝光，隔离休眠调色，区分印片增益单调性与 LUT 边界表现，保留可继续调色的正像 |
 | D-039 | Accepted（细化 D-038） | DiV3 负片按整卷选择原生光转数（默认）或电影 DI。仅电影 DI 启用 LUT 前印片调光和可选 3D LUT，详见 §8.2 | 保持原生流程简洁，切换时保留调色和物理标定缓存，旧卷按已有设置迁移 |
 | D-038 | Accepted（supersedes D-013 的新工程默认值、D-016 的负片交接、D-034 的 v3 增益） | `ColorPipelineVersion.DiV3 = 3`，新工程 schema 6；I7 与 D-013 的显式迁移不变，LegacyV1 (1) 和 ManagedV2 (2) 像素及指纹冻结。负片按 §8.2 以 95..1023 印片密度加曝光和打印灯，直接进入 Cineon LUT 或解析渲染；HDR 印片按同源肩部前亮度计算单调增益。None 按 §8.3 交接无 ICC 的 float32 Cineon log | 避免错误的线性矩阵、提前裁切、彩色高光反转和虚构的 ACEScg 标签；输入空间及未声明输入警告随 recipe 记录 |
 | D-001 | Accepted | 保留 Avalonia；只替换 color-critical presentation boundary | 不需要重写应用，且问题位于像素语义和最终 surface |
@@ -982,6 +1002,7 @@ latency。只比较共享实现；不得以“平台 shader 更快”为由把�
 | 2026-09-13 午后 | 分支 `feat/hdr-output-target`，续于 `17e8203`，工作区改动待提交 | **D-032：HDR 下 Stage 2 五项按卷的量程可用**（supersedes D-023）：`Stage2.ApplyManagedToExtendedTarget(d, cal, headroom)` 不再抛 `NotSupportedException`，归一化 → `Srgb.LinearToSrgbExtended` → `ApplyOperationChain`（`LinearExtendedSrgb` 权重）→ 解码 × headroom；`Srgb.LinearToSrgbExtended` / `SrgbToLinearExtended` 新增（公开）；`Pipeline.Render` 与 `RegionRender`（sharp patch）传 `target.HighlightHeadroom`；`HdrLimitHint` 的"会拒绝"改为"按上限定义、改上限一起改影调"（en.json 同步） | `-warnaserror` 0/0；managed 587、Win32 40、MacOS 25 全绿；`OutputTargetTests` 拒绝用例替换为三条：五项各自生效且不越 headroom（5 变体）、高光滑块压得到 SDR 白以上像素、扩展编码往返（含负与 >1，[0,1] 上与 `LinearToSrgb` 逐位相同）。未实机 | 用户实机：HDR 卷拉对比度/高光/曲线看预览与增益图 JPEG；提交本轮改动 |
 | 2026-09-18 | `main`，续于 `d05a2a5`，工作区改动待提交 | **D-036：HDR 下反差／色阶锚在 SDR 白，高光阴影／曲线跨到上限；顶封与软校样按像素保色相**：`Stage2.ApplyOperationChain` 加 `rangeTop`（默认 1）与 `KeepSign`；`ApplyManagedToExtendedTarget` 不再除以 headroom，改传 `rangeTop = LinearToSrgbExtended(headroom)`；`HighlightRolloff.BoundAbove` / `HighlightSoftProof.Fit` 改按最大分量整色缩放；`HdrLimitHint` 文案改为只有高光阴影与曲线随上限（en.json 同步）。同批修的 GUI 项：`WbMath.ETint` 取反（+ 为洋红，对齐轨道色与 LR）；`PushLevel` 三分量写入压住渲染只渲一次（拖 D_max 红蓝闪动即三帧中间态）；逐通道密度滑条轨道改为色→补色 | `-warnaserror` 0/0；managed 690 全过（新增：三项锚定操作在拐点以下与 SDR rendition 一致、反差不制造负分量、`BoundAbove` 保比例与 NaN 邻居仍封顶、软校样整色缩放）、Win32 40 全过。**未实机** | 用户实机：HDR 卷拉反差看暗部是否仍爆红蓝、拉曝光看高光是否仍偏色；确认后进 v1.7.3 |
 | 2026-12-26 | `main` 基于 `b6ba52f`，工作区待提交 | D-038 第一阶段。负片 DI 标定与印片前调色、统一的 Cineon 输入、HDR 单调增益、无 ICC 的 float32 交接、显式迁移和工程持久化。仅 v3 的指纹加入信号类型和 ICC 省略标志 | Release 构建 0 警告、0 错误。Core 1031、Application 188、GUI 1156、Win32 40、MacOS 26 全部通过，含 GPU 和 HEVC。六张印片 LUT 共 161178 组 +30 码曝光对，无亮度反转。旧 golden 和 LUT 资产未改 | 第二阶段接入 GUI 和 CLI，切换新卷默认版本 |
+| 2026-12-26 | 基于 `84d4405`，工作区待提交 | D-040 Phase A。三套独立设置、卷级标定与帧修复、Modern 场景线性调色、Cinema DI 有符号反差、四种交付类型、DNG 1.4 和 CLI。GUI 仅补充预览缓存键 | Release 构建 0 警告、0 错误。强制 GPU 和 HEVC，Core 1079、Application 254、GUI 1171、Win32 40、MacOS 26，共 2570 项全部通过，零跳过。验证六张 LUT 的解析增益和 Kodak D65 角点 | Phase B 接入界面，Phase C 启用暗房渲染 |
 
 ---
 
