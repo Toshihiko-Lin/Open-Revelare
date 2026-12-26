@@ -4,43 +4,39 @@
 
 **新增**
 
-- **全面升级长条底片自动检测与三栏拆帧工作台。** 检测算法新增整条微倾角估计、135/120 画幅先验与动态规划弱缝隙兜底，以及 135 片边文字/齿孔带内缩与首尾未曝光空白帧剔除；拆帧弹窗升级为左侧条片列表、中央大画布与右侧检查器的三栏暗房布局，支持切换画幅重检、微调倾角、设置单帧/整条初始 90° 朝向（带顶边方向标记）、一键应用布局到同卷其余长条，以及按区域流式直接导出无损 16 位 TIFF 单张。
-- **支持导入后随时重新分割、恢复原条片以及相机 RAW 拆帧。** 在底片条右键菜单即可对扫描件或相机 RAW 执行「分割 / 重新分割此条片…」或「恢复为整条原片」；重切时自动保留未变动画格的全部调色与除尘并按新范围迁移除尘点，全流程支持单步 `Ctrl+Z` 撤销，同时为 RAW 与压缩 TIFF 条片引入有界父图缓存以加速同条切帧。
-- **升级手动除尘与去划痕工具，并扩展多页红外 TIFF 支持。** 手动除尘新增修复（Heal）/ 仿制（Clone）双模式、`Alt+单击` 手动取样（仿制支持粘性源点）、拖动绘制连续划痕、可调羽化与不透明度、`Ctrl+单击` 选中与 `Delete` 删除、`H` 隐藏标记与 `Shift+[` / `Shift+]` 调羽化，以及 `A` 键高反差「污点检视」视图（可调灵敏度，仅影响预览）；红外除尘在 VueScan RGBI DNG 之外新增支持 SilverFast / VueScan 多页 16 位灰度红外 TIFF。
+- **全新三栏拆帧工作台，长条扫描更好切。** 拆帧弹窗提供更大画布与右侧参数栏，支持按 135/120 画幅重检、自动纠偏与微调倾角、为单格或整条预设 90° 朝向，并可一键套用到同卷其余长条，或直接导出无损 16 位 TIFF 单张；自动识别也更准确，能避开片边文字、齿孔与空白片尾。
+- **支持随时重切或恢复整条，并放开相机 RAW 拆帧。** 无论导入时还是修图过程中，都可在底片条右键重新分割或恢复原条片（扫描件与相机 RAW 均适用）；重切会保留已有调色与除尘并支持一键撤销，同条切帧更流畅。
+- **手动除尘升级，支持划痕、仿制与污点检视。** 新增「修复 / 仿制」模式、`Alt+单击` 手动取样、拖动去划痕、羽化与不透明度调节，以及按 `A` 键开启的高反差「污点检视」视图（便于快速查灰，不影响导出）；红外除尘现也兼容多页灰度红外 TIFF 扫描件。
 
 **改进**
 
-- **显著提升拆帧子帧与大比例裁切的片夹缩略图清晰度。** 缩略图渲染现会先按裁切范围保留充足分辨率再缩放，避免长条子帧或细窄裁切在底片条中发糊。
-- **全面提升三平台预览流畅度。** 拖动参数滑条、平移缩放与调整裁切时的预览响应更快、内存波动更小，Windows、macOS 与 Linux 均能更跟手地实时查看调色变化。
-- **优化放大查看与自定义 LUT 体验。** 放大检视时会在缩放倍率旁提示「加载原图… / 原图细节」，方便确认当前是否已显示全分辨率细节；向 LUT 文件夹增删 `.cube` 文件后，重新展开「外观 LUT」下拉框或点击菜单中的「刷新 LUT 列表」即可立即生效，无需重启软件。
-- **让更新检查与拖放导入的反馈更清晰。** 手动「检查更新」在无法连接 GitHub 与 Gitee 时会明确提示检查网络或代理，不再误报「已是最新版本」；拖入不含受支持图像的空文件夹时会直接提示未找到可导入图像。
+- **拆帧与大裁切缩略图更清晰，三平台预览更跟手。** 长条子帧与大幅裁切在底片条中不再发糊；拖动滑条、缩放平移与裁切时的响应更快、内存更稳。
+- **放大查看、自定义 LUT 与提示反馈更顺手。** 放大时会在倍率旁显示「加载原图… / 原图细节」；增删自定义 `.cube` 后无需重启即可刷新生效；网络异常或拖入空文件夹时提示更明确。
 
 **修复**
 
-- **修复 v1.12.2 引入的交互卡顿与掉帧问题（重点改善 macOS 高分屏体验）。** 解决了拖动滑条、缩放窗口或切换提示栏时的卡顿与闪断，以及在外接硬盘或网盘目录中拖框裁切不跟手的问题，同时修复拖框时旋转、翻转或切换比例导致的裁切框错位。
-- **修复无灯板或边缘带细微漏光时单张自动片基识别偏色的问题。** 宽片基留边（如 120 负片）、相机 RAW 翻拍及边缘混入细微漏光条的底片现可更准确识别裸片基，减少反相发灰偏青，同时避免把无边照片的暗角误判为片基。
-- **提升后台更新、自动保存与 HDR 导出的稳定性。** 避免更新检查异常后状态栏提示残留、切换工程时自动保存状态错乱，以及导出前源文件改动漏检。
+- **修复 v1.12.2 引入的交互卡顿与裁切错位（重点改善 macOS 高分屏体验）。** 消除拖动滑条、缩放窗口和在外接盘/网盘拖框裁切时的卡顿闪断，以及拖框中途旋转或切换比例导致的错位。
+- **改善无灯板与边缘微漏光底片的单张自动片基识别。** 宽片基留边（如 120 负片）与相机 RAW 翻拍更不易反相发灰偏青，也不再误把无边照片的暗角当成片基。
+- **提升更新检查、自动保存与 HDR 导出稳定性。** 避免状态栏提示残留、切卷后自动保存状态错乱，以及导出前漏检原片改动。
 
 ---
 
 **Added**
 
-- **Upgraded film-strip detection and redesigned 3-column split workbench.** Strip detection now supports whole-strip tilt estimation, 135/120 format priors with dynamic-programming fallback for weak gutters, 135 rebate/edge-lettering trimming, and blank leader/trailer removal. The split dialog adopts a 3-column darkroom layout (strip list, full-height canvas, and right-hand inspector) with format re-detection, tilt adjustment, per-frame and per-strip initial 90° orientation (with top-edge markers), one-click apply-to-remaining-strips, and ROI-streamed lossless 16-bit TIFF subframe export.
-- **Post-import re-splitting, restore-to-whole-strip, and camera RAW strip support.** Right-click any frame in the filmstrip to run **Split / Re-split Strip…** or **Restore Whole Strip** on both scans and camera RAW files. Re-splitting preserves edits on unchanged cells, migrates dust spots for adjusted cells, and undoes cleanly in a single step, backed by a bounded parent decode cache for faster switching across RAW and compressed TIFF sibling subframes.
-- **Upgraded manual dust & scratch removal and multi-page infrared TIFF support.** Manual dust now provides Heal and Clone modes, `Alt+Click` manual donor picking (with sticky Clone source), drag-to-draw continuous scratch strokes, adjustable feather and opacity, `Ctrl+Click` selection with `Delete` removal, `H` to toggle markers, `Shift+[` / `Shift+]` feather shortcuts, and a preview-only high-contrast **Visualize Spots** view (`A`) with adjustable sensitivity. Infrared dust detection now supports multi-page 16-bit grayscale infrared TIFFs (SilverFast / VueScan) in addition to VueScan RGBI DNGs.
+- **Redesigned 3-column strip-splitting workbench.** Enjoy a larger strip canvas with a dedicated right-hand panel for 135/120 format re-detection, tilt estimation and fine adjustment, per-frame or per-strip 90° orientation, one-click layout copy across the roll, and direct lossless 16-bit TIFF subframe export. Auto-detection now better avoids film-edge lettering, sprockets, and blank ends.
+- **Re-split or restore strips anytime, including camera RAW.** Right-click any frame in the filmstrip to split, re-split, or restore a whole strip on both scans and camera RAW files—preserving existing edits and dust repairs with single-step undo and faster switching across subframes.
+- **Upgraded manual dust & scratch tools plus multi-page IR TIFF support.** Adds Heal and Clone modes, `Alt+Click` manual sampling, drag-to-remove scratches, feather and opacity controls, and a high-contrast **Visualize Spots** preview (`A`) to spot faint dust easily. Infrared dust detection now also supports multi-page grayscale infrared TIFF scans.
 
 **Improved**
 
-- **Sharper filmstrip thumbnails for split subframes and tight crops.** Thumbnails now preserve sufficient resolution before final downscaling so split-strip cells and heavily cropped frames stay crisp in the filmstrip.
-- **Smoother, faster interactive preview across Windows, macOS, and Linux.** Adjusting sliders, panning, zooming, and cropping now respond faster with steadier memory usage across all three platforms.
-- **Better zoom inspection and instant custom LUT refresh.** Zooming in now displays a subtle loading/ready detail indicator beside the zoom readout so you know when full-resolution detail is on screen. Adding or removing `.cube` files in the LUT folder now takes effect immediately when reopening the **Look LUT** menu or clicking **Refresh LUT list**, with no restart required.
-- **Clearer update check and drag-and-drop feedback.** Manual **Check for Updates** now reports when GitHub and Gitee cannot be reached instead of claiming you are already up to date, and dropping an empty folder shows a clear message when no supported images are found.
+- **Sharper cropped thumbnails and smoother previews across all platforms.** Split subframes and tight crops stay crisp in the filmstrip, and sliders, panning, zooming, and cropping respond faster with steadier memory usage on Windows, macOS, and Linux.
+- **Clearer zoom detail, instant LUT refresh, and better feedback.** Zooming shows a subtle full-resolution detail status, custom `.cube` changes load without restarting, and network or empty-folder errors are reported clearly.
 
 **Fixed**
 
-- **Fixed interactive stuttering and frame drops introduced in v1.12.2 (especially on high-DPI macOS displays).** Eliminated pauses and flickers while dragging sliders, resizing the window, or toggling banners, removed crop-drag lag on external or cloud-synced drives, and fixed crop misalignment when rotating, flipping, or switching aspect ratios mid-drag.
-- **Fixed inaccurate single-frame automatic film-base detection on boardless or edge-leaked negatives.** Wide-rebate scans (such as 120 film), camera RAW captures, and frames with a thin stray backlight edge now lock onto the true film base more reliably—reducing washed-out cyan casts—while avoiding false film-base detection on full-bleed vignettes.
-- **Improved reliability of update checks, auto-save, and HDR export.** Prevented stuck status messages after failed update checks, avoided stale auto-save warnings after discarding a session, and ensured source-file changes are checked before HDR export.
+- **Fixed v1.12.2 stuttering and crop misalignment (especially on high-DPI macOS displays).** Eliminated lag and flickers while dragging sliders, resizing windows, or cropping on external/cloud drives, and fixed crop drift when rotating or changing aspect ratios mid-drag.
+- **Fixed single-frame auto film-base casts on boardless or edge-leaked negatives.** Wide-rebate scans (such as 120 film) and camera RAW captures lock onto the true film base more reliably without mistaking full-bleed vignettes for film base.
+- **Improved update check, auto-save, and HDR export reliability.** Prevented stuck update notices, stale auto-save warnings after switching rolls, and missed source-file change checks before HDR export.
 
 ## v1.12.2（2026-12-23）
 
