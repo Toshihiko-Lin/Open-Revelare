@@ -1,9 +1,16 @@
 # OpenRevelare — 更新日志
 
-## v1.12.3（2026-12-24）
+## v1.12.3（2026-12-26）
+
+**新增**
+
+- **全面升级长条底片自动检测与三栏拆帧工作台。** 检测算法新增整条微倾角估计、135/120 画幅先验与动态规划弱缝隙兜底，以及 135 片边文字/齿孔带内缩与首尾未曝光空白帧剔除；拆帧弹窗升级为左侧条片列表、中央大画布与右侧检查器的三栏暗房布局，支持切换画幅重检、微调倾角、设置单帧/整条初始 90° 朝向（带顶边方向标记）、一键应用布局到同卷其余长条，以及按区域流式直接导出无损 16 位 TIFF 单张。
+- **支持导入后随时重新分割、恢复原条片以及相机 RAW 拆帧。** 在底片条右键菜单即可对扫描件或相机 RAW 执行「分割 / 重新分割此条片…」或「恢复为整条原片」；重切时自动保留未变动画格的全部调色与除尘并按新范围迁移除尘点，全流程支持单步 `Ctrl+Z` 撤销，同时为 RAW 与压缩 TIFF 条片引入有界父图缓存以加速同条切帧。
+- **升级手动除尘与去划痕工具，并扩展多页红外 TIFF 支持。** 手动除尘新增修复（Heal）/ 仿制（Clone）双模式、`Alt+单击` 手动取样（仿制支持粘性源点）、拖动绘制连续划痕、可调羽化与不透明度、`Ctrl+单击` 选中与 `Delete` 删除、`H` 隐藏标记与 `Shift+[` / `Shift+]` 调羽化，以及 `A` 键高反差「污点检视」视图（可调灵敏度，仅影响预览）；红外除尘在 VueScan RGBI DNG 之外新增支持 SilverFast / VueScan 多页 16 位灰度红外 TIFF。
 
 **改进**
 
+- **显著提升拆帧子帧与大比例裁切的片夹缩略图清晰度。** 缩略图渲染现会先按裁切范围保留充足分辨率再缩放，避免长条子帧或细窄裁切在底片条中发糊。
 - **全面提升三平台预览流畅度。** 拖动参数滑条、平移缩放与调整裁切时的预览响应更快、内存波动更小，Windows、macOS 与 Linux 均能更跟手地实时查看调色变化。
 - **优化放大查看与自定义 LUT 体验。** 放大检视时会在缩放倍率旁提示「加载原图… / 原图细节」，方便确认当前是否已显示全分辨率细节；向 LUT 文件夹增删 `.cube` 文件后，重新展开「外观 LUT」下拉框或点击菜单中的「刷新 LUT 列表」即可立即生效，无需重启软件。
 - **让更新检查与拖放导入的反馈更清晰。** 手动「检查更新」在无法连接 GitHub 与 Gitee 时会明确提示检查网络或代理，不再误报「已是最新版本」；拖入不含受支持图像的空文件夹时会直接提示未找到可导入图像。
@@ -16,8 +23,15 @@
 
 ---
 
+**Added**
+
+- **Upgraded film-strip detection and redesigned 3-column split workbench.** Strip detection now supports whole-strip tilt estimation, 135/120 format priors with dynamic-programming fallback for weak gutters, 135 rebate/edge-lettering trimming, and blank leader/trailer removal. The split dialog adopts a 3-column darkroom layout (strip list, full-height canvas, and right-hand inspector) with format re-detection, tilt adjustment, per-frame and per-strip initial 90° orientation (with top-edge markers), one-click apply-to-remaining-strips, and ROI-streamed lossless 16-bit TIFF subframe export.
+- **Post-import re-splitting, restore-to-whole-strip, and camera RAW strip support.** Right-click any frame in the filmstrip to run **Split / Re-split Strip…** or **Restore Whole Strip** on both scans and camera RAW files. Re-splitting preserves edits on unchanged cells, migrates dust spots for adjusted cells, and undoes cleanly in a single step, backed by a bounded parent decode cache for faster switching across RAW and compressed TIFF sibling subframes.
+- **Upgraded manual dust & scratch removal and multi-page infrared TIFF support.** Manual dust now provides Heal and Clone modes, `Alt+Click` manual donor picking (with sticky Clone source), drag-to-draw continuous scratch strokes, adjustable feather and opacity, `Ctrl+Click` selection with `Delete` removal, `H` to toggle markers, `Shift+[` / `Shift+]` feather shortcuts, and a preview-only high-contrast **Visualize Spots** view (`A`) with adjustable sensitivity. Infrared dust detection now supports multi-page 16-bit grayscale infrared TIFFs (SilverFast / VueScan) in addition to VueScan RGBI DNGs.
+
 **Improved**
 
+- **Sharper filmstrip thumbnails for split subframes and tight crops.** Thumbnails now preserve sufficient resolution before final downscaling so split-strip cells and heavily cropped frames stay crisp in the filmstrip.
 - **Smoother, faster interactive preview across Windows, macOS, and Linux.** Adjusting sliders, panning, zooming, and cropping now respond faster with steadier memory usage across all three platforms.
 - **Better zoom inspection and instant custom LUT refresh.** Zooming in now displays a subtle loading/ready detail indicator beside the zoom readout so you know when full-resolution detail is on screen. Adding or removing `.cube` files in the LUT folder now takes effect immediately when reopening the **Look LUT** menu or clicking **Refresh LUT list**, with no restart required.
 - **Clearer update check and drag-and-drop feedback.** Manual **Check for Updates** now reports when GitHub and Gitee cannot be reached instead of claiming you are already up to date, and dropping an empty folder shows a clear message when no supported images are found.
