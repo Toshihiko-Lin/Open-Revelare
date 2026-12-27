@@ -207,7 +207,9 @@ public sealed class PhaseB2UiContractTests
             Assert.Equal(vm.DMaxLevel.ToString("F3"), Get<TextBlock>("DMaxLevelReadout").Text);
             vm.EnterDevelop();
             vm.RenderWorkflow = RenderWorkflowMode.CinemaDi;
-            Assert.Equal(156, plot.Height);
+            window.UpdateLayout();
+            Assert.Same(Get<StackPanel>("CinemaScopes"), Get<Border>("ScopeBezel").Parent);
+            Assert.Equal(Get<StackPanel>("CinemaScopes").Bounds.Height - 84, plot.Height);
             vm.RenderWorkflow = RenderWorkflowMode.Darkroom;
             Assert.Equal(96, plot.Height);
             settings.ScopeResized = true;
@@ -309,35 +311,26 @@ public sealed class PhaseB2UiContractTests
             window.Show();
             vm.RenderWorkflow = RenderWorkflowMode.CinemaDi;
             window.UpdateLayout();
-            foreach (var name in new[] { "DiNode01", "DiNode02", "DeliveryNode" })
-            {
-                var node = Get<Expander>(name);
-                Assert.Contains("diNode", node.Classes);
-                var header = Assert.IsType<Grid>(node.Header);
-                var badge = Assert.IsType<Border>(header.Children[0]);
-                Assert.Contains("diNodeBadge", badge.Classes);
-                Assert.Equal(28, node.GetVisualDescendants().OfType<Border>().First(b => b.Name == "SectionFace").Bounds.Height);
-                Assert.DoesNotContain(node.GetVisualDescendants().OfType<Border>(), b => b.Classes.Contains("diNodeHeader"));
-            }
-            var delivery = Get<Expander>("DeliveryNode");
-            Assert.False(delivery.IsExpanded);
+            var delivery = Get<Grid>("TrimDeck");
+            Assert.False(delivery.IsVisible);
+            Assert.False(Get<Grid>("InspectorWorkspace").IsVisible);
             Assert.Null(standard.Child);
             Assert.Same(curves, Get<Border>("DiCurvesHost").Child);
-            delivery.IsExpanded = true;
-            curves.IsExpanded = true;
+            Get<Button>("DiStage03").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.True(delivery.IsVisible);
             window.UpdateLayout();
             Assert.Contains(delivery, editor.GetVisualAncestors());
             Assert.Same(vm, editor.DataContext);
             var log = Get<ToggleButton>("ViewLogBtn");
             Assert.Same(log, Assert.Single(window.GetVisualDescendants().OfType<ToggleButton>(),
                 button => Equals(button.Content, log.Content)));
-            Assert.DoesNotContain(Get<Expander>("DiNode02"), log.GetVisualAncestors());
-            var navigator = Get<Grid>("DiSignalNavigator");
+            Assert.DoesNotContain(Get<Grid>("StockDeck"), log.GetVisualAncestors());
+            var navigator = Get<Grid>("SerialGraph");
             Assert.True(navigator.IsEffectivelyVisible);
             Assert.DoesNotContain(Get<ScrollViewer>("PanelScroll"), navigator.GetVisualAncestors());
-            var deck = Get<StackPanel>("PrinterLightDeck");
+            var deck = Get<Grid>("PrinterLightDeck");
             var rows = deck.GetVisualDescendants().OfType<SliderRow>().ToArray();
-            Assert.Equal(5, rows.Length);
+            Assert.Equal(2, rows.Length);
             foreach (var row in rows)
             {
                 var spin = row.FindControl<NumericUpDown>("Spin")!;
@@ -345,11 +338,8 @@ public sealed class PhaseB2UiContractTests
                 Assert.InRange(Math.Abs(spin.TranslatePoint(new Point(spin.Bounds.Width, 0), deck)!.Value.X - deck.Bounds.Width), 0, 1);
             }
             AssertSpine(window, rows[..2]);
-            AssertSpine(window, rows[2..]);
-            Assert.All(rows[2..], row => Assert.Equal(1, row.Decimals));
-            delivery.IsExpanded = false;
-            Get<Button>("DiStage03").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            Assert.True(delivery.IsExpanded);
+            Assert.Equal(3, deck.GetVisualDescendants().OfType<PrinterLightFader>().Count());
+            Assert.Single(deck.GetVisualDescendants().OfType<PrinterLightWheel>());
             foreach (var mode in new[] { RenderWorkflowMode.Modern, RenderWorkflowMode.CinemaDi, RenderWorkflowMode.Darkroom })
             {
                 vm.RenderWorkflow = mode;
@@ -357,7 +347,7 @@ public sealed class PhaseB2UiContractTests
                 Assert.Same(curves, (vm.IsCinemaDiWorkflow ? Get<Border>("DiCurvesHost") : standard).Child);
                 Assert.Same(editor, curves.Content);
                 Assert.Same(vm, editor.DataContext);
-                Assert.True(curves.IsExpanded);
+                Assert.Equal(vm.IsCinemaDiWorkflow, curves.IsExpanded);
             }
         }
         finally { window.Close(); }
@@ -381,7 +371,7 @@ public sealed class PhaseB2UiContractTests
             Assert.Equal(.5, vm.PrinterLightR);
             Get<RadioButton>("DiStepFull").IsChecked = true;
             Click("DiStepFull");
-            Assert.Equal(1d, Get<SliderRow>("DiLightR").HoverKeyStep);
+            Assert.Equal(1d, Get<PrinterLightFader>("DiLightR").HoverKeyStep);
             Assert.Contains("ghost", Get<Button>("DiRPlus").Classes);
             Click("DiRPlus");
             Assert.Equal(1.5, vm.PrinterLightR);
@@ -426,7 +416,7 @@ public sealed class PhaseB2UiContractTests
             settings.DiTimelineHeight = 108;
             var window = new MainWindow { DataContext = vm };
             Border Get(string name) => window.FindControl<Border>(name)!;
-            var workspace = window.FindControl<Grid>("PreviewWorkspace")!;
+            var workspace = window.FindControl<Grid>("CinemaWorkspace")!;
             var grip = Get("DiTimelineSplitter");
             var timeline = Get("DiTimelineContainer");
             var output = Get("StatusBar");
@@ -434,14 +424,14 @@ public sealed class PhaseB2UiContractTests
             void CheckLayout(double height)
             {
                 window.UpdateLayout();
-                Assert.True(workspace.RowDefinitions[2].Height.IsStar);
-                Assert.Equal(5, workspace.RowDefinitions.Count);
-                Assert.Equal(3, Grid.GetRow(grip));
-                Assert.Equal(4, Grid.GetRow(timeline));
+                Assert.True(workspace.RowDefinitions[1].Height.IsStar);
+                Assert.Equal(6, workspace.RowDefinitions.Count);
+                Assert.Equal(2, Grid.GetRow(grip));
+                Assert.Equal(height > 0 ? 3 : 4, Grid.GetRow(timeline));
                 Assert.Equal(28, output.Bounds.Height);
                 var toolbar = Get("PreviewToolbar");
                 Assert.Equal(32, toolbar.Bounds.Height);
-                Assert.Equal(toolbar.TranslatePoint(default, window)!.Value.Y,
+                if (height == 0) Assert.Equal(toolbar.TranslatePoint(default, window)!.Value.Y,
                     Get("InspectorHeader").TranslatePoint(default, window)!.Value.Y);
                 Assert.Equal(42, window.FindControl<Grid>("NavigationBar")!.GetVisualParent()!.Bounds.Height);
                 Assert.Equal(workspace.TranslatePoint(new Point(0, workspace.Bounds.Height), window)!.Value.Y,
@@ -455,17 +445,18 @@ public sealed class PhaseB2UiContractTests
                     Assert.Equal(32, footer.Bounds.Height);
                     Assert.Equal(output.TranslatePoint(default, window)!.Value.Y, footer.TranslatePoint(new Point(0, footer.Bounds.Height), window)!.Value.Y);
                 }
-                CheckFooter(Get("InspectorSyncFooter"));
+                if (height == 0) CheckFooter(Get("InspectorSyncFooter"));
                 Assert.Equal(vm.HasFrameSelection, Get("FilmSelectionBar").IsVisible);
                 if (height == 0 && vm.HasFrameSelection) CheckFooter(Get("FilmSelectionBar"));
-                Assert.Equal(height, workspace.RowDefinitions[4].ActualHeight);
+                Assert.Equal(height, workspace.RowDefinitions[3].ActualHeight);
                 Assert.Equal(height > 0, timeline.IsVisible);
                 Assert.Equal(height > 0, grip.IsVisible);
-                Assert.Equal(Get("PreviewViewport").Bounds.Bottom + (height > 0 ? 6 : 0) + height, workspace.Bounds.Height);
+                Assert.Equal(Get("PreviewViewport").Bounds.Bottom, window.FindControl<Grid>("PreviewWorkspace")!.Bounds.Height);
                 if (height > 0)
                 {
                     Assert.Equal(height, timeline.Bounds.Height);
-                    Assert.Equal(timeline.Bounds.Bottom, workspace.Bounds.Height);
+                    Assert.Equal(workspace.Bounds.Width, timeline.Bounds.Width);
+                    Assert.Equal(timeline.Bounds.Bottom + 6, window.FindControl<Control>("ConsoleScale")!.Bounds.Top);
                     Assert.Equal(height - 52, vm.TimelineStageSize);
                 }
             }
@@ -492,7 +483,7 @@ public sealed class PhaseB2UiContractTests
                 vm.RenderWorkflow = RenderWorkflowMode.CinemaDi;
                 CheckLayout(112);
                 Drag(-100, 160);
-                Drag(100, 80);
+                Drag(100, 76);
                 var point = Center();
                 window.MouseMove(point);
                 for (int i = 0; i < 2; i++)
@@ -518,7 +509,7 @@ public sealed class PhaseB2UiContractTests
     [Fact]
     public void Timeline_defaults_follow_width_until_manually_resized()
     {
-        Assert.Equal(80, MainWindow.ClampTimelineDragHeight(160, 300));
+        Assert.Equal(76, MainWindow.ClampTimelineDragHeight(160, 300));
         Assert.Equal(110, MainWindow.ClampTimelineDragHeight(160, 350));
         var settings = new Settings.Model();
         Assert.Equal(96, MainWindow.TimelineHeight(1199, settings));

@@ -3,7 +3,7 @@
              xmlns:i18n="using:OpenRevelare.Gui.Markup"
              xmlns:ctl="using:OpenRevelare.Gui.Controls"
              x:Class="OpenRevelare.Gui.Controls.CurveEditor">
-    <StackPanel Spacing="4">
+    <Grid RowDefinitions="Auto,Auto,Auto">
         <Grid ColumnDefinitions="*,Auto" Height="26">
             <StackPanel Orientation="Horizontal">
                 <StackPanel.Styles>
@@ -31,8 +31,8 @@
                 <ctl:Icon Data="{StaticResource IcoReset}" />
             </Button>
         </Grid>
-        <ctl:CurveCanvas Name="Canvas" Height="220" HorizontalAlignment="Stretch" />
-        <CheckBox Name="PreserveChk" Content="{i18n:T '白光曲线保留色相'}" IsChecked="True"
+        <ctl:CurveCanvas Grid.Row="1" Margin="0,4" Name="Canvas" Height="220" HorizontalAlignment="Stretch" />
+        <CheckBox Grid.Row="2" Name="PreserveChk" Content="{i18n:T '白光曲线保留色相'}" IsChecked="True"
                   ToolTip.Tip="{i18n:T '勾选（W 键）只改亮度，按比例保持颜色；取消则为传统 RGB 曲线，会改色相与饱和度。'}" />
-    </StackPanel>
+    </Grid>
 </UserControl>

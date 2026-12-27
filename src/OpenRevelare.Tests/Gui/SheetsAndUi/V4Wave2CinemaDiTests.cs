@@ -1,0 +1,330 @@
+using System.Reflection;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Headless;
+using Avalonia.Headless.XUnit;
+using Avalonia.Input;
+using Avalonia.Threading;
+using OpenRevelare.Core;
+using OpenRevelare.Gui.Controls;
+using OpenRevelare.Gui.Models;
+using OpenRevelare.Gui.Services;
+using OpenRevelare.Gui.ViewModels;
+using OpenRevelare.Gui.Views;
+using Xunit;
+
+namespace OpenRevelare.Tests;
+
+public class V4Wave2CinemaDiTests
+{
+    private const BindingFlags Private = BindingFlags.Instance | BindingFlags.NonPublic;
+
+    [AvaloniaFact]
+    public void Shared_hosts_and_splitters_survive_context_and_breakpoint_changes()
+    {
+        using var vm = new MainViewModel { HasImage = true };
+        vm.Frames.Add(new RollFrame("scan.tif"));
+        vm.EnterDevelop();
+        var window = new MainWindow { DataContext = vm, Width = 1440, Height = 900 };
+        Control Get(string name) => window.FindControl<Control>(name)!;
+        void Layout() { Dispatcher.UIThread.RunJobs(); window.UpdateLayout(); }
+        void Click(string name)
+        {
+            Layout();
+            var target = Get(name);
+            var point = target.TranslatePoint(new Point(target.Bounds.Width / 2, target.Bounds.Height / 2), window)!.Value;
+            window.MouseMove(point);
+            window.MouseDown(point, MouseButton.Left);
+            window.MouseUp(point, MouseButton.Left);
+            Layout();
+        }
+        var settings = Settings.Current;
+        var saved = (settings.DiGraphWidth, settings.DiConsoleHeight, settings.DiConsoleLeftWidth, settings.DiConsoleRightWidth,
+            settings.DiTimelineHeight, settings.DiTimelineResized, settings.DiGraphCollapsed, settings.DiTimelineCollapsed);
+        try
+        {
+            settings.DiGraphCollapsed = settings.DiTimelineCollapsed = settings.DiTimelineResized = false;
+            settings.DiGraphWidth = 320;
+            settings.DiConsoleHeight = 256;
+            settings.DiConsoleLeftWidth = 380;
+            settings.DiConsoleRightWidth = 368;
+            settings.DiTimelineHeight = 108;
+            window.Show();
+            var viewport = Get("PreviewViewport");
+            var curves = Get("WorkflowCurves");
+            var scope = Get("ScopeBezel");
+            var timeline = Get("DiTimelineContainer");
+            void Hosts(bool cinema)
+            {
+                Layout();
+                Assert.Same(viewport, Get("PreviewViewport"));
+                Assert.Same(Get("PreviewWorkspace"), viewport.Parent);
+                Assert.Same(Get(cinema ? "CinemaWorkspace" : "PreviewWorkspace"), timeline.Parent);
+                Assert.Same(Get(cinema ? "CinemaScopes" : "ScopeStack"), scope.Parent);
+                Assert.Same(Get(cinema ? "DiCurvesHost" : "StandardCurvesHost"), curves.Parent);
+                Assert.Equal(cinema, Get("GradingConsole").IsEffectivelyVisible);
+                Assert.Equal(!cinema, Get("InspectorWorkspace").IsEffectivelyVisible);
+            }
+            foreach (var mode in new[] { RenderWorkflowMode.Modern, RenderWorkflowMode.CinemaDi, RenderWorkflowMode.Darkroom, RenderWorkflowMode.CinemaDi })
+            {
+                vm.RenderWorkflow = mode;
+                Hosts(vm.IsCinemaDiWorkflow);
+            }
+            vm.EnterFilmCalibration(); Hosts(false);
+            vm.ExitFilmCalibration(); Hosts(true);
+            Click("QuickCropBtn"); Hosts(false);
+            Click("CropCancelBtn"); Hosts(true);
+            Click("DustToolBtn"); Hosts(false);
+            Click("DustApplyBtn"); Hosts(true);
+            foreach (var (name, read, vertical) in new (string, Func<double>, bool)[]
+            {
+                ("DiGraphSplitter", () => settings.DiGraphWidth, true),
+                ("DiLeftSplitter", () => settings.DiConsoleLeftWidth, true),
+                ("DiRightSplitter", () => settings.DiConsoleRightWidth, true),
+                ("DiConsoleSplitter", () => settings.DiConsoleHeight, false),
+                ("DiTimelineSplitter", () => settings.DiTimelineHeight, false)
+            })
+            {
+                var grip = Get(name);
+                double initial = read();
+                var point = grip.TranslatePoint(new Point(grip.Bounds.Width/2, grip.Bounds.Height/2), window)!.Value;
+                window.MouseMove(point);
+                window.MouseDown(point, MouseButton.Left);
+                var end = point + (vertical ? new Vector(14, 0) : new Vector(0, 14));
+                window.MouseMove(end);
+                window.MouseUp(end, MouseButton.Left);
+                Layout();
+                Assert.NotEqual(initial, read());
+                Click(name); Click(name);
+                Assert.Equal(initial, read());
+            }
+            var graphGrip = Get("DiGraphSplitter");
+            Assert.True(graphGrip.Focus());
+            window.KeyPress(Key.Left, RawInputModifiers.None, PhysicalKey.ArrowLeft, "");
+            Assert.Equal(328, settings.DiGraphWidth);
+            window.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, "");
+            Assert.Equal(320, settings.DiGraphWidth);
+            vm.PrintContrast = .25;
+            vm.SelectedDiNode = 1;
+            window.KeyPress(Key.B, RawInputModifiers.None, PhysicalKey.B, "b");
+            Assert.True(vm.DiBypassNode01);
+            Click("DiPower01");
+            Assert.False(vm.DiBypassNode01);
+            Click("FoldGraph");
+            Assert.True(settings.DiGraphCollapsed);
+            Click("FoldGraph");
+            Assert.False(settings.DiGraphCollapsed);
+            window.Width = 1000; window.Height = 640; Layout();
+            Assert.Equal(28, timeline.Bounds.Height);
+            Assert.True(viewport.Bounds.Height >= 240);
+            Assert.False(Get("DiGraphSplitter").IsVisible);
+            Assert.True(Get("SerialGraph").Bounds.Bottom <= Get("PreviewWorkspace").Bounds.Top);
+            window.Width = 800; window.Height = 520; Layout();
+            Assert.True(viewport.Bounds.Height >= 240);
+            Assert.True(Get("SkipAll").IsEffectivelyVisible);
+            Assert.True(Get("LightWheel").Bounds.Height > 0);
+            window.Width = 900; window.Height = 700; Layout();
+            Click("ScopesTab");
+            Assert.True(scope.IsEffectivelyVisible);
+            Click("DiStage03");
+            Assert.True(curves.IsEffectivelyVisible);
+            Assert.False(scope.IsEffectivelyVisible);
+            vm.Monochrome = true; Layout();
+            Assert.False(Get("LightWheel").IsEffectivelyVisible);
+            Assert.False(Get("DiLightR").IsEffectivelyVisible);
+            Assert.True(Get("PrinterLightDeck").IsEffectivelyVisible);
+        }
+        finally
+        {
+            window.Close();
+            (settings.DiGraphWidth, settings.DiConsoleHeight, settings.DiConsoleLeftWidth, settings.DiConsoleRightWidth,
+                settings.DiTimelineHeight, settings.DiTimelineResized, settings.DiGraphCollapsed, settings.DiTimelineCollapsed) = saved;
+            Settings.Save();
+        }
+    }
+
+    [Fact]
+    public void Output_bypass_resets_all_curves_without_sharing_lists()
+    {
+        var source = new FrameParams { RenderWorkflow = RenderWorkflowMode.CinemaDi };
+        var finish = source.CinemaDiSettings.Finish;
+        finish.CurvePreserveHue = false;
+        finish.CurveHasEndpoints = true;
+        finish.CurvePointsM = [(0, .1), (1, 1)];
+        finish.CurvePointsR = [(0, 0), (1, .8)];
+        finish.CurvePointsG = [(0, 0), (1, .9)];
+        finish.CurvePointsB = [(0, .2), (1, 1)];
+        var stages = CinemaDiBypassState.From(source);
+        Assert.True(stages.IsStageBypassEligible(DiNodeId.OutputTrim, PreviewObservationMode.Normal));
+        Assert.False(stages.IsAnyBypassEligible(PreviewObservationMode.Negative));
+        var preview = stages.ApplyPreviewBypass(source).CinemaDiSettings.Finish;
+        Assert.True(preview.IsNeutral && preview.CurvePreserveHue && !preview.CurveHasEndpoints);
+        Assert.False(finish.IsNeutral || finish.CurvePreserveHue);
+    }
+
+    [AvaloniaFact]
+    public async Task Repeated_bypass_renders_distinct_pixels_then_restores_the_original_cached_grade()
+    {
+        using var vm = await PhaseBRoll.Open();
+        vm.EnterDevelop();
+        vm.RenderWorkflow = RenderWorkflowMode.CinemaDi;
+        vm.PrintExposureEv = .8;
+        async Task<float[]> Pixels()
+        {
+            await PhaseBRoll.Settle(vm);
+            var rendered = typeof(MainViewModel).GetField("_previewRenderedFrame", Private)!.GetValue(vm);
+            return ((RenderedFrame)rendered!).Pixels.Data.ToArray();
+        }
+        var graded = await Pixels();
+        vm.DiBypassNode01 = true;
+        var raw = await Pixels();
+        Assert.NotEqual(graded, raw);
+        vm.DiBypassNode01 = false;
+        Assert.Equal(graded, await Pixels());
+        vm.DiBypassAll = true;
+        Assert.Equal(raw, await Pixels());
+    }
+
+    [Fact]
+    public void Wheel_preserves_luma_and_direction_including_rails_and_fine_drag()
+    {
+        var random = new Random(709);
+        for (int i = 0; i < 5000; i++)
+        {
+            double Sample() => 2 * random.NextDouble() - 1;
+            double r = 24 * Sample(), g = 24 * Sample(), b = 24 * Sample(), x = 3 * Sample(), y = 3 * Sample();
+            var p = PrinterLightWheelMath.Drag(r, g, b, x, y, false);
+            var v = PrinterLightWheelMath.Drag(0, 0, 0, x, y, false);
+            var fine = PrinterLightWheelMath.Drag(0, 0, 0, x, y, true);
+            Assert.Equal(v, (fine.R * 4, fine.G * 4, fine.B * 4));
+            Assert.All(new[] { p.R, p.G, p.B }, channel => Assert.InRange(channel, -24, 24));
+            double dr = p.R - r, dg = p.G - g, db = p.B - b;
+            Assert.True(Math.Abs(.2126 * dr + .7152 * dg + .0722 * db) < 1e-9);
+            Assert.Equal(dr * v.G, dg * v.R, 9);
+            Assert.Equal(db * v.G, dg * v.B, 9);
+            Assert.True(dr * v.R + dg * v.G + db * v.B >= 0);
+        }
+        Assert.Equal((24d, 0d, 0d), PrinterLightWheelMath.Drag(24, 0, 0, 1, 0, false));
+        Assert.Equal(24, PrinterLightWheelMath.Drag(23, 0, 0, 2, 0, false).R);
+        Assert.Equal(-24, PrinterLightWheelMath.Drag(-23, 0, 0, -1, 0, false).R);
+        Assert.Equal(14.1732, PrinterLightWheelMath.Drag(0, 0, 0, 2, 0, false).R, 6);
+    }
+
+    [AvaloniaFact]
+    public async Task Twenty_pointer_moves_commit_one_rgb_transaction()
+    {
+        using var vm = await PhaseBRoll.Open();
+        vm.EnterDevelop();
+        vm.RenderWorkflow = RenderWorkflowMode.CinemaDi;
+        var window = new MainWindow { DataContext = vm, Width = 1280, Height = 800 };
+        try
+        {
+            window.Show();
+            window.UpdateLayout();
+            var wheel = window.FindControl<PrinterLightWheel>("LightWheel")!;
+            var start = wheel.TranslatePoint(new Point(wheel.Bounds.Width / 2, wheel.Bounds.Height / 2), window)!.Value;
+            double[] before = vm.RenderParamsForTest().PrinterLights;
+            int Depth() => ((System.Collections.ICollection)typeof(MainViewModel).GetField("_undo", Private)!.GetValue(vm)!).Count;
+            int depth = Depth();
+            window.MouseMove(start);
+            window.MouseDown(start, MouseButton.Left);
+            for (int i = 1; i <= 20; i++) window.MouseMove(start + new Vector(i, -i));
+            window.MouseUp(start + new Vector(20, -20), MouseButton.Left);
+            Assert.NotEqual(before, vm.RenderParamsForTest().PrinterLights);
+            Assert.Equal(depth + 1, Depth());
+            vm.Undo();
+            Assert.Equal(before, vm.RenderParamsForTest().PrinterLights);
+            Assert.Equal(depth, Depth());
+        }
+        finally { window.Close(); }
+    }
+
+    [Fact]
+    public async Task Log_taps_lights_and_never_allows_downstream_or_source_bypass()
+    {
+        using var vm = await PhaseBRoll.Open();
+        vm.RenderWorkflow = RenderWorkflowMode.CinemaDi;
+        vm.ResetDiPrintGrade();
+        vm.PrintLutIndex = 0;
+        Assert.False(vm.CanBypassAll);
+        foreach (var id in Enum.GetValues<DiNodeId>()) Assert.False(vm.CanBypassDiNode(id));
+        vm.ShowCineonLogView();
+        float[] Log() => ((ImageBuffer)typeof(MainViewModel).GetField("_previewLogRaw", Private)!.GetValue(vm)!).Data;
+        var baseline = Log();
+        vm.PrintExposureEv = 1;
+        vm.PrintLutIndex = 1;
+        vm.Black = .25;
+        Assert.NotEqual(baseline, Log());
+        Assert.True(vm.CanBypassDiNode(DiNodeId.PrinterLights));
+        Assert.False(vm.CanBypassDiNode(DiNodeId.PrintFilm));
+        Assert.False(vm.CanBypassDiNode(DiNodeId.OutputTrim));
+        vm.DiBypassNode01 = true;
+        Assert.Equal(baseline, Log());
+        vm.DiBypassNode01 = false;
+        vm.DiBypassAll = true;
+        Assert.Equal(baseline, Log());
+        vm.PrintExposureEv = 0;
+        Assert.False(vm.DiBypassAll);
+        vm.HideCineonLogView();
+        Assert.True(vm.CanBypassDiNode(DiNodeId.PrintFilm));
+        Assert.True(vm.CanBypassDiNode(DiNodeId.OutputTrim));
+        vm.DiBypassNode02 = true;
+        vm.PrintLutIndex = 0;
+        Assert.False(vm.DiBypassNode02);
+        vm.DiBypassNode03 = true;
+        vm.Black = 0;
+        Assert.False(vm.DiBypassNode03);
+    }
+
+    [Fact]
+    public async Task Preview_only_bypass_preserves_storage_export_undo_sync_and_project()
+    {
+        using var vm = await PhaseBRoll.Open();
+        vm.RenderWorkflow = RenderWorkflowMode.CinemaDi;
+        vm.PrintExposureEv = .75;
+        vm.PrintContrast = .2;
+        vm.SetPrinterLightsAtomic(2, -3, 4);
+        vm.PrintLutIndex = 1;
+        vm.Saturation = .4;
+        vm.Black = .25;
+        vm.BeginInteractive();
+        vm.EndInteractive();
+        var original = vm.RenderParamsForTest();
+        Assert.True(vm.HasPrintLut);
+        static RenderCacheKey Key(FrameParams p) => PreviewParametersKey.Render(p, ColorPipelineVersion.DiV3);
+        var expected = Key(original);
+        var version = typeof(MainViewModel).GetField("_editVersion", Private)!;
+        var prior = version.GetValue(vm);
+        foreach (int id in new[] { 1, 2, 3, 4 })
+        {
+            if (id == 4) vm.DiBypassAll = true;
+            else vm.ToggleDiBypass(id);
+            var preview = vm.PreviewBypass.ApplyPreviewBypass(original);
+            Assert.NotEqual(expected, Key(preview));
+            Assert.Equal(id is 1 or 4, preview.PrintExposureEv == 0 && preview.PrintContrast == 0 && preview.PrinterLights.All(x => x == 0));
+            Assert.Equal(id is 2 or 4, preview.PrintLut.Length == 0);
+            Assert.Equal(id is 3 or 4, preview.ActiveFinish.IsNeutral);
+            Assert.Equal(expected, Key(original));
+            Assert.Equal(expected, Key((FrameParams)typeof(MainViewModel).GetMethod("CurrentParamsForStorage", Private)!.Invoke(vm, null)!));
+            var export = typeof(MainViewModel).GetMethod("ForExport", BindingFlags.Static | BindingFlags.NonPublic)!;
+            Assert.Equal(expected, Key((FrameParams)export.Invoke(null, [vm.RenderParamsForTest(), new ExportOptions()])!));
+            if (id != 4) vm.ToggleDiBypass(id);
+        }
+        Assert.Equal(prior, version.GetValue(vm));
+        vm.Sync.DiPrintGrade = vm.Sync.DiPrintLut = vm.Sync.SceneTone = true;
+        vm.ApplySceneToRoll();
+        var target = vm.Frames.Single(frame => frame != vm.CurrentFrame).Params;
+        Assert.Equal(original.PrinterLights, target.PrinterLights);
+        Assert.Equal(original.PrintLut, target.PrintLut);
+        Assert.Equal(original.Saturation, target.Saturation);
+        string path = Path.ChangeExtension(vm.CurrentFrame!.Path, "ncproj");
+        Assert.True(await vm.SaveProjectAsync(path), vm.StatusText);
+        using var other = new MainViewModel();
+        await other.OpenProjectAsync(path);
+        await PhaseBRoll.Settle(other);
+        Assert.Equal(expected, Key(other.RenderParamsForTest()));
+        Assert.False(other.DiBypassAll);
+        vm.CurrentFrame = vm.Frames.Single(frame => frame != vm.CurrentFrame);
+        Assert.False(vm.DiBypassAll);
+    }
+}

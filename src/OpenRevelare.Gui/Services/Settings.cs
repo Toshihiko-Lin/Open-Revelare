@@ -15,11 +15,36 @@ public static class Settings
     public sealed class Model
     {
         public int OnboardingVersion { get; set; }
+        public bool DiGraphCollapsed { get; set; }
+        private double _diGraphWidth = 320;
+        public double DiGraphWidth
+        {
+            get => _diGraphWidth;
+            set => _diGraphWidth = double.IsFinite(value) ? Math.Clamp(value, 240, 480) : 320;
+        }
+        private double _diConsoleHeight = 256;
+        public double DiConsoleHeight
+        {
+            get => _diConsoleHeight;
+            set => _diConsoleHeight = double.IsFinite(value) ? Math.Clamp(value, 220, 380) : 256;
+        }
+        private double _diConsoleLeftWidth = 380;
+        public double DiConsoleLeftWidth
+        {
+            get => _diConsoleLeftWidth;
+            set => _diConsoleLeftWidth = double.IsFinite(value) ? Math.Clamp(value, 314, 560) : 380;
+        }
+        private double _diConsoleRightWidth = 368;
+        public double DiConsoleRightWidth
+        {
+            get => _diConsoleRightWidth;
+            set => _diConsoleRightWidth = double.IsFinite(value) ? Math.Clamp(value, 290, 520) : 368;
+        }
         private double _diTimelineHeight = 108;
         public double DiTimelineHeight
         {
             get => _diTimelineHeight;
-            set => _diTimelineHeight = double.IsFinite(value) ? Math.Clamp(value, 80, 160) : 108;
+            set => _diTimelineHeight = double.IsFinite(value) ? Math.Clamp(value, 76, 160) : 108;
         }
         // Older settings always serialized 108, even before the splitter was used.
         public bool DiTimelineResized { get; set; }

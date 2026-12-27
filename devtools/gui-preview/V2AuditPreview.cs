@@ -50,6 +50,7 @@ internal static class V2AuditPreview
                 OverriddenFrameCount = i == 1 ? 2 : 0, ImportedAt = new DateTime(2026, 9, 20).AddDays(-i)
             });
 
+        var cinemaCaptured = new HashSet<(string, string)>();
         foreach (var (language, theme, width, height) in new[]
                  { ("zh", "dark", 1440, 900), ("zh", "light", 1440, 900), ("zh", "dark", 1280, 800), ("en", "dark", 1280, 800), ("en", "light", 1280, 800) })
         {
@@ -87,7 +88,7 @@ internal static class V2AuditPreview
             window.Show();
             void Capture(string name, params string[] controls)
             {
-                vm.PreviewImage = sample;
+                vm.PreviewImage ??= new Bitmap(path);
                 vm.Histogram = histogram;
                 vm.Waveform = waveform;
                 Save(window, output, $"{name}-{language}-{theme}-{(int)window.Width}x{(int)window.Height}", controls);
@@ -175,8 +176,35 @@ internal static class V2AuditPreview
             vm.StatusText = original;
             diagnostic.IsVisible = false;
             Workflow(RenderWorkflowMode.CinemaDi);
-            Capture("cinema-di", "DiTimelineContainer", "PreviewViewport", "DiSignalNavigator", "PrinterLightDeck");
-            WorkspacePreview.VerifyReadouts(window, "PrinterLightDeck", 5);
+            if (cinemaCaptured.Add((language, theme)))
+            {
+                vm.RefreshPrintLuts();
+                var cinemaEncoding = new UncharacterizedPixelEncoding(CaptureKind.Synthetic, "Cinema",
+                    CompatibilityPolicy.LegacyTreatNumbersAsWorking, TransferState.Unknown, NumericRange.Extended);
+                foreach (var (w, h) in new[] { (1000, 700), (1280, 800), (1440, 900) })
+                {
+                    window.Width = w;
+                    window.Height = h;
+                    vm.SelectedDiNode = 2;
+                    Capture("cinema-di", "DiTimelineContainer", "PreviewViewport", "SerialGraph", "LightWheel", "StockDeck", "ScopePlotHost");
+                    if (window.InspectorWorkspace.IsEffectivelyVisible) throw new Exception("DI inspector leaked");
+                    Inside(window.LightWheel, window.GradingConsole);
+                    Inside(window.ScopePlotHost, window.GradingConsole);
+                    vm.SelectedDiNode = 3;
+                    Seed("_previewWorking", new WorkingFrame(buffer, WorkingSpaceId.LinearAcesCgV1,
+                        WorkingAdmission.LegacyUncharacterizedPassthrough, new SourceDescriptor("preview", "preview", cinemaEncoding, "preview")));
+                    vm.ShowCineonLogView();
+                    Save(window, output, $"cinema-di-log-{language}-{theme}-{w}x{h}", ["LogProbe", "TrimDeck", "Curves"]);
+                    Inside(window.Curves, window.GradingConsole);
+                    Inside(window.Curves.FindControl<CurveCanvas>("Canvas")!, window.DiCurvesHost);
+                    typeof(MainViewModel).GetField("_previewWorking", Instance)!.SetValue(vm, null);
+                    vm.HideCineonLogView();
+                    vm.PreviewImage = null;
+                }
+                window.Width = width;
+                window.Height = height;
+                Settle(window);
+            }
             Workflow(RenderWorkflowMode.Darkroom);
             Capture("darkroom", "ProofingDock", "PreviewToolbar", "PreviewViewport", "TimerWellBorder");
             if (window.WorkspaceGrid.ColumnDefinitions[0].ActualWidth != 0 || window.ProofingDock.Bounds.Height != 30)

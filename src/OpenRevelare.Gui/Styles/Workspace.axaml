@@ -444,34 +444,6 @@
         <Setter Property="Padding" Value="6,3" />
         <Setter Property="CornerRadius" Value="4" />
     </Style>
-    <Style Selector="Expander.diNode /template/ ToggleButton#PART_toggle /template/ Border#SectionFace">
-        <Setter Property="Padding" Value="12,0" />
-        <Setter Property="MinHeight" Value="28" />
-        <Setter Property="Height" Value="28" />
-    </Style>
-    <Style Selector="Border#DiCurvesHost Expander.inspectorSection /template/ ContentPresenter#PART_ContentPresenter">
-        <Setter Property="Margin" Value="0,2,0,0" />
-    </Style>
-    <Style Selector="Border#DiCurvesHost Expander.inspectorSection /template/ ToggleButton#PART_toggle /template/ Border#SectionFace">
-        <Setter Property="Padding" Value="0,2" />
-        <Setter Property="MinHeight" Value="24" />
-    </Style>
-    <Style Selector="Border.diNodeBadge">
-        <Setter Property="Width" Value="20" />
-        <Setter Property="Height" Value="20" />
-        <Setter Property="HorizontalAlignment" Value="Left" />
-        <Setter Property="CornerRadius" Value="3" />
-        <Setter Property="Background" Value="{DynamicResource NodeBadgeBgBrush}" />
-    </Style>
-    <Style Selector="Expander.diNode Button.ptStepper.ghost">
-        <Setter Property="Width" Value="24" />
-        <Setter Property="MinWidth" Value="24" />
-        <Setter Property="Height" Value="24" />
-        <Setter Property="MinHeight" Value="24" />
-        <Setter Property="Padding" Value="0" />
-        <Setter Property="HorizontalAlignment" Value="Right" />
-        <Setter Property="HorizontalContentAlignment" Value="Center" />
-    </Style>
     <Style Selector="ScrollViewer#CalibrationScroll Button">
         <Setter Property="FontSize" Value="11" />
         <Setter Property="Padding" Value="3,3" />
@@ -479,12 +451,6 @@
         <Setter Property="HorizontalContentAlignment" Value="Center" />
     </Style>
     <Style Selector="ScrollViewer#CalibrationScroll ToggleButton">
-        <Setter Property="FontSize" Value="11" />
-        <Setter Property="Padding" Value="3,3" />
-        <Setter Property="HorizontalAlignment" Value="Stretch" />
-        <Setter Property="HorizontalContentAlignment" Value="Center" />
-    </Style>
-    <Style Selector="Expander.diNode Button:not(.ptStepper)">
         <Setter Property="FontSize" Value="11" />
         <Setter Property="Padding" Value="3,3" />
         <Setter Property="HorizontalAlignment" Value="Stretch" />
@@ -712,5 +678,57 @@
     <Style Selector="Border.darkTool Button.proof">
         <Setter Property="MinWidth" Value="0" />
         <Setter Property="VerticalContentAlignment" Value="Stretch" />
+    </Style>
+    <Style Selector="Border.diGrip">
+        <Setter Property="Background" Value="{DynamicResource Panel2Brush}" />
+    </Style>
+    <Style Selector="Border.diGrip:pointerover, Border.diGrip:focus-visible">
+        <Setter Property="Background" Value="{DynamicResource AccentBrush}" />
+    </Style>
+    <Style Selector="Grid#GradingConsole Button, Grid#GradingConsole ToggleButton, Grid#SerialGraph Button, Grid#SerialGraph ToggleButton">
+        <Setter Property="MinHeight" Value="20" />
+        <Setter Property="MinWidth" Value="20" />
+        <Setter Property="FontSize" Value="11" />
+        <Setter Property="Padding" Value="5,2" />
+        <Setter Property="HorizontalContentAlignment" Value="Center" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Grid#GradingConsole Button.ptStepper, Grid#SerialGraph Button.icon">
+        <Setter Property="Padding" Value="0" />
+        <Setter Property="Height" Value="20" />
+        <Setter Property="Width" Value="20" />
+    </Style>
+    <Style Selector="Grid#GradingConsole Button.stockCard, Grid#SerialGraph Button.diStage">
+        <Setter Property="HorizontalAlignment" Value="Stretch" />
+        <Setter Property="VerticalAlignment" Value="Stretch" />
+        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+        <Setter Property="Padding" Value="5,0" />
+    </Style>
+    <Style Selector="Grid#GradingConsole Button.stockCard">
+        <Setter Property="Margin" Value="2" />
+        <Setter Property="BorderThickness" Value="2,1,1,1" />
+        <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush2}" />
+    </Style>
+    <Style Selector="Grid#GradingConsole Button.stockCard.chosen">
+        <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+        <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
+    </Style>
+    <Style Selector="Rectangle.diFrame">
+        <Setter Property="Fill" Value="{DynamicResource PanelBrush}" />
+        <Setter Property="Stroke" Value="{DynamicResource BorderBrush2}" />
+    </Style>
+    <Style Selector="Rectangle.diFrame.selected">
+        <Setter Property="Stroke" Value="{DynamicResource AccentBrush}" />
+        <Setter Property="StrokeThickness" Value="2" />
+    </Style>
+    <Style Selector="Rectangle.diFrame.cut"><Setter Property="StrokeDashArray" Value="4,3" /></Style>
+    <Style Selector="Grid#SerialGraph Button.bypassed"><Setter Property="Foreground" Value="{DynamicResource AccentBrush}" /></Style>
+    <Style Selector="Expander.inspectorSection.cinemaCurve">
+        <Setter Property="Template">
+            <ControlTemplate><ContentPresenter Content="{TemplateBinding Content}" /></ControlTemplate>
+        </Setter>
+    </Style>
+    <Style Selector="Grid#PrinterLightDeck.selected > Grid:first-child > TextBlock">
+        <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
     </Style>
 </Styles>

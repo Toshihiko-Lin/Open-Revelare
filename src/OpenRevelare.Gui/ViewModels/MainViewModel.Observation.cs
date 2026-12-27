@@ -66,7 +66,7 @@ public partial class MainViewModel
         var p = ForPreview(BuildParams());
         if (CurrentFilm(p) is not { } film) return;
         var raw = new ImageBuffer(film.Width, film.Height, film.Density.ToArray());
-        LogEncoding.ToCineonDi(raw.Data, IsCinemaDiWorkflow && !IsFilmCalibrationOpen ? p : null);
+        LogEncoding.ToCineonDi(raw.Data, IsCinemaDiWorkflow && !IsFilmCalibrationOpen && !PreviewBypass.Lights ? p : null);
         _previewLogRaw = raw;
         var proxy = new ImageBuffer(raw.Width, raw.Height);
         for (int i = 0; i < raw.Data.Length; ++i) proxy.Data[i] = Math.Clamp(raw.Data[i], 0, 1);

@@ -13,17 +13,15 @@ public partial class MainWindow
 {
     private WorkspaceLayoutKey? _workspaceLayout;
     private bool _compactFilmRail;
-    private bool? _diTimelineCollapsedBeforeShort;
-    private bool _timelineCollapsed;
-    private const int TimelineRowIndex = 4;
-    private (IPointer Pointer, double StartY, double StartHeight)? _timelineResizeDrag;
-    private double? _timelineDragHeight;
+    private bool _timelineCollapsed, _compactTimelineExpanded;
+    private bool? _shortWorkspace;
+    private bool _scopeAutoFolded;
+    private bool _scopeBeforeFold = true;
 
     private void OnTimelineToggle(object? sender, RoutedEventArgs e)
     {
-        _timelineCollapsed = !_timelineCollapsed;
-        Settings.Current.DiTimelineCollapsed = _timelineCollapsed;
-        if (_shortWorkspace == true) _diTimelineCollapsedBeforeShort = _timelineCollapsed;
+        _compactTimelineExpanded = _timelineCollapsed;
+        Settings.Current.DiTimelineCollapsed = !_timelineCollapsed;
         Settings.Save();
         UpdateWorkspaceLayout();
     }
@@ -60,93 +58,8 @@ public partial class MainWindow
         settings.DiTimelineResized || settings.DiTimelineHeight != 108 ? settings.DiTimelineHeight :
         width < 1200 ? 96 : width < 1400 ? 112 : 124;
 
-    private void ConfigureTimeline(bool cinema, bool shortWindow, double width)
-    {
-        if (_shortWorkspace != shortWindow)
-        {
-            if (shortWindow) _diTimelineCollapsedBeforeShort = Settings.Current.DiTimelineCollapsed;
-            _timelineCollapsed = shortWindow || (_diTimelineCollapsedBeforeShort ?? Settings.Current.DiTimelineCollapsed);
-            if (!shortWindow) _diTimelineCollapsedBeforeShort = null;
-        }
-        DiTimelineContainer.IsVisible = cinema;
-        DiTimelineList.IsVisible = DiTimelineSplitter.IsVisible = cinema && !_timelineCollapsed;
-        if (!DiTimelineList.IsVisible) _lastTimelineFrame = null;
-        if (!DiTimelineList.IsVisible && _timelineResizeDrag is { } drag)
-            drag.Pointer.Capture(null);
-        var row = PreviewWorkspace.RowDefinitions[TimelineRowIndex];
-        row.MinHeight = cinema ? _timelineCollapsed ? 28 : 80 : 0;
-        row.MaxHeight = cinema ? _timelineCollapsed ? 28 : 160 : 0;
-        if (_timelineResizeDrag == null)
-        {
-            double workspaceHeight = PreviewWorkspace.Bounds.Height;
-            double height = !cinema ? 0 : _timelineCollapsed ? 28 :
-                ClampTimelineDragHeight(TimelineHeight(width, Settings.Current), workspaceHeight > 0 ? workspaceHeight : Height);
-            row.Height = new GridLength(height);
-        }
-        RefreshTimeline();
-    }
-
     internal static double ClampTimelineDragHeight(double requested, double workspaceHeight) =>
-        Math.Clamp(requested, 80, Math.Max(80, Math.Min(160, workspaceHeight - 240)));
-
-    private void OnTimelineResizePressed(object? sender, PointerPressedEventArgs e)
-    {
-        if (_timelineResizeDrag != null || !DiTimelineList.IsVisible ||
-            !e.GetCurrentPoint(DiTimelineSplitter).Properties.IsLeftButtonPressed) return;
-
-        if (e.ClickCount >= 2)
-        {
-            Settings.Current.DiTimelineResized = false;
-            Settings.Current.DiTimelineHeight = 108;
-            Settings.Save();
-            _timelineDragHeight = null;
-            UpdateWorkspaceLayout();
-        }
-        else
-        {
-            _timelineResizeDrag = (e.Pointer, e.GetPosition(this).Y, PreviewWorkspace.RowDefinitions[TimelineRowIndex].ActualHeight);
-            e.Pointer.Capture(DiTimelineSplitter);
-        }
-        e.Handled = true;
-    }
-
-    private void OnTimelineResizeMoved(object? sender, PointerEventArgs e)
-    {
-        if (_timelineResizeDrag is not { } drag || e.Pointer != drag.Pointer) return;
-        double target = drag.StartHeight - (e.GetPosition(this).Y - drag.StartY);
-        double height = ClampTimelineDragHeight(target, PreviewWorkspace.Bounds.Height);
-        _timelineDragHeight = height;
-        PreviewWorkspace.RowDefinitions[TimelineRowIndex].Height = new GridLength(height);
-        e.Handled = true;
-    }
-
-    private void OnTimelineResizeReleased(object? sender, PointerReleasedEventArgs e)
-    {
-        if (e.InitialPressMouseButton != MouseButton.Left || !EndTimelineResize(e.Pointer)) return;
-        e.Pointer.Capture(null);
-        e.Handled = true;
-    }
-
-    private void OnTimelineResizeCaptureLost(object? sender, PointerCaptureLostEventArgs e)
-        => EndTimelineResize(e.Pointer);
-
-    private bool EndTimelineResize(IPointer pointer)
-    {
-        if (_timelineResizeDrag is not { } drag || pointer != drag.Pointer) return false;
-        _timelineResizeDrag = null;
-        if (_timelineDragHeight is { } height && Math.Abs(height - drag.StartHeight) >= 0.5)
-        {
-            Settings.Current.DiTimelineResized = true;
-            Settings.Current.DiTimelineHeight = height;
-            Settings.Save();
-        }
-        _timelineDragHeight = null;
-        return true;
-    }
-
-    private bool? _shortWorkspace;
-    private bool _scopeAutoFolded;
-    private bool _scopeBeforeFold = true;
+        Math.Clamp(requested, 76, Math.Max(76, Math.Min(160, workspaceHeight - 240)));
 
     private void OnCompactFilmRailClick(object? sender, RoutedEventArgs e)
     {
@@ -170,15 +83,20 @@ public partial class MainWindow
         bool cinema = Vm is { IsDevelopOpen: true, IsCinemaDiWorkflow: true };
         bool darkroom = Vm is { IsDevelopOpen: true, IsDarkroomWorkflow: true };
         UpdateProofingDock();
-        ConfigureTimeline(cinema, shortWindow, width);
+        bool compact = width < 1040 && Bounds.Height <= 700;
+        if (!compact) _compactTimelineExpanded = false;
+        _timelineCollapsed = shortWindow || Settings.Current.DiTimelineCollapsed || compact && !_compactTimelineExpanded;
         _shortWorkspace = shortWindow;
-        UpdateScopeFold();
+
         int mode = width < 1040 ? 0 : width < 1400 ? 1 : 2;
         NavigationBar.Classes.Set("compactNav", mode == 0);
         var workflow = cinema ? RenderWorkflowMode.CinemaDi : darkroom ? RenderWorkflowMode.Darkroom : RenderWorkflowMode.Modern;
         var tool = DustToolbar.IsVisible ? ContextToolKind.Dust : IsCropPanelOpen ? ContextToolKind.Crop :
             Vm?.IsFilmCalibrationOpen == true ? ContextToolKind.FilmCalibration : ContextToolKind.None;
         var key = new WorkspaceLayoutKey(mode, workflow, tool, _contactsOpen, _timelineCollapsed, _compactFilmRail);
+        bool console = cinema && tool == ContextToolKind.None;
+        ConfigureCinema(console, width, Bounds.Height > 0 ? Bounds.Height : Height);
+        if (!console) UpdateScopeFold();
         switch (workflow)
         {
             case RenderWorkflowMode.CinemaDi: ApplyCinemaDiLayout(key); break;
@@ -206,7 +124,7 @@ public partial class MainWindow
         int? previousMode = _workspaceLayout?.Breakpoint;
         _workspaceLayout = key;
         WorkspaceControlHost.Transfer(PreviewViewport, PreviewWorkspace, 2);
-        WorkspaceControlHost.Transfer(ScopeBezel, ScopeStack, 1);
+
         // Keep splitter sizes across context changes.
         if (previousMode == mode && (WorkspaceGrid.ColumnDefinitions[0].MaxWidth > 0) == rail) return;
         double inspectorWidth = WorkspaceGrid.ColumnDefinitions[4].ActualWidth;
