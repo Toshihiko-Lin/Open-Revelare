@@ -23,6 +23,7 @@
 8. [OpenRevelare 2.0 三模式分项 UI/UX 重设计蓝图（一核三境）](10-v2-three-mode-blueprints.md)：总 UI 共生契约，以及标准、电影 DI、克制轻拟物相纸放印（含左侧 `58 DIP` 专属光放校样条与整页观片台）的分项布局数学、控件规范与验收清单。
 9. [OpenRevelare 2.0 外围界面、弹窗与通知反馈体系规范](11-v2-supporting-surfaces-and-feedback.md)：图库卷墙、导入、分割、印样、导出交接说明、偏好、2.0 引导与全站 5 级通知/告警/进度/阻断弹窗的位置与 Windows HWND 避让协议。
 10. [OpenRevelare 2.0 Round-2 UI/UX 构建交接单](12-v2-round2-implementation-handoff.md)：新窗口直接启动 Phase 1 → 4 实施的完整交接入口、已锁定决策、工程红线、Codex 派发纪律与验收命令清单。
+11. [OpenRevelare v3 UI/UX 大刀阔斧重构总纲（1A / 2A / 3A / 4A 定稿）](13-v3-uiux-overhaul-plan.md)：基于 `HEAD 152d8e6` 实渲染目检与 Codex `gpt-6.3-astra · high` 三路取证的 v3 级重构基线——去企业蓝切石墨暗房+暖琥珀、壳层 `132→96 DIP`、同屏重复入口全量 SSOT 清理、`ProofingDock` 下沉校样抽屉与统一 `DialogShell` 套件，分 Wave 1–5 推进。
 
 ## 如何使用这套框架
 
