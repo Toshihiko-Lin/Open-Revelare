@@ -325,7 +325,9 @@ internal static class V2AuditPreview
             Capture("darkroom-lightbox-positive", "ContactLightTable");
             Click("ContactSheetNegativeModeBtn");
             var grid = Get<ItemsControl>("ContactSheetGrid");
-            var layout = ContactSheetLayout.Compute(window.WorkspaceGrid.Bounds.Width, window.WorkspaceGrid.Bounds.Height, 24);
+            var tableBounds = window.ContactLightTable.Bounds;
+            var workspace = window.WorkspaceGrid.Bounds;
+            var layout = ContactSheetLayout.Compute(tableBounds.Width, tableBounds.Height, 24);
             int seen = 0;
             for (int page = 0; page < layout.PageCount; page++)
             {
@@ -346,10 +348,10 @@ internal static class V2AuditPreview
                 if (tiles.Length != grid.ItemCount) throw new Exception("Missing contact tiles");
                 foreach (var tile in tiles) Inside(tile, Get<Border>("ContactLightTable"));
             }
-            if (window.DarkroomCarrierBar.IsVisible || window.ProofingDock.IsVisible ||
-                window.ContactSheetLayer.Bounds.Size != window.WorkspaceGrid.Bounds.Size ||
-                window.ContactLightTable.Bounds.Width != window.WorkspaceGrid.Bounds.Width - 32)
-                throw new Exception("Contact view did not take over the viewport");
+            if (!window.DarkroomCarrierBar.IsVisible || !window.PreviewToolbar.IsVisible || window.ProofingDock.IsVisible ||
+                window.ContactSheetBackdrop.Bounds.Size != workspace.Size || tableBounds.Width >= workspace.Width || tableBounds.Height >= workspace.Height ||
+                Math.Abs(tableBounds.Center.X - workspace.Width / 2) > 1 || Math.Abs(tableBounds.Center.Y - workspace.Height / 2) > 1)
+                throw new Exception("Contact table is not floating over the workbench");
             Click("ReturnToPrint");
             if (width == 1280 || theme == "light")
             {

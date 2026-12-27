@@ -285,6 +285,25 @@ public sealed class DarkroomWorkbenchTests
     }
 
     [AvaloniaFact]
+    public async Task Missing_border_defaults_to_three_and_explicit_zero_survives_project_reload()
+    {
+        Assert.Equal(3, System.Text.Json.JsonSerializer.Deserialize<DarkroomModeSettings>("{}")!.PaperBorderPercent);
+        using var vm = await Open();
+        var frame = vm.CurrentFrame!;
+        Assert.Equal(3, vm.DarkroomBorderPercent);
+        Assert.False(frame.HasEdits);
+        vm.DarkroomBorderPercent = 0;
+        string path = Path.ChangeExtension(frame.Path, "ncproj");
+        Assert.True(await vm.SaveProjectAsync(path), vm.StatusText);
+        Assert.Equal(0, frame.Params.Clone().DarkroomSettings.PaperBorderPercent);
+        Assert.True(frame.HasEdits);
+        using var reopened = new MainViewModel();
+        await reopened.OpenProjectAsync(path);
+        await PhaseBRoll.Settle(reopened);
+        Assert.Equal(0, reopened.DarkroomBorderPercent);
+    }
+
+    [AvaloniaFact]
     public async Task Pending_ring_edits_never_reach_the_outgoing_frame_or_project()
     {
         using var vm = await Open();
@@ -383,6 +402,9 @@ public sealed class DarkroomWorkbenchControlTests
         vm.IsTestStripOpen = true;
         window.UpdateLayout();
         Assert.True(preview.Bounds.Height < beforeDock && preview.Bounds.Bottom <= dock.Bounds.Top);
+        Assert.True(window.EaselPaper.IsVisible && window.RequiresManagedOverlay);
+        vm.DarkroomBorderPercent = 0;
+        vm.ShowEaselBlades = false;
         Assert.False(window.RequiresManagedOverlay);
         Click(Get<Button>("DetachProof"));
         window.UpdateLayout();
@@ -435,11 +457,12 @@ public sealed class DarkroomWorkbenchControlTests
         window.UpdateLayout();
         Dispatcher.UIThread.RunJobs();
         Assert.True(sheet.IsVisible && window.RequiresManagedOverlay);
-        Assert.False(dock.IsVisible || Get<Border>("DarkroomCarrierBar").IsVisible);
-        Assert.Equal(sheet.Bounds.Width - 32, Get<Border>("ContactLightTable").Bounds.Width);
+        Assert.False(dock.IsVisible);
+        Assert.True(window.DarkroomCarrierBar.IsVisible && window.PreviewToolbar.IsVisible);
+        Assert.Equal(new Avalonia.Size(780, 479), window.ContactLightTable.Bounds.Size);
         Assert.Single(sheet.GetVisualDescendants().OfType<Button>(), b => b.Content as string == Loc.T("← 返回放印"));
         var grid = Get<ItemsControl>("ContactSheetGrid");
-        var viewport = Get<Grid>("WorkspaceGrid").Bounds;
+        var viewport = window.ContactLightTable.Bounds;
         var metrics = ContactSheetLayout.Compute(viewport.Width, viewport.Height, vm.Frames.Count);
         Assert.Equal(metrics.PageSize, grid.ItemCount);
         var tiles = grid.GetVisualDescendants().OfType<Button>().Where(b => b.Classes.Contains("contactTile")).ToArray();

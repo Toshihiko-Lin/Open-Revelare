@@ -85,6 +85,41 @@ public sealed class V4Wave4CarrierLightboxTests(ITestOutputHelper output)
     }
 
     [AvaloniaFact]
+    public Task Enlarged_stack_fits_the_bench_at_rest_and_fanned() => WithWindow(true, async (window, vm) =>
+    {
+        while (vm.Frames.Count < 5)
+            vm.Frames.Add(new RollFrame(vm.Frames[0].Path) { Params = vm.Frames[0].Params.Clone() });
+        vm.CurrentFrame = vm.Frames[2];
+        await PhaseBRoll.Settle(vm);
+        Assert.True(vm.IsDarkroomWorkflow);
+        var stack = window.CarrierStack;
+        foreach (var (width, height) in new[] { (1000, 700), (1280, 800), (1440, 900) })
+        {
+            window.Width = width; window.Height = height;
+            stack.SetFanPreview(false);
+            Layout(window);
+            var bar = window.DarkroomCarrierBar.Bounds;
+            Assert.Equal(height < 820 ? 136 : 164, bar.Height);
+            Assert.True(window.BenchScroll.Bounds.Bottom <= bar.Top && bar.Bottom <= window.DarkroomBench.Bounds.Height,
+                $"Scroll {window.BenchScroll.Bounds}, carrier {bar}, bench {window.DarkroomBench.Bounds}");
+            var front = stack.Children[2].Bounds;
+            Assert.Equal(height < 820 ? 138 : 156, front.Width);
+            Assert.Equal(1.5, front.Width / front.Height, 2);
+            stack.SetFanPreview(true);
+            Layout(window);
+            double right = 0;
+            Assert.Equal(5, stack.Children.Count);
+            foreach (var card in stack.Children)
+            {
+                Assert.True(card.IsVisible && card.Bounds.Width >= 60, $"Visible {card.IsVisible}, bounds {card.Bounds}, current {vm.Frames.IndexOf(vm.CurrentFrame!)}");
+                Assert.True(new Rect(stack.Bounds.Size).Contains(card.Bounds), $"{card.Bounds} in {stack.Bounds.Size}");
+                Assert.True(card.Bounds.Left > right, $"{card.Bounds} overlaps {right}");
+                right = card.Bounds.Right;
+            }
+        }
+    });
+
+    [AvaloniaFact]
     public Task Cards_route_checks_clicks_and_wheel_without_idle_motion() => WithWindow(true, async (window, vm) =>
     {
         var stack = window.CarrierStack;
@@ -143,7 +178,22 @@ public sealed class V4Wave4CarrierLightboxTests(ITestOutputHelper output)
             window.Width = width; window.Height = height;
             Layout(window);
             Assert.Equal(window.WorkspaceGrid.Bounds.Size, window.ContactSheetLayer.Bounds.Size);
-            Assert.Equal(new Size(width, height - 70), window.ContactSheetLayer.Bounds.Size);
+            var workspace = new Size(width, height - 70);
+            Assert.Equal(workspace, window.ContactSheetLayer.Bounds.Size);
+            Assert.Equal(workspace, window.ContactSheetBackdrop.Bounds.Size);
+            var card = window.ContactLightTable.Bounds;
+            Assert.Equal(Math.Min(1040, Math.Round(width * .78)), card.Width);
+            Assert.Equal(Math.Round(workspace.Height * .76), card.Height);
+            Assert.InRange(Math.Abs(card.Center.X - workspace.Width / 2), 0, 1);
+            Assert.InRange(Math.Abs(card.Center.Y - workspace.Height / 2), 0, 1);
+            Assert.True(window.PreviewToolbar.IsEffectivelyVisible && window.DarkroomCarrierBar.IsEffectivelyVisible);
+            Assert.True(window.RequiresManagedOverlay);
+            foreach (var tile in window.ContactSheetGrid.GetVisualDescendants().OfType<Button>().Where(b => b.Classes.Contains("contactTile")))
+            {
+                var surface = window.ContactLightSurface;
+                var bounds = new Rect(tile.TranslatePoint(default, surface)!.Value, tile.Bounds.Size);
+                Assert.True(new Rect(surface.Bounds.Size).Deflate(surface.Padding).Contains(bounds), bounds.ToString());
+            }
         }
         Button Tile(int index) => window.ContactSheetGrid.GetVisualDescendants().OfType<Button>()
             .Where(b => b.Classes.Contains("contactTile")).ElementAt(index);
@@ -209,6 +259,26 @@ public sealed class V4Wave4CarrierLightboxTests(ITestOutputHelper output)
     });
 
     [AvaloniaFact]
+    public Task Backdrop_dismisses_without_activating_the_bench() => WithWindow(true, (window, vm) =>
+    {
+        vm.DarkroomBorderPercent = 0;
+        vm.ShowEaselBlades = false;
+        Assert.False(window.RequiresManagedOverlay);
+        var frame = vm.CurrentFrame;
+        Click(window.DarkroomCarrierButton);
+        Layout(window);
+        Assert.True(window.RequiresManagedOverlay);
+        var outside = window.ContactSheetBackdrop.TranslatePoint(new Point(12, 12), window)!.Value;
+        window.MouseDown(outside, MouseButton.Left);
+        window.MouseUp(outside, MouseButton.Left);
+        Layout(window);
+        Assert.False(window.ContactSheetLayer.IsVisible || window.RequiresManagedOverlay);
+        Assert.Same(frame, vm.CurrentFrame);
+        Assert.True(window.DarkroomCarrierButton.IsFocused);
+        return Task.CompletedTask;
+    });
+
+    [AvaloniaFact]
     public Task Interrupts_preserve_airspace_and_stop_both_timers() => WithWindow(false, async (window, vm) =>
     {
         var stack = window.CarrierStack;
@@ -232,6 +302,9 @@ public sealed class V4Wave4CarrierLightboxTests(ITestOutputHelper output)
         await PhaseBRoll.Settle(vm);
         await Task.Delay(350);
         Assert.False(stack.Animating || window.DarkroomEnlargerRig.Animating);
+        vm.DarkroomBorderPercent = 0;
+        vm.ShowEaselBlades = false;
+        Assert.False(window.RequiresManagedOverlay);
         bool protectedOnShow = false;
         window.ContactSheetLayer.PropertyChanged += (_, e) =>
         {
@@ -249,7 +322,7 @@ public sealed class V4Wave4CarrierLightboxTests(ITestOutputHelper output)
         Assert.False(window.IsContactsTransitioning);
         Click(window.ReturnToPrint);
         await Task.Delay(200);
-        Assert.False(window.IsContactsTransitioning || window.ContactSheetLayer.IsVisible);
+        Assert.False(window.IsContactsTransitioning || window.ContactSheetLayer.IsVisible || window.RequiresManagedOverlay);
         Click(window.DarkroomCarrierButton);
         vm.RenderWorkflow = RenderWorkflowMode.Modern;
         Assert.False(window.IsContactsTransitioning || window.ContactSheetLayer.IsVisible);

@@ -492,7 +492,9 @@
                       IsVisible="{Binding !IsLibraryMode}">
         <Grid Name="WorkspaceGrid" ColumnDefinitions="132,Auto,*,Auto,348" RowDefinitions="*,Auto" Margin="0">
             <Grid Name="ContactSheetLayer" KeyboardNavigation.TabNavigation="Cycle" Grid.ColumnSpan="5" Grid.RowSpan="2" ZIndex="45" IsVisible="False" PointerWheelChanged="OnContactWheel">
-                <Border Name="ContactLightTable" Margin="16" Padding="12">
+                <Border Name="ContactSheetBackdrop" />
+                <Border Name="ContactLightTable" HorizontalAlignment="Center" VerticalAlignment="Center" Padding="12"
+                        CornerRadius="10" BorderThickness="1" BorderBrush="{DynamicResource BorderBrush2}" BoxShadow="0 8 28 0 #60000000">
                     <Grid RowDefinitions="40,*,40">
                         <Grid ColumnDefinitions="Auto,*,Auto">
                             <Button Name="ReturnToPrint" Classes="ghost btnTool" MinWidth="104" Height="32" FontSize="13" Click="OnCloseContactSheet" Content="{i18n:T '← 返回放印'}" />
@@ -769,13 +771,25 @@
                             </Border>
                             <Border Classes="segmentGroove" MinHeight="26" Padding="1,0">
                                 <UniformGrid Columns="4">
-                                    <Button Name="EnlargerStepMinusHalf" HorizontalAlignment="Stretch" Classes="ghost" MinHeight="26" Content="−½" Tag="-0.5" Click="OnStepEnlargerStops" />
-                                    <Button Name="EnlargerStepMinus" HorizontalAlignment="Stretch" Classes="ghost" MinHeight="26" Content="−¼" Tag="-0.25" Click="OnStepEnlargerStops" />
-                                    <Button Name="EnlargerStepPlus" HorizontalAlignment="Stretch" Classes="ghost" MinHeight="26" Content="+¼" Tag="0.25" Click="OnStepEnlargerStops" />
-                                    <Button Name="EnlargerStepPlusHalf" HorizontalAlignment="Stretch" Classes="ghost" MinHeight="26" Content="+½" Tag="0.5" Click="OnStepEnlargerStops" />
+                                    <Button Name="EnlargerStepMinusHalf" ToolTip.Tip="{i18n:T '减时 ½ 档（印片更亮）'}" HorizontalAlignment="Stretch" Classes="ghost" MinHeight="26" Content="−½" Tag="-0.5" Click="OnStepEnlargerStops" />
+                                    <Button Name="EnlargerStepMinus" ToolTip.Tip="{i18n:T '减时 ¼ 档（印片更亮）'}" HorizontalAlignment="Stretch" Classes="ghost" MinHeight="26" Content="−¼" Tag="-0.25" Click="OnStepEnlargerStops" />
+                                    <Button Name="EnlargerStepPlus" ToolTip.Tip="{i18n:T '加时 ¼ 档（印片更暗）'}" HorizontalAlignment="Stretch" Classes="ghost" MinHeight="26" Content="+¼" Tag="0.25" Click="OnStepEnlargerStops" />
+                                    <Button Name="EnlargerStepPlusHalf" ToolTip.Tip="{i18n:T '加时 ½ 档（印片更暗）'}" HorizontalAlignment="Stretch" Classes="ghost" MinHeight="26" Content="+½" Tag="0.5" Click="OnStepEnlargerStops" />
                                 </UniformGrid>
                             </Border>
-                            <ctl:SliderRow Grid.IsSharedSizeScope="True" Name="ExposureTrack" Classes="enlarger" Label="{i18n:T '曝光 (f)'}" ShowTickBand="True" TickCount="17" MajorTickInterval="4" Minimum="-4" Maximum="4" Increment="0.05" Decimals="2" FormatString="+0.00;-0.00;+0.00" DefaultValue="0" Value="{Binding EnlargerExposureStops}" Bipolar="True" TrackBrush="{DynamicResource TrackLumBrush}" AutomationProperties.Name="{i18n:T '曝光时间 (f)'}" />
+                            <StackPanel Grid.IsSharedSizeScope="True">
+                                <ctl:SliderRow Name="ExposureTrack" Classes="enlarger" Label="{i18n:T '曝光 (f)'}" ShowTickBand="True" TickCount="17" MajorTickInterval="4" Minimum="-4" Maximum="4" Increment="0.05" Decimals="2" FormatString="+0.00;-0.00;+0.00" DefaultValue="0" Value="{Binding EnlargerExposureStops}" Bipolar="True" TrackBrush="{DynamicResource TrackPrintExposureBrush}" ToolTip.Tip="{i18n:T '向左减时，印片更亮。向右加时，印片更暗。'}" AutomationProperties.Name="{i18n:T '曝光时间 (f)'}" />
+                                <Grid IsHitTestVisible="False" Margin="0,0,62,3">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" SharedSizeGroup="SliderLabel" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <Grid Grid.Column="1" Margin="6,0,0,0">
+                                        <TextBlock Name="ExposureLighter" HorizontalAlignment="Left" FontSize="10" Foreground="{DynamicResource TextMuteBrush}" Text="{i18n:T '← 减时 · 更亮'}" />
+                                        <TextBlock Name="ExposureDarker" HorizontalAlignment="Right" FontSize="10" Foreground="{DynamicResource TextMuteBrush}" Text="{i18n:T '加时 · 更暗 →'}" />
+                                    </Grid>
+                                </Grid>
+                            </StackPanel>
                             <StackPanel IsVisible="{Binding IsDarkroomColorPaper}" Spacing="4">
                                 <StackPanel IsVisible="{Binding IsSubtractiveHeadMode}">
                                     <ctl:SliderRow ShowTickBand="True" TickCount="21" MajorTickInterval="5" Label="{i18n:T '黄滤色 Y'}" Minimum="-100" Maximum="100" Increment="1" Decimals="0" DefaultValue="0" Value="{Binding EnlargerYellowCc}" Bipolar="True" TrackBrush="{DynamicResource TrackYellowBrush}" Classes="enlarger" />
@@ -886,14 +900,14 @@
                                                 <Border Background="#111111" Margin="5,0">
                                                     <Image Source="{Binding NegativeThumbnail}" Stretch="Uniform" />
                                                 </Border>
-                                                <TextBlock Text="▪&#10;▪&#10;▪" FontSize="9" LineHeight="11" Foreground="#909090" VerticalAlignment="Center" />
-                                                <TextBlock Text="▪&#10;▪&#10;▪" FontSize="9" LineHeight="11" Foreground="#909090" VerticalAlignment="Center" HorizontalAlignment="Right" />
+                                                <TextBlock Text="▪&#10;▪&#10;▪" FontSize="8" LineHeight="11" Foreground="#909090" VerticalAlignment="Center" />
+                                                <TextBlock Text="▪&#10;▪&#10;▪" FontSize="8" LineHeight="11" Foreground="#909090" VerticalAlignment="Center" HorizontalAlignment="Right" />
                                                 <Border HorizontalAlignment="Left" VerticalAlignment="Top" Background="#DA141414" Padding="2,0">
-                                                    <TextBlock Text="{Binding TimelineNumber}" FontFamily="Consolas, monospace" FontSize="10" Foreground="White" />
+                                                    <TextBlock Text="{Binding TimelineNumber}" FontFamily="Consolas, monospace" FontSize="11" Foreground="White" />
                                                 </Border>
                                                 <ctl:Icon Data="{StaticResource IcoFrameOverride}" IsVisible="{Binding HasFrameOverride}" HorizontalAlignment="Right" VerticalAlignment="Top" Width="12" Height="12" Foreground="#FFBC53" />
                                                 <Grid Grid.Row="1" ColumnDefinitions="*,16">
-                                                    <TextBlock Text="{Binding Label}" Foreground="#EAEAEA" FontSize="10" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                                                    <TextBlock Text="{Binding Label}" Foreground="#EAEAEA" FontSize="11" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
                                                     <CheckBox Grid.Column="1" Classes="carrierCheck" IsChecked="{Binding IsSelected, Mode=OneWay}" Click="OnCarrierCheck" Focusable="False" />
                                                 </Grid>
                                             </Grid>

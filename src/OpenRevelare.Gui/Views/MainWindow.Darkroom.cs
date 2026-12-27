@@ -26,6 +26,11 @@ public partial class MainWindow
     private void SetupDarkroom()
     {
         SetupBench();
+        ContactSheetBackdrop.PointerPressed += (_, e) =>
+        {
+            e.Handled = true;
+            CloseContactSheet();
+        };
         ContactSheetGrid.AddHandler(PointerPressedEvent, (_, e) => _contactModifiers = e.KeyModifiers, RoutingStrategies.Tunnel);
         // Space toggles selection on key down. Suppress the tile button's click on release.
         ContactSheetGrid.AddHandler(KeyUpEvent, (_, e) =>
@@ -62,7 +67,8 @@ public partial class MainWindow
         return e.Handled = true;
     }
 
-    internal bool RequiresManagedOverlay => IsLoupeActive || _managedCropOverlay || _contactsOpen || _contactsTransitioning || EaselPaper.IsVisible || PrintComposition.IsVisible || _shutterTarget != null ||
+    internal bool RequiresManagedOverlay => IsLoupeActive || _managedCropOverlay || _contactsOpen || _contactsTransitioning ||
+        EaselPaper.IsVisible || EaselBladesOverlay.IsVisible || PrintComposition.IsVisible || _shutterTarget != null ||
         Vm?.IsOnboardingActive == true;
 
     private void UpdateManagedOverlay()
@@ -132,8 +138,7 @@ public partial class MainWindow
             && DarkroomWorkspace.IsVisible && !_contactsOpen && !DustToolbar.IsVisible;
         if (!available || Vm?.HasAnyDarkroomFloatingWindow != true) _proofWindow?.Close();
         ProofingDock.IsVisible = available && _proofWindow == null;
-        DarkroomCarrierBar.IsVisible = DarkroomWorkspace.IsVisible && !_contactsOpen && Vm is { IsDarkroomWorkflow: true, IsDevelopOpen: true };
-        PreviewToolbar.IsVisible = !_contactsOpen;
+        DarkroomCarrierBar.IsVisible = DarkroomWorkspace.IsVisible && Vm is { IsDarkroomWorkflow: true, IsDevelopOpen: true };
         SizeProofingDock();
     }
 
@@ -233,7 +238,7 @@ public partial class MainWindow
         UpdateWorkspaceLayout();
         _contactFocus = vm.CurrentFrame is { } frame ? vm.Frames.IndexOf(frame) : 0;
         LayoutContacts();
-        if (!ContactSheetLayer.IsVisible) ContactLightTable.Opacity = 0;
+        if (!ContactSheetLayer.IsVisible) ContactSheetLayer.Opacity = 0;
         ContactLightTable.IsHitTestVisible = true;
         ContactSheetLayer.IsVisible = true;
         _ = FadeContactsAsync(generation, 1, 140);
@@ -253,7 +258,7 @@ public partial class MainWindow
 
     private async Task FadeContactsAsync(int generation, double target, int duration)
     {
-        double from = ContactLightTable.Opacity;
+        double from = ContactSheetLayer.Opacity;
         var elapsed = Stopwatch.StartNew();
         if (!MotionPreferences.IsReducedMotionEnabled())
         {
@@ -261,11 +266,11 @@ public partial class MainWindow
             {
                 await Task.Delay(15);
                 if (generation != _contactsTransitionGeneration) return;
-                ContactLightTable.Opacity = from + (target - from) * Math.Min(1, elapsed.Elapsed.TotalMilliseconds / duration);
+                ContactSheetLayer.Opacity = from + (target - from) * Math.Min(1, elapsed.Elapsed.TotalMilliseconds / duration);
             }
         }
         if (generation != _contactsTransitionGeneration) return;
-        ContactLightTable.Opacity = target;
+        ContactSheetLayer.Opacity = target;
         if (_contactsClosing)
         {
             HideContacts();
@@ -302,11 +307,15 @@ public partial class MainWindow
     {
         if (!_contactsOpen || _contactsClosing || Vm is not { } vm) return;
         var bounds = WorkspaceGrid.Bounds;
+        double cardW = Math.Clamp(Math.Round(bounds.Width * .78), Math.Min(Math.Max(320, bounds.Width - 40), 640), 1040);
+        double cardH = Math.Clamp(Math.Round(bounds.Height * .76), Math.Min(Math.Max(280, bounds.Height - 40), 440), 700);
+        ContactLightTable.Width = cardW;
+        ContactLightTable.Height = cardH;
         int count = vm.Frames.Count;
         _contactFocus = Math.Clamp(_contactFocus, 0, Math.Max(0, count - 1));
-        var metrics = ContactSheetLayout.Compute(bounds.Width, bounds.Height, count);
+        var metrics = ContactSheetLayout.Compute(cardW, cardH, count);
         int page = ContactSheetLayout.PageForFrame(_contactFocus, metrics.PageSize);
-        _sheet = page == 0 ? metrics : ContactSheetLayout.Compute(bounds.Width, bounds.Height, count, page);
+        _sheet = page == 0 ? metrics : ContactSheetLayout.Compute(cardW, cardH, count, page);
         // Each cell contributes half the gutter on all sides, including the outside edges.
         ContactSheetGrid.Width = _sheet.Columns * (_sheet.CellWidth + ContactSheetLayout.CellGap);
         ContactSheetGrid.Height = _sheet.GridHeight + ContactSheetLayout.CellGap;

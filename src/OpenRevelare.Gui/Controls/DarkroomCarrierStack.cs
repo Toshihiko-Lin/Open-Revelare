@@ -150,8 +150,16 @@ public sealed class DarkroomCarrierStack : Panel
         InvalidateMeasure();
     }
 
-    private Size CardSize(Size size) => new(Math.Max(1, 114 + (size.Width / 5 - 118) * FanProgress),
-        Math.Max(1, size.Height - 12));
+    private Size CardSize(Size size)
+    {
+        // Leave room for the rotated rear holders and their shadows.
+        double restWidth = Math.Clamp(Math.Min(size.Width - 40, (size.Height - 12) * 1.5), 1, 156);
+        double fanWidth = Math.Max(1, size.Width / 5 - 4);
+        double width = restWidth + (fanWidth - restWidth) * FanProgress;
+        // Keep space for the label and sprockets as the five cards spread out.
+        double fanHeight = Math.Min(restWidth / 1.5, fanWidth / 1.5 + 22);
+        return new Size(width, restWidth / 1.5 + (fanHeight - restWidth / 1.5) * FanProgress);
+    }
 
     protected override Size MeasureOverride(Size availableSize)
     {
@@ -170,8 +178,8 @@ public sealed class DarkroomCarrierStack : Panel
             var card = Children[i];
             if (!card.IsVisible) continue;
             var pose = DarkroomCarrierStackMath.Pose(i - 2, FanProgress, pitch);
-            double x = (size.Width - width) / 2 + pose.X + (i == 2 ? slide : 0);
-            card.Arrange(new Rect(x, 4 + pose.Y, width, height));
+            double x = (size.Width - width) / 2 + pose.X + (i == 2 ? slide * (1 - FanProgress) : 0);
+            card.Arrange(new Rect(x, (size.Height - height) / 2 + pose.Y, width, height));
             card.RenderTransform = new MatrixTransform(Matrix.CreateScale(pose.Scale, pose.Scale) *
                 Matrix.CreateRotation(pose.Angle * Math.PI / 180));
         }

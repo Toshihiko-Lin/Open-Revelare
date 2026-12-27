@@ -7,17 +7,17 @@ public readonly record struct ContactSheetMetrics(
 
 public static class ContactSheetLayout
 {
-    public const int OuterMargin = 16, InnerPadding = 12, CellGap = 8;
-    // Two 40 DIP toolbars, table padding and 8 DIP above/below the film.
-    public const int FixedChromeHeight = 2 * (40 + InnerPadding + 8);
+    public const int BorderThickness = 1, InnerPadding = 12, CellGap = 8;
+    // Card border, two 40 DIP toolbars, table padding and 8 DIP above/below the film.
+    public const int FixedChromeHeight = 2 * (BorderThickness + 40 + InnerPadding + 8);
 
-    public static ContactSheetMetrics Compute(double viewportWidth, double viewportHeight,
+    public static ContactSheetMetrics Compute(double cardWidth, double cardHeight,
         int frameCount, int requestedPageIndex = 0)
     {
         frameCount = Math.Max(0, frameCount);
-        double width = Math.Max(0, Math.Floor(viewportWidth) - 2 * OuterMargin);
-        double inner = Math.Max(0, width - 2 * InnerPadding);
-        double available = Math.Max(0, Math.Floor(viewportHeight) - 2 * OuterMargin - FixedChromeHeight);
+        double width = Math.Max(0, Math.Floor(cardWidth));
+        double inner = Math.Max(0, width - 2 * (BorderThickness + InnerPadding));
+        double available = Math.Max(0, Math.Floor(cardHeight) - FixedChromeHeight);
         // Choose the nearest whole grid, then share the remaining space across every cell.
         int columns = frameCount == 1 ? 1 : Math.Max(1, (int)Math.Round(inner / 152));
         int rows = frameCount == 1 ? 1 : Math.Max(1, (int)Math.Round(available / 130));

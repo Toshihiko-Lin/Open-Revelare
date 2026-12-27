@@ -155,7 +155,8 @@ public sealed class CinemaDiModeSettings
 public sealed class DarkroomModeSettings
 {
     public string PaperStock { get; set; } = "";
-    public int PaperBorderPercent { get; set; }
+    public const int DefaultPaperBorderPercent = 3;
+    public int PaperBorderPercent { get; set; } = DefaultPaperBorderPercent;
     public double PaperSurfaceMatte { get; set; }
     public double PaperGrade { get; set; } = 2;
     public double PaperPreflash { get; set; }

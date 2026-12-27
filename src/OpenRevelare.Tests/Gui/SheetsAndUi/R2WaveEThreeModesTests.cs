@@ -5,6 +5,8 @@ using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Media;
+using Avalonia.Styling;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using OpenRevelare.Core;
@@ -75,6 +77,26 @@ public class R2WaveEThreeModesTests
                     var scroll = button.FindAncestorOfType<ScrollViewer>()!;
                     Layout(window, 1000, 700);
                     Fits(button, scroll);
+                    Assert.Equal(language == "en" ? "← Less · Lighter" : "← 减时 · 更亮", window.ExposureLighter.Text);
+                    Assert.Equal(language == "en" ? "More · Darker →" : "加时 · 更暗 →", window.ExposureDarker.Text);
+                    Assert.True(window.ExposureLighter.Bounds.Right < window.ExposureDarker.Bounds.Left);
+                    Assert.Equal(Loc.T("向左减时，印片更亮。向右加时，印片更暗。"), ToolTip.GetTip(window.ExposureTrack));
+                    foreach (var step in new[] { window.EnlargerStepMinusHalf, window.EnlargerStepMinus, window.EnlargerStepPlus, window.EnlargerStepPlusHalf })
+                    {
+                        bool less = step == window.EnlargerStepMinusHalf || step == window.EnlargerStepMinus;
+                        string tip = Assert.IsType<string>(ToolTip.GetTip(step));
+                        Assert.Contains(language == "en" ? (less ? "lighter" : "darker") : (less ? "更亮" : "更暗"), tip);
+                        Assert.Contains(step == window.EnlargerStepMinusHalf || step == window.EnlargerStepPlusHalf ? "½" : "¼", tip);
+                    }
+                    foreach (var theme in new[] { ThemeVariant.Light, ThemeVariant.Dark })
+                    {
+                        window.RequestedThemeVariant = theme;
+                        Layout(window, 1000, 700);
+                        var stops = Assert.IsAssignableFrom<ILinearGradientBrush>(window.ExposureTrack.TrackBrush).GradientStops;
+                        Assert.True(stops[0].Color.R > stops[^1].Color.R);
+                        Assert.All(stops, stop => Assert.True(stop.Color.R == stop.Color.G && stop.Color.G == stop.Color.B));
+                        if (theme == ThemeVariant.Light) Assert.True(stops[0].Color.R <= 137); // 3:1 against #EEE
+                    }
                     Assert.Contains(Loc.T("原比例"), summary.Text);
                     Assert.Contains("6%", summary.Text);
                     Loc.Apply(language == "en" ? "zh" : "en");

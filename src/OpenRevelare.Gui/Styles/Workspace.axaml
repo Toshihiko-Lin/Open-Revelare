@@ -651,11 +651,11 @@
     <Style Selector="ContentControl.frontCard Border.filmHolder">
         <Setter Property="BorderBrush" Value="#C0C0C0" />
     </Style>
-    <Style Selector="Grid#ContactSheetLayer">
-        <Setter Property="Background" Value="#151515" />
+    <Style Selector="Border#ContactSheetBackdrop">
+        <Setter Property="Background" Value="#94000000" />
     </Style>
-    <Style Selector="Grid#ContactSheetLayer.day">
-        <Setter Property="Background" Value="#CCCCCC" />
+    <Style Selector="Grid.day Border#ContactSheetBackdrop">
+        <Setter Property="Background" Value="#66000000" />
     </Style>
     <Style Selector="Border#ContactLightTable">
         <Setter Property="Background" Value="#323232" />
