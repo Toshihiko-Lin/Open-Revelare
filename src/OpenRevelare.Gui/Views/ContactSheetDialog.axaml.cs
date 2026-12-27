@@ -34,12 +34,13 @@ public partial class ContactSheetDialog : Window
     private Point? _wheelAnchor;
     private Point _panStart;
     private Vector _panOffset;
-    private int _columns, _rows;
+    private ContactSheet.Layout? _layout;
 
     private const int PreviewWidth = 1000;
     private const int MatInset = 16;
 
     /// <summary>The look the user settled on — read by the caller to export with.</summary>
+    public SheetTemplate SelectedTemplate { get; private set; } = Settings.Current.SheetTemplate;
     public SheetStyle Style { get; private set; } = Settings.Current.SheetStyle;
 
     /// <summary>The page proportion the user settled on — likewise read back for the export.</summary>
@@ -69,8 +70,8 @@ public partial class ContactSheetDialog : Window
         _footerTimer.Tick += (_, _) =>
         {
             _footerTimer.Stop();
-            if (_notes is null || Disp.Source is not RenderTargetBitmap page) return;
-            SheetComposer.RedrawFooter(page, _notes, SheetTheme.For(Style));
+            if (_notes is null || _layout is null || Disp.Source is not RenderTargetBitmap page) return;
+            SheetComposer.RedrawMetadata(page, _layout, _notes, Options);
             Disp.InvalidateVisual();
         };
     }
@@ -113,6 +114,8 @@ public partial class ContactSheetDialog : Window
         WriteHdr = hdrAvailable;
         HdrBox.IsChecked = WriteHdr;
 
+        if (!Enum.IsDefined(SelectedTemplate)) SelectedTemplate = SheetTemplate.ClassicArchival;
+        ((RadioButton)TemplatePanel.Children[(int)SelectedTemplate]).IsChecked = true;
         if (Style == SheetStyle.Light) StyleLight.IsChecked = true; else StyleDark.IsChecked = true;
         if (!Enum.IsDefined(Aspect)) Aspect = SheetAspect.Auto;
         ((RadioButton)AspectPanel.Children[(int)Aspect]).IsChecked = true;
@@ -131,6 +134,15 @@ public partial class ContactSheetDialog : Window
     {
         _footerTimer.Stop();
         _footerTimer.Start();
+    }
+
+    private void OnTemplateChanged(object? sender, RoutedEventArgs e)
+    {
+        if (!_ready || sender is not RadioButton { IsChecked: true } choice) return;
+        SelectedTemplate = (SheetTemplate)TemplatePanel.Children.IndexOf(choice);
+        Settings.Current.SheetTemplate = SelectedTemplate;
+        Settings.Save();
+        Recompose();
     }
 
     private void OnStyleChanged(object? sender, RoutedEventArgs e)
@@ -244,7 +256,10 @@ public partial class ContactSheetDialog : Window
         if (e.Pointer.Captured == Mat) e.Pointer.Capture(null);
     }
 
-    private SheetComposer.Options Options => new() { Style = Style, Aspect = Aspect, Orientation = Orientation };
+    private SheetComposer.Options Options => new()
+    {
+        Template = SelectedTemplate, Style = Style, Aspect = Aspect, Orientation = Orientation,
+    };
 
     private void Recompose()
     {
@@ -253,7 +268,7 @@ public partial class ContactSheetDialog : Window
         if (_notes is null || _thumbs.Count == 0) return;
         var opt = Options;
         var grid = SheetComposer.BuildGrid(_thumbs, PreviewWidth, opt);
-        (_columns, _rows) = (grid.Layout.Cols, grid.Layout.Rows);
+        _layout = grid.Layout;
         var old = Disp.Source as RenderTargetBitmap;
         Disp.Source = SheetComposer.Compose(grid, _notes, opt);
         old?.Dispose();
@@ -263,14 +278,14 @@ public partial class ContactSheetDialog : Window
 
     private void UpdateInfo()
     {
-        if (_thumbs.Count == 0) return;
+        if (_layout is null) return;
         // Report the size the export will be, not the preview's — planning only, no pixels.
         var opt = Options;
         int limit = SheetComposer.ExportGridLimit(_thumbs, opt, ExportSize);
         PixelSize size = SheetComposer.SizeFor(_thumbs, limit, opt);
         double megapixels = (double)size.Width * size.Height / 1_000_000;
         string text = Loc.F(
-            $"{_thumbs.Count} 帧 · {_columns}×{_rows} · 导出 {size.Width}×{size.Height} · {megapixels:F1} MP");
+            $"{_thumbs.Count} 帧 · {_layout.Cols}×{_layout.Rows} · 导出 {size.Width}×{size.Height} · {megapixels:F1} MP");
         if (WriteHdr) text += " · HDR";
         InfoLbl.Text = text;
     }

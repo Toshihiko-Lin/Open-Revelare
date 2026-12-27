@@ -5910,6 +5910,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         if (!MayWriteCover(rollId)) return false;
         var opt = new SheetComposer.Options
         {
+            Template = Settings.Current.SheetTemplate,
             Style = Settings.Current.SheetStyle, Aspect = Settings.Current.SheetAspect,
             Orientation = Settings.Current.SheetOrientation,
         };
@@ -5936,6 +5937,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         if (!MayWriteCover(_roll!.Id)) return false;
         var opt = new SheetComposer.Options
         {
+            Template = Settings.Current.SheetTemplate,
             Style = Settings.Current.SheetStyle, Aspect = Settings.Current.SheetAspect,
             Orientation = Settings.Current.SheetOrientation,
         };
