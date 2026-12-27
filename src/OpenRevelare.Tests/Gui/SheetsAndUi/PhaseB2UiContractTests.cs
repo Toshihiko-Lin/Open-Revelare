@@ -796,7 +796,8 @@ public sealed class PhaseB2UiContractTests
                 .Where(button => button.IsEffectivelyVisible && button.Classes.Contains("primary"));
             if (vm.IsDevelopOpen) Assert.Empty(primary);
             else Assert.Equal(vm.IsLibraryMode ? (vm.Library.IsEmpty ? "ImportFirstRollButton" : "NewRollButton")
-                : "CalibrationDoneButton", Assert.Single(primary).Name);
+                : vm.IsCalibrationReady ? "CalibrationDoneButton" : "CalibrationAutoButton",
+                Assert.Single(primary).Name);
         }
         window.Show();
         Avalonia.Threading.Dispatcher.UIThread.RunJobs();

@@ -269,7 +269,7 @@ internal static class V2AuditPreview
             Seed("_rotation", 2.5);
             RenderPrint();
             typeof(MainViewModel).GetMethod("NotifyOpticalCrop", Instance)!.Invoke(vm, null);
-            Capture("darkroom-aspect-rotation", "DarkroomPaperAspectCombo", "DarkroomPaperOrientationBtn", "DarkroomRotationReadoutBtn", "ResetOpticalCrop");
+            Capture("darkroom-aspect-rotation", "DarkroomPaperEaselBtn", "ResetOpticalCrop");
             Inside(window.ResetOpticalCrop, window.ResetOpticalCrop.GetVisualAncestors().OfType<ScrollViewer>().First());
             Seed("_rotation", 0d);
             var crop = DarkroomOpticalCropMath.ToCropRect(2.25, .15, -.2)!.Value;
@@ -325,14 +325,21 @@ internal static class V2AuditPreview
             Capture("darkroom-lightbox-positive", "ContactLightTable");
             Click("ContactSheetNegativeModeBtn");
             var grid = Get<ItemsControl>("ContactSheetGrid");
-            int first = grid.ItemCount;
-            CheckTiles();
-            Click("ContactNextPage");
-            Settle(window);
-            CheckTiles();
-            if (first != ContactSheetLayout.Compute(window.WorkspaceGrid.Bounds.Width, window.WorkspaceGrid.Bounds.Height, 24).PageSize || first + grid.ItemCount != 24)
-                throw new Exception($"Contact pagination: {first} + {grid.ItemCount}");
-            Console.WriteLine($"Contact tiles inside sheet: {first} + {grid.ItemCount}");
+            var layout = ContactSheetLayout.Compute(window.WorkspaceGrid.Bounds.Width, window.WorkspaceGrid.Bounds.Height, 24);
+            int seen = 0;
+            for (int page = 0; page < layout.PageCount; page++)
+            {
+                if (page > 0)
+                {
+                    Click("ContactNextPage");
+                    Settle(window);
+                }
+                CheckTiles();
+                seen += grid.ItemCount;
+            }
+            if (seen != 24)
+                throw new Exception($"Contact pagination: {seen} across {layout.PageCount} page(s)");
+            Console.WriteLine($"Contact tiles inside sheet: {seen} across {layout.PageCount} page(s)");
             void CheckTiles()
             {
                 var tiles = grid.GetVisualDescendants().OfType<Button>().Where(b => b.Classes.Contains("contactTile")).ToArray();

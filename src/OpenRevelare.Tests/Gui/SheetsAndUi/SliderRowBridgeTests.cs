@@ -26,6 +26,7 @@ namespace OpenRevelare.Tests;
 ///
 /// Pointer and template tests use the headless workbench.
 /// </summary>
+[Collection("Workbench controls")]
 public class SliderRowBridgeTests
 {
     [AvaloniaFact]
