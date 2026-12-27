@@ -1,7 +1,11 @@
 using System.ComponentModel;
+using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Media;
 using Avalonia.Media.Imaging;
+using Avalonia.Threading;
 using OpenRevelare.Core;
 using OpenRevelare.Gui.Models;
 using OpenRevelare.Gui.Services;
@@ -23,15 +27,17 @@ public partial class ContactSheetDialog : Window
 {
     private readonly IReadOnlyList<ImageBuffer> _thumbs = new List<ImageBuffer>();
     private readonly bool _hdrAvailable;
-    private RollNotes? _notes;
+    private readonly RollNotes? _notes;
     private bool _ready;
-    private SheetComposer.Grid? _grid;
-    private SheetComposer.Options? _gridOpt;
+    private readonly DispatcherTimer _footerTimer = new() { Interval = TimeSpan.FromMilliseconds(60) };
+    private int _zoom;
+    private Point? _wheelAnchor;
+    private Point _panStart;
+    private Vector _panOffset;
+    private int _columns, _rows;
 
-    // The preview composes the whole sheet at a fraction of export width. Every metric in the
-    // composer scales with width, so this is the same design, just cheap enough to redo on
-    // every keystroke instead of every export.
     private const int PreviewWidth = 1000;
+    private const int MatInset = 16;
 
     /// <summary>The look the user settled on — read by the caller to export with.</summary>
     public SheetStyle Style { get; private set; } = Settings.Current.SheetStyle;
@@ -54,7 +60,44 @@ public partial class ContactSheetDialog : Window
     /// </summary>
     public bool WriteHdr { get; private set; }
 
-    public ContactSheetDialog() { InitializeComponent(); }
+    public ContactSheetDialog()
+    {
+        InitializeComponent();
+        SizeChanged += (_, _) => ArrangeSettings(Bounds.Width < 900);
+        Mat.SizeChanged += (_, _) => SizePaper();
+        Mat.AddHandler(PointerWheelChangedEvent, OnZoomWheel, RoutingStrategies.Tunnel);
+        _footerTimer.Tick += (_, _) =>
+        {
+            _footerTimer.Stop();
+            if (_notes is null || Disp.Source is not RenderTargetBitmap page) return;
+            SheetComposer.RedrawFooter(page, _notes, SheetTheme.For(Style));
+            Disp.InvalidateVisual();
+        };
+    }
+
+    private void ArrangeSettings(bool narrow)
+    {
+        DrawerToggle.IsVisible = narrow;
+        Grid.SetColumnSpan(Mat, narrow ? 2 : 1);
+        Grid.SetRow(SettingsHeader, narrow ? 2 : 0);
+        SettingsHeader.Margin = narrow ? new Thickness(0, 10, 0, 0) : new Thickness(16, 0, 0, 14);
+        Grid.SetRowSpan(SettingsPanel, narrow ? 1 : 2);
+        SettingsPanel.Padding = narrow ? new Thickness(12) : default;
+        SettingsPanel.IsVisible = !narrow || DrawerToggle.IsChecked == true;
+    }
+
+    private void OnDrawerChanged(object? sender, RoutedEventArgs e) =>
+        SettingsPanel.IsVisible = !DrawerToggle.IsVisible || DrawerToggle.IsChecked == true;
+
+    private void OnTabClick(object? sender, RoutedEventArgs e)
+    {
+        if (DrawerToggle.IsVisible) DrawerToggle.IsChecked = true;
+    }
+
+    private void OnArchiveChanged(object? sender, RoutedEventArgs e)
+    {
+        if (ArchiveTab.IsChecked == true) OnTabClick(sender, e);
+    }
 
     /// <param name="hdrAvailable">Whether the caller can write an HDR sheet at all — an HDR roll
     /// with its extended cells rendered. Off, the switch is hidden rather than greyed: on an SDR
@@ -84,12 +127,16 @@ public partial class ContactSheetDialog : Window
         Recompose();
     }
 
-    private void OnNotesChanged(object? sender, PropertyChangedEventArgs e) => Recompose();
+    private void OnNotesChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        _footerTimer.Stop();
+        _footerTimer.Start();
+    }
 
     private void OnStyleChanged(object? sender, RoutedEventArgs e)
     {
         if (!_ready || sender is not RadioButton { IsChecked: true }) return;
-        Style = StyleLight.IsChecked == true ? SheetStyle.Light : SheetStyle.Dark;
+        Style = sender == StyleLight ? SheetStyle.Light : SheetStyle.Dark;
         // Remembered across sessions: which look you print is a standing preference, not a
         // per-roll decision.
         Settings.Current.SheetStyle = Style;
@@ -110,7 +157,7 @@ public partial class ContactSheetDialog : Window
     private void OnOrientChanged(object? sender, RoutedEventArgs e)
     {
         if (!_ready || sender is not RadioButton { IsChecked: true }) return;
-        Orientation = OrientTall.IsChecked == true
+        Orientation = sender == OrientTall
             ? SheetOrientation.Portrait : SheetOrientation.Landscape;
         Settings.Current.SheetOrientation = Orientation;
         Settings.Save();
@@ -139,57 +186,98 @@ public partial class ContactSheetDialog : Window
     /// 4:3 restores whichever way round the user last wanted it.</summary>
     private void SyncOrientEnabled() => OrientPanel.IsEnabled = Aspect != SheetAspect.Square;
 
+    private void SizePaper()
+    {
+        if (Disp.Source is not { } page || Mat.Bounds.Width <= 0 || Mat.Bounds.Height <= 0) return;
+        double inset = MatInset + PaperEdge.BorderThickness.Left;
+        double scale = _zoom != 0 ? _zoom :
+            Math.Min(Math.Max(1, Mat.Bounds.Width - 2 * inset) / page.Size.Width,
+                     Math.Max(1, Mat.Bounds.Height - 2 * inset) / page.Size.Height);
+        Disp.Width = page.Size.Width * scale;
+        Disp.Height = page.Size.Height * scale;
+    }
+
     private void OnViewChanged(object? sender, RoutedEventArgs e)
     {
-        if (!_ready) return;
-        bool detail = DetailView.IsChecked == true;
-        Mat.HorizontalScrollBarVisibility = Mat.VerticalScrollBarVisibility = detail
-            ? Avalonia.Controls.Primitives.ScrollBarVisibility.Auto
-            : Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled;
-        Disp.Stretch = detail ? Avalonia.Media.Stretch.None : Avalonia.Media.Stretch.Uniform;
-        Mat.Offset = default;
+        if (!_ready || sender is not RadioButton { IsChecked: true }) return;
+        var anchor = _wheelAnchor ?? new Point(Mat.Bounds.Width / 2, Mat.Bounds.Height / 2);
+        var local = Mat.TranslatePoint(anchor, Disp) ?? default;
+        double x = Math.Clamp(local.X / Math.Max(1, Disp.Bounds.Width), 0, 1);
+        double y = Math.Clamp(local.Y / Math.Max(1, Disp.Bounds.Height), 0, 1);
+        _zoom = sender == DetailView ? 1 : sender == DoubleView ? 2 : 0;
+        Disp.Stretch = sender == DetailView ? Stretch.None : Stretch.Uniform;
+        SizePaper();
+        // Wait for the new extent before setting Offset, which ScrollViewer clamps immediately.
+        Mat.UpdateLayout();
+        Mat.Offset = new Vector(PaperEdge.BorderThickness.Left + x * Disp.Width - anchor.X,
+                                PaperEdge.BorderThickness.Top + y * Disp.Height - anchor.Y);
     }
+
+    private void OnZoomWheel(object? sender, PointerWheelEventArgs e)
+    {
+        if (e.Delta.Y == 0) return;
+        e.Handled = true;
+        _wheelAnchor = e.GetPosition(Mat);
+        var next = e.Delta.Y > 0 ? (FitView.IsChecked == true ? DetailView : DoubleView)
+                                : (DoubleView.IsChecked == true ? DetailView : FitView);
+        next.IsChecked = true;
+        _wheelAnchor = null;
+    }
+
+    private void OnPanStart(object? sender, PointerPressedEventArgs e)
+    {
+        if (FitView.IsChecked == true || !e.GetCurrentPoint(Mat).Properties.IsLeftButtonPressed) return;
+        _panStart = e.GetPosition(Mat);
+        _panOffset = Mat.Offset;
+        e.Pointer.Capture(Mat);
+        e.Handled = true;
+    }
+
+    private void OnPanMove(object? sender, PointerEventArgs e)
+    {
+        if (e.Pointer.Captured == Mat && e.GetCurrentPoint(Mat).Properties.IsLeftButtonPressed)
+            Mat.Offset = _panOffset + (_panStart - e.GetPosition(Mat));
+    }
+
+    private void OnPanEnd(object? sender, PointerReleasedEventArgs e)
+    {
+        if (e.Pointer.Captured == Mat) e.Pointer.Capture(null);
+    }
+
+    private SheetComposer.Options Options => new() { Style = Style, Aspect = Aspect, Orientation = Orientation };
 
     private void Recompose()
     {
+        _footerTimer.Stop();
+        Mat.Classes.Set("darkPaper", Style == SheetStyle.Dark);
         if (_notes is null || _thumbs.Count == 0) return;
-
-        var opt = new SheetComposer.Options
-        {
-            Style = Style, Aspect = Aspect, Orientation = Orientation,
-        };
-
-        // The grid only depends on the style (its gaps carry the paper colour) and the page
-        // proportion (which decides the columns), never on the notes — so typing must not send
-        // the thumbnails back through a resize pass.
-        if (_grid is null || _gridOpt != opt)
-        {
-            _grid = SheetComposer.BuildGrid(_thumbs, PreviewWidth, opt);
-            _gridOpt = opt;
-        }
-
+        var opt = Options;
+        var grid = SheetComposer.BuildGrid(_thumbs, PreviewWidth, opt);
+        (_columns, _rows) = (grid.Layout.Cols, grid.Layout.Rows);
         var old = Disp.Source as RenderTargetBitmap;
-        Disp.Source = SheetComposer.Compose(_grid, _notes, opt);
+        Disp.Source = SheetComposer.Compose(grid, _notes, opt);
         old?.Dispose();
+        SizePaper();
         UpdateInfo();
     }
 
     private void UpdateInfo()
     {
-        if (_grid is null || _gridOpt is null) return;
+        if (_thumbs.Count == 0) return;
         // Report the size the export will be, not the preview's — planning only, no pixels.
-        int limit = SheetComposer.ExportGridLimit(_thumbs, _gridOpt, ExportSize);
-        Avalonia.PixelSize size = SheetComposer.SizeFor(_thumbs, limit, _gridOpt);
+        var opt = Options;
+        int limit = SheetComposer.ExportGridLimit(_thumbs, opt, ExportSize);
+        PixelSize size = SheetComposer.SizeFor(_thumbs, limit, opt);
         double megapixels = (double)size.Width * size.Height / 1_000_000;
         string text = Loc.F(
-            $"{_thumbs.Count} 帧 · {_grid.Layout.Cols}×{_grid.Layout.Rows} · 导出 {size.Width}×{size.Height} · {megapixels:F1} MP");
+            $"{_thumbs.Count} 帧 · {_columns}×{_rows} · 导出 {size.Width}×{size.Height} · {megapixels:F1} MP");
         if (WriteHdr) text += " · HDR";
-        PixelSizeLabel.Text = $"{size.Width} × {size.Height} px";
         InfoLbl.Text = text;
     }
 
     protected override void OnClosed(System.EventArgs e)
     {
+        _footerTimer.Stop();
         if (_notes is not null) _notes.PropertyChanged -= OnNotesChanged;
         (Disp.Source as RenderTargetBitmap)?.Dispose();
         base.OnClosed(e);

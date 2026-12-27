@@ -6,15 +6,17 @@ namespace OpenRevelare.Tests;
 public sealed class ContactSheetLayoutTests
 {
     [Theory]
-    [InlineData(594, 574, 562, 480, 4, 3, 128, 96)]
-    [InlineData(874, 674, 820, 534, 5, 3, 152, 114)]
-    [InlineData(1022, 774, 820, 680, 5, 4, 152, 114)]
-    public void Every_frame_appears_once_in_whole_rows(int width, int height, int sheetWidth,
-        int sheetHeight, int columns, int rows, int cellWidth, int thumbHeight)
+    [InlineData(594, 574, 4, 3)]
+    [InlineData(874, 674, 5, 4)]
+    [InlineData(1022, 774, 6, 5)]
+    [InlineData(1000, 630, 6, 4)]
+    [InlineData(1280, 730, 8, 4)]
+    [InlineData(1440, 830, 9, 5)]
+    public void Every_frame_appears_once_in_whole_rows(int width, int height, int columns, int rows)
     {
-        foreach (int count in new[] { 0, 1, 12, 13, 15, 16, 20, 21, 36, 37 })
+        foreach (int count in new[] { 0, 1, 12, 13, 15, 16, 20, 21, 24, 36, 37, 72 })
         {
-            int size = columns * rows;
+            int size = count == 1 ? 1 : columns * rows;
             int pages = Math.Max(1, (count + size - 1) / size);
             Assert.Equal(0, ContactSheetLayout.Compute(width, height, count, -1).PageIndex);
             Assert.Equal(pages - 1, ContactSheetLayout.Compute(width, height, count, int.MaxValue).PageIndex);
@@ -22,11 +24,12 @@ public sealed class ContactSheetLayoutTests
             for (int page = 0; page < pages; page++)
             {
                 var m = ContactSheetLayout.Compute(width, height, count, page);
-                Assert.Equal(sheetWidth, m.SheetWidth);
-                Assert.Equal(sheetHeight, m.SheetHeight);
-                Assert.Equal((columns, rows, size, pages), (m.Columns, m.Rows, m.PageSize, m.PageCount));
-                Assert.Equal(cellWidth, m.CellWidth);
-                Assert.Equal(thumbHeight, m.ThumbHeight);
+                Assert.Equal(width - 32, m.SheetWidth);
+                Assert.Equal(count == 1 ? (1, 1) : (columns, rows), (m.Columns, m.Rows));
+                Assert.Equal((size, pages), (m.PageSize, m.PageCount));
+                Assert.Equal(m.CellHeight, m.ThumbHeight);
+                Assert.InRange(m.Columns * m.CellWidth + (m.Columns - 1) * 8,
+                               (width - 56) * .99, width - 56);
                 Assert.Equal(seen, m.StartIndex);
                 Assert.Equal(Math.Min(size, count - seen), m.VisibleCount);
                 seen += m.VisibleCount;
@@ -37,11 +40,11 @@ public sealed class ContactSheetLayoutTests
     }
 
     [Theory]
-    [InlineData(671, 620, 4)]
-    [InlineData(672, 620, 5)]
-    [InlineData(380, 1100, 4)]
-    [InlineData(2000, 290, 5)]
-    [InlineData(190, 380, 2)]
+    [InlineData(739, 620, 4)]
+    [InlineData(741, 620, 5)]
+    [InlineData(380, 1100, 2)]
+    [InlineData(2000, 290, 13)]
+    [InlineData(190, 380, 1)]
     public void Threshold_and_aspect_ratios(double width, double height, int columns)
     {
         var m = ContactSheetLayout.Compute(width, height, 37);
@@ -50,12 +53,17 @@ public sealed class ContactSheetLayoutTests
     }
 
     [Fact]
-    public void Expanding_the_light_table_beyond_the_grid_preserves_page_and_focus()
+    public void Resize_repages_around_the_same_frame()
     {
-        var normal = ContactSheetLayout.Compute(900, 700, 48, 1);
-        var wide = ContactSheetLayout.Compute(1920, 700, 48, 1);
-        Assert.Equal(normal, wide);
-        Assert.Equal(1, ContactSheetLayout.PageForFrame(wide.StartIndex, wide.PageSize));
+        const int focus = 35;
+        foreach (int width in new[] { 900, 1920, 1000 })
+        {
+            var first = ContactSheetLayout.Compute(width, 700, 48);
+            int page = ContactSheetLayout.PageForFrame(focus, first.PageSize);
+            var resized = ContactSheetLayout.Compute(width, 700, 48, page);
+            Assert.Equal(width == 1920 ? 0 : 1, resized.PageIndex);
+            Assert.InRange(focus, resized.StartIndex, resized.StartIndex + resized.VisibleCount - 1);
+        }
     }
 
     private static void VerifyBounds(ContactSheetMetrics m, double width, double height)
@@ -64,12 +72,12 @@ public sealed class ContactSheetLayoutTests
         for (int i = 0; i < m.PageSize; i++)
         {
             double x = 12 + i % m.Columns * (m.CellWidth + 8);
-            double y = 52 + i / m.Columns * (m.CellHeight + 8);
+            double y = 60 + i / m.Columns * (m.CellHeight + 8);
             Assert.True(x + m.CellWidth <= m.SheetWidth - 12);
-            Assert.True(y + m.CellHeight <= m.SheetHeight - 52);
+            Assert.True(y + m.CellHeight <= m.SheetHeight - 60);
         }
-        Assert.Equal(m.SheetHeight, 104 + m.Rows * m.CellHeight + (m.Rows - 1) * 8);
-        Assert.True(m.SheetHeight + 8 + m.CellHeight > height - 32);
+        Assert.Equal(m.SheetHeight, 120 + m.Rows * m.CellHeight + (m.Rows - 1) * 8);
+        Assert.InRange(height - 32 - m.SheetHeight, 0, m.Rows - 1);
     }
 
     [Fact]

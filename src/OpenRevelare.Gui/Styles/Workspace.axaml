@@ -632,7 +632,10 @@
         <Setter Property="Background" Value="Transparent" />
         <Setter Property="Template">
             <ControlTemplate>
-                <ContentPresenter Background="Transparent" Content="{TemplateBinding Content}" />
+                <!-- Always reserve the outer contour, including when a photo fills the tile. -->
+                <Border Background="Transparent" Padding="2">
+                    <ContentPresenter ClipToBounds="False" Content="{TemplateBinding Content}" />
+                </Border>
             </ControlTemplate>
         </Setter>
     </Style>
@@ -685,14 +688,26 @@
     <Style Selector="Border.contactFrame.loadedFrame">
         <Setter Property="BorderBrush" Value="#F6A631" />
     </Style>
-    <Style Selector="Button.contactTile:focus-visible Border.contactFocus">
-        <Setter Property="BorderBrush" Value="{DynamicResource FocusBrush}" />
-        <Setter Property="BorderThickness" Value="1" />
+    <Style Selector="Border.contactFrame.loadedFrame Border.contactContour">
+        <Setter Property="BorderBrush" Value="{DynamicResource LightboxLoadedOuterBrush}" />
+        <Setter Property="BorderThickness" Value="2" />
+    </Style>
+    <Style Selector="Grid.proof Border.contactFrame.loadedFrame Border.contactContour">
+        <Setter Property="BorderBrush" Value="{DynamicResource LightboxLoadedPositiveOuterBrush}" />
+    </Style>
+    <Style Selector="Border.contactFocus">
+        <Setter Property="Opacity" Value="0" />
+        <Setter Property="BorderBrush" Value="{DynamicResource LightboxLoadedOuterBrush}" />
+        <Setter Property="BorderThickness" Value="2" />
+    </Style>
+    <Style Selector="Button.contactTile:focus-visible Border.contactFocus, Button.contactTile:focus-within Border.contactFocus">
+        <Setter Property="Opacity" Value="1" />
     </Style>
     <Style Selector="Button.contactTile CheckBox">
         <Setter Property="Opacity" Value="0" />
     </Style>
-    <Style Selector="Button.contactTile:pointerover CheckBox, Button.contactTile CheckBox:checked">
+    <Style Selector="Button.contactTile:pointerover CheckBox, Button.contactTile CheckBox:checked,
+                     Button.contactTile:focus-visible CheckBox, Button.contactTile:focus-within CheckBox">
         <Setter Property="Opacity" Value="1" />
     </Style>
     <Style Selector="CheckBox.carrierCheck">
