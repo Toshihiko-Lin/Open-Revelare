@@ -29,16 +29,58 @@ public partial class LibraryView : UserControl
     public LibraryView()
     {
         InitializeComponent();
-        RollWallScroll.SizeChanged += (_, _) =>
+        DataContextChanged += (_, _) => SizeCards();
+        RollWallScroll.SizeChanged += (_, _) => SizeCards();
+        RollWallScroll.PropertyChanged += (_, e) =>
         {
-            // Reserve the scrollbar and padding so the last card never spills out of its row.
-            double available = Math.Max(0, RollWallScroll.Bounds.Width - 32);
-            int columns = Math.Max(1, (int)(available / 238));
-            RollCardWidth = Math.Clamp(Math.Floor(available / columns) - 10, 228, 268);
+            if (e.Property == ScrollViewer.ViewportProperty) SizeCards();
         };
     }
 
-    /// <summary>The user picked a roll to edit.</summary>
+    private void SizeCards()
+    {
+        double width = RollWallScroll.Viewport.Width;
+        if (width <= 0) width = RollWallScroll.Bounds.Width;
+        if (width <= 12) return;
+        int columns = Math.Max(1, (int)(width / 238));
+        RollCardWidth = Math.Floor(width / columns) - 12;
+        Vm?.SetGridColumns(columns);
+    }
+
+    private void OnWallFocus(object? sender, GotFocusEventArgs e)
+    {
+        if (Vm is not { } vm) return;
+        if (CardOf(e.Source) is { } card) vm.Selected = card;
+        else vm.Selected ??= vm.Rolls.FirstOrDefault();
+    }
+
+    private async void OnWallKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (Vm is not { } vm || vm.Rolls.Count == 0 || e.Source is Button) return;
+        int index = vm.Selected is null ? 0 : Math.Max(0, vm.Rolls.IndexOf(vm.Selected));
+        bool menu = e.Key == Key.Apps || (e.Key == Key.F10 && e.KeyModifiers.HasFlag(KeyModifiers.Shift));
+        switch (e.Key)
+        {
+            case Key.Left: index--; break;
+            case Key.Right: index++; break;
+            case Key.Up: index -= vm.Columns; break;
+            case Key.Down: index += vm.Columns; break;
+            case Key.Home: index = 0; break;
+            case Key.End: index = vm.Rolls.Count - 1; break;
+            case Key.Enter: e.Handled = true; await Open(vm.Rolls[index]); return;
+            default: if (!menu) return; break;
+        }
+        e.Handled = true;
+        index = Math.Clamp(index, 0, vm.Rolls.Count - 1);
+        vm.Selected = vm.Rolls[index];
+        Wall.ScrollIntoView(index / vm.Columns);
+        if (!menu) return;
+        Wall.UpdateLayout();
+        var target = Wall.GetVisualDescendants().OfType<Border>()
+            .FirstOrDefault(b => b.Name == "Card" && b.DataContext == vm.Selected);
+        target?.ContextMenu?.Open(target);
+    }
+
     public event Func<RollCard, Task>? OpenRequested;
 
     /// <summary>The user chose to import the first roll from the empty library.</summary>
@@ -75,7 +117,11 @@ public partial class LibraryView : UserControl
         if (NewRollRequested is { } handler) await handler();
     }
 
-    private void OnCardPressed(object? sender, PointerPressedEventArgs e) => SelectCard(sender);
+    private void OnCardPressed(object? sender, PointerPressedEventArgs e)
+    {
+        SelectCard(sender);
+        Wall.Focus();
+    }
 
     private void OnGridClick(object? sender, RoutedEventArgs e)
     {
@@ -117,12 +163,9 @@ public partial class LibraryView : UserControl
 
     private async Task Open(RollCard card)
     {
-        if (card.Roll is not { } roll) return;
         if (card.Missing)
         {
-            await new InfoDialog(Loc.T("卷不可用"),
-                    Loc.F($"找不到工程文件：\n{roll.ProjectPath}\n\n如果只是移动了位置，可以用「文件 / 打开工程…」重新指向它。"))
-                .ShowDialog(Root());
+            await Relocate(card);
             return;
         }
         if (OpenRequested is { } handler) await handler(card);
@@ -184,7 +227,13 @@ public partial class LibraryView : UserControl
     /// its cover and its place in the wall) — this is a correction, not a re-import.</summary>
     private async void OnRelocateClick(object? sender, RoutedEventArgs e)
     {
-        if (CardOf(sender) is not { } card || card.Roll is not { } roll || Vm is not { } vm) return;
+        if (CardOf(sender) is { } card) await Relocate(card);
+    }
+
+    private async Task Relocate(RollCard card)
+    {
+        if (Vm is not { } vm) return;
+        var roll = card.Roll;
         var files = await Root().StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
         {
             Title = Loc.F($"「{roll.Title}」的工程文件现在在哪"),
@@ -256,7 +305,8 @@ public partial class LibraryView : UserControl
         if (!await Confirm(Loc.T("删除工程文件"),
                 Loc.F($"将删除「{card.Title}」的工程文件：\n{roll.ProjectPath}\n\n这一卷的全部调整都会丢失，且无法撤销。照片本身不会被删除。")))
             return;
-        vm.Remove(card, deleteProject: true);
+        if (vm.Remove(card, deleteProject: true) is { } error)
+            await new InfoDialog(Loc.T("删除工程文件"), error).ShowDialog(Root());
     }
 
     /// <summary>Two-button confirmation. Destructive actions here delete an edit, so neither is

@@ -28,14 +28,6 @@ namespace OpenRevelare.Gui.Views;
 /// </summary>
 public partial class SplitDialog : Window
 {
-    private const double HitTolerance = 6.0;   // px, for grabbing a divider
-
-    /// <summary>The three cursors this dialog shows, built once each.
-    ///
-    /// <see cref="OnStageMoved"/>'s hover branch fires on every pointer-move, and building a
-    /// cursor there accumulated one platform cursor per event — the same defect fixed in the main
-    /// window's crop overlay, which was crashing on macOS. Three shared instances,
-    /// reference-compared before assignment.</summary>
     private static readonly Cursor ArrowCursor = new(StandardCursorType.Arrow);
     private static readonly Cursor SizeNsCursor = new(StandardCursorType.SizeNorthSouth);
     private static readonly Cursor SizeWeCursor = new(StandardCursorType.SizeWestEast);
@@ -83,9 +75,16 @@ public partial class SplitDialog : Window
     /// <summary>Pan offset in stage pixels, applied after zoom.</summary>
     private Point _pan;
 
-    /// <summary>True while the user is dragging the picture around rather than an edge.</summary>
-    private bool _panning;
-    private Point _panFrom;
+    private enum Gesture { Idle, Pressed, Dragging, Panning }
+    private Gesture _gesture;
+    private IPointer? _pointer;
+    private Point _press, _panStart;
+    private GeometrySnapshot? _beforeDrag;
+    private readonly SplitDialogOverlay _overlay = new() { IsHitTestVisible = false, UseLayoutRounding = false };
+    private readonly SplitLoupe _loupe = new();
+    private readonly RotateTransform _rotation = new(), _tilt = new();
+    private readonly TranslateTransform _translation = new();
+    private readonly ScaleTransform _scale = new();
 
     private const double MinZoom = 1.0, MaxZoom = 8.0;
 
@@ -114,6 +113,15 @@ public partial class SplitDialog : Window
     public SplitDialog()
     {
         InitializeComponent();
+        Scene.Children.Add(_overlay);
+        Stage.Children.Add(_loupe);
+        Scene.RenderTransformOrigin = RelativePoint.Center;
+        Scene.RenderTransform = new TransformGroup { Children = { _scale, _rotation, _translation } };
+        StripImage.RenderTransformOrigin = RelativePoint.Center;
+        StripImage.RenderTransform = _tilt;
+        AddHandler(KeyDownEvent, OnWorkbenchKey, RoutingStrategies.Tunnel);
+        SizeChanged += (_, _) => UpdateWorkspace();
+        UpdateWorkspace();
         FileList.ItemsSource = Plans;
         FormatBox.ItemsSource = new[] { Loc.T("自动"), "135 (3:2)", Loc.T("135 半格"),
             "120 (645)", "120 (6×6)", "120 (6×7)", "120 (6×9)", "120 (6×12)", "120 (6×17)" };
@@ -164,6 +172,7 @@ public partial class SplitDialog : Window
 
     private void OnFileSelected(object? sender, SelectionChangedEventArgs e)
     {
+        EndGesture(cancel: true);
         _current = FileList.SelectedItem as StripPlan;
         _selected = 0;
         _syncing = true;
@@ -183,6 +192,7 @@ public partial class SplitDialog : Window
     private void Step(int delta)
     {
         if (_current is null || _current.Skipped) return;
+        Remember(new GeometrySnapshot(_current).Restore);
         _current.SetFrameCount(_current.FrameCount + delta);
         AfterEdit();
     }
@@ -190,163 +200,323 @@ public partial class SplitDialog : Window
     private void OnSkipToggled(object? sender, RoutedEventArgs e)
     {
         if (_current is null) return;
-        _current.Skipped = SkipChk.IsChecked == true;
+        var plan = _current;
+        bool old = plan.Skipped;
+        if (old == (SkipChk.IsChecked == true)) return;
+        Remember(() => plan.Skipped = old);
+        plan.Skipped = !old;
         AfterEdit();
     }
 
     private void OnSkipAllClick(object? sender, RoutedEventArgs e)
     {
-        foreach (StripPlan p in Plans) p.Skipped = true;
+        var affected = Plans.Where(p => !p.Skipped).ToArray();
+        if (affected.Length == 0) return;
+        Remember(() => { foreach (var p in affected) p.Skipped = false; });
+        foreach (var p in affected) p.Skipped = true;
         SkipChk.IsChecked = true;
         AfterEdit();
     }
 
+    // Keep bitmap references on their original plans. A drag only needs the affected coordinates.
+    private sealed class GeometrySnapshot(StripPlan plan)
+    {
+        private readonly double[] _edges = plan.Edges.ToArray();
+        private readonly int[] _turns = plan.FrameQuarterTurns.ToArray();
+        private readonly double _low = plan.CrossLo, _high = plan.CrossHi;
+
+        public void Restore()
+        {
+            plan.CrossLo = _low;
+            plan.CrossHi = _high;
+            plan.Edges.Clear();
+            plan.Edges.AddRange(_edges);
+            plan.FrameQuarterTurns.Clear();
+            plan.FrameQuarterTurns.AddRange(_turns);
+        }
+    }
+
+    private readonly List<(Action Restore, StripPlan? Current, int Frame)> _history = new();
+
+    private void Remember(Action restore)
+    {
+        if (_history.Count == 50) _history.RemoveAt(0);
+        _history.Add((restore, _current, _selected));
+        UndoBtn.IsEnabled = true;
+    }
+
+    private void OnUndoClick(object? sender, RoutedEventArgs e) => Undo();
+
+    private void Undo()
+    {
+        if (_history.Count == 0 || _busy) return;
+        var step = _history[^1];
+        _history.RemoveAt(_history.Count - 1);
+        UndoBtn.IsEnabled = _history.Count > 0;
+        // Rebind once after restoration, including the queue's computed frame counts.
+        FileList.ItemsSource = null;
+        step.Restore();
+        FileList.ItemsSource = Plans;
+        FileList.SelectedItem = step.Current;
+        _selected = step.Frame;
+        AfterEdit();
+    }
+
+    private void RememberQueue()
+    {
+        var previous = Plans.ToArray();
+        Remember(() =>
+        {
+            Plans.Clear();
+            foreach (var plan in previous) Plans.Add(plan);
+        });
+    }
+
+    private void OnQueueToggle(object? sender, RoutedEventArgs e)
+    {
+        _compact = !_compact;
+        UpdateWorkspace();
+    }
+
+    private bool _compact, _narrow;
+    private void UpdateWorkspace()
+    {
+        bool narrow = (Bounds.Width > 0 ? Bounds.Width : Width) < 1040;
+        if (_narrow != narrow) _compact = _narrow = narrow;
+        Queue.Width = _compact ? 48 : 164;
+        Queue.Classes.Set("compact", _compact);
+        Workspace.ColumnDefinitions[2].Width = new GridLength(narrow ? 232 : 256);
+        PreviewPane.Margin = new Thickness(narrow ? 6 : 12, 0);
+    }
+
+    private void UpdatePan()
+    {
+        _translation.X = _pan.X;
+        _translation.Y = _pan.Y;
+    }
+
+    internal static double HitTolerance(double zoom, double adjacentWidth, bool delete = false) =>
+        Math.Min((delete ? 13 : 11) / zoom, adjacentWidth * .45);
+
+    private (Grab What, int Index) HitTest(Point pt, bool delete = false)
+    {
+        if (_current is not { Skipped: false } plan || _imageRect.Width <= 0) return (Grab.None, -1);
+        double along = plan.Vertical ? pt.Y - _imageRect.Y : pt.X - _imageRect.X;
+        double cross = plan.Vertical ? pt.X - _imageRect.X : pt.Y - _imageRect.Y;
+        double length = plan.Vertical ? _imageRect.Height : _imageRect.Width;
+        double width = plan.Vertical ? _imageRect.Width : _imageRect.Height;
+        var edges = plan.Edges;
+        if (cross >= plan.CrossLo * width && cross <= plan.CrossHi * width)
+        {
+            for (int i = 0; i < edges.Count; i++)
+            {
+                double left = i > 0 ? edges[i] - edges[i - 1] : 1;
+                double right = i + 1 < edges.Count ? edges[i + 1] - edges[i] : 1;
+                if (Math.Abs(along - edges[i] * length) > HitTolerance(_zoom, length * Math.Min(left, right), delete))
+                    continue;
+                if (i == 0) return (Grab.FirstEnd, i);
+                if (i == edges.Count - 1) return (Grab.LastEnd, i);
+                return (Grab.Divider, i);
+            }
+        }
+        if (along >= edges[0] * length && along <= edges[^1] * length)
+        {
+            double tolerance = HitTolerance(_zoom, (plan.CrossHi - plan.CrossLo) * width);
+            if (Math.Abs(cross - plan.CrossLo * width) <= tolerance) return (Grab.SideLo, -1);
+            if (Math.Abs(cross - plan.CrossHi * width) <= tolerance) return (Grab.SideHi, -1);
+        }
+        return (Grab.None, -1);
+    }
+
+    private bool InsideStrip(Point pt) => _current is { Skipped: false } p && _imageRect.Contains(pt)
+        && ToCross(pt) >= p.CrossLo && ToCross(pt) <= p.CrossHi
+        && ToNormalised(pt) >= p.Edges[0] && ToNormalised(pt) <= p.Edges[^1];
+
     private void OnStagePressed(object? sender, PointerPressedEventArgs e)
     {
-        if (_current is null || _current.Skipped || _imageRect.Width <= 0) return;
-        // Straight into layout space, once. Everything below — hit-testing, the normalised
-        // conversions, the divider maths — is written against unrotated, unzoomed coordinates and
-        // stays correct without knowing the view has been turned.
-        Point raw = e.GetPosition(Stage);
-        Point pt = FromStage(raw);
-        double pos = ToNormalised(pt);
-
-        if (e.ClickCount >= 2)
+        if (_current is null || _imageRect.Width <= 0 || _gesture != Gesture.Idle ||
+            e.GetCurrentPoint(Stage).Properties.PointerUpdateKind != PointerUpdateKind.LeftButtonPressed) return;
+        e.Handled = true;
+        Stage.Focus();
+        _press = e.GetPosition(Stage);
+        Point pt = FromStage(_press);
+        if (e.ClickCount == 2 && !_current.Skipped)
         {
-            // Double-click ON a divider removes it, anywhere else adds one. Deleting is the
-            // common repair (a frame reported as two), so it gets the easier target.
-            int hit = NearestDivider(pt, out double distPx);
-            if (hit > 0 && distPx <= HitTolerance * 2) { _current.RemoveDividerNear(_current.Edges[hit]); }
-            // ... but not on an outer edge. Those cannot be added or removed, only moved, so a
-            // double-click there is someone missing the edge they meant to drag — dropping a new
-            // divider a hair inside the strip's end is never what they wanted.
-            else if (HitTest(pt).What != Grab.None) return;
-            else _current.AddDivider(pos);
-            AfterEdit();
+            if (!InsideStrip(pt)) return;
+            var (hit, index) = HitTest(pt, delete: true);
+            if (hit == Grab.Divider) DeleteDivider(index);
+            else if (hit == Grab.None)
+            {
+                var before = new GeometrySnapshot(_current);
+                int count = _current.FrameCount;
+                _current.AddDivider(ToNormalised(pt));
+                if (_current.FrameCount == count) return;
+                Remember(before.Restore);
+                _selected = _current.Edges.IndexOf(ToNormalised(pt)) - 1;
+                AfterEdit();
+            }
             return;
         }
-
         (_grab, _dragIndex) = HitTest(pt);
-        if (_grab == Grab.None && _imageRect.Contains(pt) &&
-            ToCross(pt) >= _current.CrossLo && ToCross(pt) <= _current.CrossHi)
-        {
-            int index = _current.Edges.FindIndex(edge => edge > pos) - 1;
-            if (index >= 0) { _selected = index; Redraw(); }
-        }
-
-        // Nothing under the pointer and the picture is bigger than the stage: drag to pan. Only
-        // when zoomed in — at fit there is nothing off-screen to reach, and swallowing the drag
-        // would just make the canvas feel loose.
-        if (_grab == Grab.None && _zoom > MinZoom + 1e-9)
-        {
-            _panning = true;
-            _panFrom = raw;
-            if (!ReferenceEquals(Cursor, HandCursor)) Cursor = HandCursor;
-        }
+        _gesture = Gesture.Pressed;
+        _panStart = _pan;
+        _pointer = e.Pointer;
+        e.Pointer.Capture(Stage);
     }
 
     private void OnStageMoved(object? sender, PointerEventArgs e)
     {
-        if (_current is null) return;
+        if (_current is null || (_pointer is not null && e.Pointer != _pointer)) return;
         Point raw = e.GetPosition(Stage);
-
-        if (_panning)
-        {
-            // Pan is in stage pixels and is applied after the turn, so the picture follows the
-            // pointer directly whatever the rotation.
-            _pan = new Point(_pan.X + (raw.X - _panFrom.X), _pan.Y + (raw.Y - _panFrom.Y));
-            ClampPan();
-            _panFrom = raw;
-            Redraw();
-            return;
-        }
-
         Point pt = FromStage(raw);
-
-        if (_grab == Grab.None)
+        if (_gesture == Gesture.Idle)
         {
-            // Cursor feedback so the (thin) edges are discoverable — including the outer ones,
-            // which look like a static frame outline and would otherwise never invite a drag.
-            var (what, _) = HitTest(pt);
-            // The edge moves along the image's axis, but the cursor has to describe the direction
-            // it moves ON SCREEN. A quarter turn swaps those, so the arrow must swap with it —
-            // otherwise a turned view offers a north-south cursor for an edge that now slides
-            // east-west, which reads as the wrong handle entirely.
-            bool alongScreenY = _current.Vertical ^ Swapped;
-            Cursor want = what switch
+            bool alongY = _current.Vertical ^ Swapped;
+            Stage.Cursor = HitTest(pt).What switch
             {
-                Grab.None => _zoom > MinZoom + 1e-9 ? HandCursor : ArrowCursor,
-                Grab.SideLo or Grab.SideHi => alongScreenY ? SizeWeCursor : SizeNsCursor,
-                _ => alongScreenY ? SizeNsCursor : SizeWeCursor,
+                Grab.None => _zoom > MinZoom ? HandCursor : ArrowCursor,
+                Grab.SideLo or Grab.SideHi => alongY ? SizeWeCursor : SizeNsCursor,
+                _ => alongY ? SizeNsCursor : SizeWeCursor,
             };
-            if (!ReferenceEquals(Cursor, want)) Cursor = want;
+            return;
+        }
+        Vector delta = raw - _press;
+        if (_gesture == Gesture.Pressed)
+        {
+            if (delta.Length < 4) return;
+            _gesture = _grab == Grab.None ? Gesture.Panning : Gesture.Dragging;
+            if (_gesture == Gesture.Dragging) _beforeDrag = new GeometrySnapshot(_current);
+        }
+        if (_gesture == Gesture.Panning)
+        {
+            _pan = _panStart + delta;
+            ClampPan();
+            UpdatePan();
             return;
         }
 
+        double position;
         switch (_grab)
         {
-            case Grab.Divider: _current.MoveDivider(_dragIndex, ToNormalised(pt)); break;
-            case Grab.FirstEnd: _current.MoveEnd(last: false, ToNormalised(pt)); break;
-            case Grab.LastEnd: _current.MoveEnd(last: true, ToNormalised(pt)); break;
-            case Grab.SideLo: _current.MoveSide(high: false, ToCross(pt)); break;
-            case Grab.SideHi: _current.MoveSide(high: true, ToCross(pt)); break;
+            case Grab.Divider:
+                _current.MoveDivider(_dragIndex, ToNormalised(pt));
+                position = _current.Edges[_dragIndex];
+                break;
+            case Grab.FirstEnd or Grab.LastEnd:
+                _current.MoveEnd(_grab == Grab.LastEnd, ToNormalised(pt));
+                position = _current.Edges[_dragIndex];
+                break;
+            default:
+                _current.MoveSide(_grab == Grab.SideHi, ToCross(pt));
+                position = _grab == Grab.SideHi ? _current.CrossHi : _current.CrossLo;
+                break;
         }
-        Redraw();
+        _overlay.InvalidateVisual();
+        if (_current.Preview is { } image)
+        {
+            bool alongX = _current.Vertical == (_grab is Grab.SideLo or Grab.SideHi);
+            Point sample = alongX ? new(_imageRect.X + position * _imageRect.Width, pt.Y)
+                : new(pt.X, _imageRect.Y + position * _imageRect.Height);
+            _loupe.ShowAt(raw, Stage.Bounds.Size, image, _imageRect, sample, _zoom, _quarterTurns, _current.TiltAngle, position);
+        }
     }
 
     private void OnStageReleased(object? sender, PointerReleasedEventArgs e)
     {
-        if (_panning)
+        if (e.Pointer != _pointer || e.InitialPressMouseButton != MouseButton.Left) return;
+        e.Handled = true;
+        EndGesture(cancel: false);
+    }
+
+    private void OnStageCaptureLost(object? sender, PointerCaptureLostEventArgs e)
+    {
+        if (e.Pointer == _pointer) EndGesture(cancel: true);
+    }
+
+    private void EndGesture(bool cancel)
+    {
+        if (_gesture == Gesture.Idle) return;
+        if (cancel)
         {
-            _panning = false;
-            if (!ReferenceEquals(Cursor, ArrowCursor)) Cursor = ArrowCursor;
-            return;
+            _beforeDrag?.Restore();
+            _pan = _panStart;
         }
-        if (_grab == Grab.None) return;
+        else if (_beforeDrag is { } before)
+        {
+            Remember(before.Restore);
+            if (_grab == Grab.Divider) _selected = _dragIndex - 1;
+        }
+        else if (_gesture == Gesture.Pressed && _current is { } p && InsideStrip(FromStage(_press)))
+        {
+            double pos = ToNormalised(FromStage(_press));
+            _selected = _grab switch
+            {
+                Grab.Divider => _dragIndex - 1,
+                Grab.LastEnd => p.FrameCount - 1,
+                _ => p.Edges.FindIndex(x => x > pos) - 1,
+            };
+        }
+        _gesture = Gesture.Idle;
+        _beforeDrag = null;
         _grab = Grab.None;
-        _dragIndex = -1;
+        _loupe.IsVisible = false;
+        var pointer = _pointer;
+        _pointer = null;
+        if (pointer?.Captured == Stage) pointer.Capture(null);
+        Stage.Cursor = ArrowCursor;
         AfterEdit();
     }
 
-    /// <summary>
-    /// What lies under the pointer, nearest first.
-    ///
-    /// Interior dividers win ties against the outer edges: they are the ones the user came to
-    /// adjust, they are far more numerous, and where an end divider sits close to the strip's end
-    /// grabbing the wrong one silently reshapes a frame.
-    /// </summary>
-    private (Grab What, int Index) HitTest(Point pt)
+    private void DeleteDivider(int index)
     {
-        if (_current is null || _current.Skipped || _imageRect.Width <= 0) return (Grab.None, -1);
-
-        int div = NearestDivider(pt, out double dd);
-        if (div > 0 && dd <= HitTolerance) return (Grab.Divider, div);
-
-        double along = _current.Vertical ? pt.Y : pt.X;
-        double aOrigin = _current.Vertical ? _imageRect.Y : _imageRect.X;
-        double aExtent = _current.Vertical ? _imageRect.Height : _imageRect.Width;
-        double cross = _current.Vertical ? pt.X : pt.Y;
-        double cOrigin = _current.Vertical ? _imageRect.X : _imageRect.Y;
-        double cExtent = _current.Vertical ? _imageRect.Width : _imageRect.Height;
-
-        var cands = new (Grab What, double Px, double Value)[]
-        {
-            (Grab.FirstEnd, aOrigin + _current.Edges[0] * aExtent, along),
-            (Grab.LastEnd, aOrigin + _current.Edges[^1] * aExtent, along),
-            (Grab.SideLo, cOrigin + _current.CrossLo * cExtent, cross),
-            (Grab.SideHi, cOrigin + _current.CrossHi * cExtent, cross),
-        };
-
-        var best = (What: Grab.None, D: double.MaxValue);
-        foreach (var (what, px, v) in cands)
-        {
-            double d = Math.Abs(px - v);
-            if (d < best.D) best = (what, d);
-        }
-        return best.D <= HitTolerance ? (best.What, -1) : (Grab.None, -1);
+        if (_current is not { Skipped: false } p || index <= 0 || index >= p.FrameCount) return;
+        Remember(new GeometrySnapshot(p).Restore);
+        p.RemoveDividerNear(p.Edges[index]);
+        _selected = index - 1;
+        AfterEdit();
     }
 
-    /// <summary>Pointer position → position ACROSS the strip, in [0,1] of the source image.</summary>
+    private void OnWorkbenchKey(object? sender, KeyEventArgs e)
+    {
+        if (_busy || _current is not { } p) return;
+        if (e.Key == Key.Escape && _gesture != Gesture.Idle)
+        {
+            e.Handled = true;
+            EndGesture(cancel: true);
+            return;
+        }
+        if (e.Key == Key.Z && e.KeyModifiers == KeyModifiers.Control)
+        {
+            e.Handled = true;
+            if (_gesture != Gesture.Idle) EndGesture(cancel: true);
+            else Undo();
+            return;
+        }
+        if (!Stage.IsFocused || _gesture != Gesture.Idle) return;
+        int divider = Math.Min(_selected + 1, p.FrameCount - 1);
+        switch (e.Key)
+        {
+            case Key.Add or Key.OemPlus: SetZoom(_zoom * 1.25, null); break;
+            case Key.Subtract or Key.OemMinus: SetZoom(_zoom / 1.25, null); break;
+            case Key.D0 or Key.NumPad0: OnZoomResetClick(sender, e); break;
+            case Key.Delete when !p.Skipped: DeleteDivider(divider); break;
+            case Key.Left or Key.Right when !p.Skipped:
+                int step = e.Key == Key.Left ? -1 : 1;
+                if (!e.KeyModifiers.HasFlag(KeyModifiers.Alt))
+                    _selected = Math.Clamp(_selected + step, 0, p.FrameCount - 1);
+                else if (divider > 0 && _imageRect.Width > 0)
+                {
+                    Remember(new GeometrySnapshot(p).Restore);
+                    double length = p.Vertical ? _imageRect.Height : _imageRect.Width;
+                    p.MoveDivider(divider, p.Edges[divider] + step / (_zoom * length));
+                }
+                Redraw();
+                break;
+            default: return;
+        }
+        e.Handled = true;
+    }
+
     private double ToCross(Point pt)
     {
         if (_current is null || _imageRect.Width <= 0) return 0;
@@ -370,39 +540,6 @@ public partial class SplitDialog : Window
         return _current.Vertical
             ? Math.Clamp((pt.Y - _imageRect.Y) / _imageRect.Height, 0, 1)
             : Math.Clamp((pt.X - _imageRect.X) / _imageRect.Width, 0, 1);
-    }
-
-    /// <summary>Index of the divider nearest the pointer, with its distance in pixels.
-    /// Returns 0 (never a draggable divider — that is the strip's own end) when there is none.</summary>
-    private int NearestDivider(Point pt, out double distancePx)
-    {
-        distancePx = double.MaxValue;
-        if (_current is null || _imageRect.Width <= 0) return 0;
-
-        // Only within the strip, plus the tolerance as slack at each side. Distance is measured
-        // along the strip alone, so without this a divider is grabbable anywhere on its row of
-        // the preview — on a multi-strip scan that means clicking a photograph on strip 2 drags
-        // strip 1's divider, which is invisible at the time and corrupts a frame the user was
-        // not even looking at. It also matches what DrawDividers now draws.
-        double cross = _current.Vertical ? pt.X : pt.Y;
-        double cOrigin = _current.Vertical ? _imageRect.X : _imageRect.Y;
-        double cExtent = _current.Vertical ? _imageRect.Width : _imageRect.Height;
-        double cLo = cOrigin + _current.CrossLo * cExtent - HitTolerance;
-        double cHi = cOrigin + _current.CrossHi * cExtent + HitTolerance;
-        if (cross < cLo || cross > cHi) return 0;
-
-        double along = _current.Vertical ? pt.Y : pt.X;
-        double origin = _current.Vertical ? _imageRect.Y : _imageRect.X;
-        double extent = _current.Vertical ? _imageRect.Height : _imageRect.Width;
-
-        int best = 0;
-        for (int i = 1; i < _current.Edges.Count - 1; i++)
-        {
-            double px = origin + _current.Edges[i] * extent;
-            double d = Math.Abs(px - along);
-            if (d < distancePx) { distancePx = d; best = i; }
-        }
-        return best;
     }
 
     // ── view transform ────────────────────────────────────────────────────────────
@@ -526,7 +663,7 @@ public partial class SplitDialog : Window
 
     private void OnStageWheel(object? sender, PointerWheelEventArgs e)
     {
-        if (_current is null) return;
+        if (_current is null || _gesture != Gesture.Idle) return;
         SetZoom(_zoom * (e.Delta.Y > 0 ? 1.15 : 1 / 1.15), e.GetPosition(Stage));
         e.Handled = true;
     }
@@ -537,7 +674,9 @@ public partial class SplitDialog : Window
 
     private void Redraw()
     {
-        Scene.Children.Clear();
+        if (Scene is null) return;
+        Scene.IsVisible = _current?.Preview is not null;
+        _imageRect = default;
         if (_current is null) { UpdateCountLabel(); return; }
 
         _selected = Math.Clamp(_selected, 0, _current.FrameCount - 1);
@@ -561,37 +700,19 @@ public partial class SplitDialog : Window
         double w = bmp.PixelSize.Width * scale, h = bmp.PixelSize.Height * scale;
         _imageRect = new Rect((stageW - w) / 2, (stageH - h) / 2, w, h);
 
-        // One transform for the whole overlay stack, about the stage's centre, so the dividers and
-        // boxes stay locked to the picture without any of them computing a rotation themselves.
-        // On Scene, never on Stage: Stage is what clips, and a control's RenderTransform applies
-        // after its own clip, so transforming it would let the zoomed picture spill outside the
-        // grey viewer. Scene is sized to Stage so that centring the transform on Scene's own
-        // bounds means centring it on the visible area.
-        Scene.Width = stageW;
-        Scene.Height = stageH;
-        Scene.RenderTransform = new TransformGroup
-        {
-            Children =
-            {
-                new ScaleTransform(_zoom, _zoom),
-                new RotateTransform(_quarterTurns * 90),
-                new TranslateTransform(_pan.X, _pan.Y),
-            },
-        };
-        Scene.RenderTransformOrigin = RelativePoint.Center;
-
-        // Wave 1 reports edges in the corrected grid. Tilt the image inside that grid.
-        // FromStage inverts the outer view transform for every handle and cell.
-        var img = new Border
-        {
-            Width = w, Height = h, ClipToBounds = true,
-            Child = new Image { Source = bmp, Width = w, Height = h, RenderTransformOrigin = RelativePoint.Center,
-                RenderTransform = new RotateTransform(_current.Skipped ? 0 : _current.TiltAngle) },
-        };
-        Canvas.SetLeft(img, _imageRect.X);
-        Canvas.SetTop(img, _imageRect.Y);
-        Scene.Children.Add(img);
-
+        Scene.Width = _overlay.Width = stageW;
+        Scene.Height = _overlay.Height = stageH;
+        _scale.ScaleX = _scale.ScaleY = _zoom;
+        _rotation.Angle = _quarterTurns * 90;
+        ClampPan();
+        UpdatePan();
+        ImageClip.Width = w;
+        ImageClip.Height = h;
+        Canvas.SetLeft(ImageClip, _imageRect.X);
+        Canvas.SetTop(ImageClip, _imageRect.Y);
+        StripImage.Source = bmp;
+        _tilt.Angle = _current.Skipped ? 0 : _current.TiltAngle;
+        _overlay.IsVisible = !_current.Skipped;
         if (_current.Skipped)
         {
             HintLbl.Text = Loc.T("这条整张导入，不分割。");
@@ -599,7 +720,7 @@ public partial class SplitDialog : Window
             return;
         }
 
-        new SplitDialogOverlay(Scene, _current, _imageRect, SplitMargin, _selected, _quarterTurns, _zoom).Draw();
+        _overlay.Update(_current, _imageRect, SplitMargin, _selected, _quarterTurns, _zoom);
 
         HintLbl.Text = _current.IsFallback
             ? Loc.T("未识别到画格边界，已等分。请手动调整分隔线。")
@@ -683,7 +804,20 @@ public partial class SplitDialog : Window
     private void OnApplyLayoutClick(object? sender, RoutedEventArgs e)
     {
         if (_current is not { Skipped: false } plan) return;
-        int count = StripWorkbenchActions.ApplyLayout(plan, Plans);
+        var targets = StripWorkbenchActions.LayoutTargets(plan, Plans).ToHashSet();
+        int count = targets.Count;
+        if (count == 0) return;
+        // Applying a layout discards original per-frame crops. Keep those plans intact for undo.
+        RememberQueue();
+        for (int i = 0; i < Plans.Count; i++)
+        {
+            var target = Plans[i];
+            if (!targets.Contains(target)) continue;
+            var copy = StripPlan.FromRects(target.Path, target.Vertical, [], target.Index, target.StripCount);
+            copy.Preview = target.Preview;
+            copy.ApplyLayoutFrom(plan);
+            Plans[i] = copy;
+        }
         AfterEdit();
         HintLbl.Text = Loc.F($"已应用到其余 {count} 条同向长条");
     }
@@ -697,18 +831,29 @@ public partial class SplitDialog : Window
             TotalLbl.Text = Loc.T("正在识别底片分割 …");
             var options = new StripSplitOptions(plan.Format, EstimateTilt: plan.EstimateTilt);
             var found = await Task.Run(() => plan.ReDetect(_source.Preview(plan.Path).Preview.Pixels, options));
-            int start = Plans.IndexOf(Plans.First(p => p.Path == plan.Path));
-            foreach (var previous in Plans.Where(p => p.Path == plan.Path).ToArray()) Plans.Remove(previous);
-            foreach (var item in found)
-            {
-                item.Preview = plan.Preview;
-                Plans.Insert(start + item.Index, item);
-            }
-            FileList.SelectedIndex = start + Math.Min(plan.Index, found.Count - 1);
-            AfterEdit();
+            ApplyDetection(plan, found);
         }
         catch (Exception ex) { await new InfoDialog(Loc.T("分割识别失败"), ex.Message).ShowDialog(this); }
         finally { SetBusy(false); UpdateTotal(); }
+    }
+
+    internal void ApplyDetection(StripPlan plan, IReadOnlyList<StripPlan> found)
+    {
+        if (found.Count == 0 || found.Any(item => item.IsFallback))
+        {
+            HintLbl.Text = Loc.T("未识别到画格边界，已保留原布局。");
+            return;
+        }
+        RememberQueue();
+        int start = Plans.IndexOf(Plans.First(p => p.Path == plan.Path));
+        foreach (var previous in Plans.Where(p => p.Path == plan.Path).ToArray()) Plans.Remove(previous);
+        foreach (var item in found)
+        {
+            item.Preview = plan.Preview;
+            Plans.Insert(start + item.Index, item);
+        }
+        FileList.SelectedIndex = start + Math.Min(plan.Index, found.Count - 1);
+        AfterEdit();
     }
 
     private void SetBusy(bool busy)

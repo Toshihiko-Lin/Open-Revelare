@@ -1,4 +1,4 @@
-using System.Collections.ObjectModel;
+using Avalonia.Collections;
 using Avalonia.Controls;
 using Avalonia.Data.Converters;
 using Avalonia.Input;
@@ -35,9 +35,12 @@ public partial class ImportDialog : Window
         "4x5", "5x7", "8x10",
     };
 
-    public ObservableCollection<string> Files { get; } = new();
+    public AvaloniaList<string> Files { get; } = new();
     public ImportConfig? Result { get; private set; }
-    public bool AddToCurrent => CurrentRollChoice.IsChecked == true;
+    private bool? _acceptedDestination;
+    public bool AddToCurrent => _acceptedDestination ?? CurrentRollChoice.IsChecked == true;
+    public static readonly FuncValueConverter<string, string> RemoveName =
+        new(path => Loc.T("移除文件") + " · " + Path.GetFileName(path));
     private bool UsesRgbLight => LightSourceChoice.SelectedIndex == 1;
 
     public static readonly FuncValueConverter<string, string> FileName = new(path => Path.GetFileName(path) ?? "");
@@ -45,13 +48,22 @@ public partial class ImportDialog : Window
     public static readonly FuncValueConverter<string, string> Extension = new(path => Path.GetExtension(path)?.TrimStart('.').ToUpperInvariant() ?? "");
 
     internal int FilmTypeChoice => Film1.IsChecked == true ? 1 : Film2.IsChecked == true ? 2 : Film3.IsChecked == true ? 3 : 0;
-    private bool _calValid;
-    private bool _calChecking;
+    private enum CalState { Idle, Checking, Valid, Invalid }
+    private CalState _calState;
+    private int _calRequestGen;
+    private string? _calPendingFolder;
+    private string? _calMessage;
+    internal Func<string, Task<(string R, string G, string B)>> IdentifyRgbAsync { get; set; } =
+        dir => Task.Run(() => DecoupleCalibration.FindRgbCalFiles(dir));
 
     public ImportDialog() : this(Array.Empty<string>(), false) { }
 
     public ImportDialog(IEnumerable<string> initialPaths, bool canAddToCurrent)
+        : this(initialPaths, canAddToCurrent, new ImportLensPreview()) { }
+
+    internal ImportDialog(IEnumerable<string> initialPaths, bool canAddToCurrent, ImportLensPreview lensPreview)
     {
+        _lensPreview = lensPreview;
         InitializeComponent();
         RawFormatsHint.Text = string.Join(" · ", RawDecode.RawExtensions
             .OrderBy(extension => extension, StringComparer.Ordinal)
@@ -86,8 +98,12 @@ public partial class ImportDialog : Window
             var paths = e.Data.GetFiles()?.Select(f => f.TryGetLocalPath()).OfType<string>().ToArray() ?? Array.Empty<string>();
             await AddPathsAsync(paths);
         });
-        foreach (string path in initialPaths) Files.Add(path);
-        UpdateFilesUi();
+        CalEdit.PropertyChanged += (_, e) =>
+        {
+            if (e.Property == TextBox.TextProperty) _ = CheckCalibrationAsync();
+        };
+        Files.AddRange(initialPaths.ToArray());
+        if (Files.Count == 0) UpdateFilesUi();
     }
 
     private int _scanCount;
@@ -112,7 +128,8 @@ public partial class ImportDialog : Window
     {
         if (ImportProcessingOptions is null) return;
         ImportProcessingOptions.IsVisible = !AddToCurrent;
-        UpdateReadyUi();
+        if (!AddToCurrent) QueueLensDetection();
+        _ = CheckCalibrationAsync();
     }
 
     private async Task AddPathsAsync(IEnumerable<string> paths)
@@ -120,8 +137,7 @@ public partial class ImportDialog : Window
         var selection = await Task.Run(() => ImportFiles.Collect(paths));
         var existing = new HashSet<string>(Files, OperatingSystem.IsWindows()
             ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
-        foreach (string path in selection.Images)
-            if (existing.Add(path)) Files.Add(path);
+        Files.AddRange(selection.Images.Where(existing.Add).ToArray());
         if (selection.Rejected.Length + selection.Projects.Length > 0)
             await new InfoDialog(Loc.T("部分文件未加入"),
                 Loc.T("支持相机 RAW、TIFF、FFF、兼容的扫描 DNG 及 8 位 JPEG、BMP、PNG。请从主窗口打开工程。") + "\n\n" +
@@ -167,9 +183,11 @@ public partial class ImportDialog : Window
     private void UpdateReadyUi()
     {
         if (OkBtn is null || ReadyHint is null) return;
-        string issue = !AddToCurrent && UsesRgbLight && !_calValid
-            ? _calChecking ? Loc.T("正在查找 RGB 校正图…") : Loc.T("请选择包含 RGB 校正图的文件夹。")
-            : "";
+        bool rgb = !AddToCurrent && UsesRgbLight;
+        string issue = !rgb || (_calState == CalState.Valid && _calPendingFolder == CalEdit.Text) ? ""
+            : _calState == CalState.Checking ? Loc.T("正在查找 RGB 校正图…") : Loc.T("请选择包含 RGB 校正图的文件夹。");
+        CalDetect.IsVisible = rgb;
+        CalDetect.Text = _calMessage ?? issue;
         AdvancedOpticsExpander.Header = UsesRgbLight ? Loc.T("翻拍光源 · RGB 合成光") : Loc.T("翻拍光源 · 白光");
         if (UsesRgbLight) AdvancedOpticsExpander.IsExpanded = true;
         if (_scanCount > 0 && _scanCount < Files.Count) issue = Loc.T("请将扫描件和相机 RAW 分卷导入。");
@@ -185,7 +203,7 @@ public partial class ImportDialog : Window
             Pipeline.Text += " → " + (!positive && AutoInvertChk.IsChecked == true ? Loc.T("整卷自动分析") : Loc.T("手动校准"));
         OkBtn.Content = Files.Count == 0 ? Loc.T("导入") : split ? Loc.T("分割…") :
             Files.Count == 1 ? Loc.T("导入 1 个文件") : Loc.F($"导入 {Files.Count} 个文件");
-        OkBtn.IsEnabled = Files.Count > 0 && issue.Length == 0;
+        OkBtn.IsEnabled = !_acceptingImport && Files.Count > 0 && issue.Length == 0;
         ReadyHint.Text = issue;
         ReadyHint.IsVisible = issue.Length > 0;
     }
@@ -194,80 +212,88 @@ public partial class ImportDialog : Window
     {
         if (CalRow is null) return;
         CalRow.IsVisible = UsesRgbLight;
-        UpdateReadyUi();
+        _ = CheckCalibrationAsync();
     }
 
     private async void OnPickCal(object? sender, RoutedEventArgs e)
     {
         var dirs = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions { Title = Loc.T("选择 RGB 校正图文件夹") });
         if (dirs.FirstOrDefault()?.TryGetLocalPath() is not { } dir) return;
-        CalEdit.Text = dir;
-        CalDetect.Text = Loc.T("识别中 …");
-        CalDetect.IsVisible = true;
-        _calValid = false;
-        _calChecking = true;
+        if (CalEdit.Text == dir) await CheckCalibrationAsync();
+        else CalEdit.Text = dir;
+    }
+
+    private async Task CheckCalibrationAsync()
+    {
+        int generation = ++_calRequestGen;
+        string? folder = _calPendingFolder = AddToCurrent || !UsesRgbLight ? null : CalEdit.Text;
+        _calMessage = null;
+        _calState = string.IsNullOrWhiteSpace(folder) ? CalState.Idle : CalState.Checking;
         UpdateReadyUi();
+        if (string.IsNullOrWhiteSpace(folder)) return;
+
+        bool Current() => !_lensClosed && generation == _calRequestGen && folder == _calPendingFolder;
         try
         {
-            var r = await Task.Run(() => DecoupleCalibration.AutoIdentifyRgbFiles(dir));
-            _calValid = true;
-            CalDetect.Text = Loc.F($"识别到  R: {Path.GetFileName(r.R)}   G: {Path.GetFileName(r.G)}   B: {Path.GetFileName(r.B)}");
+            var r = await IdentifyRgbAsync(folder);
+            if (!Current()) return;
+            _calState = CalState.Valid;
+            _calMessage = Loc.F($"识别到  R: {Path.GetFileName(r.R)}   G: {Path.GetFileName(r.G)}   B: {Path.GetFileName(r.B)}");
         }
-        catch (Exception ex) { CalDetect.Text = Loc.T("识别失败：") + ex.Message; }
-        finally { _calChecking = false; UpdateReadyUi(); }
+        catch (Exception ex)
+        {
+            if (!Current()) return;
+            _calState = CalState.Invalid;
+            _calMessage = Loc.T("识别失败：") + ex.Message;
+        }
+        UpdateReadyUi();
     }
 
     private void OnCancelClick(object? sender, RoutedEventArgs e) => Close(false);
 
+    private sealed record Submission(string[] Paths, bool Append, int Film, bool Split, bool Auto, string? RgbFolder);
     private bool _acceptingImport;
-    private async void OnAcceptClick(object? sender, RoutedEventArgs e)
-    {
-        if (_acceptingImport) return;
-        _acceptingImport = true;
-        try { await AcceptImportAsync(); }
-        finally { _acceptingImport = false; }
-    }
 
-    private async Task AcceptImportAsync()
+    private async void OnAcceptClick(object? sender, RoutedEventArgs e)
     {
         UpdateReadyUi();
         if (!OkBtn.IsEnabled) return;
-        // Scanner and camera calibration remain separate even when splitting both.
-        int scans = Files.Count(IsScan);
-        if (scans > 0 && scans < Files.Count)
+        var request = new Submission(Files.ToArray(), AddToCurrent, FilmTypeChoice, SplitChk.IsChecked == true,
+            AutoInvertChk.IsChecked == true, !AddToCurrent && UsesRgbLight ? _calPendingFolder : null);
+        _acceptingImport = true;
+        OkBtn.IsEnabled = false;
+        try
         {
-            await new InfoDialog(Loc.T("不能混合扫描件和 RAW"),
-                    Loc.T("请将扫描件和相机 RAW 分卷导入。"))
-                .ShowDialog(this);
-            return;
+            // Append routes through AddImagesAsync, inheriting all processing and optics from the open roll.
+            var cfg = new ImportConfig { SplitStrips = request.Split, AutoInvert = false };
+            cfg.Paths.AddRange(request.Paths);
+            if (!request.Append)
+            {
+                cfg.IsPositiveFilm = request.Film is 1 or 3;
+                cfg.Monochrome = request.Film is 2 or 3;
+                cfg.AutoInvert = !cfg.IsPositiveFilm && request.Auto;
+                cfg.PathA = request.RgbFolder is not null;
+                cfg.CalDir = request.RgbFolder;
+                cfg.Lensfun = await FinishLensDetectionAsync(request.Paths[0]);
+                if (_lensClosed) return;
+                cfg.LensfunEnabled = cfg.Lensfun is not null;
+                bool scan = IsScan(request.Paths[0]);
+                if ((!cfg.IsPositiveFilm && Settings.Current.AutoInvertOnImport != cfg.AutoInvert)
+                    || (scan && Settings.Current.SplitStripsOnImport != cfg.SplitStrips))
+                {
+                    if (!cfg.IsPositiveFilm) Settings.Current.AutoInvertOnImport = cfg.AutoInvert;
+                    if (scan) Settings.Current.SplitStripsOnImport = cfg.SplitStrips;
+                    Settings.Save();
+                }
+            }
+            _acceptedDestination = request.Append;
+            Result = cfg;
+            Close(true);
         }
-
-        // Complete only the same first-file metadata read already started in the background.
-        // An early click must not silently import without the default automatic correction.
-        var lensDetection = await FinishLensDetectionAsync();
-        if (!lensDetection.Current) return;
-        var cfg = new ImportConfig
+        finally
         {
-            PathA = UsesRgbLight,
-            CalDir = UsesRgbLight ? CalEdit.Text : null,
-            IsPositiveFilm = FilmTypeChoice is 1 or 3,
-            Monochrome = FilmTypeChoice is 2 or 3,
-            Lensfun = lensDetection.Calibration,
-            LensfunEnabled = lensDetection.Calibration is not null,
-            AutoInvert = FilmTypeChoice is not (1 or 3) && AutoInvertChk.IsChecked == true,
-            SplitStrips = SplitChk.IsChecked == true,
-            // Left at Unspecified on purpose: that is now "detect", not "unanswered".
-        };
-        // The dialog's choices become the new defaults, so the next import opens on them.
-        if (!AddToCurrent && (Settings.Current.AutoInvertOnImport != cfg.AutoInvert
-            || !_rawRoll && Settings.Current.SplitStripsOnImport != cfg.SplitStrips))
-        {
-            if (!cfg.IsPositiveFilm) Settings.Current.AutoInvertOnImport = cfg.AutoInvert;
-            if (!_rawRoll) Settings.Current.SplitStripsOnImport = cfg.SplitStrips;
-            Settings.Save();
+            _acceptingImport = false;
+            if (!_lensClosed) UpdateReadyUi();
         }
-        cfg.Paths.AddRange(Files);
-        Result = cfg;
-        Close(true);
     }
 }

@@ -6,7 +6,7 @@ namespace OpenRevelare.Gui.Views;
 
 public partial class ImportDialog
 {
-    private readonly ImportLensPreview _lensPreview = new();
+    private readonly ImportLensPreview _lensPreview;
     private bool _lensRefreshQueued, _lensClosed;
 
     private void SetUpLensDetection()
@@ -36,19 +36,15 @@ public partial class ImportDialog
         });
     }
 
-    private async Task<(bool Current, LensfunCalibration? Calibration)> FinishLensDetectionAsync()
+    private async Task<LensfunCalibration?> FinishLensDetectionAsync(string first)
     {
-        if (AddToCurrent) return (!_lensClosed, null); // appended frames inherit the current roll
-        string? first = Files.FirstOrDefault();
-        LensfunCalibration? calibration = null;
         try
         {
             var result = await _lensPreview.Get(first);
-            if (_lensClosed || first != Files.FirstOrDefault()) return (false, null);
-            if (result?.Identification.Profile is { } profile)
-                calibration = result.Database.CreateCalibration(profile, result.Capture);
+            if (!_lensClosed && result?.Identification.Profile is { } profile)
+                return result.Database.CreateCalibration(profile, result.Capture);
         }
         catch (Exception) { /* Failed metadata must not block an uncorrected import. */ }
-        return (!_lensClosed && first == Files.FirstOrDefault(), calibration);
+        return null;
     }
 }

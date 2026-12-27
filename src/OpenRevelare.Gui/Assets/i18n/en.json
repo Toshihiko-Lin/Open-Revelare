@@ -3021,5 +3021,9 @@
   "{0}×{1} CFA · 可计算 {2}/{3} · 高于无片参考 {4}": "{0}×{1} CFA · Usable {2}/{3} · Above open gate {4}",
   "紧凑": "Compact",
   "专注监看": "Grading Focus",
-  "专注监看：收起时间线并精简控制台以放大画面": "Grading Focus: collapse the timeline and simplify the console to enlarge the viewer"
+  "专注监看：收起时间线并精简控制台以放大画面": "Grading Focus: collapse the timeline and simplify the console to enlarge the viewer",
+  "无法删除工程。请关闭占用文件的程序，检查写入权限后重试。": "Could not delete the project. Close any app using the file, check write permissions and try again.",
+  "切换长条列表": "Toggle strip list",
+  "倾角与自动检测": "Tilt and detection",
+  "未识别到画格边界，已保留原布局。": "No frame boundaries detected. Kept the previous layout."
 }

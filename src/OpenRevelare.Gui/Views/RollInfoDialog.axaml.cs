@@ -1,4 +1,5 @@
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Layout;
@@ -21,7 +22,7 @@ public sealed class RollInfoDialog : Window
     private readonly RollNotes _initial;
     private readonly TextBox _camera = new(), _film = new(), _number = new();
     private readonly TextBox _lab = new(), _date = new(), _place = new();
-    private readonly TextBox _note = new() { AcceptsReturn = true, Height = 66, TextWrapping = TextWrapping.Wrap };
+    private readonly TextBox _note = new() { AcceptsReturn = true, Height = 76, TextWrapping = TextWrapping.Wrap };
     private readonly AutoCompleteBox _format = new() { FilterMode = AutoCompleteFilterMode.None };
 
     public RollInfoDialog(string rollTitle, RollNotes initial)
@@ -29,9 +30,9 @@ public sealed class RollInfoDialog : Window
         _initial = initial.Clone();
         Title = Loc.T("卷信息");
         Classes.Add("dialog");
-        Width = 450; MaxHeight = 680;
+        Width = 480; MinWidth = 420; MaxHeight = 680;
         SizeToContent = SizeToContent.Height;
-        CanResize = false;
+        CanResize = true;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
 
         _format.ItemsSource = ImportDialog.FormatPresets;
@@ -49,30 +50,48 @@ public sealed class RollInfoDialog : Window
             group.Children.Add(new TextBlock { Text = heading, Classes = { "sectionHead" } });
             foreach (var (label, editor) in fields)
             {
+                var caption = new TextBlock { Text = label, VerticalAlignment = VerticalAlignment.Center };
+                AutomationProperties.SetName(editor, label);
+                AutomationProperties.SetLabeledBy(editor, caption);
                 Grid.SetColumn(editor, 1);
                 group.Children.Add(new Grid
                 {
-                    ColumnDefinitions = new ColumnDefinitions("104,*"),
-                    Children = { new TextBlock { Text = label, VerticalAlignment = VerticalAlignment.Center }, editor },
+                    ColumnDefinitions = new ColumnDefinitions("108,*"),
+                    Children = { caption, editor },
                 });
             }
             return group;
         }
 
-        var ok = new Button { Content = Loc.T("保存"), IsDefault = true, Classes = { "primary" } };
-        var cancel = new Button { Content = Loc.T("取消"), IsCancel = true };
+        var ok = new Button { Content = Loc.T("保存"), IsDefault = true, Classes = { "primary", "btnPrimary" } };
+        var cancel = new Button { Content = Loc.T("取消"), IsCancel = true, Classes = { "btnAction" } };
         ok.Click += (_, _) => Close(Collect());
         cancel.Click += (_, _) => Close(null);
 
         var panel = new StackPanel { Spacing = 4 };
-        panel.Children.Add(new TextBlock { Text = rollTitle, Classes = { "dialogTitle" } });
+        var title = new TextBlock { Text = rollTitle, Classes = { "dialogTitle" },
+            TextTrimming = TextTrimming.CharacterEllipsis, MaxLines = 1 };
+        ToolTip.SetTip(title, rollTitle);
+        panel.Children.Add(title);
+        var preview = new TextBlock { Classes = { "outputSpecBar" }, MaxLines = 1,
+            TextWrapping = TextWrapping.NoWrap, TextTrimming = TextTrimming.CharacterEllipsis };
+        panel.Children.Add(preview);
+        void UpdatePreview()
+        {
+            preview.Text = string.Join(" · ", new[] { _number.Text, _film.Text, _format.Text, _camera.Text }
+                .Select(value => string.IsNullOrWhiteSpace(value) ? "—" : value.Trim()));
+            ToolTip.SetTip(preview, preview.Text);
+        }
+        foreach (var editor in new[] { _number, _film, _camera }) editor.TextChanged += (_, _) => UpdatePreview();
+        _format.TextChanged += (_, _) => UpdatePreview();
+        UpdatePreview();
         panel.Children.Add(Group(Loc.T("拍摄"), (Loc.T("画幅"), _format), (Loc.T("相机"), _camera),
             (Loc.T("胶卷"), _film), (Loc.T("卷号"), _number)));
         panel.Children.Add(Group(Loc.T("冲洗"), (Loc.T("冲洗店"), _lab), (Loc.T("日期"), _date)));
         panel.Children.Add(Group(Loc.T("记录"), (Loc.T("地点"), _place), (Loc.T("备注"), _note)));
         Content = DialogLayout.Compose(panel, DialogLayout.Actions(cancel, ok));
 
-        Opened += (_, _) => { _camera.Focus(); };
+        Opened += (_, _) => { _format.Focus(); };
         KeyDown += (_, e) => { if (e.Key == Key.Escape) Close(null); };
     }
 

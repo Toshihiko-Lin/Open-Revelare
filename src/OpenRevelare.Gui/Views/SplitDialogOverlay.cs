@@ -1,243 +1,164 @@
+using System.Globalization;
 using Avalonia;
-using Avalonia.Collections;
 using Avalonia.Controls;
 using Avalonia.Media;
+using Avalonia.Media.Imaging;
 using OpenRevelare.Gui.Models;
 
 namespace OpenRevelare.Gui.Views;
 
-internal sealed class SplitDialogOverlay(Canvas scene, StripPlan plan, Rect imageRect, double margin,
-    int selected, int viewTurns, double zoom)
+// Scene transforms this layer together with the image. All pen sizes are specified in screen DIPs.
+internal sealed class SplitDialogOverlay : Control
 {
-    private static readonly IBrush Frame = Brush.Parse("#BFC0BE");
-    private static readonly IBrush SelectionWash = Brush.Parse("#0DE7B477");
-    private static readonly IBrush Top = Brush.Parse("#D3D3D3");
-    private static readonly IBrush SelectedTop = Brush.Parse("#E7B477");
-    private static readonly IBrush TopOutline = Brush.Parse("#AA121212");
-    private static readonly IBrush Badge = Brush.Parse("#CC121212");
-    private static readonly IBrush SelectedBadge = Brush.Parse("#EB684521");
-    private static readonly IBrush BadgeRim = Brush.Parse("#38FFFFFF");
-    private static readonly IBrush SelectedBadgeRim = Brush.Parse("#66FFFFFF");
-    private static readonly IBrush BadgeText = Brush.Parse("#F0F1F4");
-    private static readonly FontFamily BadgeFont = new("JetBrains Mono, Consolas, monospace");
+    private static readonly IBrush Amber = Brush.Parse("#F3B96D");
+    private static readonly IBrush Ink = Brush.Parse("#DB131313");
+    private static readonly IBrush Wash = Brush.Parse("#12E7B477");
+    private static readonly IBrush ActiveBadge = Brush.Parse("#EB684521");
+    private readonly Dictionary<int, FormattedText> _badges = new();
+    private StripPlan? _plan;
+    private Rect _image;
+    private double _margin, _zoom;
+    private int _selected, _turns;
 
-    public void Draw()
+    public void Update(StripPlan plan, Rect image, double margin, int selected, int turns, double zoom)
     {
-        DrawMarginBoxes();
-        DrawFrameBoxes();
-        DrawDividers();
-        DrawEndHandles();
+        _plan = plan;
+        _image = image;
+        _margin = margin;
+        _selected = selected;
+        _turns = turns;
+        _zoom = zoom;
+        InvalidateVisual();
     }
 
-    private void MarkTop(Rect r, int index)
+    public override void Render(DrawingContext context)
     {
-        int turns = plan.FrameQuarterTurns[index] & 3;
-        bool active = index == selected;
-        bool side = (turns & 1) != 0;
-        double thickness = (active ? 6 : 5) / zoom;
-        double length = Math.Min(42 / zoom, (side ? r.Height : r.Width) * .55);
-        double inset = Math.Min(6, Math.Min(r.Width, r.Height) / 4);
-        var centre = turns switch
-        {
-            1 => new Point(r.Left + inset, r.Center.Y),
-            2 => new Point(r.Center.X, r.Bottom - inset),
-            3 => new Point(r.Right - inset, r.Center.Y),
-            _ => new Point(r.Center.X, r.Top + inset),
-        };
-        var bar = new Border
-        {
-            Width = side ? thickness : length, Height = side ? length : thickness,
-            Background = active ? SelectedTop : Top, CornerRadius = new CornerRadius(thickness / 2),
-            BorderBrush = TopOutline, BorderThickness = new Thickness(1 / zoom),
-            UseLayoutRounding = false, IsHitTestVisible = false,
-        };
-        Canvas.SetLeft(bar, centre.X - bar.Width / 2);
-        Canvas.SetTop(bar, centre.Y - bar.Height / 2);
-        scene.Children.Add(bar);
-        var badge = new Border
-        {
-            Width = 34 / zoom, Height = 20 / zoom, CornerRadius = new CornerRadius(10 / zoom),
-            Background = active ? SelectedBadge : Badge, UseLayoutRounding = false,
-            BorderBrush = active ? SelectedBadgeRim : BadgeRim, BorderThickness = new Thickness(1 / zoom),
-            Child = new TextBlock
-            {
-                Text = $"#{index + 1}", FontFamily = BadgeFont, FontSize = 12 / zoom, FontWeight = FontWeight.SemiBold,
-                TextAlignment = TextAlignment.Center, VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center,
-                Foreground = active ? Brushes.White : BadgeText,
-            },
-            RenderTransform = new RotateTransform(-viewTurns * 90), IsHitTestVisible = false,
-        };
-        Canvas.SetLeft(badge, r.Center.X - badge.Width / 2);
-        Canvas.SetTop(badge, r.Center.Y - badge.Height / 2);
-        scene.Children.Add(badge);
-    }
-
-    /// <summary>One outline per frame, so the user sees what will be imported.</summary>
-    private void DrawFrameBoxes()
-    {
+        if (_plan is not { Skipped: false } plan) return;
+        double dip = 1 / _zoom;
+        Point At(double along, double cross) => plan.Vertical
+            ? new(_image.X + cross * _image.Width, _image.Y + along * _image.Height)
+            : new(_image.X + along * _image.Width, _image.Y + cross * _image.Height);
+        var edge = new Pen(Brushes.LightGray, dip);
+        var selected = new Pen(Amber, 2 * dip);
+        var shadow = new Pen(Ink, 4 * dip);
+        var dashed = new Pen(Brushes.LightGray, dip, new DashStyle([4, 3], 0));
+        double low = plan.CrossLo, high = plan.CrossHi;
         for (int i = 0; i < plan.Edges.Count - 1; i++)
         {
-            double lo = plan.Edges[i], hi = plan.Edges[i + 1];
-            Rect r = plan.Vertical
-                ? new Rect(imageRect.X + plan.CrossLo * imageRect.Width,
-                           imageRect.Y + lo * imageRect.Height,
-                           (plan.CrossHi - plan.CrossLo) * imageRect.Width,
-                           (hi - lo) * imageRect.Height)
-                : new Rect(imageRect.X + lo * imageRect.Width,
-                           imageRect.Y + plan.CrossLo * imageRect.Height,
-                           (hi - lo) * imageRect.Width,
-                           (plan.CrossHi - plan.CrossLo) * imageRect.Height);
-
-            var box = new Border
+            double a = plan.Edges[i], b = plan.Edges[i + 1];
+            if (_margin > .0005)
             {
-                Width = Math.Max(1, r.Width - 2),
-                Height = Math.Max(1, r.Height - 2),
-                Background = i == selected ? SelectionWash : null,
-                BorderBrush = i == selected ? SelectedTop : Frame,
-                BorderThickness = new Thickness(i == selected ? 2 : PreviewOverlayStyle.FrameStrokeThickness),
-                UseLayoutRounding = false,
-                CornerRadius = new CornerRadius(2),
-                IsHitTestVisible = false,
-            };
-            Canvas.SetLeft(box, r.X + 1);
-            Canvas.SetTop(box, r.Y + 1);
-            scene.Children.Add(box);
-            MarkTop(r, i);
-        }
-    }
-
-    /// <summary>
-    /// Short tick marks on the strip's four outer edges, at their midpoints.
-    ///
-    /// The frame outlines already draw those edges, but as a plain rectangle they read as a static
-    /// annotation — nothing distinguishes them from a label, and a user who can see the box cutting
-    /// into their photograph will not think to try dragging it. The ticks borrow the dividers'
-    /// colour, which is the dialog's existing vocabulary for "this one moves".
-    /// </summary>
-    private void DrawEndHandles()
-    {
-        var brush = SelectedTop;
-        double aOrigin = plan.Vertical ? imageRect.Y : imageRect.X;
-        double aExtent = plan.Vertical ? imageRect.Height : imageRect.Width;
-        double cOrigin = plan.Vertical ? imageRect.X : imageRect.Y;
-        double cExtent = plan.Vertical ? imageRect.Width : imageRect.Height;
-
-        // Centre of the strip on each axis, so a tick sits in the middle of the edge it marks.
-        double aMid = aOrigin + (plan.Edges[0] + plan.Edges[^1]) / 2 * aExtent;
-        double cMid = cOrigin + (plan.CrossLo + plan.CrossHi) / 2 * cExtent;
-        const double len = 22, thick = 3;
-
-        void Tick(double alongPx, double crossPx, bool acrossStrip)
-        {
-            // acrossStrip: the tick lies along the strip's short axis (marks an END);
-            // otherwise it lies along its length (marks a SIDE).
-            bool horizontalBar = plan.Vertical ? acrossStrip : !acrossStrip;
-            var bar = new Border
+                double x = (b - a) * _margin, y = (high - low) * _margin;
+                var pad = new Rect(At(Math.Max(0, a - x), Math.Max(0, low - y)),
+                    At(Math.Min(1, b + x), Math.Min(1, high + y)));
+                context.DrawRectangle(null, dashed, pad);
+            }
+            var cell = new Rect(At(a, low), At(b, high));
+            bool active = i == _selected;
+            context.DrawRectangle(null, shadow, cell);
+            context.DrawRectangle(active ? Wash : null, active ? selected : edge, cell);
+            int turn = plan.FrameQuarterTurns[i] & 3;
+            bool side = (turn & 1) != 0;
+            double inset = Math.Min(6 * dip, Math.Min(cell.Width, cell.Height) / 4);
+            var top = turn switch
             {
-                Background = brush,
-                Width = horizontalBar ? len : thick,
-                Height = horizontalBar ? thick : len,
-                CornerRadius = new CornerRadius(1.5),
-                IsHitTestVisible = false,
+                1 => new Point(cell.Left + inset, cell.Center.Y),
+                2 => new Point(cell.Center.X, cell.Bottom - inset),
+                3 => new Point(cell.Right - inset, cell.Center.Y),
+                _ => new Point(cell.Center.X, cell.Top + inset),
             };
-            double x = plan.Vertical ? crossPx : alongPx;
-            double y = plan.Vertical ? alongPx : crossPx;
-            Canvas.SetLeft(bar, x - (horizontalBar ? len : thick) / 2);
-            Canvas.SetTop(bar, y - (horizontalBar ? thick : len) / 2);
-            scene.Children.Add(bar);
+            double length = Math.Min(42 * dip, (side ? cell.Height : cell.Width) * .55);
+            double thick = (active ? 6 : 5) * dip;
+            var size = side ? new Size(thick, length) : new Size(length, thick);
+            context.DrawRectangle(active ? Amber : Brushes.LightGray, new Pen(Ink, dip),
+                new Rect(top.X - size.Width / 2, top.Y - size.Height / 2, size.Width, size.Height), thick / 2, thick / 2);
+
+            // Counter-rotate the label and undo zoom so glyphs stay upright and legible.
+            using var badge = context.PushTransform(Matrix.CreateScale(dip, dip) *
+                Matrix.CreateRotation(-_turns * Math.PI / 2) * Matrix.CreateTranslation(cell.Center.X, cell.Center.Y));
+            if (!_badges.TryGetValue(i, out var text))
+                _badges[i] = text = new FormattedText($"#{i + 1}", CultureInfo.CurrentCulture,
+                    FlowDirection.LeftToRight, Typeface.Default, 12, Brushes.White);
+            context.DrawRectangle(active ? ActiveBadge : Ink, null, new Rect(-17, -10, 34, 20), 10, 10);
+            context.DrawText(text, new Point(-text.Width / 2, -text.Height / 2));
         }
 
-        Tick(aOrigin + plan.Edges[0] * aExtent, cMid, acrossStrip: true);
-        Tick(aOrigin + plan.Edges[^1] * aExtent, cMid, acrossStrip: true);
-        Tick(aMid, cOrigin + plan.CrossLo * cExtent, acrossStrip: false);
-        Tick(aMid, cOrigin + plan.CrossHi * cExtent, acrossStrip: false);
-    }
-
-    /// <summary>How far a divider sticks out past each side of its strip, in pixels. Enough to
-    /// read as a handle that spans the strip rather than as an edge flush with it, and not so
-    /// much that it reaches a neighbouring strip on a multi-strip scan.</summary>
-    private const double DividerOverhang = 4;
-
-    /// <summary>
-    /// The draggable interior dividers, drawn over the boxes.
-    ///
-    /// Spans the STRIP, not the whole preview — a divider belongs to one piece of film and says
-    /// nothing about what is beside it. Drawn full-width it ran clean across the OTHER strips of
-    /// a multi-strip scan, laying strip 1's frame boundaries over strip 2's photographs, where
-    /// they are both wrong and impossible to attribute to the strip that owns them.
-    /// </summary>
-    private void DrawDividers()
-    {
-        var brush = SelectedTop;
-
-        double cOrigin = plan.Vertical ? imageRect.X : imageRect.Y;
-        double cExtent = plan.Vertical ? imageRect.Width : imageRect.Height;
-        double cLo = cOrigin + plan.CrossLo * cExtent - DividerOverhang;
-        double cLen = (plan.CrossHi - plan.CrossLo) * cExtent + DividerOverhang * 2;
-
+        var across = plan.Vertical ? new Vector(1, 0) : new Vector(0, 1);
+        var along = new Vector(across.Y, across.X);
         for (int i = 1; i < plan.Edges.Count - 1; i++)
         {
-            double t = plan.Edges[i];
-            var bar = new Border
-            {
-                Background = brush,
-                Width = plan.Vertical ? cLen : 3,
-                Height = plan.Vertical ? 3 : cLen,
-                IsHitTestVisible = false,
-            };
-            Canvas.SetLeft(bar, plan.Vertical ? cLo : imageRect.X + t * imageRect.Width - 1.5);
-            Canvas.SetTop(bar, plan.Vertical ? imageRect.Y + t * imageRect.Height - 1.5 : cLo);
-            scene.Children.Add(bar);
+            Point start = At(plan.Edges[i], low) - across * (4 * dip);
+            Point end = At(plan.Edges[i], high) + across * (4 * dip);
+            context.DrawLine(shadow, start, end);
+            context.DrawLine(selected, start, end);
         }
-    }
-
-    /// <summary>
-    /// The margin drawn as a dashed box outside each frame — what the crop tool will have to work
-    /// with later, shown at the moment the dividers are being decided.
-    ///
-    /// Clipped to the image, which is not cosmetic: the outermost frames sit against the file edge
-    /// and genuinely get less slack (or none) on that side, and a band drawn past the picture would
-    /// promise room that will not exist.
-    /// </summary>
-    private void DrawMarginBoxes()
-    {
-        if (margin <= 0.0005) return;
-        double m = margin;
-        var stroke = new SolidColorBrush(Color.FromRgb(0xCF, 0xCF, 0xCF), 0.45);
-        for (int i = 0; i < plan.Edges.Count - 1; i++)
+        void Handle(Point center, Vector axis)
         {
-            double lo = plan.Edges[i], hi = plan.Edges[i + 1];
-            double span = hi - lo, pad = span * m;
-            double alo = Math.Max(0.0, lo - pad), ahi = Math.Min(1.0, hi + pad);
-            double clo = plan.CrossLo, chi = plan.CrossHi;
-            double cpad = (chi - clo) * m;
-            double aclo = Math.Max(0.0, clo - cpad), achi = Math.Min(1.0, chi + cpad);
-
-            Rect r = plan.Vertical
-                ? new Rect(imageRect.X + aclo * imageRect.Width,
-                           imageRect.Y + alo * imageRect.Height,
-                           (achi - aclo) * imageRect.Width,
-                           (ahi - alo) * imageRect.Height)
-                : new Rect(imageRect.X + alo * imageRect.Width,
-                           imageRect.Y + aclo * imageRect.Height,
-                           (ahi - alo) * imageRect.Width,
-                           (achi - aclo) * imageRect.Height);
-
-            // Rectangle, not Border: only a Shape carries StrokeDashArray, and the dashes are what
-            // distinguish "room available" from the solid frame edge itself.
-            var box = new Avalonia.Controls.Shapes.Rectangle
-            {
-                Width = Math.Max(1, r.Width),
-                Height = Math.Max(1, r.Height),
-                Stroke = stroke,
-                StrokeThickness = 1,
-                StrokeDashArray = new AvaloniaList<double>(4, 3),
-                IsHitTestVisible = false,
-            };
-            Canvas.SetLeft(box, r.X);
-            Canvas.SetTop(box, r.Y);
-            scene.Children.Add(box);
+            var half = axis * (11 * dip);
+            context.DrawLine(new Pen(Ink, 5 * dip), center - half, center + half);
+            context.DrawLine(new Pen(Amber, 3 * dip), center - half, center + half);
         }
+        double middle = (plan.Edges[0] + plan.Edges[^1]) / 2;
+        Handle(At(plan.Edges[0], (low + high) / 2), across);
+        Handle(At(plan.Edges[^1], (low + high) / 2), across);
+        Handle(At(middle, low), along);
+        Handle(At(middle, high), along);
+    }
+}
+
+// A second, clipped view of the same bitmap. It lives outside Scene's pan/zoom transform.
+internal sealed class SplitLoupe : Control
+{
+    private const double Side = 128;
+    private Bitmap? _image;
+    private Rect _bounds;
+    private Matrix _view;
+    private double _tilt, _position;
+
+    public SplitLoupe()
+    {
+        Width = Height = Side;
+        IsVisible = IsHitTestVisible = false;
     }
 
+    public void ShowAt(Point pointer, Size stage, Bitmap image, Rect bounds, Point sample,
+        double zoom, int turns, double tilt, double position)
+    {
+        static double Offset(double p, double extent) => Math.Clamp(
+            p + Side + 24 <= extent ? p + 24 : p - Side - 24, 0, Math.Max(0, extent - Side));
+        Canvas.SetLeft(this, Offset(pointer.X, stage.Width));
+        Canvas.SetTop(this, Offset(pointer.Y, stage.Height));
+        _image = image;
+        _bounds = bounds;
+        _position = position;
+        _tilt = tilt;
+        _view = Matrix.CreateTranslation(-sample.X, -sample.Y) * Matrix.CreateScale(2.5 * zoom, 2.5 * zoom)
+            * Matrix.CreateRotation(turns * Math.PI / 2) * Matrix.CreateTranslation(Side / 2, Side / 2);
+        IsVisible = true;
+        InvalidateVisual();
+    }
+
+    public override void Render(DrawingContext context)
+    {
+        if (_image is null) return;
+        var box = new Rect(0, 0, Side, Side);
+        using var clip = context.PushClip(new RoundedRect(box, 8));
+        context.FillRectangle(Brushes.Black, box);
+        var c = _bounds.Center;
+        using (context.PushTransform(_view))
+        using (context.PushClip(_bounds))
+        using (context.PushTransform(Matrix.CreateTranslation(-c.X, -c.Y) * Matrix.CreateRotation(_tilt * Math.PI / 180)
+            * Matrix.CreateTranslation(c.X, c.Y)))
+            context.DrawImage(_image, _bounds);
+        foreach (var pen in new[] { new Pen(Brushes.Black, 3), new Pen(Brushes.Orange, 1) })
+        {
+            context.DrawLine(pen, new Point(44, 64), new Point(84, 64));
+            context.DrawLine(pen, new Point(64, 44), new Point(64, 84));
+        }
+        context.FillRectangle(Brushes.Black, new Rect(0, 106, Side, 22));
+        var text = new FormattedText($"2.5×   {_position:P2}", CultureInfo.CurrentCulture,
+            FlowDirection.LeftToRight, Typeface.Default, 12, Brushes.White);
+        context.DrawText(text, new Point((Side - text.Width) / 2, 108));
+        context.DrawRectangle(null, new Pen(Brushes.LightGray), box.Deflate(.5), 8, 8);
+    }
 }
