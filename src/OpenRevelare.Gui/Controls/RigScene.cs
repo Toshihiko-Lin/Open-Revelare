@@ -319,81 +319,59 @@ internal sealed class RigScene(RigFrame frame, DarkroomEnlargerRigRenderer? draw
     void Head()
     {
         float y = k.HeadSeat;
-        var led = Beam(frame);
-        SKColor diffuser = frame.Mode == EnlargerHeadMode.AdditiveRgbLed
-            ? new SKColor((byte)(170 + 80 * led.R), (byte)(170 + 80 * led.G), (byte)(170 + 80 * led.B))
-            : 0xffe8e4d4;
-        Block(new(0, y, 0), 152, 8, 118, diffuser);
-        if (frame.Mode == EnlargerHeadMode.AdditiveRgbLed)
+        if (frame.Mode == EnlargerHeadMode.DichroicYmc)
         {
-            Block(new(0, y + 8, 0), 178, 36, 128, Cast, true);
-            for (int i = -8; i <= 8; i++) Block(new(i * 10, y + 44, 0), 4, 14, 120, Dark);
-            Block(new(0, y + 13, 64), 160, 24, 2, 0xff1b1f23);
-            Line(new(-79, y + 37, 66), new(79, y + 37, 66), 0x66ffffff, .7f);
-            draw?.Engrave(new(-32, y + 23, 67), "LED · RGB", 5.0f, Silver);
-            for (int i = 0; i < 3; i++)
-            {
-                SKColor color = i == 0 ? 0xffff4a44 : i == 1 ? 0xff4ee88d : 0xff52a0ff;
-                byte power = (byte)(65 + 190 * (i == 0 ? led.R : i == 1 ? led.G : led.B));
-                var p = new Vector3(28 + i * 18, y + 25, 66);
-                Tube(p, p + UnitZ * 2.5f, 4.5f, Black, color.WithAlpha(power));
-                Glow(p + UnitZ * 2.5f, 5.5f, 4.5f, color.WithAlpha((byte)(power * .65)));
-            }
-            for (int i = -1; i <= 1; i++)
-                Block(new(89, y + 16 + (i + 1) * 7, 0), 3, 2, 92, Black);
+            Dichroic(y);
+            return;
         }
-        else Dichroic(y);
+
+        // The emitting face sits inside the carrier's light trap.
+        Block(new(0, y, 0), 178, 24, 128, 0xff25292d);
+        Loft(Quad.Rect(new(0, y + 24, 0), 178, 128), Quad.Rect(new(0, y + 28, 0), 170, 120), Cast, Black);
+        for (int i = -8; i <= 8; i++)
+            Block(new(i * 10, y + 28, 0), 4, 14, 116, 0xff34393e);
     }
 
     void Dichroic(float y)
     {
-        // Solid die-cast single-halogen dichroic color head (Durst CLS 605 / LPL 7452 silhouette).
-        Block(new(0, y + 8, 0), 178, 96, 134, 0xff4c535b, true);
-        Loft(Quad.Rect(new(0, y + 104, 0), 178, 134), Quad.Rect(new(0, y + 124, 0), 146, 102), 0xff656d76, 0xff8c949c, true);
-        // Top single-bulb halogen lamp chimney with baffled louvers and warm internal tungsten glow.
-        Ring(new(0, y + 124, 0), 6, 44, Dark, true);
-        Ring(new(0, y + 130, 0), 22, 38, 0xff3b4046, true);
-        Glow(new(0, y + 141, 20), 24, 9, 0x88ffbe58);
-        for (int i = -4; i <= 4; i++)
-        {
-            float a = i * .24f + .35f;
-            var p = new Vector3(38 * MathF.Sin(a), y + 133, 38 * MathF.Cos(a));
-            Line(p, p + UnitY * 15, 0xffffc76a, 1.2f);
-            Line(p + UnitX * 2, p + UnitX * 2 + UnitY * 15, Black, 1.4f);
-        }
-        Ring(new(0, y + 152, 0), 7, 42, Cast, true);
-        // Side cooling louvers on right face.
-        for (int i = 0; i < 7; i++) Block(new(89, y + 48 + i * 7, -6), 4, 3, 84, Black);
-        // Recessed solid front instrument faceplate (no open cutaway).
-        Block(new(0, y + 16, 67), 156, 78, 3, 0xff1d2126);
-        Line(new(-77, y + 94, 70), new(77, y + 94, 70), 0x55ffffff, .7f);
-        Bolt(new(-71, y + 87, 70), UnitZ, 2.6f);
-        Bolt(new(71, y + 87, 70), UnitZ, 2.6f);
-        Bolt(new(-71, y + 23, 70), UnitZ, 2.6f);
-        Bolt(new(71, y + 23, 70), UnitZ, 2.6f);
-        // Single halogen bulb pilot jewel + engraved head badge.
-        var jewel = new Vector3(-52, y + 77, 70);
-        Tube(jewel, jewel + UnitZ * 2.5f, 5.2f, Silver, 0xffffdf91);
-        Glow(jewel + UnitZ * 2.5f, 11, 8, 0xccffbe52);
-        draw?.Engrave(new(6, y + 74, 70), "CLS · HALOGEN", 4.6f, Silver);
-        Line(new(-64, y + 64, 70), new(64, y + 64, 70), 0xff32383e, .8f);
-        // Compact flush Y / M / C backlit scale windows and knurled adjustment drums.
+        // Stepped mixing chamber, cast shoulders and overlapping light-trap plates.
+        Block(new(0, y, 0), 148, 22, 114, Dark);
+        Block(new(0, y + 22, 0), 178, 92, 134, 0xff414448, true);
+        Loft(Quad.Rect(new(0, y + 114, 0), 178, 134), Quad.Rect(new(0, y + 132, 0), 148, 104), 0xff53575a, 0xff64686b);
         for (int i = 0; i < 3; i++)
         {
-            double cc = i == 0 ? frame.Yellow : i == 1 ? frame.Magenta : frame.Cyan;
-            SKColor color = i == 0 ? 0xffffdf41 : i == 1 ? 0xffff66ad : 0xff54d8fa;
-            float cx = -44 + i * 44;
-            // Tiny backlit numeric window.
-            Block(new(cx, y + 46, 70), 34, 12, 2, 0xff0d1013);
-            Line(new(cx - 16, y + 58, 72), new(cx + 16, y + 58, 72), color.WithAlpha(185), 1.2f);
-            draw?.Engrave(new(cx, y + 49, 72), System.FormattableString.Invariant($"{"YMC"[i]}{cc:+0;-0;+0}"), 4.3f, color);
-            // Recessed thumbwheel drum below scale window.
-            Block(new(cx, y + 26, 70), 22, 13, 5, 0xff2b3036);
-            for (int t = -3; t <= 3; t++)
-                Line(new(cx + t * 2.8f, y + 27, 75), new(cx + t * 2.8f, y + 38, 75), Black, .9f);
-            float marker = (float)Math.Clamp(cc, -100, 100) * .08f;
-            Line(new(cx + marker, y + 27, 76), new(cx + marker, y + 38, 76), color, 1.3f);
+            float h = y + 132 + i * 8;
+            Block(new(0, h, -6), 98, 5, 64, Black);
+            Block(new(0, h + 5, -6), 116, 3, 80, 0xff34373b);
         }
+        for (int i = 0; i < 6; i++)
+            Block(new(89, y + 62 + i * 7, -12), 4, 3, 76, Black);
+
+        // Recessed dial bank under the projecting front lip.
+        Block(new(0, y + 28, 68), 160, 80, 4, 0xff191b1e);
+        Block(new(0, y + 50, 71), 144, 50, 2, Black);
+        Block(new(0, y + 100, 73), 160, 8, 12, Dark);
+        FilterDial(new(-46, y + 74, 72), frame.Yellow, 0xffbc9e48);
+        FilterDial(new(0, y + 74, 72), frame.Magenta, 0xffad526e);
+        FilterDial(new(46, y + 74, 72), frame.Cyan, 0xff468da4);
+
+        // White-light bypass lever.
+        var pivot = new Vector3(-58, y + 39, 70);
+        Tube(pivot, pivot + 6 * UnitZ, 7, Black, Cast);
+        Tube(pivot + 6 * UnitZ, pivot + new Vector3(19, 3, 10), 3, Rim, Dark);
+        Bolt(new(71, y + 36, 70), UnitZ, 3);
+    }
+
+    void FilterDial(Vector3 hub, double cc, SKColor band)
+    {
+        var face = hub + 17 * UnitZ;
+        Tube(hub, hub + 3 * UnitZ, 20, Dark, 0xff505357);
+        Tube(hub + 3 * UnitZ, face, 17, Dark, band, knurl: true);
+        Tube(face, face + UnitZ, 14, Black, 0xff303338);
+        // Zero is upright. The two CC limits are 135 degrees either side.
+        float angle = (float)Math.Clamp(cc, -100, 100) * (.75f * MathF.PI / 100);
+        var radial = UnitY * MathF.Cos(angle) + UnitX * MathF.Sin(angle);
+        Line(face + UnitZ + 5 * radial, face + UnitZ + 14 * radial, Silver, 1.25f);
     }
 
     void Loupe()

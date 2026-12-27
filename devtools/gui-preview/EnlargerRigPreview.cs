@@ -59,22 +59,20 @@ internal static class EnlargerRigPreview
                 }, day);
         using var grid = sheet.Snapshot();
         Save("showcase-grid", grid);
-        foreach (int scale in new[]
-        {
-            1,
-            2
-        }
-
-        )
+        foreach (int scale in new[] { 1, 2 })
         {
             int w = 388 * scale, h = 420 * scale;
             using var target = SKSurface.Create(new SKImageInfo(w, h));
-            renderer.Draw(target.Canvas, w, h, false, neutral, film);
-            var watch = Stopwatch.StartNew();
-            for (int i = 0; i < 50; i++)
-                renderer.Draw(target.Canvas, w, h, false, neutral with { Magnification = 1 + i / 25d }, film);
-            watch.Stop();
-            Console.WriteLine($"{w}x{h}, 50 cached frames: {watch.Elapsed.TotalMilliseconds / 50:F3} ms/frame");
+            foreach (var mode in Enum.GetValues<EnlargerHeadMode>())
+            {
+                var frame = neutral with { Mode = mode };
+                renderer.Draw(target.Canvas, w, h, false, frame, film);
+                var watch = Stopwatch.StartNew();
+                for (int i = 0; i < 50; i++)
+                    renderer.Draw(target.Canvas, w, h, false, frame with { Magnification = 1 + i / 25d }, film);
+                watch.Stop();
+                Console.WriteLine($"{mode} {w}x{h}, 50 cached frames: {watch.Elapsed.TotalMilliseconds / 50:F3} ms/frame");
+            }
         }
     }
 }
