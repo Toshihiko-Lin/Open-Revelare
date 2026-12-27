@@ -90,6 +90,11 @@ public partial class MainWindow : Window
     private double? _scopeDragHeight;
     private void ApplyScopeHeight()
     {
+        if (GradingConsole.IsVisible)
+        {
+            ScopePlotHost.Height = Math.Max(1, CinemaScopes.Bounds.Height - 84);
+            return;
+        }
         var settings = Settings.Current;
         double fallback = Vm switch
         {
@@ -172,6 +177,7 @@ public partial class MainWindow : Window
             () => Settings.Current.DustTrainingRetentionEnabled, UpdateDustToolbar,
             status => { if (Vm is { } vm) vm.StatusText = status; });
         InitializeComponent();
+        SetupCinema();
         SetupDarkroom();
         _manualDust = new(this, UpdatePatchLayout, QueueDustPresentation);
         ApplyScopeHeight();
@@ -317,12 +323,10 @@ public partial class MainWindow : Window
                         or nameof(MainViewModel.ObservationMode) or nameof(MainViewModel.CalibrationLocked)
                         or nameof(MainViewModel.IsCurrentFrameCalibrationOverridden) or nameof(MainViewModel.CurrentFrame))
                         UpdateWorkbench();
-                    if (args.PropertyName is nameof(MainViewModel.PrintExposureEv) or nameof(MainViewModel.PrintContrast)
-                        or nameof(MainViewModel.PrinterLightR) or nameof(MainViewModel.PrinterLightG) or nameof(MainViewModel.PrinterLightB)
-                        or nameof(MainViewModel.HasPrintLut) or nameof(MainViewModel.PrintLutIndex) or nameof(MainViewModel.Black)
-                        or nameof(MainViewModel.Shadows) or nameof(MainViewModel.Highlights) or nameof(MainViewModel.White)
-                        or nameof(MainViewModel.Saturation) or nameof(MainViewModel.HasDiCurveEdits))
+                    if (args.PropertyName == nameof(MainViewModel.SelectedDiNode)) SelectDiDeck(vm.SelectedDiNode);
+                    if (args.PropertyName is nameof(MainViewModel.DiSignalStatusText) or nameof(MainViewModel.SelectedDiNode))
                         UpdateDiNodes(vm);
+                    if (vm.IsCinemaDiWorkflow && args.PropertyName == nameof(MainViewModel.PrintLutIndex)) UpdateStockCards(vm);
                     if (args.PropertyName is nameof(MainViewModel.PrintLutIndex) or nameof(MainViewModel.CurrentFramePosition))
                         RefreshTimeline();
                     if (args.PropertyName is nameof(MainViewModel.IsOnboardingActive) or nameof(MainViewModel.OnboardingStep))
@@ -460,7 +464,7 @@ public partial class MainWindow : Window
         }
         DiTimelineContainer.SizeChanged += (_, args) =>
         {
-            if (Vm is not { } vm || args.NewSize.Height < 80) return;
+            if (Vm is not { } vm || args.NewSize.Height < 76) return;
             // Reserve the bar, caption, item padding and selection border even when unselected.
             double available = Math.Floor(args.NewSize.Height - 28 - 18 - 6);
             vm.TimelineStageWidth = Math.Max(80, Math.Floor(available * 16 / 9));
@@ -1594,6 +1598,11 @@ public partial class MainWindow : Window
                 _dustComparisonKeyDown = true;
                 ShowDustComparison();
             }
+            e.Handled = true;
+        }
+        else if (bare && !typing && e.Key == Key.B && GradingConsole.IsVisible && Vm is { } di)
+        {
+            di.ToggleDiBypass(di.SelectedDiNode);
             e.Handled = true;
         }
         else if (bare && !typing && e.Key == Key.L && img && ViewLogBtn.IsVisible && Vm is { CanToggleLogView: true } logVm)

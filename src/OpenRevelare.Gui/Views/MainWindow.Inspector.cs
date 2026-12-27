@@ -51,10 +51,8 @@ public partial class MainWindow
         if (main || calibration) _legacyCalibration = calibration;
         CalibrationSyncOptions.IsVisible = calibration;
         SceneSyncOptions.IsVisible = main;
-        DiSignalNavigator.IsVisible = main && vm.IsCinemaDiWorkflow;
+
         UpdateInspectorPanels();
-        var host = vm.IsCinemaDiWorkflow ? DiCurvesHost : StandardCurvesHost;
-        WorkspaceControlHost.Transfer(WorkflowCurves, host);
         StandardCurvesHost.IsVisible = !vm.IsCinemaDiWorkflow && !vm.IsDarkroomWorkflow;
         WorkflowCurves.IsVisible = !vm.IsDarkroomWorkflow;
         var lensHost = vm.CanChooseRenderWorkflow ? FilmCalibrationLensHost : LegacyCalibrationLensHost;
@@ -88,6 +86,7 @@ public partial class MainWindow
         if (!vm.IsDevelopOpen || !vm.IsDarkroomWorkflow) CloseContactSheet();
         UpdateOutputToolbar();
         UpdateDiNodes(vm);
+        if (vm.IsCinemaDiWorkflow) UpdateStockCards(vm);
         ViewLogBtn.IsVisible = vm.CanChooseRenderWorkflow && (vm.IsCinemaDiWorkflow || vm.IsFilmCalibrationOpen);
         ViewLogBtn.Content = vm.IsFilmCalibrationOpen ? Loc.T("Cineon Log L") : Loc.T("Log 视图 (L)");
         if (!ViewLogBtn.IsVisible && vm.ShowLogView) vm.HideCineonLogView();
@@ -165,25 +164,17 @@ public partial class MainWindow
         });
     }
 
-    private void OnDiStage(object? sender, RoutedEventArgs e)
-    {
-        var node = sender == DiStage01 ? DiNode01 : sender == DiStage02 ? DiNode02 : DeliveryNode;
-        node.IsExpanded = true;
-        Avalonia.Threading.Dispatcher.UIThread.Post(() =>
-        {
-            if (node.TranslatePoint(default, PanelScroll) is { } position)
-                PanelScroll.Offset = new Vector(0, PanelScroll.Offset.Y + position.Y);
-        }, Avalonia.Threading.DispatcherPriority.Loaded);
-    }
-
     private void UpdateDiNodes(MainViewModel vm)
     {
         if (!vm.IsCinemaDiWorkflow) return;
-        DiModified01.IsVisible = vm.PrintExposureEv != 0 || vm.PrintContrast != 0 ||
-            vm.PrinterLightR != 0 || vm.PrinterLightG != 0 || vm.PrinterLightB != 0;
-        DiModified02.IsVisible = vm.HasPrintLut;
-        DiModified03.IsVisible = vm.Black != 0 || vm.Shadows != 0 || vm.Highlights != 0 ||
-            vm.White != 0 || vm.Saturation != 0 || vm.HasDiCurveEdits;
+        RefreshGraph(vm);
+        LightWheel.SetLights(vm.PrinterLightR, vm.PrinterLightG, vm.PrinterLightB);
+        DiLightR.SetLight(vm.PrinterLightR);
+        DiLightG.SetLight(vm.PrinterLightG);
+        DiLightB.SetLight(vm.PrinterLightB);
+        DiReadR.Text = $"R {vm.PrinterLightR:+0.0;-0.0;0.0}";
+        DiReadG.Text = $"G {vm.PrinterLightG:+0.0;-0.0;0.0}";
+        DiReadB.Text = $"B {vm.PrinterLightB:+0.0;-0.0;0.0}";
         SetLimits(DiRMinus, DiRPlus, vm.PrinterLightR);
         SetLimits(DiGMinus, DiGPlus, vm.PrinterLightG);
         SetLimits(DiBMinus, DiBPlus, vm.PrinterLightB);

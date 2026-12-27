@@ -199,6 +199,9 @@ public partial class MainViewModel
         using var totalTrace = RenderTrace.Scope("preview.total");
         WorkingFrame source = interactiveSource ?? _previewWorking!;
         p = DiagnosticPreviewParams(ForPreview(WithDustReviewPreview(p)).Clone());
+        // PreparedKey hashes the effective snapshot, including the selected LUT and all finish fields.
+        var bypass = PreviewBypass;
+        if (bypass != default) p = bypass.ApplyPreviewBypass(p);
         if (IsDarkroomWorkflow) p.HdrPeakNits = 0;
         ColorPipelineVersion pipelineVersion = _colorPipelineVersion;
         // Captured now, not read at apply time: if the user switches frames while this render is
@@ -213,7 +216,7 @@ public partial class MainViewModel
         var presentation = PresentationKey();
         bool wantClipping = presentation.ShowClipping;
 
-        bool wantThumbnail = !IsFilmCalibrationOpen && interactiveSource is null && frame is not null && !RollAnalysisPending
+        bool wantThumbnail = bypass == default && !IsFilmCalibrationOpen && interactiveSource is null && frame is not null && !RollAnalysisPending
             && !HasDustPreviewOverride;
 
         (Bitmap bmp, HistogramData hist, Bitmap? thumb, WriteableBitmap? clip,

@@ -35,6 +35,26 @@ public partial class CurveEditor : UserControl
     public event EventHandler? InteractionEnded;
     public event EventHandler? PreserveHueChanged;
 
+    internal void SetCinemaLayout(bool cinema)
+    {
+        Canvas.MinHeight = cinema ? 24 : 200;
+        Canvas.Height = cinema ? double.NaN : 220;
+        ((Grid)Canvas.Parent!).RowDefinitions[1].Height = cinema ? GridLength.Star : GridLength.Auto;
+        Grid.SetRow(PreserveChk, cinema ? 0 : 2);
+        PreserveChk.Margin = cinema ? new Avalonia.Thickness(128, 0, 28, 0) : default;
+        if (cinema)
+        {
+            PreserveChk.MinHeight = PreserveChk.Height = 26;
+            PreserveChk.Content = Services.Loc.T("保留色相");
+        }
+        else
+        {
+            PreserveChk.ClearValue(MinHeightProperty);
+            PreserveChk.ClearValue(HeightProperty);
+            PreserveChk.Content = Services.Loc.T("白光曲线保留色相");
+        }
+    }
+
     public CurveEditor()
     {
         InitializeComponent();

@@ -2562,6 +2562,19 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         get => _printContrast;
         set => SetPrintValue(ref _printContrast, value, 1, nameof(PrintContrast));
     }
+    public void SetPrinterLightsAtomic(double r, double g, double b)
+    {
+        if (!HasDiPrinterLights || !double.IsFinite(r) || !double.IsFinite(g) || !double.IsFinite(b)) return;
+        var next = (Math.Clamp(r, -24, 24), Math.Clamp(g, -24, 24), Math.Clamp(b, -24, 24));
+        if (next == (PrinterLightR, PrinterLightG, PrinterLightB)) return;
+        (_printerLights[0], _printerLights[1], _printerLights[2]) = next;
+        OnPropertyChanged(nameof(PrinterLightR));
+        OnPropertyChanged(nameof(PrinterLightG));
+        OnPropertyChanged(nameof(PrinterLightB));
+        OnPropertyChanged(nameof(HasNonNeutralDiPrintGrade));
+        ScheduleRender();
+    }
+
     public void StepPrinterLight(int channel, double deltaPts)
     {
         if (channel is < 0 or > 2 || !HasDiPrinterLights || !double.IsFinite(deltaPts)) return;
@@ -5552,6 +5565,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
 
     internal MainViewModel(Func<long?>? previewAvailableBytes)
     {
+        PropertyChanged += TrackDiSignal;
         FilmstripSelection = new(Frames, frame => CurrentFrame = frame);
         _previewAvailableBytes = previewAvailableBytes ?? (() =>
             SystemMemory.TryGetAvailableBytes(out long free) ? free : null);
