@@ -16,11 +16,62 @@ public static class Settings
     {
         public int OnboardingVersion { get; set; }
         public bool DiGraphCollapsed { get; set; }
+        private static double? PaneSize(double? value, double min, double max) =>
+            value is double size && double.IsFinite(size) ? Math.Clamp(size, min, max) : null;
+
+        private double? _filmRailWidth;
+        public double? FilmRailWidth
+        {
+            get => _filmRailWidth;
+            set => _filmRailWidth = PaneSize(value, 112, 260);
+        }
+        private double? _inspectorWidth;
+        public double? InspectorWidth
+        {
+            get => _inspectorWidth;
+            set => _inspectorWidth = PaneSize(value, 308, 520);
+        }
+        private double? _darkroomRigHeight;
+        public double? DarkroomRigHeight
+        {
+            get => _darkroomRigHeight;
+            set => _darkroomRigHeight = PaneSize(value, 110, 280);
+        }
+        private double? _darkroomCarrierHeight;
+        public double? DarkroomCarrierHeight
+        {
+            get => _darkroomCarrierHeight;
+            set => _darkroomCarrierHeight = PaneSize(value, 104, 260);
+        }
+        private double? _darkroomProofHeight;
+        public double? DarkroomProofHeight
+        {
+            get => _darkroomProofHeight;
+            set => _darkroomProofHeight = PaneSize(value, 120, 360);
+        }
+        private double? _contactSheetPanelWidth;
+        public double? ContactSheetPanelWidth
+        {
+            get => _contactSheetPanelWidth;
+            set => _contactSheetPanelWidth = PaneSize(value, 260, 460);
+        }
+        private double? _splitQueueWidth;
+        public double? SplitQueueWidth
+        {
+            get => _splitQueueWidth;
+            set => _splitQueueWidth = PaneSize(value, 120, 260);
+        }
+        private double? _splitInspectorWidth;
+        public double? SplitInspectorWidth
+        {
+            get => _splitInspectorWidth;
+            set => _splitInspectorWidth = PaneSize(value, 220, 380);
+        }
         private double _darkroomBenchWidth = 388;
         public double DarkroomBenchWidth
         {
             get => _darkroomBenchWidth;
-            set => _darkroomBenchWidth = double.IsFinite(value) ? Math.Clamp(value, 320, 480) : 388;
+            set => _darkroomBenchWidth = double.IsFinite(value) ? Math.Clamp(value, 320, 520) : 388;
         }
         private double _diGraphWidth = 320;
         public double DiGraphWidth
@@ -32,25 +83,25 @@ public static class Settings
         public double DiConsoleHeight
         {
             get => _diConsoleHeight;
-            set => _diConsoleHeight = double.IsFinite(value) ? Math.Clamp(value, 220, 380) : 256;
+            set => _diConsoleHeight = double.IsFinite(value) ? Math.Clamp(value, 180, 440) : 256;
         }
         private double _diConsoleLeftWidth = 380;
         public double DiConsoleLeftWidth
         {
             get => _diConsoleLeftWidth;
-            set => _diConsoleLeftWidth = double.IsFinite(value) ? Math.Clamp(value, 314, 560) : 380;
+            set => _diConsoleLeftWidth = double.IsFinite(value) ? Math.Clamp(value, 300, 580) : 380;
         }
         private double _diConsoleRightWidth = 368;
         public double DiConsoleRightWidth
         {
             get => _diConsoleRightWidth;
-            set => _diConsoleRightWidth = double.IsFinite(value) ? Math.Clamp(value, 290, 520) : 368;
+            set => _diConsoleRightWidth = double.IsFinite(value) ? Math.Clamp(value, 280, 540) : 368;
         }
         private double _diTimelineHeight = 108;
         public double DiTimelineHeight
         {
             get => _diTimelineHeight;
-            set => _diTimelineHeight = double.IsFinite(value) ? Math.Clamp(value, 76, 160) : 108;
+            set => _diTimelineHeight = double.IsFinite(value) ? Math.Clamp(value, 68, 220) : 108;
         }
         // Older settings always serialized 108, even before the splitter was used.
         public bool DiTimelineResized { get; set; }
@@ -70,7 +121,12 @@ public static class Settings
         public string Language { get; set; } = "auto";
 
         public bool ScopeResized { get; set; }
-        public double ScopeHeight { get; set; } = ScopeSizing.DefaultHeight;
+        private double _scopeHeight = ScopeSizing.DefaultHeight;
+        public double ScopeHeight
+        {
+            get => _scopeHeight;
+            set => _scopeHeight = ScopeSizing.Clamp(value);
+        }
 
         // ── Disk cache for Adobe-converted linear DNGs ──────────────────────────
         // Session-scoped, so it never accumulates across runs. Location follows the SOURCE file

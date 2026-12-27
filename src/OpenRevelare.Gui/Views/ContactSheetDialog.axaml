@@ -30,7 +30,7 @@
             <Button Grid.Column="2" Classes="primary btnPrimary" Content="{i18n:T '导出印样…'}" Click="OnExportClick" Margin="8,0,0,0" />
         </Grid>
 
-        <Grid RowDefinitions="Auto,*,Auto" ColumnDefinitions="*,Auto">
+        <Grid RowDefinitions="Auto,*,Auto" ColumnDefinitions="*,Auto,Auto">
             <ScrollViewer Name="Mat" Grid.RowSpan="2" HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Hidden"
                           PointerPressed="OnPanStart" PointerMoved="OnPanMove" PointerReleased="OnPanEnd">
                 <Border Name="PaperEdge" BorderThickness="1" BorderBrush="{DynamicResource ProofSheetPaperEdgeBrush}"
@@ -45,7 +45,11 @@
                     <RadioButton Name="DoubleView" Classes="segment" GroupName="View" Content="200%" IsCheckedChanged="OnViewChanged" />
                 </StackPanel>
             </Border>
-            <Grid Name="SettingsHeader" Grid.Column="1" Width="308" ColumnDefinitions="Auto,*" Margin="16,0,0,14">
+            <Border Name="ContactSheetSplitter" Grid.Column="1" Grid.RowSpan="3" Classes="diGrip" Width="6" Focusable="True" Cursor="SizeWestEast"
+                    ToolTip.Tip="{i18n:T '拖动调整，双击或回车复位'}">
+                <Border Width="2" />
+            </Border>
+            <Grid Name="SettingsHeader" Grid.Column="2" Width="308" ColumnDefinitions="Auto,*" Margin="16,0,0,14">
                 <ToggleButton Name="DrawerToggle" Classes="btnAction" IsVisible="False" Margin="0,0,8,0"
                               Content="{i18n:T '设置 ▾'}" IsCheckedChanged="OnDrawerChanged" />
                 <Border Grid.Column="1" Classes="segmentGroove">
@@ -55,7 +59,7 @@
                     </UniformGrid>
                 </Border>
             </Grid>
-            <Border Name="SettingsPanel" Grid.Column="1" Grid.Row="1" Grid.RowSpan="2" Width="308" HorizontalAlignment="Right"
+            <Border Name="SettingsPanel" Grid.Column="2" Grid.Row="1" Grid.RowSpan="2" Width="308" HorizontalAlignment="Right"
                     Background="{DynamicResource PanelBrush}">
                 <DockPanel>
                     <TextBlock DockPanel.Dock="Bottom" Classes="dialogNote" Margin="0,12,0,0" Text="{i18n:T '版式与卷信息更改将保留；关闭不会导出文件。'}" />

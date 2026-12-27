@@ -9,7 +9,6 @@ namespace OpenRevelare.Gui.Views;
 public partial class MainWindow
 {
     private bool _scopeBeforeCinema, _curvesBeforeCinema;
-    private (Border Grip, IPointer Pointer, Point Origin, double Size)? _diDrag;
 
     private double _cinemaNoticeHeight;
 
@@ -70,7 +69,7 @@ public partial class MainWindow
         double remaining = budget - preferredHeight - timelineGrip;
         bool fits = remaining - expanded >= 256;
         if (active && !focus && fits) _compactTimelineExpanded = false;
-        bool canExpand = !focus && budget - timelineGrip >= 240 + 220 + 76;
+        bool canExpand = !focus && budget - timelineGrip >= 240 + 180 + 68;
         _timelineCollapsed = !canExpand || settings.DiTimelineCollapsed || (!fits && !_compactTimelineExpanded);
         DiGraphSplitter.IsVisible = active && !ribbon;
         DiTimelineSplitter.IsVisible = DiTimelineList.IsVisible = active && !_timelineCollapsed;
@@ -78,7 +77,6 @@ public partial class MainWindow
         DiLeftSplitter.IsVisible = active;
         DiRightSplitter.IsVisible = active && !two;
         if (!DiTimelineList.IsVisible) _lastTimelineFrame = null;
-        if (_diDrag is { } drag && !drag.Grip.IsVisible) drag.Pointer.Capture(null);
         var rows = CinemaWorkspace.RowDefinitions;
         var cols = CinemaWorkspace.ColumnDefinitions;
         cols[1].Width = new(DiGraphSplitter.IsVisible ? 6 : 0);
@@ -102,7 +100,7 @@ public partial class MainWindow
 
         // A manual expansion can borrow space from the console, down to its normal minimum.
         budget -= rows[2].Height.Value;
-        double timeline = _timelineCollapsed ? collapsedTimeline : ClampTimelineDragHeight(expanded, budget - 220);
+        double timeline = _timelineCollapsed ? collapsedTimeline : ClampTimelineDragHeight(expanded, budget - 180);
         rows[3].Height = new(timeline);
         double room = Math.Max(1, budget - timeline - 240);
         double consoleHeight = Math.Min(preferredHeight, room);
@@ -119,11 +117,14 @@ public partial class MainWindow
         var deck = GradingConsole.ColumnDefinitions;
         double available = width - (two ? 6 : 12) - 340;
         double preferredLeft = !two && width < 1040 && settings.DiConsoleLeftWidth == 380 ? 314 : settings.DiConsoleLeftWidth;
-        double left = Math.Min(preferredLeft, Math.Max(314, available - (two ? 0 : 290)));
+        double left = Math.Min(preferredLeft, Math.Max(300, available - (two ? 0 : 280)));
         double preferredRight = width < 1040 && settings.DiConsoleRightWidth == 368 ? 290 : settings.DiConsoleRightWidth;
-        double right = Math.Min(preferredRight, Math.Max(290, available - left));
+        double right = Math.Min(preferredRight, Math.Max(280, available - left));
         deck[0].Width = new(left / scale);
-        deck[3].Width = new(two ? 0 : 6);
+        // Compensate for the console transform so both grip hit areas stay six DIPs wide.
+        DiLeftSplitter.Width = DiRightSplitter.Width = 6 / scale;
+        deck[1].Width = new(Math.Ceiling(DiLeftSplitter.Width));
+        deck[3].Width = new(two ? 0 : Math.Ceiling(DiRightSplitter.Width));
         deck[4].Width = new(two ? 0 : right / scale);
         Grid.SetColumn(CinemaScopes, two ? 2 : 4);
         CinemaScopes.Margin = new Thickness(6, two ? 28 : 0, 6, 0);
@@ -139,76 +140,27 @@ public partial class MainWindow
         UpdateWorkspaceLayout();
     }
 
-    private bool IsHorizontalGrip(Border grip) => grip == DiConsoleSplitter || grip == DiTimelineSplitter;
-    private double GripSize(Border grip) => grip == DarkroomBenchSplitter ? DarkroomBench.Bounds.Width :
-        grip == DiGraphSplitter ? SerialGraph.Bounds.Width :
-        grip == DiConsoleSplitter ? GradingConsole.Bounds.Height : grip == DiTimelineSplitter ? DiTimelineContainer.Bounds.Height :
-        GradingConsole.ColumnDefinitions[grip == DiLeftSplitter ? 0 : 4].ActualWidth;
-
-    private void ResizeCinema(Border grip, double? value)
+    private void SetupCinemaGrips()
     {
-        var s = Settings.Current;
-        if (grip == DarkroomBenchSplitter)
+        var settings = Settings.Current;
+        void Attach(Border grip, Dock pane, Func<double> size, Action<double?> set) =>
+            PaneGrip.Attach(grip, pane, size, value =>
+            {
+                set(value);
+                UpdateWorkspaceLayout();
+            });
+
+        Attach(DiGraphSplitter, Dock.Right, () => SerialGraph.Bounds.Width, v => settings.DiGraphWidth = v ?? 320);
+        Attach(DiConsoleSplitter, Dock.Bottom, () => CinemaWorkspace.RowDefinitions[5].ActualHeight,
+            v => settings.DiConsoleHeight = v ?? 256);
+        Attach(DiTimelineSplitter, Dock.Bottom, () => DiTimelineContainer.Bounds.Height, v =>
         {
-            _benchResized = value.HasValue;
-            s.DarkroomBenchWidth = value ?? 388;
-        }
-        else if (grip == DiTimelineSplitter)
-        {
-            _compactTimelineExpanded = value.HasValue;
-            s.DiTimelineResized = value.HasValue;
-            s.DiTimelineHeight = value ?? 108;
-        }
-        else if (grip == DiGraphSplitter) s.DiGraphWidth = value ?? 320;
-        else if (grip == DiLeftSplitter) s.DiConsoleLeftWidth = value ?? 380;
-        else if (grip == DiRightSplitter) s.DiConsoleRightWidth = value ?? 368;
-        else s.DiConsoleHeight = value ?? 256;
-        UpdateWorkspaceLayout();
-        if (_diDrag == null) Settings.Save();
-    }
-
-    private void OnDiGripPressed(object? sender, PointerPressedEventArgs e)
-    {
-        if (sender is not Border grip || !e.GetCurrentPoint(grip).Properties.IsLeftButtonPressed) return;
-        if (e.ClickCount == 2) ResizeCinema(grip, null);
-        else
-        {
-            _diDrag = (grip, e.Pointer, e.GetPosition(this), GripSize(grip));
-            e.Pointer.Capture(grip);
-        }
-        e.Handled = true;
-    }
-
-    private void OnDiGripMoved(object? sender, PointerEventArgs e)
-    {
-        if (_diDrag is not { } d || e.Pointer != d.Pointer) return;
-        Vector delta = e.GetPosition(this) - d.Origin;
-        ResizeCinema(d.Grip, d.Size + (IsHorizontalGrip(d.Grip) ? -delta.Y : d.Grip == DiLeftSplitter || d.Grip == DarkroomBenchSplitter ? delta.X : -delta.X));
-        e.Handled = true;
-    }
-
-    private void OnDiGripReleased(object? sender, PointerReleasedEventArgs e)
-    {
-        if (_diDrag?.Pointer == e.Pointer) e.Pointer.Capture(null);
-    }
-
-    private void OnDiGripLost(object? sender, PointerCaptureLostEventArgs e)
-    {
-        if (_diDrag?.Pointer != e.Pointer) return;
-        _diDrag = null;
-        Settings.Save();
-    }
-
-    private void OnDiGripKey(object? sender, KeyEventArgs e)
-    {
-        if (sender is not Border grip) return;
-        if (e.Key == Key.Enter) ResizeCinema(grip, null);
-        else
-        {
-            if (IsHorizontalGrip(grip) ? e.Key is not (Key.Up or Key.Down) : e.Key is not (Key.Left or Key.Right)) return;
-            double delta = e.Key is Key.Up or Key.Left ? -8 : 8;
-            ResizeCinema(grip, GripSize(grip) + (grip == DiLeftSplitter || grip == DarkroomBenchSplitter ? delta : -delta));
-        }
-        e.Handled = true;
+            _compactTimelineExpanded = settings.DiTimelineResized = v.HasValue;
+            settings.DiTimelineHeight = v ?? 108;
+        });
+        double ScaledWidth(int column) => GradingConsole.ColumnDefinitions[column].ActualWidth *
+            (ConsoleScale.LayoutTransform?.Value.M11 ?? 1);
+        Attach(DiLeftSplitter, Dock.Left, () => ScaledWidth(0), v => settings.DiConsoleLeftWidth = v ?? 380);
+        Attach(DiRightSplitter, Dock.Right, () => ScaledWidth(4), v => settings.DiConsoleRightWidth = v ?? 368);
     }
 }

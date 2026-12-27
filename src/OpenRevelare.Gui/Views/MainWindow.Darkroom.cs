@@ -64,8 +64,16 @@ public partial class MainWindow
             TimerWellBorder.Classes.Remove("pulse");
         };
         PreviewWorkspace.SizeChanged += (_, _) => SizeProofingDock();
+        ProofingBody.PropertyChanged += (_, e) =>
+        {
+            if (e.Property == IsVisibleProperty) SizeProofingDock();
+        };
         ProofingContent.SizeChanged += (_, _) => SizeProofingDock();
-        PreviewViewport.SizeChanged += (_, _) => UpdateEasel();
+        PreviewViewport.SizeChanged += (_, _) =>
+        {
+            if (DarkroomProofSplitter.IsVisible) SizeProofingDock();
+            UpdateEasel();
+        };
         WorkspaceGrid.SizeChanged += (_, _) => LayoutContacts();
         Closed += (_, _) => CancelContactsTransition();
         ActualThemeVariantChanged += (_, _) => UpdateContactTheme();
@@ -76,6 +84,7 @@ public partial class MainWindow
 
     private bool HandleDarkroomKey(KeyEventArgs e)
     {
+        if (e.Key == Key.Enter && e.Source is Border grip && grip.Classes.Contains("diGrip")) return false;
         if (_contactsOpen && !e.Handled) return HandleContactKey(e);
         if (e.Handled || Vm is not { HasAnyDarkroomFloatingWindow: true, IsOnboardingActive: false } vm || DustToolbar.IsVisible ||
             _mode != SampleMode.None || IsTextEditing(e.Source as IInputElement) ||
@@ -179,6 +188,8 @@ public partial class MainWindow
     private void OnCompactProofingClick(object? sender, RoutedEventArgs e)
     {
         _compactProofing = CompactProofingBtn.IsChecked;
+        Settings.Current.DarkroomProofHeight = null;
+        Settings.Save();
         SizeProofingDock();
     }
 
@@ -188,8 +199,12 @@ public partial class MainWindow
         CompactProofingBtn.IsVisible = _proofWindow == null;
         CompactProofingBtn.IsChecked = compact;
         CompactProofingBtn.Content = compact ? Loc.T("紧凑") : Loc.T("标准");
+        DarkroomProofSplitter.IsVisible = ProofingDock.IsVisible && ProofingBody.IsVisible;
+        double preferred = Settings.Current.DarkroomProofHeight ?? (compact ? 144 : 206);
+        double room = DarkroomStageHost.Bounds.Height - PreviewToolbar.Height - DarkroomStageHost.RowDefinitions[1].ActualHeight
+            - DarkroomProofSplitter.Height - ProofingBar.Height - 240;
         ProofingBody.Height = _proofWindow == null
-            ? compact ? 144 : 206
+            ? Math.Min(preferred, Math.Max(0, room))
             : Math.Max(0, _proofWindow.ClientSize.Height - 30);
         var host = ProofingContent.Bounds.Width >= 900 ? WideProofOptions : CompactProofOptions;
         WorkspaceControlHost.Transfer(ProofOptions, host);
@@ -205,7 +220,7 @@ public partial class MainWindow
         };
         _proofWindow = window;
         ProofingDock.Child = null;
-        ProofingDock.IsVisible = DetachProof.IsVisible = false;
+        DarkroomProofSplitter.IsVisible = ProofingDock.IsVisible = DetachProof.IsVisible = false;
         window.Content = ProofingContent;
         window.AddHandler(KeyDownEvent, (_, key) => HandleDarkroomKey(key), RoutingStrategies.Tunnel);
         window.SizeChanged += (_, _) => SizeProofingDock();

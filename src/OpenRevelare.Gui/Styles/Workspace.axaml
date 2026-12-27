@@ -78,22 +78,6 @@
     <Style Selector="Grid.pairedActions > Button, Grid.pairedActions > ToggleButton">
         <Setter Property="VerticalAlignment" Value="Stretch" />
     </Style>
-    <Style Selector="GridSplitter.paneSplitter">
-        <!-- Reserve one pixel in the grid and extend the drag target into both panes. -->
-        <Setter Property="Width" Value="9" />
-        <Setter Property="Margin" Value="-4,0" />
-        <Setter Property="ZIndex" Value="1" />
-        <Setter Property="Background" Value="{DynamicResource SurfaceBorderBrush}" />
-        <Setter Property="ResizeDirection" Value="Columns" />
-        <Setter Property="ResizeBehavior" Value="PreviousAndNext" />
-        <Setter Property="Template">
-            <ControlTemplate>
-                <Border Background="Transparent">
-                    <Border Width="1" HorizontalAlignment="Center" Background="{TemplateBinding Background}" />
-                </Border>
-            </ControlTemplate>
-        </Setter>
-    </Style>
     <Style Selector="Button.navNode">
         <Setter Property="Background" Value="Transparent" />
         <Setter Property="BorderBrush" Value="Transparent" />
@@ -753,9 +737,13 @@
         <Setter Property="VerticalContentAlignment" Value="Stretch" />
     </Style>
     <Style Selector="Border.diGrip">
-        <Setter Property="Background" Value="{DynamicResource Panel2Brush}" />
+        <Setter Property="Background" Value="Transparent" />
     </Style>
-    <Style Selector="Border.diGrip:pointerover, Border.diGrip:focus-visible">
+    <Style Selector="Border.diGrip > Border">
+        <Setter Property="Background" Value="{DynamicResource BorderBrush2}" />
+        <Setter Property="IsHitTestVisible" Value="False" />
+    </Style>
+    <Style Selector="Border.diGrip:pointerover > Border, Border.diGrip:focus > Border, Border.diGrip.dragging > Border">
         <Setter Property="Background" Value="{DynamicResource AccentBrush}" />
     </Style>
     <Style Selector="Grid#GradingConsole Button, Grid#GradingConsole ToggleButton, Grid#SerialGraph Button, Grid#SerialGraph ToggleButton">

@@ -64,6 +64,11 @@ public partial class ContactSheetDialog : Window
     public ContactSheetDialog()
     {
         InitializeComponent();
+        PaneGrip.Attach(ContactSheetSplitter, Dock.Right, () => SettingsPanel.Width, width =>
+        {
+            Settings.Current.ContactSheetPanelWidth = width;
+            ArrangeSettings(Bounds.Width < 900);
+        });
         SizeChanged += (_, _) => ArrangeSettings(Bounds.Width < 900);
         Mat.SizeChanged += (_, _) => SizePaper();
         Mat.AddHandler(PointerWheelChangedEvent, OnZoomWheel, RoutingStrategies.Tunnel);
@@ -79,7 +84,10 @@ public partial class ContactSheetDialog : Window
     private void ArrangeSettings(bool narrow)
     {
         DrawerToggle.IsVisible = narrow;
-        Grid.SetColumnSpan(Mat, narrow ? 2 : 1);
+        ContactSheetSplitter.IsVisible = !narrow;
+        Grid.SetColumnSpan(Mat, narrow ? 3 : 1);
+        double available = Bounds.Width - 40 - 16 - ContactSheetSplitter.Width - 380;
+        SettingsHeader.Width = SettingsPanel.Width = narrow ? 308 : Math.Min(Settings.Current.ContactSheetPanelWidth ?? 308, available);
         Grid.SetRow(SettingsHeader, narrow ? 2 : 0);
         SettingsHeader.Margin = narrow ? new Thickness(0, 10, 0, 0) : new Thickness(16, 0, 0, 14);
         Grid.SetRowSpan(SettingsPanel, narrow ? 1 : 2);

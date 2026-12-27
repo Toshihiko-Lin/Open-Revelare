@@ -123,7 +123,8 @@ internal static class V2AuditPreview
             Workflow(RenderWorkflowMode.Modern);
             Capture("standard", "PreviewViewport", "FilmRail", "InspectorWorkspace");
             WorkspacePreview.VerifyScopeHeader(window);
-            WorkspacePreview.VerifyReadouts(window, "DevelopInspector", 8);
+            // Standard expands Colour (Vibrance and Saturation) on taller workspaces.
+            WorkspacePreview.VerifyReadouts(window, "DevelopInspector", height >= 760 ? 10 : 8);
             var tabs = Get<TabControl>("PanelTabs");
             tabs.SelectedItem = Get<TabItem>("InfoPage");
             Capture("info", "RollSummary", "EditRollNotes");

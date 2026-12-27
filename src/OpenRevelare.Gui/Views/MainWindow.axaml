@@ -722,11 +722,14 @@
               </Panel>
               </DockPanel>
             </Border>
-            <GridSplitter Name="FilmRailSplitter" Grid.Column="1" Classes="paneSplitter" />
+            <Border Name="FilmRailSplitter" Grid.Column="1" Classes="diGrip" Width="6" Focusable="True" Cursor="SizeWestEast"
+                    ToolTip.Tip="{i18n:T '拖动调整，双击或回车复位'}">
+                <Border Width="2" />
+            </Border>
             <!-- Col 2 — preview (top bar / viewer / bottom bar) -->
             <!-- Keep the native viewer attached. Outside DI this is a single flexible cell. -->
             <Grid Name="DarkroomWorkspace" Grid.ColumnSpan="5" ColumnDefinitions="388,6,*" IsVisible="False">
-                <Grid Name="DarkroomBench" RowDefinitions="Auto,*,Auto,Auto" ClipToBounds="True" Background="{DynamicResource ChromeBrush}">
+                <Grid Name="DarkroomBench" RowDefinitions="Auto,Auto,Auto,*,Auto,Auto" ClipToBounds="True" Background="{DynamicResource ChromeBrush}">
                     <Grid Name="NegativeCarrierWindow" Height="66" ColumnDefinitions="86,*,Auto" Margin="8,0">
                         <Button Name="CarrierGate" Padding="0" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Margin="0,5" Click="OnAdvanceCarrier" ToolTip.Tip="{i18n:T '点击下一帧 · Shift 点击打开灯箱'}">
                             <ctl:NegativeCarrierWindow Name="CarrierFilm" />
@@ -745,7 +748,11 @@
                         ExposureStops="{Binding EnlargerExposureStops}" YellowCc="{Binding EnlargerYellowCc}" MagentaCc="{Binding EnlargerMagentaCc}" CyanCc="{Binding EnlargerCyanCc}"
                         RedStops="{Binding EnlargerAdditiveR}" GreenStops="{Binding EnlargerAdditiveG}" BlueStops="{Binding EnlargerAdditiveB}"
                         CropMagnification="{Binding DarkroomOpticalMagnification}" CropOffsetX="{Binding DarkroomOpticalOffsetX}" CropOffsetY="{Binding DarkroomOpticalOffsetY}" ShowEaselBlades="{Binding ShowEaselBlades}" />
-                    <ScrollViewer Grid.Row="2" Name="BenchScroll" Padding="10,4" HorizontalScrollBarVisibility="Disabled">
+                    <Border Name="DarkroomRigSplitter" Grid.Row="2" Classes="diGrip" Height="6" Focusable="True" Cursor="SizeNorthSouth"
+                            ToolTip.Tip="{i18n:T '拖动调整，双击或回车复位'}">
+                        <Border Height="2" />
+                    </Border>
+                    <ScrollViewer Grid.Row="3" Name="BenchScroll" MinHeight="140" Padding="10,4" HorizontalScrollBarVisibility="Disabled">
                         <StackPanel Name="DarkroomInspectorPanel" Grid.IsSharedSizeScope="True" IsVisible="{Binding IsDarkroomWorkflow}">
                             <StackPanel.Styles>
                                 <Style Selector="TextBlock.benchTitle">
@@ -1001,7 +1008,11 @@
                             </Expander>
                         </StackPanel>
                     </ScrollViewer>
-                    <Border Grid.Row="3" Margin="8,3" Name="DarkroomCarrierBar" IsVisible="False" Background="Transparent" Padding="0" VerticalAlignment="Center">
+                    <Border Name="DarkroomCarrierSplitter" Grid.Row="4" IsVisible="{Binding #DarkroomCarrierBar.IsVisible}" Classes="diGrip" Height="6" Focusable="True" Cursor="SizeNorthSouth"
+                            ToolTip.Tip="{i18n:T '拖动调整，双击或回车复位'}">
+                        <Border Height="2" />
+                    </Border>
+                    <Border Grid.Row="5" Margin="8,3" Name="DarkroomCarrierBar" IsVisible="False" Background="Transparent" Padding="0" VerticalAlignment="Center">
                         <Grid RowDefinitions="28,*">
                             <StackPanel Orientation="Horizontal" Spacing="3" HorizontalAlignment="Center" VerticalAlignment="Center">
                                 <Button Name="DarkroomPrevBtn" Classes="ghost" MinWidth="26" Width="26" Height="26" MinHeight="26" Click="OnDarkroomPrevFrame" AutomationProperties.Name="{i18n:T '上一帧'}" ToolTip.Tip="{i18n:T '上一帧'}"><ctl:Icon Data="{StaticResource IcoChevronLeft}" /></Button>
@@ -1043,12 +1054,16 @@
                         </Grid>
                     </Border>
                 </Grid>
-                <Border Name="DarkroomBenchSplitter" Grid.Column="1" Classes="diGrip" Focusable="True" Cursor="SizeWestEast"
-                        PointerPressed="OnDiGripPressed" PointerMoved="OnDiGripMoved" PointerReleased="OnDiGripReleased"
-                        PointerCaptureLost="OnDiGripLost" KeyDown="OnDiGripKey" ToolTip.Tip="{i18n:T '拖动调整，双击或回车复位'}">
-                    <Border Width="2" Background="{DynamicResource BorderBrush2}" IsHitTestVisible="False" />
+                <Border Name="DarkroomBenchSplitter" Grid.Column="1" Classes="diGrip" Width="6" Focusable="True" Cursor="SizeWestEast"
+                        ToolTip.Tip="{i18n:T '拖动调整，双击或回车复位'}">
+                    <Border Width="2" />
                 </Border>
-                <Grid Name="DarkroomStageHost" Grid.Column="2" RowDefinitions="Auto,Auto,*,Auto" />
+                <Grid Name="DarkroomStageHost" Grid.Column="2" RowDefinitions="Auto,Auto,*,Auto,Auto">
+                    <Border Name="DarkroomProofSplitter" Grid.Row="3" IsVisible="False" Classes="diGrip" Height="6" Focusable="True" Cursor="SizeNorthSouth"
+                            ToolTip.Tip="{i18n:T '拖动调整，双击或回车复位'}">
+                        <Border Height="2" />
+                    </Border>
+                </Grid>
             </Grid>
             <Grid Name="CinemaWorkspace" Grid.Column="2" RowDefinitions="0,*,0,0,0,0" ColumnDefinitions="*,0,0">
                 <Grid Name="SerialGraph" ColumnDefinitions="Auto,*,Auto" Grid.Column="2" Grid.Row="1" RowDefinitions="Auto,*" Background="{DynamicResource Panel2Brush}" IsVisible="False">
@@ -1126,20 +1141,17 @@
                         </Grid>
                     </Grid>
                 </Grid>
-                <Border Name="DiGraphSplitter" Grid.Column="1" Grid.Row="1" Classes="diGrip" Focusable="True" Cursor="SizeWestEast"
-                        PointerPressed="OnDiGripPressed" PointerMoved="OnDiGripMoved" PointerReleased="OnDiGripReleased"
-                        PointerCaptureLost="OnDiGripLost" KeyDown="OnDiGripKey" ToolTip.Tip="{i18n:T '拖动调整，双击或回车复位'}">
-                    <Border Width="2" Background="{DynamicResource BorderBrush2}" IsHitTestVisible="False" />
+                <Border Name="DiGraphSplitter" Grid.Column="1" Grid.Row="1" Classes="diGrip" Width="6" Focusable="True" Cursor="SizeWestEast"
+                        ToolTip.Tip="{i18n:T '拖动调整，双击或回车复位'}">
+                    <Border Width="2" />
                 </Border>
-                <Border Name="DiTimelineSplitter" Grid.ColumnSpan="3" Grid.Row="2" Classes="diGrip" Focusable="True" Cursor="SizeNorthSouth"
-                        PointerPressed="OnDiGripPressed" PointerMoved="OnDiGripMoved" PointerReleased="OnDiGripReleased"
-                        PointerCaptureLost="OnDiGripLost" KeyDown="OnDiGripKey" ToolTip.Tip="{i18n:T '拖动调整，双击或回车复位'}">
-                    <Border Height="2" Background="{DynamicResource BorderBrush2}" IsHitTestVisible="False" />
+                <Border Name="DiTimelineSplitter" Grid.ColumnSpan="3" Grid.Row="2" Classes="diGrip" Height="6" Focusable="True" Cursor="SizeNorthSouth"
+                        ToolTip.Tip="{i18n:T '拖动调整，双击或回车复位'}">
+                    <Border Height="2" />
                 </Border>
-                <Border Name="DiConsoleSplitter" Grid.ColumnSpan="3" Grid.Row="4" Classes="diGrip" Focusable="True" Cursor="SizeNorthSouth"
-                        PointerPressed="OnDiGripPressed" PointerMoved="OnDiGripMoved" PointerReleased="OnDiGripReleased"
-                        PointerCaptureLost="OnDiGripLost" KeyDown="OnDiGripKey" ToolTip.Tip="{i18n:T '拖动调整，双击或回车复位'}">
-                    <Border Height="2" Background="{DynamicResource BorderBrush2}" IsHitTestVisible="False" />
+                <Border Name="DiConsoleSplitter" Grid.ColumnSpan="3" Grid.Row="4" Classes="diGrip" Height="6" Focusable="True" Cursor="SizeNorthSouth"
+                        ToolTip.Tip="{i18n:T '拖动调整，双击或回车复位'}">
+                    <Border Height="2" />
                 </Border>
                 <LayoutTransformControl Name="ConsoleScale" Grid.ColumnSpan="3" Grid.Row="5">
                 <Grid Name="GradingConsole" ColumnDefinitions="380,6,*,6,368" Background="{DynamicResource PanelBrush}" IsVisible="False">
@@ -1189,10 +1201,9 @@
                             <Button Grid.Column="2" Name="CinemaSync" Classes="btnMicro" Content="{i18n:T '同步…'}" Click="OnCinemaSync" />
                         </Grid>
                     </Grid>
-                    <Border Name="DiLeftSplitter" Grid.Column="1" Classes="diGrip" Focusable="True" Cursor="SizeWestEast"
-                            PointerPressed="OnDiGripPressed" PointerMoved="OnDiGripMoved" PointerReleased="OnDiGripReleased"
-                            PointerCaptureLost="OnDiGripLost" KeyDown="OnDiGripKey" ToolTip.Tip="{i18n:T '拖动调整，双击或回车复位'}">
-                        <Border Width="2" Background="{DynamicResource BorderBrush2}" IsHitTestVisible="False" />
+                    <Border Name="DiLeftSplitter" UseLayoutRounding="False" Grid.Column="1" Classes="diGrip" Width="6" Focusable="True" Cursor="SizeWestEast"
+                            ToolTip.Tip="{i18n:T '拖动调整，双击或回车复位'}">
+                        <Border Width="2" />
                     </Border>
                     <Grid Grid.Column="2" RowDefinitions="28,*" Margin="6,0">
                         <Grid ColumnDefinitions="*,Auto">
@@ -1242,10 +1253,9 @@
                             </Grid>
                         </LayoutTransformControl>
                     </Grid>
-                    <Border Name="DiRightSplitter" Grid.Column="3" Classes="diGrip" Focusable="True" Cursor="SizeWestEast"
-                            PointerPressed="OnDiGripPressed" PointerMoved="OnDiGripMoved" PointerReleased="OnDiGripReleased"
-                            PointerCaptureLost="OnDiGripLost" KeyDown="OnDiGripKey" ToolTip.Tip="{i18n:T '拖动调整，双击或回车复位'}">
-                        <Border Width="2" Background="{DynamicResource BorderBrush2}" IsHitTestVisible="False" />
+                    <Border Name="DiRightSplitter" UseLayoutRounding="False" Grid.Column="3" Classes="diGrip" Width="6" Focusable="True" Cursor="SizeWestEast"
+                            ToolTip.Tip="{i18n:T '拖动调整，双击或回车复位'}">
+                        <Border Width="2" />
                     </Border>
                     <StackPanel Name="CinemaScopes" Grid.Column="4" Margin="6,0">
                         <TextBlock Name="CinemaSignal" Text="{Binding DiSignalStatusText}" ToolTip.Tip="{Binding DiSignalStatusText}" TextTrimming="CharacterEllipsis" Height="24" FontSize="11" VerticalAlignment="Center" Padding="0,4" />
@@ -1852,7 +1862,10 @@
                 </Border>
             </Grid>
             </Grid>
-            <GridSplitter Name="InspectorSplitter" Grid.Column="3" Classes="paneSplitter" />
+            <Border Name="InspectorSplitter" Grid.Column="3" Classes="diGrip" Width="6" Focusable="True" Cursor="SizeWestEast"
+                    ToolTip.Tip="{i18n:T '拖动调整，双击或回车复位'}">
+                <Border Width="2" />
+            </Border>
             <!-- Scopes and sync stay pinned around the scrolling inspector. -->
             <Grid Name="InspectorWorkspace" Grid.Column="4" RowDefinitions="32,Auto,*,Auto" Background="{DynamicResource PanelBrush}" Margin="0">
                 <Border Name="InspectorHeader" Grid.Row="0" Height="32" Padding="12,0"
@@ -1936,21 +1949,9 @@
                                 </Grid>
                             </StackPanel>
                         </Border>
-                        <Border Name="ScopeResizeGrip" Height="8" Background="Transparent" Cursor="SizeNorthSouth"
-                                IsVisible="{Binding #ScopeCollapseBtn.IsChecked}"
-                                ToolTip.Tip="{i18n:T '上下拖动调整示波器高度，双击恢复默认'}"
-                                PointerPressed="OnScopeResizePressed" PointerMoved="OnScopeResizeMoved"
-                                PointerReleased="OnScopeResizeReleased" PointerCaptureLost="OnScopeResizeCaptureLost">
-                            <Border.Styles>
-                                <Style Selector="Border#ScopeResizeGrip > Border">
-                                    <Setter Property="Opacity" Value="0.65" />
-                                </Style>
-                                <Style Selector="Border#ScopeResizeGrip:pointerover > Border">
-                                    <Setter Property="Opacity" Value="1" />
-                                </Style>
-                            </Border.Styles>
-                            <Border Width="28" Height="2" CornerRadius="1" Background="{DynamicResource BorderBrush2}"
-                                    HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False" />
+                        <Border Name="ScopeResizeGrip" IsVisible="{Binding #ScopeCollapseBtn.IsChecked}" Classes="diGrip" Height="6" Focusable="True" Cursor="SizeNorthSouth"
+                                ToolTip.Tip="{i18n:T '拖动调整，双击或回车复位'}">
+                            <Border Height="2" />
                         </Border>
                         <ctl:SliderRow Label="{i18n:T '观片亮度'}" IsVisible="{Binding IsPositiveFilm}" Margin="0,4,0,0"
                                        Minimum="-5" Maximum="5" Decimals="2" Increment="0.1" DefaultValue="0"
