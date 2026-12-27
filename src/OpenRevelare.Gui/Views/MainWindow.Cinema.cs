@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Shapes;
 using Avalonia.Interactivity;
+using Avalonia.Layout;
 using Avalonia.Threading;
 using Avalonia.Media;
 using OpenRevelare.Gui.Controls;
@@ -24,12 +25,12 @@ public partial class MainWindow
         DiLightR.Changing += value => Vm?.SetPrinterLightsAtomic(value, Vm.PrinterLightG, Vm.PrinterLightB);
         DiLightG.Changing += value => Vm?.SetPrinterLightsAtomic(Vm.PrinterLightR, value, Vm.PrinterLightB);
         DiLightB.Changing += value => Vm?.SetPrinterLightsAtomic(Vm.PrinterLightR, Vm.PrinterLightG, value);
-        TrimScale.SizeChanged += (_, e) =>
+        TrimScale.SizeChanged += (_, e) => LayoutTrimDeck(e.NewSize);
+        GraphWires.Cards = [DiCard00, DiCard01, DiCard02, DiCard03];
+        GraphSlot.SizeChanged += (_, e) => LayoutGraphNetwork(e.NewSize);
+        LogProbe.PropertyChanged += (_, e) =>
         {
-            double scale = Math.Clamp(e.NewSize.Width / 410, .5, 1);
-            TrimScale.LayoutTransform = scale < 1 ? new ScaleTransform(scale, scale) : null;
-            DiCurvesHost.Width = Math.Clamp(Math.Min(e.NewSize.Height / scale - 24, e.NewSize.Width / scale - 230), 168, 250);
-            DiCurvesHost.MaxHeight = DiCurvesHost.Width + 64;
+            if (e.Property == IsVisibleProperty) UpdateProbeGap();
         };
         CinemaScopes.SizeChanged += (_, _) => ApplyScopeHeight();
     }
@@ -62,34 +63,92 @@ public partial class MainWindow
         bool wasVisible = StockDeck.IsVisible;
         StockDeck.IsVisible = !scopes && TrimTab.IsChecked != true;
         if (!wasVisible && StockDeck.IsVisible && Vm is { } vm) RevealStock(vm.PrintLutIndex);
-        TrimDeck.IsVisible = !scopes && !StockDeck.IsVisible;
+        bool showTrim = !scopes && !StockDeck.IsVisible;
+        if (showTrim && !TrimDeck.IsVisible) LayoutTrimDeck(TrimScale.Bounds.Size);
+        TrimDeck.IsVisible = showTrim;
     }
 
-    private void SetGraphLayout(bool ribbon, double width)
+    private void LayoutTrimDeck(Size size)
     {
-        FoldGraph.IsVisible = width >= 1040;
+        if (size.Width <= 0 || size.Height <= 0) return;
+        // Leave room for the channel bar, plot margins and preserve-hue row even in focus mode.
+        double scale = Math.Clamp(Math.Min(size.Width / 410, size.Height / 192), .5, 1);
+        double currentScale = (TrimScale.LayoutTransform as ScaleTransform)?.ScaleX ?? 1;
+        if (currentScale != scale)
+            TrimScale.LayoutTransform = scale < 1 ? new ScaleTransform(scale, scale) : null;
+        double height = size.Height / scale;
+        double pairWidth = Math.Min(size.Width / scale, Math.Clamp(height * 3.1, 620, 820));
+        double curveWidth = Math.Clamp(Math.Min(height - 6, pairWidth * .44), 176, 280);
+        double gap = pairWidth < 460 ? 10 : pairWidth >= 660 ? 20 : 16;
+        TrimDeck.Width = Math.Min(pairWidth, curveWidth + gap + 460);
+        TrimDeck.ColumnDefinitions[1].Width = new(gap);
+        DiCurvesHost.Width = curveWidth;
+        DiCurvesHost.Height = Math.Clamp(height - 4, 168, curveWidth + 44);
+    }
+
+    private void SetGraphLayout(bool ribbon)
+    {
         FoldGraph.Content = ribbon ? Loc.T("展开节点图") : Loc.T("收起节点图");
         Grid.SetColumn(SerialGraph, ribbon ? 0 : 2);
         Grid.SetRow(SerialGraph, ribbon ? 0 : 1);
         if (GraphWires.Ribbon == ribbon && GraphNetwork.ColumnDefinitions.Count > 0) return;
         GraphWires.Ribbon = ribbon;
         GraphWires.InvalidateVisual();
-        GraphNetwork.ColumnDefinitions = new(ribbon ? "*,16,*,16,*,16,*" : "*,18,*");
-        GraphNetwork.RowDefinitions = new(ribbon ? "*" : "*,28,*");
-        Grid[] cards = [DiCard00, DiCard01, DiCard02, DiCard03];
-        for (int i = 0; i < cards.Length; i++)
+        LayoutGraphNetwork(GraphSlot.Bounds.Size);
+    }
+
+    private void LayoutGraphNetwork(Size slot)
+    {
+        // Choose from the unconstrained slot, never the capped network's own height.
+        if (slot.Width <= 0 || slot.Height <= 0) return;
+        var topology = SerialWires.ChooseTopology(GraphWires.Ribbon, slot);
+        GraphNetwork.MaxHeight = topology switch
         {
-            Grid.SetRow(cards[i], !ribbon && i > 1 ? 2 : 0);
-            Grid.SetColumn(cards[i], ribbon ? 2 * i : i is 1 or 2 ? 2 : 0);
+            SerialGraphTopology.Horizontal => GraphWires.Ribbon ? 46 : Math.Min(116, slot.Width / 6),
+            SerialGraphTopology.Vertical => Math.Clamp(slot.Height, 260, 440),
+            _ => Math.Clamp(slot.Width * .68, 176, 300)
+        };
+        GraphNetwork.Height = Math.Min(slot.Height, GraphNetwork.MaxHeight);
+        if (GraphWires.Topology == topology && GraphNetwork.ColumnDefinitions.Count > 0) return;
+
+        GraphWires.Topology = topology;
+        GraphWires.InvalidateVisual();
+        var (columns, rows, probeRow, probeColumn) = topology switch
+        {
+            SerialGraphTopology.Horizontal => ("*,16,*,32,*,16,*", "*", 0, 3),
+            SerialGraphTopology.Vertical => ("*", "*,16,*,16,*,16,*", 3, 0),
+            _ => ("*,18,*", "*,28,*", 1, 2)
+        };
+        GraphNetwork.ColumnDefinitions = new(columns);
+        GraphNetwork.RowDefinitions = new(rows);
+        for (int i = 0; i < GraphWires.Cards.Count; i++)
+        {
+            var (row, column) = topology switch
+            {
+                SerialGraphTopology.Horizontal => (0, 2 * i),
+                SerialGraphTopology.Vertical => (2 * i, 0),
+                _ => (i < 2 ? 0 : 2, i is 1 or 2 ? 2 : 0)
+            };
+            Grid.SetRow(GraphWires.Cards[i], row);
+            Grid.SetColumn(GraphWires.Cards[i], column);
         }
-        Grid.SetRow(LogProbe, ribbon ? 0 : 1);
-        Grid.SetColumn(LogProbe, ribbon ? 3 : 2);
-        LogProbe.Margin = ribbon ? new Thickness(-30,-21,-30,18) : default;
+        Grid.SetRow(LogProbe, probeRow);
+        Grid.SetColumn(LogProbe, probeColumn);
+        LogProbe.VerticalAlignment = topology == SerialGraphTopology.Horizontal ? VerticalAlignment.Top : VerticalAlignment.Center;
+        UpdateProbeGap();
+    }
+
+    private void UpdateProbeGap()
+    {
+        if (GraphWires.Topology != SerialGraphTopology.Vertical) return;
+        // Keep the arrowhead clear of the badge without widening the other two gaps.
+        GraphNetwork.RowDefinitions[Grid.GetRow(LogProbe)].Height = new(LogProbe.IsVisible ? 28 : 16);
+        GraphWires.InvalidateVisual();
     }
 
     private void RefreshGraph(MainViewModel vm)
     {
-        Grid[] cards = [DiCard00, DiCard01, DiCard02, DiCard03];
+        var cards = GraphWires.Cards;
         Rectangle[] frames = [DiFrame00, DiFrame01, DiFrame02, DiFrame03];
         Button[] powers = [DiPower00, DiPower01, DiPower02, DiPower03];
         TextBlock[] statuses = [DiStatus00, DiStatus01, DiStatus02, DiStatus03];
