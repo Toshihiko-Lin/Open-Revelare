@@ -124,6 +124,10 @@ internal static class PreviewParametersKey
         else
         {
             k.Array(p.WbGains); k.Add(p.ExposureEv); k.Add(p.Contrast);
+            if (!p.Monochrome && p.HasColorBalance)
+            {
+                k.Array(p.ColorBalanceShadows); k.Array(p.ColorBalanceMidtones); k.Array(p.ColorBalanceHighlights);
+            }
             if (isolated) k.Add(p.Vibrance);
             else { k.Add(p.PrintLut); k.Add(p.PrintLutOutput); }
         }

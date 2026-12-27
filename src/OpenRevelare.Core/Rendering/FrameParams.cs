@@ -111,6 +111,10 @@ public sealed class FrameParams
         _ => ModernSettings.Finish,
     };
 
+    public double[] ColorBalanceShadows { get => ModernSettings.ColorBalanceShadows; set => ModernSettings.ColorBalanceShadows = value; }
+    public double[] ColorBalanceMidtones { get => ModernSettings.ColorBalanceMidtones; set => ModernSettings.ColorBalanceMidtones = value; }
+    public double[] ColorBalanceHighlights { get => ModernSettings.ColorBalanceHighlights; set => ModernSettings.ColorBalanceHighlights = value; }
+    public bool HasColorBalance => ModernSettings.HasColorBalance;
     public double Vibrance { get => ModernSettings.Vibrance; set => ModernSettings.Vibrance = value; }
     public double PrintContrast { get => CinemaDiSettings.PrintContrast; set => CinemaDiSettings.PrintContrast = value; }
 

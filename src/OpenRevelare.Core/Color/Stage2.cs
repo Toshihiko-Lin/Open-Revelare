@@ -2,7 +2,7 @@ namespace OpenRevelare.Core;
 
 /// <summary>
 /// DiV3 negatives enter with light scaling complete. Levels, soft contrast, joint zones,
-/// curves, saturation and vibrance run on the active workflow's display controls.
+/// curves, color balance, saturation and vibrance run on the active workflow's display controls.
 /// Frozen Stage 2 (SceneBase) op-chain — port of negative/levels.py, run in the order
 /// pipeline.py::_run_stage2 uses:
 ///   WB → exposure → levels → contrast → highlights/shadows → curves → saturation.
@@ -42,7 +42,7 @@ public static class Stage2
     /// <summary>
     /// Run the whole Stage-2 chain over <paramref name="d"/> in one pass.
     ///
-    /// The seven ops are applied to each pixel in the order pipeline.py::_run_stage2 uses,
+    /// The original operations retain the order used by pipeline.py::_run_stage2,
     /// with each op's original expression reproduced verbatim (same float narrowing, same
     /// clamps, same guard conditions) — that is what makes the fused result bit-identical to
     /// running them one after another over the whole frame.
@@ -50,7 +50,7 @@ public static class Stage2
     /// <param name="output">The space Stage 2 runs in — the roll's step-4 target. Luminance
     /// weights and the encoding curve both come from it.</param>
     /// <param name="encodeExit">Also apply <paramref name="output"/>'s TRC as the final per-pixel
-    /// step. It rides along here rather than as its own sweep for the same reason the seven ops do
+    /// step. It rides along here rather than as its own sweep for the same reason the adjustments do
     /// — it is pointwise, and a separate pass over a 24 MP frame is another 288 MB of traffic for
     /// one table lookup per sample. Note this still runs when every op above is disabled.</param>
     public static void ApplyChain(float[] d, FrameParams cal, ColorSpaceDef output,
@@ -287,6 +287,10 @@ public static class Stage2
                         : Math.Max((float)Math.Pow(cb, Gamma), 0.0f);
                 }
 
+                // Grade the curved output before saturation and vibrance.
+                if (plan.DoColorBalance)
+                    ApplyColorBalance(ref r, ref g, ref bl, in plan, luma, rangeTop);
+
                 // 7 — saturation
                 if (plan.DoSaturation)
                 {
@@ -313,6 +317,39 @@ public static class Stage2
 
         // Power-curve spaces: the exit TRC could not ride along in the fused loop, so it runs here.
         if (encodeExit && !lutExit) OutputRender.Encode(d, output);
+    }
+
+    private static void ApplyColorBalance(ref float r, ref float g, ref float b,
+        in Stage2OpPlan plan, Stage2Luma luma, float rangeTop)
+    {
+        static float SmoothStep(float t)
+        {
+            t = Math.Clamp(t, 0f, 1f);
+            return t * t * (3f - 2f * t);
+        }
+
+        // Only the masks are bounded by paper white. Preserve the extended carrier.
+        float y = Math.Clamp(luma.Of(r, g, b), 0f, 1f);
+        if (y is 0f or 1f) return;
+        float s = SmoothStep((.55f - y) / .55f), h = SmoothStep((y - .45f) / .55f);
+        var shift = plan.BalanceShadows * (s * s)
+                  + plan.BalanceMidtones * (4f * y * (1f - y))
+                  + plan.BalanceHighlights * (h * h);
+        // The outer masks peak at the endpoints. Ease them back to neutral there
+        // so that even low-luma blue shifts approach paper white continuously.
+        shift *= SmoothStep(Math.Min(y, 1f - y) / .14f);
+
+        // Yellow versus blue and magenta versus green, projected onto constant luma.
+        float dr = .5f * (shift.X + shift.Y), dg = .25f * shift.X - .5f * shift.Y, db = .5f * (shift.Y - shift.X);
+        float delta = luma.Of(dr, dg, db);
+        dr -= delta; dg -= delta; db -= delta;
+
+        // Limit the whole shift at gamut edges instead of clipping individual channels.
+        static float Room(float channel, float change, float top) =>
+            change < -channel && change < 0 ? Math.Max(0, -channel / change) :
+            change > top - channel && change > 0 ? Math.Max(0, (top - channel) / change) : 1f;
+        float amount = Math.Min(Room(r, dr, rangeTop), Math.Min(Room(g, dg, rangeTop), Room(b, db, rangeTop)));
+        r += dr * amount; g += dg * amount; b += db * amount;
     }
 
     // The linear extensions match the cubic's value and derivative at black and white.
@@ -365,7 +402,7 @@ public static class Stage2
         ArgumentNullException.ThrowIfNull(cal);
         var display = EffectiveFrameParameters.Display(cal, version);
         var finish = display.Finish;
-        if (display.Vibrance != 0) return true;
+        if (display.Vibrance != 0 || Stage2OpPlan.UsesColorBalance(cal)) return true;
         if ((finish.BlackPoint != 0.0 || finish.WhitePoint != 1.0) && finish.BlackPoint < finish.WhitePoint) return true;
         if (display.Contrast != 0.0 || finish.Highlights != 0.0 || finish.Shadows != 0.0 || finish.Saturation != 0.0) return true;
         bool ends = finish.CurveHasEndpoints;

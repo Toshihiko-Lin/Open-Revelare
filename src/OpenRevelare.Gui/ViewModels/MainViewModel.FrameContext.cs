@@ -55,6 +55,8 @@ public partial class MainViewModel
 
     private void OnScopeFrameChanged(object? sender, PropertyChangedEventArgs e)
     {
+        if (sender == CurrentFrame && e.PropertyName == nameof(RollFrame.HasCalibration))
+            OnPropertyChanged(nameof(StandardContextSummary));
         if (e.PropertyName == nameof(RollFrame.IsSelected)
             || e.PropertyName == nameof(RollFrame.Params)
             || e.PropertyName == nameof(RollFrame.HasCalibration)

@@ -33,6 +33,9 @@ public partial class MainWindow
         DevelopExportGroup.IsEnabled = WorkflowInspectorBody.IsVisible && !DustToolbar.IsVisible;
     }
 
+    private void OnResetBalance(object? sender, RoutedEventArgs e) =>
+        Vm?.ResetColorBalance(activeOnly: sender == ResetActiveBalanceBtn);
+
     private void OnApplySync(object? sender, RoutedEventArgs e)
     {
         SyncControllerButton.Flyout?.Hide();
@@ -96,6 +99,8 @@ public partial class MainWindow
         ViewLogBtn.Content = vm.IsFilmCalibrationOpen ? Loc.T("Cineon Log L") : Loc.T("Log 视图 (L)");
         if (!ViewLogBtn.IsVisible && vm.ShowLogView) vm.HideCineonLogView();
         ViewNegBtn.IsChecked = CalibrationNegative.IsChecked = vm.ObservationMode == PreviewObservationMode.Negative;
+        CompareBeforeBtn.IsVisible = vm.HasImage && !vm.IsFilmCalibrationOpen;
+        CompareBeforeBtn.IsChecked = vm.ObservationMode == PreviewObservationMode.BeforeEdits;
         bool rescue = vm.IsCurrentFrameCalibrationOverridden;
         bool ready = vm.HasAnalyzedCalibration;
         UpdateCalibrationActions(vm);
@@ -113,7 +118,8 @@ public partial class MainWindow
             CalDot.Stroke = marked ? null : color;
             CalDot.StrokeThickness = marked ? 0 : 1;
         }
-        ScopeSignalStageBadge.Text = vm.ObservationMode == PreviewObservationMode.Negative ? Loc.T("负片") :
+        ScopeSignalStageBadge.Text = vm.ObservationMode == PreviewObservationMode.BeforeEdits ? Loc.T("原片 · 未调色") :
+            vm.ObservationMode == PreviewObservationMode.Negative ? Loc.T("负片") :
             vm.ShowLogView ? Loc.T("Cineon Log") :
             vm.IsCalibrationDiagnosticNeutralPreview ? Loc.T("中性正像") :
             vm.IsDarkroomWorkflow ? Loc.T("反射 SDR") :

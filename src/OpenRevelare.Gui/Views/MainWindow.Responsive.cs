@@ -18,6 +18,14 @@ public partial class MainWindow
     private bool? _shortWorkspace;
     private bool _scopeAutoFolded;
     private bool _scopeBeforeFold = true;
+    private bool _userToggledColourSection, _userToggledCurvesSection, _updatingSections;
+
+    private void TrackStandardSection(object? sender, AvaloniaPropertyChangedEventArgs e)
+    {
+        if (_updatingSections || e.Property != Expander.IsExpandedProperty || Vm?.ShowStandardFinish != true) return;
+        if (sender == FinishingColourSection) _userToggledColourSection = true;
+        if (sender == WorkflowCurves) _userToggledCurvesSection = true;
+    }
 
     private void OnTimelineToggle(object? sender, RoutedEventArgs e)
     {
@@ -94,7 +102,19 @@ public partial class MainWindow
         var tool = DustToolbar.IsVisible ? ContextToolKind.Dust : IsCropPanelOpen ? ContextToolKind.Crop :
             Vm?.IsFilmCalibrationOpen == true ? ContextToolKind.FilmCalibration : ContextToolKind.None;
         bool console = cinema && tool == ContextToolKind.None;
-        ConfigureCinema(console, width, height);
+        // Cinema moves the same curves expander and restores its previous state on exit.
+        bool updating = _updatingSections;
+        _updatingSections = true;
+        try
+        {
+            ConfigureCinema(console, width, height);
+            if (Vm is { IsDevelopOpen: true, ShowStandardFinish: true })
+            {
+                if (!_userToggledColourSection) FinishingColourSection.IsExpanded = height >= 760;
+                if (!_userToggledCurvesSection) WorkflowCurves.IsExpanded = height >= 860;
+            }
+        }
+        finally { _updatingSections = updating; }
         var key = new WorkspaceLayoutKey(mode, workflow, tool, _contactsOpen, _timelineCollapsed, _compactFilmRail);
         if (!console) UpdateScopeFold();
         ConfigureBench(darkroom && tool == ContextToolKind.None, width);

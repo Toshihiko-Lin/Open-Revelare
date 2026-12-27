@@ -177,6 +177,10 @@ public partial class MainWindow : Window
             () => Settings.Current.DustTrainingRetentionEnabled, UpdateDustToolbar,
             status => { if (Vm is { } vm) vm.StatusText = status; });
         InitializeComponent();
+        FinishingColourSection.PropertyChanged += TrackStandardSection;
+        WorkflowCurves.PropertyChanged += TrackStandardSection;
+        AddHandler(KeyUpEvent, OnCompareKeyUp, RoutingStrategies.Tunnel, handledEventsToo: true);
+        Deactivated += (_, _) => EndCompareKey(cancel: true);
         SetupCinema();
         SetupDarkroom();
         _manualDust = new(this, UpdatePatchLayout, QueueDustPresentation);
@@ -1579,6 +1583,17 @@ public partial class MainWindow : Window
             SyncLoupe();
         }
         if (!typing && bare && e.Key == Key.Space) _spaceHeld = true;
+        if (bare && !typing && IsCompareKey(e) && !IsTextEditing(e.Source as IInputElement) &&
+            Vm is { IsDevelopOpen: true, HasImage: true, IsFilmCalibrationOpen: false } vm && !DustToolbar.IsVisible)
+        {
+            e.Handled = true;
+            if (_comparePressedAt != null) return; // Ignore OS key repeat.
+            _comparePressedAt = Stopwatch.GetTimestamp();
+            _compareKey = e.Key;
+            _compareWasBefore = vm.ObservationMode == PreviewObservationMode.BeforeEdits;
+            if (!_compareWasBefore) ShowBefore(vm);
+            return;
+        }
 
         if (e.Key == Key.Escape)
         {
@@ -1858,6 +1873,44 @@ public partial class MainWindow : Window
     {
         CompleteOnboarding();
         if (Vm is { } vm) await vm.PrepareImportedRollAsync();
+    }
+
+    private long? _comparePressedAt;
+    private bool _compareWasBefore;
+    private Key _compareKey;
+
+    // Prefer the layout's character. Some backends only supply the OEM key code.
+    private static bool IsCompareKey(KeyEventArgs e) => e.KeySymbol is { Length: > 0 } symbol
+        ? symbol == "\\" : e.Key is Key.OemBackslash or Key.OemPipe;
+
+    private void ShowBefore(MainViewModel vm)
+    {
+        StopShutter();
+        _negativeShown = false;
+        vm.ShowBeforeEdits();
+        CompareBeforeBtn.IsChecked = vm.ObservationMode == PreviewObservationMode.BeforeEdits;
+    }
+
+    private void OnCompareBeforeClick(object? sender, RoutedEventArgs e)
+    {
+        if (Vm is not { HasImage: true, IsFilmCalibrationOpen: false } vm) return;
+        if (vm.ObservationMode == PreviewObservationMode.BeforeEdits) vm.ShowAfterEdits();
+        else ShowBefore(vm);
+    }
+
+    private void OnCompareKeyUp(object? sender, KeyEventArgs e)
+    {
+        if (_comparePressedAt == null || e.Key != _compareKey) return;
+        e.Handled = true;
+        EndCompareKey(cancel: false);
+    }
+
+    private void EndCompareKey(bool cancel)
+    {
+        if (_comparePressedAt is not { } start) return;
+        _comparePressedAt = null;
+        if (cancel || _compareWasBefore || Stopwatch.GetElapsedTime(start).TotalMilliseconds >= 220)
+            Vm?.ShowAfterEdits();
     }
 
     private void OnViewNegToggle(object? sender, RoutedEventArgs e)

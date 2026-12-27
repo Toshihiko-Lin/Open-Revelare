@@ -356,6 +356,12 @@ public partial class MainViewModel
                 d.BlackPoint = s.BlackPoint; d.WhitePoint = s.WhitePoint;
                 if (ShowStandardFinish) d.Contrast = s.Contrast;
                 if (IsModernWorkflow) d.Vibrance = s.Vibrance;
+                if (ShowStandardFinish && IsColourRoll)
+                {
+                    d.ColorBalanceShadows = [.. s.ColorBalanceShadows];
+                    d.ColorBalanceMidtones = [.. s.ColorBalanceMidtones];
+                    d.ColorBalanceHighlights = [.. s.ColorBalanceHighlights];
+                }
                 d.Highlights = s.Highlights; d.Shadows = s.Shadows; d.Saturation = s.Saturation;
             }
             if (Sync.SceneCurves)
