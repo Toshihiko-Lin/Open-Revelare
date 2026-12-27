@@ -192,6 +192,10 @@ public partial class MainWindow
         ContactSheetLayer.Classes.Set("proof", positive);
     }
 
+    private RollFrame? _hoveredContact;
+    private double _contactWheelDelta;
+    private ulong? _contactWheelTime;
+
     private void OpenContactSheet()
     {
         if (Vm is not { IsDarkroomWorkflow: true, IsDevelopOpen: true, IsFilmCalibrationOpen: false } vm ||
@@ -253,6 +257,9 @@ public partial class MainWindow
     {
         ContactSheetLayer.IsVisible = false;
         ContactSheetGrid.ItemsSource = null;
+        _hoveredContact = null;
+        _contactWheelTime = null;
+        _contactWheelDelta = 0;
         _contactsClosing = _contactsOpen = false;
         _contactModifiers = KeyModifiers.None;
         DarkroomCarrierButton.IsChecked = false;
@@ -280,7 +287,10 @@ public partial class MainWindow
         ContactSheetGrid.Width = _sheet.Columns * (_sheet.CellWidth + ContactSheetLayout.CellGap);
         ContactSheetGrid.Height = _sheet.GridHeight + ContactSheetLayout.CellGap;
         if (ContactSheetGrid.ItemsPanelRoot is UniformGrid panel) ConfigureContactPanel(panel);
+        _hoveredContact = null;
         UpdateContactTitle();
+        ContactPrevPage.IsVisible = ContactNextPage.IsVisible = _sheet.PageCount > 1;
+        ContactSheetRange.Text = count == 0 ? "" : $"· #{_sheet.StartIndex + 1:D2}–#{_sheet.StartIndex + _sheet.VisibleCount:D2}";
         ContactSheetPageText.Text = $"{page + 1} / {_sheet.PageCount}";
         ContactPrevPage.IsEnabled = page > 0;
         ContactNextPage.IsEnabled = page + 1 < _sheet.PageCount;
@@ -296,6 +306,36 @@ public partial class MainWindow
         int current = vm.CurrentFrame is { } frame ? vm.Frames.IndexOf(frame) + 1 : 0;
         string number = current.ToString("00", CultureInfo.InvariantCulture);
         ContactSheetHeaderTitle.Text = Loc.F($"整卷 {vm.Frames.Count} 帧 · 已装片 #{number}") + " · " + Loc.F($"已选 {vm.SelectedFrameCount} 帧");
+        UpdateContactStatus();
+    }
+
+    private void UpdateContactStatus()
+    {
+        if (Vm is not { } vm || (uint)_contactFocus >= vm.Frames.Count)
+        {
+            ContactFrameStatus.Text = "";
+            return;
+        }
+        var frame = _hoveredContact ?? vm.Frames[_contactFocus];
+        string status = $"#{vm.Frames.IndexOf(frame) + 1:D2} / {vm.Frames.Count}";
+        if (frame == vm.CurrentFrame) status += " · " + Loc.T("已装片");
+        if (frame.HasFrameOverride) status += " · " + Loc.T("独立覆写");
+        if (frame.IsSelected) status += " · " + Loc.T("已选");
+        ContactFrameStatus.Text = status;
+    }
+
+    private void OnContactEnter(object? sender, PointerEventArgs e)
+    {
+        if (sender is not Button { DataContext: RollFrame frame }) return;
+        _hoveredContact = frame;
+        UpdateContactStatus();
+    }
+
+    private void OnContactExit(object? sender, PointerEventArgs e)
+    {
+        if (sender is not Button { DataContext: RollFrame frame } || _hoveredContact != frame) return;
+        _hoveredContact = null;
+        UpdateContactStatus();
     }
 
     private void OnContactPanelLoaded(object? sender, RoutedEventArgs e) => ConfigureContactPanel((UniformGrid)sender!);
@@ -316,15 +356,30 @@ public partial class MainWindow
     private void OnContactFocus(object? sender, GotFocusEventArgs e)
     {
         if (sender is Button { DataContext: RollFrame frame } && Vm is { } vm)
+        {
             _contactFocus = vm.Frames.IndexOf(frame);
+            _hoveredContact = null;
+            UpdateContactStatus();
+        }
     }
 
     private void OnContactPage(object? sender, RoutedEventArgs e) => TurnContactPage(sender == ContactNextPage ? 1 : -1);
 
     private void OnContactWheel(object? sender, PointerWheelEventArgs e)
     {
-        TurnContactPage(-Math.Sign(e.Delta.Y));
         e.Handled = true;
+        if (_contactsClosing || _sheet.PageCount <= 1 || e.Delta.Y == 0) return;
+        // Use input time so a queued trackpad burst stays a single gesture even when the
+        // new page takes longer to render. Synthetic events may have no timestamp.
+        ulong now = e.Timestamp != 0 ? e.Timestamp : (ulong)Environment.TickCount64;
+        if (_contactWheelTime is { } last && unchecked(now - last) < 120) return;
+        if (Math.Sign(_contactWheelDelta) != Math.Sign(e.Delta.Y)) _contactWheelDelta = 0;
+        _contactWheelDelta += e.Delta.Y;
+        if (Math.Abs(_contactWheelDelta) < 1) return;
+        int direction = -Math.Sign(_contactWheelDelta);
+        _contactWheelDelta = 0;
+        _contactWheelTime = now;
+        TurnContactPage(direction);
     }
 
     private void TurnContactPage(int direction)
@@ -344,6 +399,9 @@ public partial class MainWindow
         else if (e.Key is Key.PageUp or Key.PageDown) TurnContactPage(e.Key == Key.PageUp ? -1 : 1);
         else if (e.Key is Key.Left or Key.Right or Key.Up or Key.Down && vm.Frames.Count > 0)
         {
+            // Window-sourced shortcuts are also used by the workbench command router.
+            if (e.Source is Visual target && target != this && target != ContactSheetGrid &&
+                !target.GetVisualAncestors().Contains(ContactSheetGrid)) return false;
             int dx = e.Key == Key.Left ? -1 : e.Key == Key.Right ? 1 : 0;
             int dy = e.Key == Key.Up ? -1 : e.Key == Key.Down ? 1 : 0;
             _contactFocus = ContactSheetLayout.MoveFocus(_contactFocus, dx, dy, vm.Frames.Count, _sheet.Columns);

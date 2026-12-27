@@ -186,7 +186,7 @@ public sealed class V4Wave4CarrierLightboxTests(ITestOutputHelper output)
         window.KeyRelease(Key.Space, RawInputModifiers.None, PhysicalKey.Space, " ");
         Assert.False(vm.Frames[1].IsSelected);
         Assert.True(window.ContactSheetLayer.IsVisible);
-        Assert.Equal(0, check.Opacity);
+        Assert.Equal(1, check.Opacity); // Keyboard focus still exposes the unchecked batch action.
         Click(window.ContactSheetPositiveModeBtn);
         Layout(window);
         AssertPhoto(vm.Frames[0].Thumbnail);

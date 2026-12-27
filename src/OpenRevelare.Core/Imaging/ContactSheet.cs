@@ -68,7 +68,7 @@ public static class ContactSheet
     /// answer — so it plans several column counts and measures them itself.
     /// </summary>
     public static Layout Plan(IReadOnlyList<ImageBuffer> images, int maxLong, int gapX, int gapY,
-                              int? cols = null)
+                              int? cols = null, int? maxExtraGap = null)
     {
         if (images.Count == 0) throw new ArgumentException("images list is empty");
         int n = images.Count;
@@ -80,7 +80,7 @@ public static class ContactSheet
         // a median aspect ratio cannot describe both a portrait and a landscape photograph.
         if (images.Any(image => (long)image.Width * images[0].Height !=
                                 (long)images[0].Width * image.Height))
-            return PlanMixed(images, maxLong, gapX, gapY, c, rows);
+            return PlanMixed(images, maxLong, gapX, gapY, c, rows, maxExtraGap);
 
         // Median aspect (W/H) → a uniform thumbnail shape.
         var aspects = new double[n];
@@ -113,7 +113,7 @@ public static class ContactSheet
     }
 
     private static Layout PlanMixed(IReadOnlyList<ImageBuffer> images, int maxLong,
-                                    int gapX, int gapY, int cols, int rows)
+                                    int gapX, int gapY, int cols, int rows, int? maxExtraGap)
     {
         int gx = FitGaps(gapX, cols, maxLong), gy = FitGaps(gapY, rows, maxLong);
         // Give frames the same long edge, pack each row in source order, then align its bottoms.
@@ -164,17 +164,19 @@ public static class ContactSheet
         {
             var cells = (Layout.Cell[])result.Cells!;
             int width = result.Width;
-            // Justify full rows by spreading spare width across their gaps. The accumulated
-            // integer offset keeps both edges exact and gap differences within one pixel.
+            // A print can cap justification to keep narrow portraits together. Centre the
+            // remaining strip and distribute rounding across the gaps, within one pixel.
             // Leave incomplete rows at the design gap rather than stretching a few frames apart.
             for (int first = 0; first + cols <= images.Count; first += cols)
             {
                 Layout.Cell last = cells[first + cols - 1];
                 int spare = width - (last.X + last.Width);
-                for (int col = 1; col < cols; col++)
+                int spread = maxExtraGap is int cap ? (int)Math.Min(spare, (long)Math.Max(0, cap) * (cols - 1)) : spare;
+                int inset = (spare - spread) / 2;
+                for (int col = 0; col < cols; col++)
                 {
                     int i = first + col;
-                    cells[i] = cells[i] with { X = cells[i].X + (int)((long)spare * col / (cols - 1)) };
+                    cells[i] = cells[i] with { X = cells[i].X + inset + (int)((long)spread * col / (cols - 1)) };
                 }
             }
         }

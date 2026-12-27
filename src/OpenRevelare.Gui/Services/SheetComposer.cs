@@ -27,7 +27,7 @@ public static class SheetComposer
     private const int LayoutReferenceSize = (int)RefWidth;
 
     private static readonly FontFamily Face =
-        new("Noto Sans SC, Microsoft YaHei, PingFang SC, Segoe UI, sans-serif");
+        new("JetBrains Mono, Consolas, Menlo, monospace");
 
     /// <summary>What to print around the thumbnails. The palette and the page proportion are the
     /// choices — the lab-print furniture (header, keylines, frame numbers) is the house style,
@@ -70,14 +70,17 @@ public static class SheetComposer
     /// </summary>
     public static ContactSheet.Layout Plan(IReadOnlyList<ImageBuffer> thumbs, int maxLong, Options opt)
     {
-        int cols = ChooseColumns(thumbs, opt);
+        return PlanAt(thumbs, maxLong, ChooseColumns(thumbs, opt));
+    }
+
+    private static ContactSheet.Layout PlanAt(IReadOnlyList<ImageBuffer> thumbs, int maxLong, int cols)
+    {
         Metrics m = Metrics.Of(maxLong);
-        return ContactSheet.Plan(thumbs, maxLong, m.GapXi, m.GapYi, cols);
+        return ContactSheet.Plan(thumbs, maxLong, m.GapXi, m.GapYi, cols, maxExtraGap: 3 * m.GapXi);
     }
 
     private static int ChooseColumns(IReadOnlyList<ImageBuffer> thumbs, Options opt)
     {
-        Metrics m = Metrics.Of(LayoutReferenceSize);
         int n = thumbs.Count;
 
         ContactSheet.Layout? best = null;
@@ -87,7 +90,7 @@ public static class SheetComposer
         {
             // Rows are spaced wider than columns: the extra band is where the frame number goes.
             // GapY and the minimum GapX are design values; full mixed rows may justify GapX.
-            ContactSheet.Layout l = ContactSheet.Plan(thumbs, LayoutReferenceSize, m.GapXi, m.GapYi, cols);
+            ContactSheet.Layout l = PlanAt(thumbs, LayoutReferenceSize, cols);
             (int padX, int padY) = PadFor(l, opt);
             PixelSize page = PaddedSize(l, padX, padY);
             // Measure only the paper outside the rectangular grid. Unfilled positions in the
@@ -116,6 +119,9 @@ public static class SheetComposer
                 }
                 if (rowArea > 0) visual -= (1 - pictureArea / rowArea) * 0.08;
             }
+            // A twelve-exposure roll can fill three strips without the three holes of 5×3.
+            // Prefer that print when the paper fit is comparable, even for mixed negatives.
+            if (opt.Aspect == SheetAspect.Auto && n == 12 && cols == 4) visual += 0.10;
             if (best is null || visual > bestScore)
             {
                 best = l;
@@ -219,13 +225,14 @@ public static class SheetComposer
             SheetExportSize.Large => 24_000_000,
             _ => throw new ArgumentOutOfRangeException(nameof(size)),
         };
+        int cols = ChooseColumns(thumbs, opt);
         int limit = LayoutReferenceSize;
         int bestLimit = limit;
         double bestError = double.PositiveInfinity;
         // Refine after rounding the actual cells, gaps and padding. No image allocation here.
         for (int i = 0; i < 8; i++)
         {
-            PixelSize page = SizeFor(thumbs, limit, opt);
+            PixelSize page = SizeOf(PlanAt(thumbs, limit, cols), opt);
             double pixels = (double)page.Width * page.Height;
             double error = Math.Abs(pixels / targetPixels - 1);
             if (error < bestError) { bestError = error; bestLimit = limit; }
@@ -296,15 +303,78 @@ public static class SheetComposer
         {
             ctx.FillRectangle(theme.Paper, new Rect(0, 0, size.Width, size.Height));
 
-            WriteableBitmap gridBmp = BitmapConvert.ToBitmap(grid.Image);
+            using WriteableBitmap gridBmp = BitmapConvert.ToBitmap(grid.Image);
             ctx.DrawImage(gridBmp, new Rect(gridX, gridY, grid.Layout.Width, grid.Layout.Height));
 
             DrawCellAnnotations(ctx, m, grid.Layout, gridX, gridY, theme);
 
-            SheetInfoBar.Draw(ctx, notes, size.Width,
-                              size.Height - SheetInfoBar.HeightFor(size.Width), theme);
+            DrawFooter(ctx, size, notes, theme);
         }
         return rtb;
+    }
+
+    internal static void RedrawFooter(RenderTargetBitmap page, RollNotes notes, SheetTheme theme)
+    {
+        using var ctx = page.CreateDrawingContext(clear: false);
+        DrawFooter(ctx, page.PixelSize, notes, theme);
+    }
+
+    private static readonly FontFamily RecordFace = new("Noto Serif SC, Source Han Serif SC, Songti SC, SimSun, serif");
+
+    private static void DrawFooter(DrawingContext ctx, PixelSize page, RollNotes notes, SheetTheme theme)
+    {
+        int height = SheetInfoBar.HeightFor(page.Width);
+        int top = page.Height - height;
+        (string Label, string Value)[] fields =
+        [
+            (Loc.T("卷号"), notes.RollNumber), (Loc.T("胶卷"), notes.FilmStock),
+            (Loc.T("相机"), notes.CameraBody), ("ISO / EI", notes.FilmIso),
+            (Loc.T("日期"), notes.DevDate), (Loc.T("冲洗店"), notes.DevLab),
+            (Loc.T("工艺"), notes.DevProcess), (Loc.T("地点"), notes.Location),
+            (Loc.T("备注"), notes.RollNote),
+        ];
+        var filled = fields.Where(f => !string.IsNullOrWhiteSpace(f.Value)).ToArray();
+        if (filled.Length is not (3 or 4))
+        {
+            SheetInfoBar.Draw(ctx, notes, page.Width, top, theme);
+            return;
+        }
+
+        // Keep the shared wordmark and rule. Sparse records get equal tracks with the label
+        // above each value. A free-form note gets the full width of the last line.
+        SheetInfoBar.Draw(ctx, new RollNotes(), page.Width, top, theme);
+        double scale = page.Width / RefWidth;
+        double left = 590 * scale; // SheetInfoBar's brand reserve
+        double width = page.Width - left - SheetDesign.PaperInset * scale;
+        bool hasNote = !string.IsNullOrWhiteSpace(notes.RollNote);
+        int columns = filled.Length - (hasNote ? 1 : 0);
+        double gap = 28 * scale, track = (width + gap) / columns;
+        double mid = top + height / 2.0 - (hasNote ? 34 * scale : 0);
+        for (int i = 0; i < columns; i++)
+        {
+            double x = left + i * track;
+            DrawLine(filled[i].Label, x, mid - 26 * scale, track - gap, true);
+            DrawLine(filled[i].Value, x, mid + 26 * scale, track - gap, false);
+        }
+        if (hasNote)
+        {
+            double y = mid + 106 * scale;
+            double labelWidth = DrawLine(filled[^1].Label, left, y, width, true) + 16 * scale;
+            DrawLine(filled[^1].Value, left + labelWidth, y, width - labelWidth, false);
+        }
+
+        double DrawLine(string value, double x, double y, double available, bool label)
+        {
+            var text = new FormattedText(value.Trim().ReplaceLineEndings(" "),
+                System.Globalization.CultureInfo.CurrentUICulture, FlowDirection.LeftToRight,
+                new Typeface(RecordFace, FontStyle.Normal, label ? FontWeight.Medium : FontWeight.Bold),
+                35 * scale, label ? theme.BarLabel : theme.BarValue);
+            text.MaxTextHeight = text.Height;
+            text.MaxTextWidth = available;
+            text.Trimming = TextTrimming.CharacterEllipsis;
+            ctx.DrawText(text, new Point(x, y - text.Height / 2));
+            return text.Width;
+        }
     }
 
     private static void DrawCellAnnotations(DrawingContext ctx, Metrics m, ContactSheet.Layout l,
@@ -339,9 +409,10 @@ public static class SheetComposer
                                                   cell.Height + m.Hairline));
 
             // Frame numbers are 1-based, like the edge printing on a roll.
-            FormattedText num = Text((i + 1).ToString(), m.NumberSize, theme.FrameNumber,
-                                     FontWeight.Medium);
-            ctx.DrawText(num, new Point(x, y + cell.Height + m.NumberGap));
+            string label = (i + 1).ToString("D2", System.Globalization.CultureInfo.InvariantCulture);
+            FormattedText num = Text(label, m.NumberSize, theme.FrameNumber, FontWeight.Medium);
+            double band = i / l.Cols == l.Rows - 1 ? m.NumberBand : l.GapY;
+            ctx.DrawText(num, new Point(x, y + cell.Height + (band - num.Height) / 2));
         }
     }
 
@@ -407,7 +478,7 @@ public static class SheetComposer
             GapX = Math.Round(SheetDesign.SpacingUnit * s);
             // Row gap = column gap plus the band the frame number sits in.
             GapYExtra = Math.Round(18 * s);
-            NumberSize = 17 * s;
+            NumberSize = 19 * s;
             NumberGap = Math.Round(4 * s);
         }
 

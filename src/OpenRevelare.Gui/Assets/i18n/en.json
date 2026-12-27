@@ -2970,5 +2970,12 @@
   "应用布局到其余 {0} 条同向长条": "Apply layout to {0} other aligned strips",
   "更多…": "More…",
   "另存分割后的 16-bit TIFF…": "Save split frames as 16-bit TIFF…",
-  "应用布局到其余 1 条同向长条": "Apply layout to 1 other aligned strip"
+  "应用布局到其余 1 条同向长条": "Apply layout to 1 other aligned strip",
+  "设置 ▾": "Settings ▾",
+  "查看细节 (100%)": "View detail (100%)",
+  "版式与卷信息更改将保留；关闭不会导出文件。": "Layout and roll edits are kept. Closing does not export a file.",
+  "仅本次导出 · 预览为 SDR，导出保留 HDR": "This export only · SDR preview, HDR export",
+  "已装片": "Loaded",
+  "已选": "Selected",
+  "独立覆写": "Frame override"
 }
