@@ -918,71 +918,73 @@
                         <Button Name="FoldGraph" Grid.Column="1" Classes="ghost" Click="OnGraphFold" />
                         <ToggleButton Name="SkipAll" Grid.Column="2" ToolTip.Tip="{i18n:T 'B 旁路当前节点'}" IsEnabled="{Binding CanBypassAll}" IsChecked="{Binding DiBypassAll, Mode=TwoWay}" Content="{i18n:T '跳过全部处理'}" />
                     </Grid>
-                    <Grid Grid.Row="1" Name="GraphNetwork" MaxHeight="256" Grid.ColumnSpan="3" Margin="6,2,6,4">
-                        <ctl:SerialWires Name="GraphWires" Grid.RowSpan="3" Grid.ColumnSpan="7" IsHitTestVisible="False" />
-                        <Grid Name="DiCard00" MaxHeight="106" VerticalAlignment="Stretch">
-                            <Rectangle Name="DiFrame00" Classes="diFrame" RadiusX="6" RadiusY="6" />
-                            <Button Name="DiStage00" Tag="0" Click="OnDiStage" Classes="ghost diStage">
-                                <Grid RowDefinitions="*,Auto,Auto,*">
-                                    <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="3">
-                                        <Ellipse Name="DiModified00" Width="5" Height="5" Fill="{DynamicResource AccentBrush}" />
-                                        <TextBlock Text="Film Cal" FontWeight="SemiBold" FontSize="11" />
-                                    </StackPanel>
-                                    <TextBlock Name="DiStatus00" Grid.Row="2" Foreground="{DynamicResource TextDimBrush}" FontSize="10" TextTrimming="CharacterEllipsis" />
-                                </Grid>
-                            </Button>
-                            <Button Name="DiPower00" Classes="ghost icon" Tag="0" Click="OnDiPower" Width="20" Height="20" VerticalAlignment="Top" HorizontalAlignment="Right">
-                                <ctl:Icon Data="{StaticResource IcoLock}" Width="13" Height="13" />
-                            </Button>
+                    <Grid Grid.Row="1" Name="GraphSlot" Grid.ColumnSpan="3" Margin="6,2,6,4">
+                        <Grid Name="GraphNetwork" VerticalAlignment="Center">
+                            <ctl:SerialWires Name="GraphWires" Grid.RowSpan="7" Grid.ColumnSpan="7" IsHitTestVisible="False" />
+                            <Grid Name="DiCard00">
+                                <Rectangle Name="DiFrame00" Classes="diFrame" RadiusX="6" RadiusY="6" />
+                                <Button Name="DiStage00" Tag="0" Click="OnDiStage" Classes="ghost diStage">
+                                    <Grid RowDefinitions="*,Auto,Auto,*">
+                                        <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="3">
+                                            <Ellipse Name="DiModified00" Width="5" Height="5" Fill="{DynamicResource AccentBrush}" />
+                                            <TextBlock Text="Film Cal" FontWeight="SemiBold" FontSize="11" />
+                                        </StackPanel>
+                                        <TextBlock Name="DiStatus00" Grid.Row="2" Foreground="{DynamicResource TextDimBrush}" FontSize="10" TextTrimming="CharacterEllipsis" />
+                                    </Grid>
+                                </Button>
+                                <Button Name="DiPower00" Classes="ghost icon" Tag="0" Click="OnDiPower" Width="20" Height="20" VerticalAlignment="Top" HorizontalAlignment="Right">
+                                    <ctl:Icon Data="{StaticResource IcoLock}" Width="13" Height="13" />
+                                </Button>
+                            </Grid>
+                            <Grid Name="DiCard01">
+                                <Rectangle Name="DiFrame01" Classes="diFrame" RadiusX="6" RadiusY="6" />
+                                <Button Name="DiStage01" Tag="1" Click="OnDiStage" Classes="ghost diStage">
+                                    <Grid RowDefinitions="*,Auto,Auto,*">
+                                        <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="3">
+                                            <Ellipse Name="DiModified01" Width="5" Height="5" Fill="{DynamicResource AccentBrush}" />
+                                            <TextBlock Text="{i18n:T '01 印片配光'}" FontWeight="SemiBold" FontSize="11" />
+                                        </StackPanel>
+                                        <TextBlock Name="DiStatus01" Grid.Row="2" Foreground="{DynamicResource TextDimBrush}" FontSize="10" TextTrimming="CharacterEllipsis" />
+                                    </Grid>
+                                </Button>
+                                <Button Name="DiPower01" Classes="ghost icon" Tag="1" Click="OnDiPower" Width="20" Height="20" VerticalAlignment="Top" HorizontalAlignment="Right">
+                                    <ctl:Icon Data="{StaticResource IcoPower}" Width="13" Height="13" />
+                                </Button>
+                            </Grid>
+                            <Grid Name="DiCard02">
+                                <Rectangle Name="DiFrame02" Classes="diFrame" RadiusX="6" RadiusY="6" />
+                                <Button Name="DiStage02" Tag="2" Click="OnDiStage" Classes="ghost diStage">
+                                    <Grid RowDefinitions="*,Auto,Auto,*">
+                                        <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="3">
+                                            <Ellipse Name="DiModified02" Width="5" Height="5" Fill="{DynamicResource AccentBrush}" />
+                                            <TextBlock Text="{i18n:T '02 印片胶片'}" FontWeight="SemiBold" FontSize="11" />
+                                        </StackPanel>
+                                        <TextBlock Name="DiStatus02" Grid.Row="2" Foreground="{DynamicResource TextDimBrush}" FontSize="10" TextTrimming="CharacterEllipsis" />
+                                    </Grid>
+                                </Button>
+                                <Button Name="DiPower02" Classes="ghost icon" Tag="2" Click="OnDiPower" Width="20" Height="20" VerticalAlignment="Top" HorizontalAlignment="Right">
+                                    <ctl:Icon Data="{StaticResource IcoPower}" Width="13" Height="13" />
+                                </Button>
+                            </Grid>
+                            <Grid Name="DiCard03">
+                                <Rectangle Name="DiFrame03" Classes="diFrame" RadiusX="6" RadiusY="6" />
+                                <Button Name="DiStage03" Tag="3" Click="OnDiStage" Classes="ghost diStage">
+                                    <Grid RowDefinitions="*,Auto,Auto,*">
+                                        <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="3">
+                                            <Ellipse Name="DiModified03" Width="5" Height="5" Fill="{DynamicResource AccentBrush}" />
+                                            <TextBlock Text="{i18n:T '03 输出微调'}" FontWeight="SemiBold" FontSize="11" />
+                                        </StackPanel>
+                                        <TextBlock Name="DiStatus03" Grid.Row="2" Foreground="{DynamicResource TextDimBrush}" FontSize="10" TextTrimming="CharacterEllipsis" />
+                                    </Grid>
+                                </Button>
+                                <Button Name="DiPower03" Classes="ghost icon" Tag="3" Click="OnDiPower" Width="20" Height="20" VerticalAlignment="Top" HorizontalAlignment="Right">
+                                    <ctl:Icon Data="{StaticResource IcoPower}" Width="13" Height="13" />
+                                </Button>
+                            </Grid>
+                            <Border Name="LogProbe" Padding="2,0" CornerRadius="2" ToolTip.Tip="{i18n:T 'LOG 探针'}" Background="{DynamicResource PanelBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding ShowLogView}">
+                                <TextBlock Text="LOG" FontSize="10" Foreground="{DynamicResource AccentBrush}" />
+                            </Border>
                         </Grid>
-                        <Grid Name="DiCard01" MaxHeight="106" VerticalAlignment="Stretch">
-                            <Rectangle Name="DiFrame01" Classes="diFrame" RadiusX="6" RadiusY="6" />
-                            <Button Name="DiStage01" Tag="1" Click="OnDiStage" Classes="ghost diStage">
-                                <Grid RowDefinitions="*,Auto,Auto,*">
-                                    <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="3">
-                                        <Ellipse Name="DiModified01" Width="5" Height="5" Fill="{DynamicResource AccentBrush}" />
-                                        <TextBlock Text="{i18n:T '01 印片配光'}" FontWeight="SemiBold" FontSize="11" />
-                                    </StackPanel>
-                                    <TextBlock Name="DiStatus01" Grid.Row="2" Foreground="{DynamicResource TextDimBrush}" FontSize="10" TextTrimming="CharacterEllipsis" />
-                                </Grid>
-                            </Button>
-                            <Button Name="DiPower01" Classes="ghost icon" Tag="1" Click="OnDiPower" Width="20" Height="20" VerticalAlignment="Top" HorizontalAlignment="Right">
-                                <ctl:Icon Data="{StaticResource IcoPower}" Width="13" Height="13" />
-                            </Button>
-                        </Grid>
-                        <Grid Name="DiCard02" MaxHeight="106" VerticalAlignment="Stretch">
-                            <Rectangle Name="DiFrame02" Classes="diFrame" RadiusX="6" RadiusY="6" />
-                            <Button Name="DiStage02" Tag="2" Click="OnDiStage" Classes="ghost diStage">
-                                <Grid RowDefinitions="*,Auto,Auto,*">
-                                    <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="3">
-                                        <Ellipse Name="DiModified02" Width="5" Height="5" Fill="{DynamicResource AccentBrush}" />
-                                        <TextBlock Text="{i18n:T '02 印片胶片'}" FontWeight="SemiBold" FontSize="11" />
-                                    </StackPanel>
-                                    <TextBlock Name="DiStatus02" Grid.Row="2" Foreground="{DynamicResource TextDimBrush}" FontSize="10" TextTrimming="CharacterEllipsis" />
-                                </Grid>
-                            </Button>
-                            <Button Name="DiPower02" Classes="ghost icon" Tag="2" Click="OnDiPower" Width="20" Height="20" VerticalAlignment="Top" HorizontalAlignment="Right">
-                                <ctl:Icon Data="{StaticResource IcoPower}" Width="13" Height="13" />
-                            </Button>
-                        </Grid>
-                        <Grid Name="DiCard03" MaxHeight="106" VerticalAlignment="Stretch">
-                            <Rectangle Name="DiFrame03" Classes="diFrame" RadiusX="6" RadiusY="6" />
-                            <Button Name="DiStage03" Tag="3" Click="OnDiStage" Classes="ghost diStage">
-                                <Grid RowDefinitions="*,Auto,Auto,*">
-                                    <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="3">
-                                        <Ellipse Name="DiModified03" Width="5" Height="5" Fill="{DynamicResource AccentBrush}" />
-                                        <TextBlock Text="{i18n:T '03 输出微调'}" FontWeight="SemiBold" FontSize="11" />
-                                    </StackPanel>
-                                    <TextBlock Name="DiStatus03" Grid.Row="2" Foreground="{DynamicResource TextDimBrush}" FontSize="10" TextTrimming="CharacterEllipsis" />
-                                </Grid>
-                            </Button>
-                            <Button Name="DiPower03" Classes="ghost icon" Tag="3" Click="OnDiPower" Width="20" Height="20" VerticalAlignment="Top" HorizontalAlignment="Right">
-                                <ctl:Icon Data="{StaticResource IcoPower}" Width="13" Height="13" />
-                            </Button>
-                        </Grid>
-                        <Border Name="LogProbe" Background="{DynamicResource PanelBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding ShowLogView}">
-                            <TextBlock Text="{i18n:T 'LOG 探针'}" FontSize="10" Foreground="{DynamicResource AccentBrush}" />
-                        </Border>
                     </Grid>
                 </Grid>
                 <Border Name="DiGraphSplitter" Grid.Column="1" Grid.Row="1" Classes="diGrip" Focusable="True" Cursor="SizeWestEast"
@@ -1089,9 +1091,9 @@
                             <TextBlock Grid.Row="2" IsVisible="{Binding PrintLutTargetNote, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" FontSize="11" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" Text="{Binding PrintLutTargetNote}" ToolTip.Tip="{Binding PrintLutTargetNote}" />
                         </Grid>
                         <LayoutTransformControl Grid.Row="1" Name="TrimScale">
-                            <Grid Name="TrimDeck" ColumnDefinitions="Auto,12,*" IsVisible="False">
-                                <Border Name="DiCurvesHost" Width="196" MaxHeight="300" />
-                                <StackPanel Grid.Column="2" Grid.IsSharedSizeScope="True" VerticalAlignment="Center" HorizontalAlignment="Stretch" MaxWidth="360" Spacing="4">
+                            <Grid Name="TrimDeck" ColumnDefinitions="Auto,16,*" HorizontalAlignment="Center" IsVisible="False">
+                                <Border Name="DiCurvesHost" VerticalAlignment="Center" />
+                                <StackPanel Name="TrimSliders" Grid.Column="2" Grid.IsSharedSizeScope="True" VerticalAlignment="Center" HorizontalAlignment="Stretch" Spacing="4">
                                     <ctl:SliderRow Label="{i18n:T '黑场'}" Minimum="-1" Maximum="1" Decimals="2" Increment="0.01" DefaultValue="0" Value="{Binding Black}" Bipolar="True" TrackBrush="{DynamicResource TrackLumBrush}" />
                                     <ctl:SliderRow Label="{i18n:T '阴影'}" Minimum="-1" Maximum="1" Decimals="2" Increment="0.01" DefaultValue="0" Value="{Binding Shadows}" Bipolar="True" TrackBrush="{DynamicResource TrackLumBrush}" />
                                     <ctl:SliderRow Label="{i18n:T '高光'}" Minimum="-1" Maximum="1" Decimals="2" Increment="0.01" DefaultValue="0" Value="{Binding Highlights}" Bipolar="True" TrackBrush="{DynamicResource TrackLumBrush}" />

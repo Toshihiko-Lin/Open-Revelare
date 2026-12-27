@@ -26,7 +26,7 @@ public static class Settings
         public double DiGraphWidth
         {
             get => _diGraphWidth;
-            set => _diGraphWidth = double.IsFinite(value) ? Math.Clamp(value, 240, 480) : 320;
+            set => _diGraphWidth = double.IsFinite(value) ? Math.Clamp(value, 190, 640) : 320;
         }
         private double _diConsoleHeight = 256;
         public double DiConsoleHeight

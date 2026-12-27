@@ -4,32 +4,54 @@ using Avalonia.Media;
 
 namespace OpenRevelare.Gui.Controls;
 
+public enum SerialGraphTopology { Horizontal, Grid2x2, Vertical }
+
 public sealed class SerialWires : Control
 {
-    public bool Ribbon { get; set; }
+    internal IReadOnlyList<Grid> Cards { get; set; } = [];
+    public SerialGraphTopology Topology { get; internal set; }
+    public bool Ribbon { get; internal set; }
+
+    internal static SerialGraphTopology ChooseTopology(bool ribbon, Size slot)
+    {
+        double aspect = slot.Width / Math.Max(1, slot.Height);
+        if (ribbon || slot.Width >= 440 && (slot.Height < 156 || aspect >= 2.2))
+            return SerialGraphTopology.Horizontal;
+        if (slot.Width < 272 || slot.Height >= 260 && aspect < .78)
+            return SerialGraphTopology.Vertical;
+        return SerialGraphTopology.Grid2x2;
+    }
+
+    // The wire layer spans the same grid as the cards, including rounded star-track edges.
+    internal (Point Start, Point Tip) Connection(int index)
+    {
+        Rect from = Cards[index].Bounds, to = Cards[index + 1].Bounds;
+        if (to.Top >= from.Bottom)
+            return (new(from.Center.X, from.Bottom + 1), new(to.Center.X, to.Top - 2));
+        if (to.Left >= from.Right)
+            return (new(from.Right + 1, from.Center.Y), new(to.Left - 2, to.Center.Y));
+        return (new(from.Left - 1, from.Center.Y), new(to.Right + 2, to.Center.Y));
+    }
+
     public override void Render(DrawingContext c)
     {
-        double w = Bounds.Width, h = Bounds.Height;
-        var dots = Brush.Parse("#40888888");
         if (!Ribbon)
-            for (int y = 6; y < h; y += 14)
-                for (int x = 6; x < w; x += 14) c.DrawEllipse(dots, null, new(x,y), 1, 1);
-        var pen = new Pen(Brushes.Gray, 1.5);
-        void Arrow(Point center, Vector direction, double half)
         {
-            var tip = center + direction * (half - 2);
+            var dots = Brush.Parse("#40888888");
+            for (int y = 6; y < Bounds.Height; y += 14)
+                for (int x = 6; x < Bounds.Width; x += 14) c.DrawEllipse(dots, null, new(x, y), 1, 1);
+        }
+        var pen = new Pen(Brushes.Gray, 1.5);
+        for (int i = 0; i + 1 < Cards.Count; i++)
+        {
+            var (start, tip) = Connection(i);
+            Vector delta = tip - start;
+            if (delta.Length < 5) continue;
+            var direction = delta / delta.Length;
             var wing = new Vector(-direction.Y, direction.X) * 3;
-            c.DrawLine(pen, center - direction * half, tip);
+            c.DrawLine(pen, start, tip);
             c.DrawLine(pen, tip, tip - direction * 4 + wing);
             c.DrawLine(pen, tip, tip - direction * 4 - wing);
         }
-        if (Ribbon)
-        {
-            for (int i = 1; i <= 3; i++) Arrow(new((w + 16) * i / 4 - 8, h/2), new(1,0), 8);
-            return;
-        }
-        Arrow(new(w/2, (h-28)/4), new(1,0), 9);
-        Arrow(new(w/2, (3*h+28)/4), new(-1,0), 9);
-        Arrow(new((3*w+18)/4, h/2), new(0,1), Math.Max(14,h/4-46));
     }
 }

@@ -82,14 +82,16 @@ public partial class MainWindow
         var rows = CinemaWorkspace.RowDefinitions;
         var cols = CinemaWorkspace.ColumnDefinitions;
         cols[1].Width = new(DiGraphSplitter.IsVisible ? 6 : 0);
-        cols[2].Width = new(DiGraphSplitter.IsVisible ? settings.DiGraphWidth : 0);
+        // Keep at least 560 DIP for the preview without overwriting the preferred panel width.
+        double graphWidth = Math.Min(settings.DiGraphWidth, Math.Max(190, width - 560 - 6));
+        cols[2].Width = new(DiGraphSplitter.IsVisible ? graphWidth : 0);
         rows[0].Height = new(ribbonHeight);
         Grid.SetRow(GraphTitle, ribbon ? 1 : 0);
         Grid.SetColumn(GraphHeader, ribbon ? 2 : 1);
         Grid.SetRow(GraphHeader, ribbon ? 1 : 0);
         Grid.SetColumnSpan(GraphHeader, ribbon ? 1 : 2);
-        Grid.SetColumn(GraphNetwork, ribbon ? 1 : 0);
-        Grid.SetColumnSpan(GraphNetwork, ribbon ? 1 : 3);
+        Grid.SetColumn(GraphSlot, ribbon ? 1 : 0);
+        Grid.SetColumnSpan(GraphSlot, ribbon ? 1 : 3);
         rows[2].Height = new(DiTimelineSplitter.IsVisible ? timelineGrip : 0);
         rows[4].Height = new(consoleGrip);
         if (!active)
@@ -110,11 +112,9 @@ public partial class MainWindow
         rows[5].Height = new(consoleHeight);
         TimelineToggle.IsEnabled = canExpand;
         RefreshTimeline();
-        SetGraphLayout(ribbon, width);
-        // The old two-row ribbon placed the Log tap above the wire. Keep it inside the single strip.
-        if (ribbon) LogProbe.Margin = new Thickness(-52, 22, 0, 0);
+        SetGraphLayout(ribbon);
         FoldGraph.IsVisible = !focus && width >= 1040;
-        GraphTitle.IsVisible = ribbon ? width >= 960 : settings.DiGraphWidth >= 310;
+        GraphTitle.IsVisible = ribbon ? width >= 960 : graphWidth >= 310;
 
         var deck = GradingConsole.ColumnDefinitions;
         double available = width - (two ? 6 : 12) - 340;
