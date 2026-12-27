@@ -190,7 +190,7 @@ public sealed class EyedropperLogAndDeepWbTests
             }
             Assert.False(vm.IsOnboardingActive);
             Assert.Equal(2, Settings.Current.OnboardingVersion);
-            Assert.Equal(160, new Settings.Model { DiTimelineHeight = 180 }.DiTimelineHeight);
+            Assert.Equal(220, new Settings.Model { DiTimelineHeight = 240 }.DiTimelineHeight);
         }
         finally { Settings.Current.OnboardingVersion = previous; Settings.Save(); }
         var frames = new System.Collections.ObjectModel.ObservableCollection<RollFrame>(

@@ -403,7 +403,7 @@ public sealed class V4Wave3DarkroomBenchTests
         {
             window.Show();
             Settings.Current.DarkroomBenchWidth = 600;
-            Assert.Equal(480, Settings.Current.DarkroomBenchWidth);
+            Assert.Equal(520, Settings.Current.DarkroomBenchWidth);
             Settings.Current.DarkroomBenchWidth = 300;
             Assert.Equal(320, Settings.Current.DarkroomBenchWidth);
             Settings.Current.DarkroomBenchWidth = 405;

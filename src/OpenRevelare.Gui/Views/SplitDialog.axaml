@@ -23,7 +23,7 @@
         </Style>
     </Window.Styles>
     <Grid Name="Workbench" RowDefinitions="*,Auto" Margin="18">
-        <Grid Name="Workspace" ColumnDefinitions="Auto,*,256">
+        <Grid Name="Workspace" ColumnDefinitions="Auto,Auto,*,Auto,256">
             <Border Name="Queue" Width="164" Background="{DynamicResource Panel2Brush}" Padding="4" IsVisible="False">
                 <DockPanel>
                     <Button DockPanel.Dock="Top" Name="QueueToggle" Classes="icon iconCompact" Width="30" Height="30" MinHeight="30" HorizontalAlignment="Center" Click="OnQueueToggle"
@@ -51,7 +51,11 @@
                 </DockPanel>
             </Border>
 
-            <Grid Grid.Column="1" Name="PreviewPane" RowDefinitions="Auto,*,Auto" Margin="12,0">
+            <Border Name="SplitQueueSplitter" Grid.Column="1" Classes="diGrip" Width="6" Focusable="True" Cursor="SizeWestEast"
+                    ToolTip.Tip="{i18n:T '拖动调整，双击或回车复位'}">
+                <Border Width="2" />
+            </Border>
+            <Grid Grid.Column="2" Name="PreviewPane" RowDefinitions="Auto,*,Auto" Margin="12,0">
                 <Grid ColumnDefinitions="Auto,*" Margin="0,0,0,6">
                     <StackPanel Orientation="Horizontal">
                         <TextBlock Classes="fieldLabel" Text="{i18n:T '旋转视图'}" />
@@ -106,7 +110,11 @@
                            Foreground="{DynamicResource TextMuteBrush}" FontSize="11" />
             </Grid>
 
-            <ScrollViewer Grid.Column="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+            <Border Name="SplitInspectorSplitter" Grid.Column="3" Classes="diGrip" Width="6" Focusable="True" Cursor="SizeWestEast"
+                    ToolTip.Tip="{i18n:T '拖动调整，双击或回车复位'}">
+                <Border Width="2" />
+            </Border>
+            <ScrollViewer Grid.Column="4" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                 <StackPanel Spacing="10">
                     <Border BorderThickness="0,0,0,1" BorderBrush="{DynamicResource BorderSoftBrush}" Padding="0,0,0,12">
                         <StackPanel Spacing="8">

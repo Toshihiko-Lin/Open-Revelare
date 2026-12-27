@@ -13,7 +13,8 @@ public partial class MainWindow
 {
     private WorkspaceLayoutKey? _workspaceLayout;
     private bool _compactFilmRail;
-    private double? _railWidth, _inspectorWidth;
+    private double? _railWidth = Settings.Current.FilmRailWidth;
+    private double? _inspectorWidth = Settings.Current.InspectorWidth;
     private bool _timelineCollapsed, _compactTimelineExpanded;
     private bool? _shortWorkspace;
     private bool _scopeAutoFolded;
@@ -68,7 +69,7 @@ public partial class MainWindow
         width < 1200 ? 96 : width < 1400 ? 112 : 124;
 
     internal static double ClampTimelineDragHeight(double requested, double workspaceHeight) =>
-        Math.Clamp(requested, 76, Math.Max(76, Math.Min(160, workspaceHeight - 240)));
+        Math.Clamp(requested, 68, Math.Max(68, Math.Min(220, workspaceHeight - 240)));
 
     private void OnCompactFilmRailClick(object? sender, RoutedEventArgs e)
     {
@@ -140,34 +141,19 @@ public partial class MainWindow
         CompactFilmRailButton.IsChecked = key.CompactFilmRail;
         FilmRail.IsVisible = rail && (Vm?.HasImage == true || Vm?.IsOnboardingActive == true);
         FilmRailSplitter.IsVisible = rail;
-        if (_workspaceLayout == key) return;
-        SyncLoupe();
-        int? previousMode = _workspaceLayout?.Breakpoint;
-        _workspaceLayout = key;
-
-        // Keep splitter sizes across context changes.
-        if (previousMode == mode && (WorkspaceGrid.ColumnDefinitions[0].MaxWidth > 0) == rail) return;
-        static int DefaultRail(int tier) => tier == 2 ? 124 : 116;
-        static int DefaultInspector(int tier) => tier switch { 0 => 336, 1 => 328, _ => 344 };
-
-        // GridSplitter writes pixel widths. Remember only overrides, never a hidden rail or a tier default.
         var columns = WorkspaceGrid.ColumnDefinitions;
-        if (previousMode is int previous)
+        if (_workspaceLayout is { } previous && previous.Breakpoint != mode)
         {
-            if (columns[0].MaxWidth > 0 && columns[0].Width.Value != (_railWidth ?? DefaultRail(previous)))
+            // Preserve explicit column changes across tiers. MaxWidth never changes the preference.
+            if (columns[0].Width.Value > 0 && columns[0].Width.Value != DefaultRail(previous.Breakpoint))
                 _railWidth = columns[0].Width.Value;
-            if (columns[4].Width.Value != (_inspectorWidth ?? DefaultInspector(previous)))
+            if (columns[4].Width.Value != DefaultInspector(previous.Breakpoint))
                 _inspectorWidth = columns[4].Width.Value;
         }
-        WorkspaceGrid.ColumnDefinitions = new ColumnDefinitions(rail ? "Auto,Auto,*,Auto,Auto" : "0,0,*,Auto,Auto");
-        if (rail) WorkspaceGrid.ColumnDefinitions[0].Width = new(_railWidth ?? DefaultRail(mode));
-        WorkspaceGrid.ColumnDefinitions[4].Width = new(_inspectorWidth ?? DefaultInspector(mode));
-        WorkspaceGrid.RowDefinitions = new RowDefinitions("*,Auto");
-        WorkspaceGrid.ColumnDefinitions[0].MinWidth = rail ? 112 : 0;
-        WorkspaceGrid.ColumnDefinitions[0].MaxWidth = rail ? 220 : 0;
-        WorkspaceGrid.ColumnDefinitions[2].MinWidth = mode == 0 ? 260 : 400;
-        WorkspaceGrid.ColumnDefinitions[4].MinWidth = mode == 2 ? 336 : 308;
-        WorkspaceGrid.ColumnDefinitions[4].MaxWidth = mode == 2 ? 480 : 390;
+        ApplyPaneWidths(mode, rail);
+        if (_workspaceLayout == key) return;
+        SyncLoupe();
+        _workspaceLayout = key;
         Grid.SetRow(InspectorWorkspace, 0);
         Grid.SetColumn(InspectorWorkspace, 4);
         Grid.SetRowSpan(FilmRail, 1);
@@ -181,5 +167,50 @@ public partial class MainWindow
         FilmRail.VerticalAlignment = VerticalAlignment.Stretch;
         WorkspaceScroll.VerticalScrollBarVisibility = ScrollBarVisibility.Disabled;
         WorkspaceScroll.Offset = default;
+    }
+
+    private static int DefaultRail(int tier) => tier == 2 ? 124 : 116;
+    private static int DefaultInspector(int tier) => tier switch { 0 => 336, 1 => 328, _ => 344 };
+
+    private void ApplyPaneWidths(int mode, bool rail)
+    {
+        var columns = WorkspaceGrid.ColumnDefinitions;
+        double width = Bounds.Width > 0 ? Bounds.Width : Width;
+        double preview = mode == 0 ? 260 : 400;
+        double available = width - preview - (rail ? 12 : 6);
+        columns[2].MinWidth = preview;
+        columns[0].MinWidth = rail ? 112 : 0;
+        columns[0].MaxWidth = rail ? Math.Min(260, available - 308) : 0;
+        columns[0].Width = new(rail ? _railWidth ?? DefaultRail(mode) : 0);
+        columns[4].MinWidth = 308;
+        columns[4].MaxWidth = Math.Min(520, available - Math.Min(columns[0].Width.Value, columns[0].MaxWidth));
+        columns[4].Width = new(_inspectorWidth ?? DefaultInspector(mode));
+    }
+
+    private void SetupPaneGrips()
+    {
+        var settings = Settings.Current;
+        PaneGrip.Attach(FilmRailSplitter, Dock.Left, () => WorkspaceGrid.ColumnDefinitions[0].ActualWidth, value =>
+        {
+            settings.FilmRailWidth = value;
+            _railWidth = settings.FilmRailWidth;
+            ApplyPaneWidths(_workspaceLayout!.Value.Breakpoint, true);
+        });
+        PaneGrip.Attach(InspectorSplitter, Dock.Right, () => InspectorWorkspace.Bounds.Width, value =>
+        {
+            settings.InspectorWidth = value;
+            _inspectorWidth = settings.InspectorWidth;
+            ApplyPaneWidths(_workspaceLayout!.Value.Breakpoint, FilmRailSplitter.IsVisible);
+        });
+        PaneGrip.Attach(ScopeResizeGrip, Dock.Top, () => ScopePlotHost.Height, value =>
+        {
+            settings.ScopeResized = value.HasValue;
+            settings.ScopeHeight = value is double height
+                ? ScopeSizing.Clamp(Math.Max(ScopeSizing.MinHeight, height), InspectorWorkspace.Bounds.Height)
+                : ScopeSizing.DefaultHeight;
+            ApplyScopeHeight();
+        });
+        SetupBenchGrips();
+        SetupCinemaGrips();
     }
 }

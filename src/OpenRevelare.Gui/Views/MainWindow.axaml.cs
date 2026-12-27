@@ -86,8 +86,6 @@ public partial class MainWindow : Window
         e.Handled = true;
     }
 
-    private (IPointer Pointer, double StartY, double StartHeight)? _scopeResizeDrag;
-    private double? _scopeDragHeight;
     private void ApplyScopeHeight()
     {
         if (GradingConsole.IsVisible)
@@ -103,70 +101,9 @@ public partial class MainWindow : Window
             { IsDarkroomWorkflow: true } => 96,
             _ => 112,
         };
-        double height = _scopeDragHeight ?? (settings.ScopeResized || settings.ScopeHeight != ScopeSizing.DefaultHeight
-            ? ScopeSizing.Clamp(settings.ScopeHeight) : fallback);
+        double height = settings.ScopeResized || settings.ScopeHeight != ScopeSizing.DefaultHeight
+            ? ScopeSizing.Clamp(settings.ScopeHeight) : fallback;
         ScopePlotHost.Height = Math.Min(height, ScopeSizing.MaxHeightForWorkspace(InspectorWorkspace.Bounds.Height));
-    }
-
-    private void SaveScopeHeight(double height, bool manual = true)
-    {
-        Settings.Current.ScopeResized = manual;
-        Settings.Current.ScopeHeight = height;
-        ApplyScopeHeight();
-        Settings.Save();
-    }
-
-    private void OnScopeResizePressed(object? sender, PointerPressedEventArgs e)
-    {
-        if (_scopeResizeDrag is not null || !e.GetCurrentPoint(ScopeResizeGrip).Properties.IsLeftButtonPressed)
-            return;
-
-        if (e.ClickCount >= 2)
-            SaveScopeHeight(ScopeSizing.DefaultHeight, manual: false);
-        else
-        {
-            _scopeResizeDrag = (e.Pointer, e.GetPosition(this).Y, ScopePlotHost.Height);
-            e.Pointer.Capture(ScopeResizeGrip);
-        }
-        e.Handled = true;
-    }
-
-    private void OnScopeResizeMoved(object? sender, PointerEventArgs e)
-    {
-        if (_scopeResizeDrag is not { } drag || e.Pointer != drag.Pointer)
-            return;
-
-        double target = drag.StartHeight + e.GetPosition(this).Y - drag.StartY;
-        double height = ScopeSizing.Clamp(Math.Max(ScopeSizing.MinHeight, target), InspectorWorkspace.Bounds.Height);
-        _scopeDragHeight = height == drag.StartHeight ? null : height;
-        ApplyScopeHeight();
-        e.Handled = true;
-    }
-
-    private void OnScopeResizeReleased(object? sender, PointerReleasedEventArgs e)
-    {
-        if (e.InitialPressMouseButton != MouseButton.Left || !EndScopeResize(e.Pointer))
-            return;
-
-        e.Pointer.Capture(null);
-        e.Handled = true;
-    }
-
-    private void OnScopeResizeCaptureLost(object? sender, PointerCaptureLostEventArgs e)
-        => EndScopeResize(e.Pointer);
-
-    private bool EndScopeResize(IPointer pointer)
-    {
-        if (_scopeResizeDrag is not { } drag || pointer != drag.Pointer)
-            return false;
-
-        _scopeResizeDrag = null;
-        if (_scopeDragHeight is { } height)
-        {
-            _scopeDragHeight = null;
-            SaveScopeHeight(height);
-        }
-        return true;
     }
 
     public MainWindow()
@@ -181,6 +118,7 @@ public partial class MainWindow : Window
         WorkflowCurves.PropertyChanged += TrackStandardSection;
         AddHandler(KeyUpEvent, OnCompareKeyUp, RoutingStrategies.Tunnel, handledEventsToo: true);
         Deactivated += (_, _) => EndCompareKey(cancel: true);
+        SetupPaneGrips();
         SetupCinema();
         SetupDarkroom();
         _manualDust = new(this, UpdatePatchLayout, QueueDustPresentation);
@@ -483,7 +421,7 @@ public partial class MainWindow : Window
         }
         DiTimelineContainer.SizeChanged += (_, args) =>
         {
-            if (Vm is not { } vm || args.NewSize.Height < 76) return;
+            if (Vm is not { } vm || args.NewSize.Height < 68) return;
             // Reserve the bar, caption, item padding and selection border even when unselected.
             double available = Math.Floor(args.NewSize.Height - 28 - 18 - 6);
             vm.TimelineStageWidth = Math.Max(80, Math.Floor(available * 16 / 9));
@@ -1542,7 +1480,7 @@ public partial class MainWindow : Window
         SampleMode mode, IInputElement? pointerOver, Func<SliderRow, bool>? isSliderHovered = null)
     {
         if (e.KeyModifiers != KeyModifiers.None || e.Key is not (Key.Left or Key.Right) ||
-            IsTextEditing(focused) ||
+            focused is Border grip && grip.Classes.Contains("diGrip") || IsTextEditing(focused) ||
             mode != SampleMode.None || pointerOver is not Visual hovered) return false;
 
         // Key events are routed from the focused control. A tunnel handler gives the hovered

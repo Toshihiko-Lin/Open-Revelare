@@ -153,7 +153,8 @@ public sealed class DarkroomCarrierStack : Panel
     private Size CardSize(Size size)
     {
         // Leave room for the rotated rear holders and their shadows.
-        double restWidth = Math.Clamp(Math.Min(size.Width - 40, (size.Height - 12) * 1.5), 1, 156);
+        double maxWidth = 156 + Math.Max(0, size.Height - 132) * 1.5;
+        double restWidth = Math.Clamp(Math.Min(size.Width - 52, (size.Height - 12) * 1.5), 1, maxWidth);
         double fanWidth = Math.Max(1, size.Width / 5 - 4);
         double width = restWidth + (fanWidth - restWidth) * FanProgress;
         // Keep space for the label and sprockets as the five cards spread out.

@@ -120,6 +120,16 @@ public partial class SplitDialog : Window
         StripImage.RenderTransformOrigin = RelativePoint.Center;
         StripImage.RenderTransform = _tilt;
         AddHandler(KeyDownEvent, OnWorkbenchKey, RoutingStrategies.Tunnel);
+        PaneGrip.Attach(SplitQueueSplitter, Dock.Left, () => Queue.Width, value =>
+        {
+            Settings.Current.SplitQueueWidth = value;
+            UpdateWorkspace();
+        });
+        PaneGrip.Attach(SplitInspectorSplitter, Dock.Right, () => Workspace.ColumnDefinitions[4].ActualWidth, value =>
+        {
+            Settings.Current.SplitInspectorWidth = value;
+            UpdateWorkspace();
+        });
         SizeChanged += (_, _) => UpdateWorkspace();
         UpdateWorkspace();
         FileList.ItemsSource = Plans;
@@ -281,12 +291,20 @@ public partial class SplitDialog : Window
     private bool _compact, _narrow;
     private void UpdateWorkspace()
     {
-        bool narrow = (Bounds.Width > 0 ? Bounds.Width : Width) < 1040;
+        double width = Bounds.Width > 0 ? Bounds.Width : Width;
+        bool narrow = width < 1040;
         if (_narrow != narrow) _compact = _narrow = narrow;
-        Queue.Width = _compact ? 48 : 164;
         Queue.Classes.Set("compact", _compact);
-        Workspace.ColumnDefinitions[2].Width = new GridLength(narrow ? 232 : 256);
-        PreviewPane.Margin = new Thickness(narrow ? 6 : 12, 0);
+        SplitQueueSplitter.IsVisible = Queue.IsVisible && !_compact;
+        double inset = narrow ? 8 : 18;
+        double gap = narrow ? 6 : 12;
+        Workbench.Margin = new Thickness(inset, 18);
+        PreviewPane.Margin = new Thickness(gap, 0);
+        double available = width - 2 * (inset + gap) - 360 - SplitInspectorSplitter.Width
+            - (SplitQueueSplitter.IsVisible ? SplitQueueSplitter.Width : 0);
+        Queue.Width = _compact ? 48 : Math.Min(Settings.Current.SplitQueueWidth ?? 164, available - 220);
+        double inspector = Math.Min(Settings.Current.SplitInspectorWidth ?? 256, available - (Queue.IsVisible ? Queue.Width : 0));
+        Workspace.ColumnDefinitions[4].Width = new GridLength(inspector);
     }
 
     private void UpdatePan()
@@ -757,6 +775,7 @@ public partial class SplitDialog : Window
     private void UpdateTotal()
     {
         Queue.IsVisible = Plans.Count > 1;
+        UpdateWorkspace();
         int targets = _current is null ? 0 : StripWorkbenchActions.LayoutTargets(_current, Plans).Count();
         ApplyBtn.IsVisible = Queue.IsVisible && _current is { Skipped: false };
         ApplyBtn.IsEnabled = targets > 0;

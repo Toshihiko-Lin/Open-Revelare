@@ -1,0 +1,89 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Input;
+using OpenRevelare.Gui.Services;
+
+namespace OpenRevelare.Gui.Views;
+
+/// <summary>Measure movement in window coordinates, even while the grip itself moves.</summary>
+internal static class PaneGrip
+{
+    public static void Attach(Border grip, Dock pane, Func<double> current, Action<double?> resize)
+    {
+        bool horizontal = pane is Dock.Top or Dock.Bottom;
+        int sign = pane is Dock.Top or Dock.Left ? 1 : -1;
+        (IPointer Pointer, double Origin, double Size)? drag = null;
+        bool changed = false;
+        double Position(PointerEventArgs e)
+        {
+            var point = e.GetPosition(TopLevel.GetTopLevel(grip));
+            return horizontal ? point.Y : point.X;
+        }
+
+        void OnDiGripPressed(object? sender, PointerPressedEventArgs e)
+        {
+            if (drag != null || !e.GetCurrentPoint(grip).Properties.IsLeftButtonPressed) return;
+            grip.Focus();
+            if (e.ClickCount >= 2)
+            {
+                resize(null);
+                Settings.Save();
+            }
+            else
+            {
+                drag = (e.Pointer, Position(e), current());
+                grip.Classes.Add("dragging");
+                e.Pointer.Capture(grip);
+            }
+            e.Handled = true;
+        }
+
+        void OnDiGripMoved(object? sender, PointerEventArgs e)
+        {
+            if (drag is not { } start || start.Pointer != e.Pointer) return;
+            double delta = Position(e) - start.Origin;
+            if (!changed && delta == 0) return;
+            changed = true;
+            resize(start.Size + sign * delta);
+            e.Handled = true;
+        }
+
+        void OnDiGripReleased(object? sender, PointerReleasedEventArgs e)
+        {
+            if (drag?.Pointer != e.Pointer || e.InitialPressMouseButton != MouseButton.Left) return;
+            e.Pointer.Capture(null);
+            e.Handled = true;
+        }
+
+        void OnDiGripLost(object? sender, PointerCaptureLostEventArgs e)
+        {
+            if (drag?.Pointer != e.Pointer) return;
+            drag = null;
+            grip.Classes.Remove("dragging");
+            if (changed) Settings.Save();
+            changed = false;
+        }
+
+        void OnDiGripKey(object? sender, KeyEventArgs e)
+        {
+            if (e.Key == Key.Enter) resize(null);
+            else
+            {
+                if (horizontal ? e.Key is not (Key.Up or Key.Down) : e.Key is not (Key.Left or Key.Right)) return;
+                resize(current() + sign * (e.Key is Key.Up or Key.Left ? -8 : 8));
+            }
+            Settings.Save();
+            e.Handled = true;
+        }
+
+        grip.PointerPressed += OnDiGripPressed;
+        grip.PointerMoved += OnDiGripMoved;
+        grip.PointerReleased += OnDiGripReleased;
+        grip.PointerCaptureLost += OnDiGripLost;
+        grip.KeyDown += OnDiGripKey;
+        grip.PropertyChanged += (_, e) =>
+        {
+            if (e.Property == Visual.IsVisibleProperty && !grip.IsVisible) drag?.Pointer.Capture(null);
+        };
+    }
+}

@@ -482,8 +482,8 @@ public sealed class PhaseB2UiContractTests
                 Assert.Equal(1280, window.Bounds.Width);
                 vm.RenderWorkflow = RenderWorkflowMode.CinemaDi;
                 CheckLayout(112);
-                Drag(-100, 160);
-                Drag(100, 76);
+                Drag(-120, 220);
+                Drag(160, 68);
                 var point = Center();
                 window.MouseMove(point);
                 for (int i = 0; i < 2; i++)
@@ -509,7 +509,7 @@ public sealed class PhaseB2UiContractTests
     [Fact]
     public void Timeline_defaults_follow_width_until_manually_resized()
     {
-        Assert.Equal(76, MainWindow.ClampTimelineDragHeight(160, 300));
+        Assert.Equal(68, MainWindow.ClampTimelineDragHeight(160, 300));
         Assert.Equal(110, MainWindow.ClampTimelineDragHeight(160, 350));
         var settings = new Settings.Model();
         Assert.Equal(96, MainWindow.TimelineHeight(1199, settings));

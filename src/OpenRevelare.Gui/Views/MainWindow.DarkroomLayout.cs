@@ -25,6 +25,53 @@ public partial class MainWindow
 
     private bool _benchResized;
 
+    private void SetupBenchGrips()
+    {
+        var settings = Settings.Current;
+        PaneGrip.Attach(DarkroomBenchSplitter, Dock.Left, () => DarkroomBench.Bounds.Width, value =>
+        {
+            _benchResized = value.HasValue;
+            settings.DarkroomBenchWidth = value ?? 388;
+            SizeBench(Bounds.Width);
+        });
+        PaneGrip.Attach(DarkroomRigSplitter, Dock.Top, () => DarkroomEnlargerRig.Height, value =>
+        {
+            settings.DarkroomRigHeight = value;
+            SizeBench(Bounds.Width);
+        });
+        PaneGrip.Attach(DarkroomCarrierSplitter, Dock.Bottom, () => DarkroomCarrierBar.Height, value =>
+        {
+            settings.DarkroomCarrierHeight = value;
+            SizeBench(Bounds.Width);
+        });
+        PaneGrip.Attach(DarkroomProofSplitter, Dock.Bottom, () => ProofingBody.Height, value =>
+        {
+            settings.DarkroomProofHeight = value;
+            SizeProofingDock();
+        });
+    }
+
+    private void SizeBench(double width)
+    {
+        var settings = Settings.Current;
+        double bench = settings.DarkroomBenchWidth;
+        if (width <= 1040 && !_benchResized && bench == 388) bench = 340;
+        DarkroomWorkspace.ColumnDefinitions[0].Width = new(Math.Min(bench, Math.Max(320, width - 460)));
+
+        double height = Bounds.Height > 0 ? Bounds.Height : Height;
+        NegativeCarrierWindow.Height = height < 820 ? 54 : 66;
+        double available = height - ((Border)NavigationBar.Parent!).Height - StatusBar.Height
+            - NegativeCarrierWindow.Height - DarkroomRigSplitter.Height - DarkroomCarrierSplitter.Height
+            - DarkroomCarrierBar.Margin.Top - DarkroomCarrierBar.Margin.Bottom;
+        double budget = available - BenchScroll.MinHeight;
+        double rig = settings.DarkroomRigHeight ?? (height <= 700 ? 182 : 200);
+        double carrier = settings.DarkroomCarrierHeight ?? (height < 820 ? 136 : 164);
+        // Keep the preferred dimensions intact when the window shrinks.
+        DarkroomEnlargerRig.Height = Math.Min(rig, Math.Max(110, budget - 104));
+        DarkroomCarrierBar.Height = Math.Min(carrier, Math.Max(104, budget - DarkroomEnlargerRig.Height));
+        BenchScroll.MaxHeight = Math.Max(BenchScroll.MinHeight, available - DarkroomEnlargerRig.Height - DarkroomCarrierBar.Height);
+    }
+
     private void ConfigureBench(bool active, double width)
     {
         bool changed = DarkroomWorkspace.IsVisible != active;
@@ -33,13 +80,7 @@ public partial class MainWindow
         if (active)
         {
             InspectorWorkspace.IsVisible = InspectorSplitter.IsVisible = false;
-            double bench = Settings.Current.DarkroomBenchWidth;
-            DarkroomWorkspace.ColumnDefinitions[0].Width = new(width <= 1040 && !_benchResized && bench == 388 ? 340 : bench);
-            NegativeCarrierWindow.Height = Bounds.Height < 820 ? 54 : 66;
-            DarkroomCarrierBar.Height = Bounds.Height < 820 ? 136 : 164;
-            // Reserve the window chrome, enlarger and carrier margins before measuring the scrollable tools.
-            double reserved = 70 + (Bounds.Height <= 700 ? 182 : 200) + DarkroomCarrierBar.Margin.Top + DarkroomCarrierBar.Margin.Bottom;
-            BenchScroll.MaxHeight = Math.Max(0, Bounds.Height - reserved - NegativeCarrierWindow.Height - DarkroomCarrierBar.Height);
+            SizeBench(width);
         }
         if (!changed) return;
         if (active)
@@ -58,7 +99,8 @@ public partial class MainWindow
         WorkspaceControlHost.Transfer(PreviewToolbar, active ? DarkroomStageHost : PreviewToolbarHost, 0);
         WorkspaceControlHost.Transfer(NoticeStrip, host, 1);
         WorkspaceControlHost.Transfer(PreviewViewport, host, 2);
-        WorkspaceControlHost.Transfer(ProofingDock, host, 3);
+        Grid.SetRow(ProofingDock, active ? 4 : 3);
+        WorkspaceControlHost.Transfer(ProofingDock, host, active ? 4 : 3);
         UpdateProofingDock();
         UpdateEasel();
     }
