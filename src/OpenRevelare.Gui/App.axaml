@@ -128,6 +128,22 @@
                         <GradientStop Offset="0" Color="#262626" />
                         <GradientStop Offset="1" Color="#B8B8B8" />
                     </LinearGradientBrush>
+                    <!-- Subtractive dials show the print shift from removing to adding filtration. -->
+                    <LinearGradientBrush x:Key="TrackDichroicYellowBrush" StartPoint="0%,50%" EndPoint="100%,50%">
+                        <GradientStop Offset="0" Color="#B5A14B" />
+                        <GradientStop Offset="0.5" Color="#808080" />
+                        <GradientStop Offset="1" Color="#5A7DB8" />
+                    </LinearGradientBrush>
+                    <LinearGradientBrush x:Key="TrackDichroicMagentaBrush" StartPoint="0%,50%" EndPoint="100%,50%">
+                        <GradientStop Offset="0" Color="#AD6A94" />
+                        <GradientStop Offset="0.5" Color="#808080" />
+                        <GradientStop Offset="1" Color="#599A67" />
+                    </LinearGradientBrush>
+                    <LinearGradientBrush x:Key="TrackDichroicCyanBrush" StartPoint="0%,50%" EndPoint="100%,50%">
+                        <GradientStop Offset="0" Color="#52949E" />
+                        <GradientStop Offset="0.5" Color="#808080" />
+                        <GradientStop Offset="1" Color="#B56161" />
+                    </LinearGradientBrush>
                     <LinearGradientBrush x:Key="TrackPrintExposureBrush" StartPoint="0%,50%" EndPoint="100%,50%">
                         <GradientStop Offset="0" Color="#B8B8B8" />
                         <GradientStop Offset="1" Color="#262626" />
@@ -275,6 +291,22 @@
                     <LinearGradientBrush x:Key="TrackLumBrush" StartPoint="0%,50%" EndPoint="100%,50%">
                         <GradientStop Offset="0" Color="#3A3D42" />
                         <GradientStop Offset="1" Color="#DADDE1" />
+                    </LinearGradientBrush>
+                    <!-- Subtractive dials show the print shift from removing to adding filtration. -->
+                    <LinearGradientBrush x:Key="TrackDichroicYellowBrush" StartPoint="0%,50%" EndPoint="100%,50%">
+                        <GradientStop Offset="0" Color="#9E8935" />
+                        <GradientStop Offset="0.5" Color="#858585" />
+                        <GradientStop Offset="1" Color="#476AA6" />
+                    </LinearGradientBrush>
+                    <LinearGradientBrush x:Key="TrackDichroicMagentaBrush" StartPoint="0%,50%" EndPoint="100%,50%">
+                        <GradientStop Offset="0" Color="#9A5580" />
+                        <GradientStop Offset="0.5" Color="#858585" />
+                        <GradientStop Offset="1" Color="#458653" />
+                    </LinearGradientBrush>
+                    <LinearGradientBrush x:Key="TrackDichroicCyanBrush" StartPoint="0%,50%" EndPoint="100%,50%">
+                        <GradientStop Offset="0" Color="#3E808A" />
+                        <GradientStop Offset="0.5" Color="#858585" />
+                        <GradientStop Offset="1" Color="#A14D4D" />
                     </LinearGradientBrush>
                     <LinearGradientBrush x:Key="TrackPrintExposureBrush" StartPoint="0%,50%" EndPoint="100%,50%">
                         <GradientStop Offset="0" Color="#858585" />

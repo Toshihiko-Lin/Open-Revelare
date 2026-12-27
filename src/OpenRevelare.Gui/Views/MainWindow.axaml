@@ -747,59 +747,166 @@
                         CropMagnification="{Binding DarkroomOpticalMagnification}" CropOffsetX="{Binding DarkroomOpticalOffsetX}" CropOffsetY="{Binding DarkroomOpticalOffsetY}" ShowEaselBlades="{Binding ShowEaselBlades}" />
                     <ScrollViewer Grid.Row="2" Name="BenchScroll" Padding="10,4" HorizontalScrollBarVisibility="Disabled">
                         <StackPanel Name="DarkroomInspectorPanel" Grid.IsSharedSizeScope="True" IsVisible="{Binding IsDarkroomWorkflow}">
-                                <ComboBox ItemsSource="{Binding AvailableDarkroomPapers}" SelectedIndex="{Binding DarkroomPaperIndex, Mode=TwoWay}" HorizontalAlignment="Stretch">
-                                    <ComboBox.ItemTemplate><DataTemplate x:DataType="core:DarkroomPaperInfo"><TextBlock Text="{Binding DisplayName}" TextTrimming="CharacterEllipsis" /></DataTemplate></ComboBox.ItemTemplate>
-                                </ComboBox>
-                            <ctl:SliderRow Label="{i18n:T '纸面哑光度'}" Minimum="0" Maximum="1" Increment="0.01" Decimals="2" Value="{Binding DarkroomPaperMatte}" FormatString="0%" ToolTip.Tip="{i18n:T '0% 光面 · 100% 哑光棉纸'}" />
-                            <ctl:SliderRow Label="{i18n:T '线性预闪 (%)'}" Minimum="0" Maximum="10" Increment="0.1" Decimals="1" Value="{Binding DarkroomPaperPreflashPercent}" ToolTip.Tip="{i18n:T '线性预闪：柔和纸白附近的高光趾部，0% 时精确旁路。'}" />
-                            <Border Classes="segmentGroove" IsVisible="{Binding IsDarkroomMonochromePaper}">
-                                <Grid Name="ToningButtons" ColumnDefinitions="*,2,*,2,*">
-                                    <RadioButton Classes="segment" GroupName="darkroomBwToning" Content="{i18n:T '中性'}" Tag="0" Click="OnBwToning" />
-                                    <RadioButton Grid.Column="2" Classes="segment" GroupName="darkroomBwToning" Content="{i18n:T '暖调'}" Tag="1" Click="OnBwToning" />
-                                    <RadioButton Grid.Column="4" Classes="segment" GroupName="darkroomBwToning" Content="{i18n:T '硒调'}" Tag="2" Click="OnBwToning" />
-                                </Grid>
-                            </Border>
+                            <StackPanel.Styles>
+                                <Style Selector="TextBlock.benchTitle">
+                                    <Setter Property="FontWeight" Value="SemiBold" />
+                                    <Setter Property="VerticalAlignment" Value="Center" />
+                                </Style>
+                                <Style Selector="TextBlock.scaleCue">
+                                    <Setter Property="Foreground" Value="{DynamicResource TextDimBrush}" />
+                                    <Setter Property="FontSize" Value="11" />
+                                </Style>
+                                <Style Selector="Button.clockKey, Button.fineStep">
+                                    <Setter Property="MinWidth" Value="0" />
+                                    <Setter Property="MinHeight" Value="26" />
+                                    <Setter Property="Padding" Value="1,0" />
+                                    <Setter Property="HorizontalAlignment" Value="Stretch" />
+                                    <Setter Property="HorizontalContentAlignment" Value="Center" />
+                                </Style>
+                                <Style Selector="Button.fineStep">
+                                    <Setter Property="Width" Value="28" />
+                                </Style>
+                            </StackPanel.Styles>
+                            <Grid ColumnDefinitions="*,Auto" Margin="0,0,0,5" MinHeight="30">
+                                <TextBlock Classes="benchTitle" Text="{i18n:T '放印计时器'}" />
+                                <Border Grid.Column="1" Classes="segmentGroove" IsVisible="{Binding IsDarkroomColorPaper}">
+                                    <Grid ColumnDefinitions="*,2,*">
+                                        <RadioButton Name="DarkroomHeadYmcBtn" Classes="segment" GroupName="enlargerHead" Padding="6,1" FontSize="12"
+                                                     Content="{i18n:T '二向色 YMC'}" IsChecked="{Binding IsSubtractiveHeadMode, Mode=OneWay}" Click="OnDarkroomHeadClick" />
+                                        <RadioButton Name="DarkroomHeadRgbBtn" Grid.Column="2" Classes="segment" GroupName="enlargerHead" Padding="6,1" FontSize="12"
+                                                     Content="{i18n:T '加色 RGB'}" IsChecked="{Binding IsAdditiveHeadMode, Mode=OneWay}" Click="OnDarkroomHeadClick" />
+                                    </Grid>
+                                </Border>
+                            </Grid>
                             <Border Name="TimerWellBorder" Classes="timerWell" Height="52" CornerRadius="4" ClipToBounds="True">
-                                <Grid ColumnDefinitions="*,Auto" Margin="10,0">
-                                    <StackPanel Orientation="Horizontal" Spacing="14" VerticalAlignment="Center" IsVisible="{Binding IsSubtractiveHeadMode}">
-                                        <TextBlock Name="TimerSecondsReadout" Text="{Binding EnlargerTimerSecondsText}" FontFamily="JetBrains Mono, Consolas, monospace" FontSize="{DynamicResource FontTimer}" Foreground="{DynamicResource TimerInkBrush}" VerticalAlignment="Bottom" />
-                                        <TextBlock Text="{Binding EnlargerStopsReadoutText}" FontFamily="JetBrains Mono, Consolas, monospace" FontSize="12" Foreground="{DynamicResource TimerInkBrush}" Opacity="0.82" VerticalAlignment="Bottom" Margin="0,0,0,3" />
-                                    </StackPanel>
-                                    <TextBlock Name="AdditiveTimer" FontFamily="Consolas, monospace" FontSize="13" VerticalAlignment="Center" Foreground="{DynamicResource TimerInkBrush}" IsVisible="{Binding IsAdditiveHeadMode}" Text="{Binding EnlargerAdditiveSecondsText}" />
-                                    <Button Grid.Column="1" Classes="ghost" Foreground="#DDDDDD" Click="OnResetExposure" Content="{i18n:T '归零'}" />
+                                <Grid ColumnDefinitions="*,Auto" Margin="6,0">
+                                    <Grid ToolTip.Tip="{i18n:T '点击输入总曝光秒数（0.625–160），按 Enter 确认，Esc 取消'}">
+                                        <TextBox Name="TimerSecondsInput" Background="Transparent" BorderThickness="0" Padding="5,0"
+                                                 FontFamily="Consolas, monospace" FontSize="18" Foreground="{DynamicResource TimerInkBrush}"
+                                                 VerticalContentAlignment="Center" GotFocus="OnTimerSecondsFocus" LostFocus="OnTimerSecondsBlur"
+                                                 AutomationProperties.Name="{i18n:T '总曝光时间（秒）'}">
+                                            <TextBox.Resources>
+                                                <SolidColorBrush x:Key="TextControlBackgroundPointerOver">#14FFFFFF</SolidColorBrush>
+                                                <SolidColorBrush x:Key="TextControlBackgroundFocused">#14FFFFFF</SolidColorBrush>
+                                            </TextBox.Resources>
+                                        </TextBox>
+                                        <Grid IsHitTestVisible="False" IsVisible="{Binding !#TimerSecondsInput.IsFocused}" Margin="5,0">
+                                            <StackPanel Orientation="Horizontal" Spacing="14" VerticalAlignment="Center" IsVisible="{Binding IsSubtractiveHeadMode}">
+                                                <TextBlock Name="TimerSecondsReadout" Text="{Binding EnlargerTimerSecondsText}" FontFamily="JetBrains Mono, Consolas, monospace" FontSize="{DynamicResource FontTimer}" Foreground="{DynamicResource TimerInkBrush}" />
+                                                <TextBlock Text="{Binding EnlargerStopsReadoutText}" FontFamily="Consolas, monospace" FontSize="13" Foreground="{DynamicResource TimerInkBrush}" VerticalAlignment="Center" />
+                                            </StackPanel>
+                                            <StackPanel VerticalAlignment="Center" Spacing="2" IsVisible="{Binding IsAdditiveHeadMode}">
+                                                <Viewbox StretchDirection="DownOnly" HorizontalAlignment="Left">
+                                                    <TextBlock Name="AdditiveTimer" FontFamily="Consolas, monospace" FontSize="14" Foreground="{DynamicResource TimerInkBrush}" IsVisible="{Binding IsAdditiveHeadMode}" Text="{Binding EnlargerAdditiveSecondsText}" />
+                                                </Viewbox>
+                                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                                    <TextBlock FontSize="12" Foreground="{DynamicResource TimerInkBrush}" Text="{i18n:T '总曝光'}" />
+                                                    <TextBlock FontFamily="Consolas, monospace" FontSize="12" Foreground="{DynamicResource TimerInkBrush}" Text="{Binding EnlargerStopsReadoutText}" />
+                                                </StackPanel>
+                                            </StackPanel>
+                                        </Grid>
+                                    </Grid>
+                                    <Button Name="TimerResetBtn" Grid.Column="1" Classes="ghost" Foreground="{DynamicResource TimerInkBrush}" Padding="6,2" Click="OnResetExposure" Content="{i18n:T '归零'}" />
                                 </Grid>
                             </Border>
-                            <Border Classes="segmentGroove" MinHeight="26" Padding="1,0">
-                                <UniformGrid Columns="4">
-                                    <Button Name="EnlargerStepMinusHalf" ToolTip.Tip="{i18n:T '减时 ½ 档（印片更亮）'}" HorizontalAlignment="Stretch" Classes="ghost" MinHeight="26" Content="−½" Tag="-0.5" Click="OnStepEnlargerStops" />
-                                    <Button Name="EnlargerStepMinus" ToolTip.Tip="{i18n:T '减时 ¼ 档（印片更亮）'}" HorizontalAlignment="Stretch" Classes="ghost" MinHeight="26" Content="−¼" Tag="-0.25" Click="OnStepEnlargerStops" />
-                                    <Button Name="EnlargerStepPlus" ToolTip.Tip="{i18n:T '加时 ¼ 档（印片更暗）'}" HorizontalAlignment="Stretch" Classes="ghost" MinHeight="26" Content="+¼" Tag="0.25" Click="OnStepEnlargerStops" />
-                                    <Button Name="EnlargerStepPlusHalf" ToolTip.Tip="{i18n:T '加时 ½ 档（印片更暗）'}" HorizontalAlignment="Stretch" Classes="ghost" MinHeight="26" Content="+½" Tag="0.5" Click="OnStepEnlargerStops" />
-                                </UniformGrid>
+                            <Border Classes="segmentGroove" Margin="0,4,0,0" Padding="1">
+                                <Grid ColumnDefinitions="*,1,*">
+                                    <Border Grid.Column="1" Margin="0,4" Background="{DynamicResource BorderBrush2}" />
+                                    <UniformGrid Grid.Column="0" Columns="4">
+                                        <Button Name="EnlargerStepMinusFull" Classes="ghost clockKey" Content="−1" Tag="-1" Click="OnStepEnlargerStops" ToolTip.Tip="{i18n:T '减时 1 档（曝光时间减半，印片更亮）'}" />
+                                        <Button Name="EnlargerStepMinusHalf" Classes="ghost clockKey" Content="−½" Tag="-0.5" Click="OnStepEnlargerStops" ToolTip.Tip="{i18n:T '减时 ½ 档（印片更亮）'}" />
+                                        <Button Name="EnlargerStepMinus" Classes="ghost clockKey" Content="−¼" Tag="-0.25" Click="OnStepEnlargerStops" ToolTip.Tip="{i18n:T '减时 ¼ 档（印片更亮）'}" />
+                                        <Button Name="EnlargerStepMinusSixth" Classes="ghost clockKey" Content="−⅙" Tag="-0.16666666666666666" Click="OnStepEnlargerStops" ToolTip.Tip="{i18n:T '减时 ⅙ 档（印片更亮）'}" />
+                                    </UniformGrid>
+                                    <UniformGrid Grid.Column="2" Columns="4">
+                                        <Button Name="EnlargerStepPlusSixth" Classes="ghost clockKey" Content="+⅙" Tag="0.16666666666666666" Click="OnStepEnlargerStops" ToolTip.Tip="{i18n:T '加时 ⅙ 档（印片更暗）'}" />
+                                        <Button Name="EnlargerStepPlus" Classes="ghost clockKey" Content="+¼" Tag="0.25" Click="OnStepEnlargerStops" ToolTip.Tip="{i18n:T '加时 ¼ 档（印片更暗）'}" />
+                                        <Button Name="EnlargerStepPlusHalf" Classes="ghost clockKey" Content="+½" Tag="0.5" Click="OnStepEnlargerStops" ToolTip.Tip="{i18n:T '加时 ½ 档（印片更暗）'}" />
+                                        <Button Name="EnlargerStepPlusFull" Classes="ghost clockKey" Content="+1" Tag="1" Click="OnStepEnlargerStops" ToolTip.Tip="{i18n:T '加时 1 档（曝光时间翻倍，印片更暗）'}" />
+                                    </UniformGrid>
+                                </Grid>
                             </Border>
                             <StackPanel Grid.IsSharedSizeScope="True">
-                                <ctl:SliderRow Name="ExposureTrack" Classes="enlarger" Label="{i18n:T '曝光 (f)'}" ShowTickBand="True" TickCount="17" MajorTickInterval="4" Minimum="-4" Maximum="4" Increment="0.05" Decimals="2" FormatString="+0.00;-0.00;+0.00" DefaultValue="0" Value="{Binding EnlargerExposureStops}" Bipolar="True" TrackBrush="{DynamicResource TrackPrintExposureBrush}" ToolTip.Tip="{i18n:T '向左减时，印片更亮。向右加时，印片更暗。'}" AutomationProperties.Name="{i18n:T '曝光时间 (f)'}" />
-                                <Grid IsHitTestVisible="False" Margin="0,0,62,3">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="Auto" SharedSizeGroup="SliderLabel" />
-                                        <ColumnDefinition Width="*" />
-                                    </Grid.ColumnDefinitions>
-                                    <Grid Grid.Column="1" Margin="6,0,0,0">
-                                        <TextBlock Name="ExposureLighter" HorizontalAlignment="Left" FontSize="10" Foreground="{DynamicResource TextMuteBrush}" Text="{i18n:T '← 减时 · 更亮'}" />
-                                        <TextBlock Name="ExposureDarker" HorizontalAlignment="Right" FontSize="10" Foreground="{DynamicResource TextMuteBrush}" Text="{i18n:T '加时 · 更暗 →'}" />
-                                    </Grid>
+                                <ctl:SliderRow Name="ExposureTrack" Classes="enlarger" Label="{Binding ExposureTrackLabel}" ShowTickBand="True" TickCount="17" MajorTickInterval="4" Minimum="-4" Maximum="4" Increment="0.05" Decimals="2" FormatString="+0.00;-0.00;+0.00" DefaultValue="0" Value="{Binding EnlargerExposureStops}" Bipolar="True" TrackBrush="{DynamicResource TrackPrintExposureBrush}" ToolTip.Tip="{i18n:T '向左减时，印片更亮。向右加时，印片更暗。'}" AutomationProperties.Name="{Binding ExposureTrackLabel}" />
+                                <Grid IsHitTestVisible="False" Margin="0,0,0,3">
+                                    <TextBlock Name="ExposureLighter" Classes="scaleCue" HorizontalAlignment="Left" Text="{i18n:T '← 减时 · 更亮'}" />
+                                    <TextBlock Classes="scaleCue" HorizontalAlignment="Center" Text="{i18n:T '10s 基准'}" />
+                                    <TextBlock Name="ExposureDarker" Classes="scaleCue" HorizontalAlignment="Right" Text="{i18n:T '加时 · 更暗 →'}" />
                                 </Grid>
                             </StackPanel>
-                            <StackPanel IsVisible="{Binding IsDarkroomColorPaper}" Spacing="4">
+                            <Border Height="1" Margin="0,8,0,6" Background="{DynamicResource BorderSoftBrush}" />
+                            <StackPanel IsVisible="{Binding IsDarkroomColorPaper}" Spacing="4" Grid.IsSharedSizeScope="True">
                                 <StackPanel IsVisible="{Binding IsSubtractiveHeadMode}">
-                                    <ctl:SliderRow ShowTickBand="True" TickCount="21" MajorTickInterval="5" Label="{i18n:T '黄滤色 Y'}" Minimum="-100" Maximum="100" Increment="1" Decimals="0" DefaultValue="0" Value="{Binding EnlargerYellowCc}" Bipolar="True" TrackBrush="{DynamicResource TrackYellowBrush}" Classes="enlarger" />
-                                    <ctl:SliderRow ShowTickBand="True" TickCount="21" MajorTickInterval="5" Label="{i18n:T '品滤色 M'}" Minimum="-100" Maximum="100" Increment="1" Decimals="0" DefaultValue="0" Value="{Binding EnlargerMagentaCc}" Bipolar="True" TrackBrush="{DynamicResource TrackMagentaBrush}" Classes="enlarger" />
-                                    <ctl:SliderRow ShowTickBand="True" TickCount="21" MajorTickInterval="5" Label="{i18n:T '青滤色 C'}" Minimum="-100" Maximum="100" Increment="1" Decimals="0" DefaultValue="0" Value="{Binding EnlargerCyanCc}" Bipolar="True" TrackBrush="{DynamicResource TrackCyanBrush}" Classes="enlarger" />
+                                    <Grid ColumnDefinitions="Auto,*" Margin="0,0,0,3">
+                                        <TextBlock Classes="benchTitle" Text="{i18n:T '等效滤片包'}" />
+                                        <TextBlock Name="DichroicPackReadout" Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center" FontFamily="Consolas, monospace" FontSize="13" Text="{Binding DichroicPackText}" />
+                                    </Grid>
+                                    <ctl:SliderRow Name="YellowTrack" ShowTickBand="True" TickCount="21" MajorTickInterval="5" Label="{i18n:T '黄滤色 Y'}" Minimum="-100" Maximum="100" Increment="1" Decimals="0" DefaultValue="0" Value="{Binding EnlargerYellowCc}" Bipolar="True" TrackBrush="{DynamicResource TrackDichroicYellowBrush}" Classes="enlarger"
+                                                   ToolTip.Tip="{i18n:T '黄滤色 Y (CC)：增加滤片阻挡蓝光，消除印片黄偏，趋向蓝色'}">
+                                        <ctl:SliderRow.TrackTool>
+                                            <StackPanel Orientation="Horizontal" Spacing="2">
+                                                <Button Name="YellowMinus" Classes="fineStep" Content="−" ToolTip.Tip="{i18n:T '黄滤色减少 1 CC，按住 Shift 为 5 CC'}" AutomationProperties.Name="{i18n:T '黄滤色减少 1 CC，按住 Shift 为 5 CC'}" />
+                                                <Button Name="YellowPlus" Classes="fineStep" Content="+" ToolTip.Tip="{i18n:T '黄滤色增加 1 CC，按住 Shift 为 5 CC'}" AutomationProperties.Name="{i18n:T '黄滤色增加 1 CC，按住 Shift 为 5 CC'}" />
+                                            </StackPanel>
+                                        </ctl:SliderRow.TrackTool>
+                                    </ctl:SliderRow>
+                                    <ctl:SliderRow Name="MagentaTrack" ShowTickBand="True" TickCount="21" MajorTickInterval="5" Label="{i18n:T '品滤色 M'}" Minimum="-100" Maximum="100" Increment="1" Decimals="0" DefaultValue="0" Value="{Binding EnlargerMagentaCc}" Bipolar="True" TrackBrush="{DynamicResource TrackDichroicMagentaBrush}" Classes="enlarger"
+                                                   ToolTip.Tip="{i18n:T '品滤色 M (CC)：增加滤片阻挡绿光，消除印片品偏，趋向绿色'}">
+                                        <ctl:SliderRow.TrackTool>
+                                            <StackPanel Orientation="Horizontal" Spacing="2">
+                                                <Button Name="MagentaMinus" Classes="fineStep" Content="−" ToolTip.Tip="{i18n:T '品滤色减少 1 CC，按住 Shift 为 5 CC'}" AutomationProperties.Name="{i18n:T '品滤色减少 1 CC，按住 Shift 为 5 CC'}" />
+                                                <Button Name="MagentaPlus" Classes="fineStep" Content="+" ToolTip.Tip="{i18n:T '品滤色增加 1 CC，按住 Shift 为 5 CC'}" AutomationProperties.Name="{i18n:T '品滤色增加 1 CC，按住 Shift 为 5 CC'}" />
+                                            </StackPanel>
+                                        </ctl:SliderRow.TrackTool>
+                                    </ctl:SliderRow>
+                                    <ctl:SliderRow Name="CyanTrack" ShowTickBand="True" TickCount="21" MajorTickInterval="5" Label="{i18n:T '青滤色 C'}" Minimum="-100" Maximum="100" Increment="1" Decimals="0" DefaultValue="0" Value="{Binding EnlargerCyanCc}" Bipolar="True" TrackBrush="{DynamicResource TrackDichroicCyanBrush}" Classes="enlarger"
+                                                   ToolTip.Tip="{i18n:T '青滤色 C (CC)：增加滤片阻挡红光，消除印片青偏，趋向红色'}">
+                                        <ctl:SliderRow.TrackTool>
+                                            <StackPanel Orientation="Horizontal" Spacing="2">
+                                                <Button Name="CyanMinus" Classes="fineStep" Content="−" ToolTip.Tip="{i18n:T '青滤色减少 1 CC，按住 Shift 为 5 CC'}" AutomationProperties.Name="{i18n:T '青滤色减少 1 CC，按住 Shift 为 5 CC'}" />
+                                                <Button Name="CyanPlus" Classes="fineStep" Content="+" ToolTip.Tip="{i18n:T '青滤色增加 1 CC，按住 Shift 为 5 CC'}" AutomationProperties.Name="{i18n:T '青滤色增加 1 CC，按住 Shift 为 5 CC'}" />
+                                            </StackPanel>
+                                        </ctl:SliderRow.TrackTool>
+                                    </ctl:SliderRow>
                                 </StackPanel>
                                 <StackPanel IsVisible="{Binding IsAdditiveHeadMode}">
-                                    <ctl:SliderRow ShowTickBand="True" TickCount="17" MajorTickInterval="4" Label="{i18n:T '红灯 R (f)'}" Minimum="-4" Maximum="4" Increment="0.05" Decimals="2" DefaultValue="0" Value="{Binding EnlargerAdditiveR}" Bipolar="True" TrackBrush="{DynamicResource TrackRBrush}" Classes="enlarger" />
-                                    <ctl:SliderRow ShowTickBand="True" TickCount="17" MajorTickInterval="4" Label="{i18n:T '绿灯 G (f)'}" Minimum="-4" Maximum="4" Increment="0.05" Decimals="2" DefaultValue="0" Value="{Binding EnlargerAdditiveG}" Bipolar="True" TrackBrush="{DynamicResource TrackGBrush}" Classes="enlarger" />
-                                    <ctl:SliderRow ShowTickBand="True" TickCount="17" MajorTickInterval="4" Label="{i18n:T '蓝灯 B (f)'}" Minimum="-4" Maximum="4" Increment="0.05" Decimals="2" DefaultValue="0" Value="{Binding EnlargerAdditiveB}" Bipolar="True" TrackBrush="{DynamicResource TrackBBrush}" Classes="enlarger" />
+                                    <TextBlock Classes="benchTitle" Text="{i18n:T '三色灯曝光'}" Margin="0,0,0,3" />
+                                    <ctl:SliderRow Name="RedTrack" ShowTickBand="True" TickCount="17" MajorTickInterval="4" Label="{i18n:T '红灯 R (f)'}" Minimum="{Binding LampStopMinimum}" Maximum="{Binding LampStopMaximum}" Increment="0.05" Decimals="2" DefaultValue="0" Value="{Binding EnlargerAdditiveR}" Bipolar="True" TrackBrush="{DynamicResource TrackRBrush}" Classes="enlarger"
+                                                   ToolTip.Tip="{i18n:T '红灯曝光时间：加时增加红光曝光，印片趋向青色'}">
+                                        <ctl:SliderRow.TrackTool>
+                                            <StackPanel Spacing="1">
+                                                <TextBlock Name="RedLampSeconds" HorizontalAlignment="Center" FontFamily="Consolas, monospace" FontSize="12" Foreground="{DynamicResource ReadoutBrush}" Text="{Binding RedLampSecondsText}" />
+                                                <StackPanel Orientation="Horizontal" Spacing="2">
+                                                    <Button Name="RedMinus" Classes="fineStep" Content="−⅙" ToolTip.Tip="{i18n:T '红灯减时 ⅙ 档，印片趋向红色'}" AutomationProperties.Name="{i18n:T '红灯减时 ⅙ 档，印片趋向红色'}" />
+                                                    <Button Name="RedPlus" Classes="fineStep" Content="+⅙" ToolTip.Tip="{i18n:T '红灯加时 ⅙ 档，印片趋向青色'}" AutomationProperties.Name="{i18n:T '红灯加时 ⅙ 档，印片趋向青色'}" />
+                                                </StackPanel>
+                                            </StackPanel>
+                                        </ctl:SliderRow.TrackTool>
+                                    </ctl:SliderRow>
+                                    <ctl:SliderRow Name="GreenTrack" ShowTickBand="True" TickCount="17" MajorTickInterval="4" Label="{i18n:T '绿灯 G (f)'}" Minimum="{Binding LampStopMinimum}" Maximum="{Binding LampStopMaximum}" Increment="0.05" Decimals="2" DefaultValue="0" Value="{Binding EnlargerAdditiveG}" Bipolar="True" TrackBrush="{DynamicResource TrackGBrush}" Classes="enlarger"
+                                                   ToolTip.Tip="{i18n:T '绿灯曝光时间：加时增加绿光曝光，印片趋向品红色'}">
+                                        <ctl:SliderRow.TrackTool>
+                                            <StackPanel Spacing="1">
+                                                <TextBlock Name="GreenLampSeconds" HorizontalAlignment="Center" FontFamily="Consolas, monospace" FontSize="12" Foreground="{DynamicResource ReadoutBrush}" Text="{Binding GreenLampSecondsText}" />
+                                                <StackPanel Orientation="Horizontal" Spacing="2">
+                                                    <Button Name="GreenMinus" Classes="fineStep" Content="−⅙" ToolTip.Tip="{i18n:T '绿灯减时 ⅙ 档，印片趋向绿色'}" AutomationProperties.Name="{i18n:T '绿灯减时 ⅙ 档，印片趋向绿色'}" />
+                                                    <Button Name="GreenPlus" Classes="fineStep" Content="+⅙" ToolTip.Tip="{i18n:T '绿灯加时 ⅙ 档，印片趋向品红色'}" AutomationProperties.Name="{i18n:T '绿灯加时 ⅙ 档，印片趋向品红色'}" />
+                                                </StackPanel>
+                                            </StackPanel>
+                                        </ctl:SliderRow.TrackTool>
+                                    </ctl:SliderRow>
+                                    <ctl:SliderRow Name="BlueTrack" ShowTickBand="True" TickCount="17" MajorTickInterval="4" Label="{i18n:T '蓝灯 B (f)'}" Minimum="{Binding LampStopMinimum}" Maximum="{Binding LampStopMaximum}" Increment="0.05" Decimals="2" DefaultValue="0" Value="{Binding EnlargerAdditiveB}" Bipolar="True" TrackBrush="{DynamicResource TrackBBrush}" Classes="enlarger"
+                                                   ToolTip.Tip="{i18n:T '蓝灯曝光时间：加时增加蓝光曝光，印片趋向黄色'}">
+                                        <ctl:SliderRow.TrackTool>
+                                            <StackPanel Spacing="1">
+                                                <TextBlock Name="BlueLampSeconds" HorizontalAlignment="Center" FontFamily="Consolas, monospace" FontSize="12" Foreground="{DynamicResource ReadoutBrush}" Text="{Binding BlueLampSecondsText}" />
+                                                <StackPanel Orientation="Horizontal" Spacing="2">
+                                                    <Button Name="BlueMinus" Classes="fineStep" Content="−⅙" ToolTip.Tip="{i18n:T '蓝灯减时 ⅙ 档，印片趋向蓝色'}" AutomationProperties.Name="{i18n:T '蓝灯减时 ⅙ 档，印片趋向蓝色'}" />
+                                                    <Button Name="BluePlus" Classes="fineStep" Content="+⅙" ToolTip.Tip="{i18n:T '蓝灯加时 ⅙ 档，印片趋向黄色'}" AutomationProperties.Name="{i18n:T '蓝灯加时 ⅙ 档，印片趋向黄色'}" />
+                                                </StackPanel>
+                                            </StackPanel>
+                                        </ctl:SliderRow.TrackTool>
+                                    </ctl:SliderRow>
                                 </StackPanel>
                                 <Grid ColumnDefinitions="*,4,*,4,Auto">
                                     <ToggleButton Grid.Column="0" HorizontalAlignment="Stretch" Classes="sampling" Name="DarkroomGreyBtn" Click="OnSampleDarkroomGreyClick" Content="{i18n:T '灰条吸管'}" Padding="3,2" />
@@ -863,7 +970,25 @@
                                     </Button>
                                 </Grid>
                                 <ctl:SliderRow Grid.IsSharedSizeScope="True" Margin="11,0" Classes="gradeScale trackOnly" ShowTickBand="True" TickCount="13" MajorTickInterval="2" Minimum="-1" Maximum="5" Increment="0.5" Decimals="1" DefaultValue="2" Value="{Binding DarkroomPaperGrade}" AutomationProperties.Name="{i18n:T '半档号数'}" />
+                                <Grid Margin="4,0">
+                                    <TextBlock Classes="scaleCue" HorizontalAlignment="Left" Text="{i18n:T '软调 00'}" />
+                                    <TextBlock Classes="scaleCue" HorizontalAlignment="Right" Text="{i18n:T '硬调 5'}" />
+                                </Grid>
                             </StackPanel>
+                            <Border Height="1" Margin="0,12,0,6" Background="{DynamicResource BorderSoftBrush}" />
+                            <TextBlock Classes="benchTitle" Text="{i18n:T '相纸与工艺'}" Margin="0,0,0,5" />
+                            <ComboBox ItemsSource="{Binding AvailableDarkroomPapers}" SelectedIndex="{Binding DarkroomPaperIndex, Mode=TwoWay}" HorizontalAlignment="Stretch">
+                                <ComboBox.ItemTemplate><DataTemplate x:DataType="core:DarkroomPaperInfo"><TextBlock Text="{Binding DisplayName}" TextTrimming="CharacterEllipsis" /></DataTemplate></ComboBox.ItemTemplate>
+                            </ComboBox>
+                            <ctl:SliderRow Label="{i18n:T '纸面哑光度'}" Minimum="0" Maximum="1" Increment="0.01" Decimals="2" Value="{Binding DarkroomPaperMatte}" FormatString="0%" ToolTip.Tip="{i18n:T '0% 光面 · 100% 哑光棉纸'}" />
+                            <ctl:SliderRow Label="{i18n:T '线性预闪 (%)'}" Minimum="0" Maximum="10" Increment="0.1" Decimals="1" Value="{Binding DarkroomPaperPreflashPercent}" ToolTip.Tip="{i18n:T '放印前以极低均匀光预曝光相纸，突破乳剂趾部阈值以柔化纸白高光细节'}" />
+                            <Border Classes="segmentGroove" IsVisible="{Binding IsDarkroomMonochromePaper}">
+                                <Grid Name="ToningButtons" ColumnDefinitions="*,2,*,2,*">
+                                    <RadioButton Classes="segment" GroupName="darkroomBwToning" Content="{i18n:T '中性'}" Tag="0" Click="OnBwToning" />
+                                    <RadioButton Grid.Column="2" Classes="segment" GroupName="darkroomBwToning" Content="{i18n:T '暖调'}" Tag="1" Click="OnBwToning" />
+                                    <RadioButton Grid.Column="4" Classes="segment" GroupName="darkroomBwToning" Content="{i18n:T '硒调'}" Tag="2" Click="OnBwToning" />
+                                </Grid>
+                            </Border>
                             <Expander Classes="inspectorSection" Header="{i18n:T '成品微调'}" IsExpanded="False">
                                 <StackPanel>
                                     <TextBlock Classes="groupHint" Text="{i18n:T '放印后独立收尾'}" />

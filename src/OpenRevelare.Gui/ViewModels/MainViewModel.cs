@@ -5682,6 +5682,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     {
         OnPropertyChanged(nameof(StandardContextSummary));
         OnPropertyChanged(nameof(CompareBeforeHint));
+        OnPropertyChanged(nameof(ExposureTrackLabel));
         NotifyZoomDetailStatusChanged();
         OnPropertyChanged(nameof(AutoCropOutputHint));
         OnPropertyChanged(nameof(AutoCropSplitHintText));

@@ -116,10 +116,11 @@ public partial class MainViewModel
         StatusText = Loc.F($"已将相纸设置应用到 {targets.Length} 帧。");
     }
 
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsSubtractiveHeadMode), nameof(IsAdditiveHeadMode))]
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsSubtractiveHeadMode), nameof(IsAdditiveHeadMode), nameof(ExposureTrackLabel))]
     private DarkroomHeadMode _enlargerHeadMode;
-    public bool IsSubtractiveHeadMode => EnlargerHeadMode == DarkroomHeadMode.SubtractiveYmc;
-    public bool IsAdditiveHeadMode => !IsSubtractiveHeadMode;
+    public bool IsSubtractiveHeadMode => !IsAdditiveHeadMode;
+    public bool IsAdditiveHeadMode => IsDarkroomColorPaper && EnlargerHeadMode == DarkroomHeadMode.AdditiveRgb;
+    public string ExposureTrackLabel => IsAdditiveHeadMode ? Loc.T("总曝光 (f)") : Loc.T("曝光 (f)");
     [ObservableProperty] private bool _showEaselBlades = true;
     public int DarkroomBorderPercent
     {
@@ -135,21 +136,46 @@ public partial class MainViewModel
     {
         get
         {
-            var s = DarkroomEnlargerMath.ToAdditiveRgb(ExposureU).Seconds;
-            return FormattableString.Invariant($"R {s[0]:0.0}s   G {s[1]:0.0}s   B {s[2]:0.0}s");
+            var s = LampSeconds;
+            return FormattableString.Invariant($"R {s[0]:0.0}s · G {s[1]:0.0}s · B {s[2]:0.0}s");
         }
     }
 
-    public void ResetTimer() => DarkroomAction(() =>
+    private double[] LampSeconds => DarkroomEnlargerMath.ToAdditiveRgb(ExposureU).Seconds;
+    public string RedLampSecondsText => FormattableString.Invariant($"{LampSeconds[0]:0.0}s");
+    public string GreenLampSecondsText => FormattableString.Invariant($"{LampSeconds[1]:0.0}s");
+    public string BlueLampSecondsText => FormattableString.Invariant($"{LampSeconds[2]:0.0}s");
+
+    public string DichroicPackText
     {
-        if (IsAdditiveHeadMode) SetExposure([0, 0, 0]);
-        else EnlargerExposureStops = 0;
-    });
+        get
+        {
+            var h = Head;
+            // Common filter density cancels in the renderer. Leave one physical dial at zero.
+            double min = Math.Min(h.YellowCc, Math.Min(h.MagentaCc, h.CyanCc));
+            return FormattableString.Invariant($"Y {h.YellowCc - min:00} · M {h.MagentaCc - min:00} · C {h.CyanCc - min:00}");
+        }
+    }
+
+    public void SetTimerSeconds(double seconds)
+    {
+        if (!double.IsFinite(seconds)) return;
+        const double baseline = DarkroomEnlargerMath.BaseExposureSeconds;
+        double stops = Math.Log2(Math.Clamp(seconds, baseline / 16, baseline * 16) / baseline);
+        DarkroomAction(() => EnlargerExposureStops = stops);
+    }
+
+    public void ResetTimer() => SetTimerSeconds(DarkroomEnlargerMath.BaseExposureSeconds);
+    public double EnlargerTimerSeconds => Head.TimerSeconds;
     public float[] DarkroomPaperBaseDisplayRgb => DarkroomPreviewHelpers.PaperBaseDisplayRgb(_darkroomSettings, Monochrome, CurrentOutputSpace);
 
     private double[] ExposureU => _darkroomSettings.EnlargerLogExposure;
     private SubtractiveYmc Head => DarkroomEnlargerMath.ToSubtractiveYmc(ExposureU);
     private double[] Additive => DarkroomEnlargerMath.ToAdditiveRgb(ExposureU).Stops;
+    // A balanced master move can take a lamp beyond ±4 f. Keep zero centered and
+    // all three scales identical even when a lamp is outside the nominal range.
+    public double LampStopMaximum => Math.Max(4, Additive.Max(Math.Abs));
+    public double LampStopMinimum => -LampStopMaximum;
     public string EnlargerTimerSecondsText => FormattableString.Invariant($"{Head.TimerSeconds:0.0} s");
     public string EnlargerStopsReadoutText => FormattableString.Invariant($"{EnlargerExposureStops:+0.00;-0.00;+0.00} f");
     public double EnlargerExposureStops { get => Head.ExposureStops; set => SetYmc(Head with { ExposureStops = Math.Clamp(value, -4, 4) }); }
@@ -167,7 +193,10 @@ public partial class MainViewModel
     {
         if (!double.IsFinite(value)) return;
         var stops = Additive;
-        stops[channel] = Math.Clamp(value, -4, 4);
+        double limit = LampStopMaximum;
+        double others = stops.Sum() - stops[channel];
+        // The master is the mean of the lamp stops and must stay within ±4 f.
+        stops[channel] = Math.Clamp(Math.Clamp(value, -limit, limit), -12 - others, 12 - others);
         SetExposure(DarkroomEnlargerMath.FromAdditiveRgb(stops));
     }
     private void SetExposure(double[] next)
@@ -184,6 +213,18 @@ public partial class MainViewModel
         CommitUndo();
     }
     public void StepEnlargerStops(double deltaStops) => DarkroomAction(() => EnlargerExposureStops += deltaStops);
+    public void StepFilter(char filter, int cc) => DarkroomAction(() =>
+    {
+        switch (filter)
+        {
+            case 'Y': EnlargerYellowCc += cc; break;
+            case 'M': EnlargerMagentaCc += cc; break;
+            case 'C': EnlargerCyanCc += cc; break;
+        }
+    });
+
+    public void StepLamp(int channel, double stops) => DarkroomAction(() => SetAdditive(channel, Additive[channel] + stops));
+
     public void ResetDarkroomEnlarger() => DarkroomAction(() =>
     {
         if (ExposureU.Any(v => v != 0) || DarkroomPaperPreflash != 0)
@@ -211,6 +252,13 @@ public partial class MainViewModel
         try
         {
             OnPropertyChanged(nameof(EnlargerAdditiveSecondsText));
+            OnPropertyChanged(nameof(RedLampSecondsText));
+            OnPropertyChanged(nameof(GreenLampSecondsText));
+            OnPropertyChanged(nameof(BlueLampSecondsText));
+            OnPropertyChanged(nameof(DichroicPackText));
+            OnPropertyChanged(nameof(IsSubtractiveHeadMode));
+            OnPropertyChanged(nameof(IsAdditiveHeadMode));
+            OnPropertyChanged(nameof(ExposureTrackLabel));
             OnPropertyChanged(nameof(DarkroomBorderPercent));
             OnPropertyChanged(nameof(DarkroomPaperStock));
             OnPropertyChanged(nameof(DarkroomPaperIndex));
@@ -227,11 +275,14 @@ public partial class MainViewModel
             OnPropertyChanged(nameof(DarkroomPaperBaseDisplayRgb));
             OnPropertyChanged(nameof(RenderSettingsSummary));
             OnPropertyChanged(nameof(EnlargerTimerSecondsText));
+            OnPropertyChanged(nameof(EnlargerTimerSeconds));
             OnPropertyChanged(nameof(EnlargerStopsReadoutText));
             OnPropertyChanged(nameof(EnlargerExposureStops));
             OnPropertyChanged(nameof(EnlargerYellowCc));
             OnPropertyChanged(nameof(EnlargerMagentaCc));
             OnPropertyChanged(nameof(EnlargerCyanCc));
+            OnPropertyChanged(nameof(LampStopMinimum));
+            OnPropertyChanged(nameof(LampStopMaximum));
             OnPropertyChanged(nameof(EnlargerAdditiveR));
             OnPropertyChanged(nameof(EnlargerAdditiveG));
             OnPropertyChanged(nameof(EnlargerAdditiveB));
