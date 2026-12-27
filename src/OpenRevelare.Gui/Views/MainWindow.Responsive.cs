@@ -1,3 +1,4 @@
+using OpenRevelare.Core;
 using OpenRevelare.Gui.Services;
 using Avalonia;
 using Avalonia.Controls;
@@ -10,7 +11,7 @@ namespace OpenRevelare.Gui.Views;
 
 public partial class MainWindow
 {
-    private (int Mode, bool Rail, bool Darkroom)? _workspaceLayout;
+    private WorkspaceLayoutKey? _workspaceLayout;
     private bool _compactFilmRail;
     private bool? _diTimelineCollapsedBeforeShort;
     private bool _timelineCollapsed;
@@ -174,17 +175,42 @@ public partial class MainWindow
         UpdateScopeFold();
         int mode = width < 1040 ? 0 : width < 1400 ? 1 : 2;
         NavigationBar.Classes.Set("compactNav", mode == 0);
-        bool rail = !cinema && !darkroom && (mode != 0 || _compactFilmRail);
-        CompactFilmRailButton.IsVisible = !cinema && !darkroom && mode == 0;
-        CompactFilmRailButton.IsChecked = _compactFilmRail;
+        var workflow = cinema ? RenderWorkflowMode.CinemaDi : darkroom ? RenderWorkflowMode.Darkroom : RenderWorkflowMode.Modern;
+        var tool = DustToolbar.IsVisible ? ContextToolKind.Dust : IsCropPanelOpen ? ContextToolKind.Crop :
+            Vm?.IsFilmCalibrationOpen == true ? ContextToolKind.FilmCalibration : ContextToolKind.None;
+        var key = new WorkspaceLayoutKey(mode, workflow, tool, _contactsOpen, _timelineCollapsed, _compactFilmRail);
+        switch (workflow)
+        {
+            case RenderWorkflowMode.CinemaDi: ApplyCinemaDiLayout(key); break;
+            case RenderWorkflowMode.Darkroom: ApplyDarkroomLayout(key); break;
+            default: ApplyStandardLayout(key); break;
+        }
+    }
+
+    private void ApplyStandardLayout(WorkspaceLayoutKey key) =>
+        ApplySharedLayout(key, key.Breakpoint != 0 || key.CompactFilmRail);
+
+    private void ApplyCinemaDiLayout(WorkspaceLayoutKey key) => ApplySharedLayout(key, rail: false);
+
+    private void ApplyDarkroomLayout(WorkspaceLayoutKey key) => ApplySharedLayout(key, rail: false);
+
+    private void ApplySharedLayout(WorkspaceLayoutKey key, bool rail)
+    {
+        int mode = key.Breakpoint;
+        CompactFilmRailButton.IsVisible = key.Workflow == RenderWorkflowMode.Modern && mode == 0;
+        CompactFilmRailButton.IsChecked = key.CompactFilmRail;
         FilmRail.IsVisible = rail && (Vm?.HasImage == true || Vm?.IsOnboardingActive == true);
         FilmRailSplitter.IsVisible = rail;
-        ZoomLabel.IsVisible = mode != 0 || !rail;
-        if (_workspaceLayout == (mode, rail, darkroom)) return;
-        int? previousMode = _workspaceLayout?.Mode;
-        _workspaceLayout = (mode, rail, darkroom);
+        if (_workspaceLayout == key) return;
+        SyncLoupe();
+        int? previousMode = _workspaceLayout?.Breakpoint;
+        _workspaceLayout = key;
+        WorkspaceControlHost.Transfer(PreviewViewport, PreviewWorkspace, 2);
+        WorkspaceControlHost.Transfer(ScopeBezel, ScopeStack, 1);
+        // Keep splitter sizes across context changes.
+        if (previousMode == mode && (WorkspaceGrid.ColumnDefinitions[0].MaxWidth > 0) == rail) return;
         double inspectorWidth = WorkspaceGrid.ColumnDefinitions[4].ActualWidth;
-        string railColumns = darkroom || !rail ? "0,0" : mode == 2 ? "144,Auto" : "132,Auto";
+        string railColumns = !rail ? "0,0" : mode == 2 ? "144,Auto" : "132,Auto";
         WorkspaceGrid.ColumnDefinitions = new ColumnDefinitions($"{railColumns},*,Auto,{(mode == 2 ? 360 : 348)}");
         WorkspaceGrid.RowDefinitions = new RowDefinitions("*,Auto");
         WorkspaceGrid.ColumnDefinitions[0].MinWidth = rail ? 112 : 0;

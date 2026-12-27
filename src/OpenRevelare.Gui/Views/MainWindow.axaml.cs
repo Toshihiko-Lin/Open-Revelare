@@ -228,6 +228,7 @@ public partial class MainWindow : Window
         MoreNoticesButton.Flyout = new Flyout { Content = _overflowNotices, Placement = PlacementMode.BottomEdgeAlignedRight };
         DataContextChanged += (_, _) =>
         {
+            SyncLoupe();
             UpdateNoticeStrip();
             UpdateWorkspaceLayout();
             if (DataContext is MainViewModel vm)
@@ -290,6 +291,8 @@ public partial class MainWindow : Window
                 };
                 vm.PropertyChanged += (_, args) =>
                 {
+                    if (args.PropertyName is nameof(MainViewModel.IsLibraryMode) or nameof(MainViewModel.HasImage)
+                        or nameof(MainViewModel.RenderWorkflow)) SyncLoupe();
                     if (args.PropertyName is nameof(MainViewModel.HasAnyDarkroomFloatingWindow) or nameof(MainViewModel.HasImage))
                         UpdateProofingDock();
                     if (args.PropertyName == nameof(MainViewModel.SelectedFrameCount)) UpdateContactTitle();
@@ -413,6 +416,7 @@ public partial class MainWindow : Window
         // Zoom/pan transform on the whole preview stack (image + overlay move together).
         ZoomGrid.RenderTransform = new TransformGroup { Children = { _scale, _translate } };
         ViewPort.AddHandler(Gestures.PointerTouchPadGestureMagnifyEvent, OnViewportMagnify);
+        InitializeViewer();
         AddHandler(KeyDownEvent, OnHoveredSliderArrow, RoutingStrategies.Tunnel);
 
         // A resize changes the letterbox and the fit scale, so the pan clamp and the zoom
@@ -427,6 +431,8 @@ public partial class MainWindow : Window
         };
         Deactivated += (_, _) =>
         {
+            ReleaseAltLoupe();
+            _spaceHeld = false;
             EndOverlayGesture();
             DustBrushRing.IsVisible = false;
             QueueDustPresentation();
@@ -753,7 +759,7 @@ public partial class MainWindow : Window
         _scale.ScaleX = _scale.ScaleY = _zoom;
         _translate.X = _pan.X; _translate.Y = _pan.Y;
         LayoutEasel();
-        ZoomLabel.Text = $"{SourcePixelRatio() * 100:F0}%";   // screen pixels per SOURCE pixel
+        UpdateZoomReadout();
         UpdatePanCursor();
         UpdatePatchLayout();
         RenderCropFrame();
@@ -1053,6 +1059,7 @@ public partial class MainWindow : Window
         {
             PatchImg.Source = null;
             PatchImg.IsVisible = false;
+            RefreshLoupe();
             return;
         }
         PatchImg.Source = _manualDust.Patch.Bitmap ?? patch.Image;
@@ -1061,6 +1068,7 @@ public partial class MainWindow : Window
         PatchImg.Height = patch.H * box.Height;
         Canvas.SetLeft(PatchImg, box.X + patch.X * box.Width);
         Canvas.SetTop(PatchImg, box.Y + patch.Y * box.Height);
+        RefreshLoupe();
     }
 
     /// <summary>
@@ -1113,71 +1121,6 @@ public partial class MainWindow : Window
         Dispatcher.UIThread.Post(SyncSharpPatch, DispatcherPriority.Background);
     }
 
-    private void OnFitClick(object? sender, RoutedEventArgs e) => ResetZoom();
-
-    private void OnActualSizeClick(object? sender, RoutedEventArgs e)
-    {
-        double fit = FitScale();
-        if (fit <= 0 || PreviewBitmap is not { } bmp || bmp.PixelSize.Width <= 0) return;
-        // 1:1 with the SOURCE FILE, not with the preview buffer — see SourcePixelRatio. Solving
-        // bmp.Width · zoom · fit = sourceWidth for zoom. Past it the sharp patch is active
-        // (SharpPatchThreshold is far below), so what lands on screen at 100% is re-rendered from
-        // the original pixels rather than preview pixels magnified.
-        double source = DisplayedSourceWidth();
-        double oneToOne = source > 0
-            ? source / (bmp.PixelSize.Width * fit * RenderScale())
-            : 1.0 / fit;
-        // Floor is MinZoom(), not 1.0, so this still works on a cropped frame that fit has
-        // upscaled — see MinZoom. The ceiling is generous: a 100 MP scan in a small window needs
-        // a larger multiple of fit to reach 1:1 than a 24 MP one does.
-        ZoomAt(new Point(ViewPort.Bounds.Width / 2, ViewPort.Bounds.Height / 2), oneToOne);
-    }
-
-    private void OnViewportWheel(object? sender, PointerWheelEventArgs e)
-    {
-        if (Vm?.HasImage != true || e.Delta.Y == 0) return;
-        ZoomAt(e.GetPosition(ViewPort), _zoom * WheelZoomFactor(e.Delta.Y, OperatingSystem.IsMacOS()));
-        e.Handled = true;
-    }
-
-    internal static double WheelZoomFactor(double delta, bool proportional)
-    {
-        if (!double.IsFinite(delta)) return 1;
-        // macOS sends fractional deltas even for the small residual motion at the end of a scroll.
-        return Math.Pow(1.15, proportional ? delta : Math.Sign(delta));
-    }
-
-    private void OnViewportMagnify(object? sender, PointerDeltaEventArgs e)
-    {
-        if (Vm?.HasImage != true) return;
-        // Avalonia forwards NSEvent.magnification as the relative change since the last event.
-        ZoomAt(e.GetPosition(ViewPort), _zoom * MagnifyZoomFactor(e.Delta.Y));
-        e.Handled = true;
-    }
-
-    internal static double MagnifyZoomFactor(double delta)
-        => double.IsFinite(delta) ? Math.Exp(Math.Clamp(delta, -2.0, 2.0)) : 1;
-
-    private void ZoomAt(Point anchor, double requestedZoom)
-    {
-        if (!double.IsFinite(requestedZoom) || requestedZoom <= 0) return;
-        double target = Math.Clamp(requestedZoom, MinZoom(), MaxZoom);
-        if (target == _zoom) return;
-
-        // Use viewport coordinates, outside the transformed grid, so the anchor doesn't move
-        // when the transform changes. ClampPan still keeps the image within its visible edges.
-        double factor = target / _zoom;
-        _pan = new Point(anchor.X - (anchor.X - _pan.X) * factor,
-                         anchor.Y - (anchor.Y - _pan.Y) * factor);
-        bool zoomingOut = target < _zoom;
-        _zoom = target;
-        // A zoom-out exposes pixels beyond the old patch. Clear it and cancel any in-flight
-        // render before presenting the wider view, including above the sharp-patch threshold.
-        if (zoomingOut) Vm?.ClearSharpPatch();
-        ApplyTransform();
-        SyncSharpPatch();
-    }
-
     private void UpdateModeButtons()
     {
         CalBase.IsChecked = FilmBaseBtn.IsChecked = _mode == SampleMode.FilmBase;
@@ -1206,6 +1149,7 @@ public partial class MainWindow : Window
         bool leavingDust = IsDustMode && mode is not SampleMode.DustAdd and not SampleMode.DustErase;
         if (_negativeShown) { Vm?.ShowPositiveView(); _negativeShown = false; }
         _mode = mode;
+        SyncLoupe();
         UpdateModeButtons();
         if (IsDustMode)
         {
@@ -1399,6 +1343,7 @@ public partial class MainWindow : Window
     {
         EndOverlayGesture();
         _mode = SampleMode.None;
+        SyncLoupe();
         DiscardCropDraft();
         Banner.IsHitTestVisible = false;
         UpdatePanCursor();          // back to hand/arrow depending on zoom
@@ -1592,6 +1537,7 @@ public partial class MainWindow : Window
 
     protected override void OnKeyDown(KeyEventArgs e)
     {
+        if (e.Key is not (Key.LeftAlt or Key.RightAlt) && e.KeyModifiers.HasFlag(KeyModifiers.Alt)) ReleaseAltLoupe();
         if (AppMenuButton.IsVisible && ((e.Key == Key.F10 && e.KeyModifiers == KeyModifiers.None) || (e.Key == Key.F && e.KeyModifiers == KeyModifiers.Alt)))
         {
             AppMenuButton.Focus();
@@ -1607,15 +1553,23 @@ public partial class MainWindow : Window
 
         // A bare letter must not fire while the user is typing in 卷注释 / a numeric field.
         bool typing = IsTextEditing(FocusManager?.GetFocusedElement());
+        if (!typing && CanInspect && e.Key is Key.LeftAlt or Key.RightAlt &&
+            e.KeyModifiers is KeyModifiers.None or KeyModifiers.Alt)
+        {
+            _loupeAltHeld = true;
+            SyncLoupe();
+        }
+        if (!typing && bare && e.Key == Key.Space) _spaceHeld = true;
 
         if (e.Key == Key.Escape)
         {
             var flyout = this.GetVisualDescendants().OfType<Button>().Select(b => b.Flyout).FirstOrDefault(f => f?.IsOpen == true);
             var action = ResolveEscape(Vm?.IsOnboardingActive == true, flyout != null,
                 _mode != SampleMode.None && _mode != SampleMode.Crop && !IsDustMode,
-                _mode == SampleMode.Crop || DustToolbar.IsVisible || IsDustMode || _panning, Vm?.IsFilmCalibrationOpen == true);
+                _mode == SampleMode.Crop || DustToolbar.IsVisible || IsDustMode || _panning, Vm?.IsFilmCalibrationOpen == true, IsLoupeActive);
             if (action == EscapeAction.Tour) { Vm?.CompleteOnboarding(); e.Handled = true; return; }
             if (action == EscapeAction.Flyout) { flyout?.Hide(); e.Handled = true; return; }
+            if (action == EscapeAction.Loupe) { IsLoupeActive = false; e.Handled = true; return; }
             if (action == EscapeAction.Sample) { ExitMode(); e.Handled = true; return; }
             if (action == EscapeAction.Calibration) { Vm?.ExitFilmCalibration(false); e.Handled = true; return; }
         }
@@ -1669,7 +1623,10 @@ public partial class MainWindow : Window
         { OnCopyActiveClick(this, e); e.Handled = true; }
         else if (ctrl && !typing && !shift && e.Key == Key.V && img && Vm?.IsLibraryMode == false)
         { OnPasteActiveClick(this, e); e.Handled = true; }
-        else if (ctrl && e.Key == Key.D1 && img) { OnActualSizeClick(this, e); e.Handled = true; }
+        else if (bare && !typing && img && Vm?.IsLibraryMode == false && e.Key == Key.Z)
+        { ToggleInspection(ViewerAnchor); e.Handled = true; }
+        else if (ctrl && !typing && img && Vm?.IsLibraryMode == false && e.Key is Key.D1 or Key.D2)
+        { InspectAt(ViewerCenter, e.Key == Key.D1 ? 1 : 2); e.Handled = true; }
         else if (ctrl && !typing && e.Key == Key.Z && !shift) { OnUndoClick(this, e); e.Handled = true; }
         else if (ctrl && !typing && (e.Key == Key.Y || (e.Key == Key.Z && shift))) { OnRedoClick(this, e); e.Handled = true; }
         else if (ctrl && e.Key == Key.N) { OnOpenClick(this, e); e.Handled = true; }
@@ -2367,13 +2324,14 @@ public partial class MainWindow : Window
 
     private void OnNativePreviewPointerMoved(WindowsPreviewInputPoint point)
     {
-        if (!IsDustMode) return;
         if (!Dispatcher.UIThread.CheckAccess())
         {
             Dispatcher.UIThread.Post(() => OnNativePreviewPointerMoved(point));
             return;
         }
         double scale = RenderScaling;
+        TrackPointer(new Point(point.X / scale, point.Y / scale));
+        if (!IsDustMode) return;
         Point? overlayPoint = WindowsPreview.TranslatePoint(
             new Point(point.X / scale, point.Y / scale), Overlay);
         if (overlayPoint is not { } position) return;
@@ -2501,12 +2459,19 @@ public partial class MainWindow : Window
     {
         if (IsDustComparing) return;
         var props = e.GetCurrentPoint(Overlay).Properties;
+        if (props.IsLeftButtonPressed && e.ClickCount == 2 && CanInspect && !IsLoupeActive)
+        {
+            EndOverlayGesture();
+            ToggleInspection(e.GetPosition(ViewPort));
+            e.Handled = true;
+            return;
+        }
         // Pan on middle drag from any mode, and on LEFT drag while browsing — left-drag is what
         // people actually reach for, and with no sampling tool armed it had no other job.
         // Right-drag used to pan too; that is now the preview's context menu (适合窗口 / 负片 /
         // 裁切 / 背景色 …) and left-drag already covers the gesture.
         bool panGesture = props.IsMiddleButtonPressed
-                          || (props.IsLeftButtonPressed && _mode == SampleMode.None);
+                          || (props.IsLeftButtonPressed && (_mode == SampleMode.None || (_spaceHeld && CanPan())));
         if (panGesture)
         {
             if (_panning || _dragging) EndOverlayGesture();
