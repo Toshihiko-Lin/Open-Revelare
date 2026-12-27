@@ -116,6 +116,8 @@ public sealed partial class RollFrame : ObservableObject
     [NotifyPropertyChangedFor(nameof(IsPending))]
     private Bitmap? _thumbnail;
 
+    [ObservableProperty] private Bitmap? _negativeThumbnail;
+
     /// <summary>
     /// No thumbnail yet — this frame is in the roll but has not been decoded.
     ///

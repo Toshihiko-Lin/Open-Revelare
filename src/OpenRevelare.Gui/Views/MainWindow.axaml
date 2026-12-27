@@ -491,6 +491,58 @@
         <ScrollViewer Name="WorkspaceScroll" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Disabled"
                       IsVisible="{Binding !IsLibraryMode}">
         <Grid Name="WorkspaceGrid" ColumnDefinitions="132,Auto,*,Auto,348" RowDefinitions="*,Auto" Margin="0">
+            <Grid Name="ContactSheetLayer" KeyboardNavigation.TabNavigation="Cycle" Grid.ColumnSpan="5" Grid.RowSpan="2" ZIndex="45" IsVisible="False" PointerWheelChanged="OnContactWheel">
+                <Border Name="ContactLightTable" Margin="16" Padding="12">
+                    <Grid RowDefinitions="32,*,32">
+                        <Grid ColumnDefinitions="Auto,*,Auto">
+                            <Button Name="ReturnToPrint" Classes="ghost" Click="OnCloseContactSheet" Content="{i18n:T '← 返回放印'}" />
+                            <TextBlock Name="ContactSheetHeaderTitle" Grid.Column="1" Margin="12,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                            <Border Grid.Column="2" Classes="segmentGroove">
+                                <StackPanel Orientation="Horizontal" Spacing="2">
+                                    <RadioButton Classes="segment" GroupName="contactMode" Name="ContactSheetNegativeModeBtn" Content="{i18n:T '负片灯箱'}" Click="OnContactMode" />
+                                    <RadioButton Classes="segment" GroupName="contactMode" Name="ContactSheetPositiveModeBtn" Content="{i18n:T '正片印样'}" Click="OnContactMode" />
+                                </StackPanel>
+                            </Border>
+                        </Grid>
+                        <Grid Grid.Row="1" Margin="0,8">
+                            <ItemsControl Name="ContactSheetGrid" Margin="-4" HorizontalAlignment="Center">
+                                <ItemsControl.ItemsPanel><ItemsPanelTemplate><UniformGrid Loaded="OnContactPanelLoaded" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate x:DataType="models:RollFrame">
+                                        <Button Classes="contactTile" FocusAdorner="{x:Null}" Margin="4" Click="OnContactClick" GotFocus="OnContactFocus" AutomationProperties.Name="{Binding Label}">
+                                            <Grid RowDefinitions="*,24">
+                                                <Border Classes="contactMat" Classes.loadedFrame="{Binding IsInCarrier}">
+                                                    <Grid>
+                                                        <Border Classes="negativeFilm" Background="#191919" HorizontalAlignment="Center" VerticalAlignment="Center" MinWidth="48" MinHeight="32" Padding="4,2">
+                                                            <Image Source="{Binding NegativeThumbnail}" Stretch="Uniform" />
+                                                        </Border>
+                                                        <Image Classes="positiveProof" Source="{Binding Thumbnail}" Stretch="Uniform" />
+                                                    </Grid>
+                                                </Border>
+                                                <Grid Grid.Row="1" ColumnDefinitions="Auto,*,Auto,Auto,Auto" VerticalAlignment="Center">
+                                                    <TextBlock Text="{Binding TimelineNumber}" FontFamily="JetBrains Mono, Consolas, monospace" FontSize="10" Margin="0,0,3,0" VerticalAlignment="Center" />
+                                                    <TextBlock Grid.Column="1" Text="{Binding FileName}" FontSize="10" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                                                    <ctl:Icon Grid.Column="2" Data="{StaticResource IcoFrameOverride}" IsVisible="{Binding HasFrameOverride}" Width="12" Height="12" />
+                                                    <ctl:Icon Grid.Column="3" Data="{StaticResource IcoLayers}" IsVisible="{Binding IsVirtual}" Width="12" Height="12" />
+                                                    <CheckBox Grid.Column="4" IsChecked="{Binding IsSelected, Mode=OneWay}" Click="OnContactCheck" Focusable="False" Width="22" MinWidth="0" Height="22" MinHeight="0" Padding="0" />
+                                                </Grid>
+                                            </Grid>
+                                        </Button>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </Grid>
+                        <Grid Grid.Row="2" ColumnDefinitions="*,Auto,*">
+                            <Button Name="ContactSheetClearSelectionBtn" Content="{i18n:T '清除选择'}" Click="OnClearFrameSelectionClick" IsVisible="{Binding HasFrameSelection}" HorizontalAlignment="Left" />
+                            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+                                <Button Name="ContactPrevPage" Classes="icon detent" Click="OnContactPage" AutomationProperties.Name="{i18n:T '上一页'}"><ctl:Icon Data="{StaticResource IcoChevronLeft}" /></Button>
+                                <TextBlock Name="ContactSheetPageText" VerticalAlignment="Center" />
+                                <Button Name="ContactNextPage" Classes="icon detent" Click="OnContactPage" AutomationProperties.Name="{i18n:T '下一页'}"><ctl:Icon Data="{StaticResource IcoChevronRight}" /></Button>
+                            </StackPanel>
+                        </Grid>
+                    </Grid>
+                </Border>
+            </Grid>
             <!-- Col 0 — film strip -->
             <Border Name="FilmRail" Grid.Column="0" Background="{DynamicResource Panel2Brush}" CornerRadius="0" Margin="0" IsVisible="False">
               <DockPanel>
@@ -809,13 +861,44 @@
                         </StackPanel>
                     </ScrollViewer>
                     <Border Grid.Row="3" Margin="8,3" Name="DarkroomCarrierBar" IsVisible="False" Background="Transparent" Padding="0" VerticalAlignment="Center">
-                        <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
-                            <Button Name="DarkroomPrevBtn" Classes="ghost" MinWidth="26" Width="26" Height="26" MinHeight="26" Click="OnDarkroomPrevFrame" AutomationProperties.Name="{i18n:T '上一帧'}" ToolTip.Tip="{i18n:T '上一帧'}"><ctl:Icon Data="{StaticResource IcoChevronLeft}" /></Button>
-                            <TextBlock Text="{Binding CurrentFramePosition}" Classes="readout" VerticalAlignment="Center" />
-                            <Button Name="DarkroomNextBtn" Classes="ghost" MinWidth="26" Width="26" Height="26" MinHeight="26" Click="OnDarkroomNextFrame" AutomationProperties.Name="{i18n:T '下一帧'}" ToolTip.Tip="{i18n:T '下一帧'}"><ctl:Icon Data="{StaticResource IcoChevronRight}" /></Button>
-                            <ToggleButton Name="DarkroomCarrierButton" Classes="ghost" Height="26" MinHeight="26" Content="{i18n:T '灯箱选片'}" Click="OnToggleContactSheet" ToolTip.Tip="{Binding DarkroomCarrierText}" />
-                            <Button Classes="ghost" Content="{i18n:T '同步…'}" Click="OnCinemaSync" />
-                        </StackPanel>
+                        <Grid RowDefinitions="28,*">
+                            <StackPanel Orientation="Horizontal" Spacing="3" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                <Button Name="DarkroomPrevBtn" Classes="ghost" MinWidth="26" Width="26" Height="26" MinHeight="26" Click="OnDarkroomPrevFrame" AutomationProperties.Name="{i18n:T '上一帧'}" ToolTip.Tip="{i18n:T '上一帧'}"><ctl:Icon Data="{StaticResource IcoChevronLeft}" /></Button>
+                                <TextBlock Text="{Binding CurrentFramePosition}" FontFamily="Consolas, monospace" FontSize="11" VerticalAlignment="Center" />
+                                <Button Name="DarkroomNextBtn" Classes="ghost" MinWidth="26" Width="26" Height="26" MinHeight="26" Click="OnDarkroomNextFrame" AutomationProperties.Name="{i18n:T '下一帧'}" ToolTip.Tip="{i18n:T '下一帧'}"><ctl:Icon Data="{StaticResource IcoChevronRight}" /></Button>
+                                <Border CornerRadius="8" Background="#20808080" Padding="4,0" VerticalAlignment="Center">
+                                    <StackPanel Orientation="Horizontal" Spacing="2">
+                                        <CheckBox Classes="carrierCheck" IsChecked="{Binding CurrentFrame.IsSelected, Mode=OneWay}" Click="OnCarrierCheck" />
+                                        <TextBlock Text="{Binding SelectedFrameCount}" VerticalAlignment="Center" FontSize="11" />
+                                    </StackPanel>
+                                </Border>
+                                <ToggleButton Name="DarkroomCarrierButton" Classes="ghost" Height="26" MinHeight="26" Content="{i18n:T '灯箱选片'}" Click="OnToggleContactSheet" ToolTip.Tip="{Binding DarkroomCarrierText}" />
+                                <Button Classes="ghost" Content="{i18n:T '同步…'}" Click="OnCinemaSync" />
+                            </StackPanel>
+                            <ctl:DarkroomCarrierStack Grid.Row="1" Name="CarrierStack" AutomationProperties.Name="{i18n:T '负片片夹'}">
+                                <ctl:DarkroomCarrierStack.CardTemplate>
+                                    <DataTemplate x:DataType="models:RollFrame">
+                                        <Border Classes="filmHolder" Background="#242424" BorderThickness="1" CornerRadius="3" BoxShadow="0 1 2 0 #99000000" Padding="2">
+                                            <Grid RowDefinitions="*,16">
+                                                <Border Background="#111111" Margin="5,0">
+                                                    <Image Source="{Binding NegativeThumbnail}" Stretch="Uniform" />
+                                                </Border>
+                                                <TextBlock Text="▪&#10;▪&#10;▪" FontSize="9" LineHeight="11" Foreground="#909090" VerticalAlignment="Center" />
+                                                <TextBlock Text="▪&#10;▪&#10;▪" FontSize="9" LineHeight="11" Foreground="#909090" VerticalAlignment="Center" HorizontalAlignment="Right" />
+                                                <Border HorizontalAlignment="Left" VerticalAlignment="Top" Background="#DA141414" Padding="2,0">
+                                                    <TextBlock Text="{Binding TimelineNumber}" FontFamily="Consolas, monospace" FontSize="10" Foreground="White" />
+                                                </Border>
+                                                <ctl:Icon Data="{StaticResource IcoFrameOverride}" IsVisible="{Binding HasFrameOverride}" HorizontalAlignment="Right" VerticalAlignment="Top" Width="12" Height="12" Foreground="#FFBC53" />
+                                                <Grid Grid.Row="1" ColumnDefinitions="*,16">
+                                                    <TextBlock Text="{Binding Label}" Foreground="#EAEAEA" FontSize="10" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                                                    <CheckBox Grid.Column="1" Classes="carrierCheck" IsChecked="{Binding IsSelected, Mode=OneWay}" Click="OnCarrierCheck" Focusable="False" />
+                                                </Grid>
+                                            </Grid>
+                                        </Border>
+                                    </DataTemplate>
+                                </ctl:DarkroomCarrierStack.CardTemplate>
+                            </ctl:DarkroomCarrierStack>
+                        </Grid>
                     </Border>
                 </Grid>
                 <Border Name="DarkroomBenchSplitter" Grid.Column="1" Classes="diGrip" Focusable="True" Cursor="SizeWestEast"
@@ -1529,47 +1612,6 @@
                         </Grid>
                     </Grid>
                 </Border>
-                <Grid Name="ContactSheetLayer" Grid.Row="2" ZIndex="45" IsVisible="False" Background="{DynamicResource AppBackgroundBrush}" PointerWheelChanged="OnContactWheel">
-                    <Border Name="ContactLightTable" Margin="16" Padding="12">
-                        <Grid RowDefinitions="32,*,32">
-                            <Grid ColumnDefinitions="Auto,*">
-                                <Button Name="ReturnToPrint" Classes="ghost" Click="OnCloseContactSheet" Content="{i18n:T '← 返回放印'}" />
-                                <TextBlock Name="ContactSheetHeaderTitle" Grid.Column="1" Margin="12,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
-                            </Grid>
-                            <Grid Grid.Row="1" Margin="0,8">
-                                <ItemsControl Name="ContactSheetGrid" Margin="-4" HorizontalAlignment="Center">
-                                    <ItemsControl.ItemsPanel><ItemsPanelTemplate><UniformGrid Loaded="OnContactPanelLoaded" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
-                                    <ItemsControl.ItemTemplate>
-                                        <DataTemplate x:DataType="models:RollFrame">
-                                            <Button Classes="contactTile" FocusAdorner="{x:Null}" Margin="4" Click="OnContactClick" GotFocus="OnContactFocus" AutomationProperties.Name="{Binding Label}">
-                                                <Grid RowDefinitions="*,24">
-                                                    <Border Classes="contactMat" Classes.loadedFrame="{Binding IsInCarrier}">
-                                                        <Image Source="{Binding Thumbnail}" Stretch="Uniform" />
-                                                    </Border>
-                                                    <Grid Grid.Row="1" ColumnDefinitions="Auto,*,Auto,Auto,Auto" VerticalAlignment="Center">
-                                                        <TextBlock Text="{Binding TimelineNumber}" FontFamily="JetBrains Mono, Consolas, monospace" FontSize="10" Margin="0,0,3,0" VerticalAlignment="Center" />
-                                                        <TextBlock Grid.Column="1" Text="{Binding FileName}" FontSize="10" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
-                                                        <ctl:Icon Grid.Column="2" Data="{StaticResource IcoFrameOverride}" IsVisible="{Binding HasFrameOverride}" Width="12" Height="12" />
-                                                        <ctl:Icon Grid.Column="3" Data="{StaticResource IcoLayers}" IsVisible="{Binding IsVirtual}" Width="12" Height="12" />
-                                                        <CheckBox Grid.Column="4" IsChecked="{Binding IsSelected, Mode=OneWay}" Click="OnContactCheck" Focusable="False" Width="22" MinWidth="0" Height="22" MinHeight="0" Padding="0" />
-                                                    </Grid>
-                                                </Grid>
-                                            </Button>
-                                        </DataTemplate>
-                                    </ItemsControl.ItemTemplate>
-                                </ItemsControl>
-                            </Grid>
-                            <Grid Grid.Row="2" ColumnDefinitions="*,Auto,*">
-                                <Button Name="ContactSheetClearSelectionBtn" Content="{i18n:T '清除选择'}" Click="OnClearFrameSelectionClick" IsVisible="{Binding HasFrameSelection}" HorizontalAlignment="Left" />
-                                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
-                                    <Button Name="ContactPrevPage" Classes="icon detent" Click="OnContactPage" AutomationProperties.Name="{i18n:T '上一页'}"><ctl:Icon Data="{StaticResource IcoChevronLeft}" /></Button>
-                                    <TextBlock Name="ContactSheetPageText" VerticalAlignment="Center" />
-                                    <Button Name="ContactNextPage" Classes="icon detent" Click="OnContactPage" AutomationProperties.Name="{i18n:T '下一页'}"><ctl:Icon Data="{StaticResource IcoChevronRight}" /></Button>
-                                </StackPanel>
-                            </Grid>
-                        </Grid>
-                    </Border>
-                </Grid>
                 <Border Name="DiTimelineContainer" Grid.Row="4" IsVisible="False" Background="{DynamicResource Panel2Brush}" ClipToBounds="True">
                     <Grid RowDefinitions="28,*">
                         <Border Name="DiTimelineBar" Height="28" Padding="6,0">

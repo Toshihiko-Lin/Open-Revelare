@@ -117,8 +117,7 @@ public partial class MainViewModel
 
             // Thumbnails are rebuilt too: unlike the old soft proof, this changes what each frame
             // IS, so a strip still showing the previous space would be showing the wrong picture.
-            foreach (RollFrame f in Frames) SetThumbnail(f, null);
-            RestartThumbnails();
+            RebuildThumbnails();
             ScheduleRender();
             if (Frames.Count > 0)
             {
@@ -209,8 +208,7 @@ public partial class MainViewModel
             NeedsRecalibration = true;
         }
 
-        foreach (RollFrame f in Frames) SetThumbnail(f, null);
-        RestartThumbnails();
+        RebuildThumbnails();
         ScheduleRender();
     }
 
@@ -469,9 +467,14 @@ public partial class MainViewModel
         if (rebuildThumbnails) RebuildThumbnails();
     }
 
+    private void ClearThumbnails()
+    {
+        foreach (RollFrame frame in Frames) SetThumbnail(frame, null);
+    }
+
     private void RebuildThumbnails()
     {
-        foreach (RollFrame f in Frames) SetThumbnail(f, null);
+        ClearThumbnails();
         RestartThumbnails();
     }
 
@@ -1028,8 +1031,7 @@ public partial class MainViewModel
         foreach (RollFrame f in Frames) f.Params.PrintLutOutput = _storedPrintLutOutput;
         if (Frames.Count > 0) MarkRollDirty();
         NotifyPrintLutContract();
-        foreach (RollFrame f in Frames) SetThumbnail(f, null);
-        RestartThumbnails();
+        RebuildThumbnails();
         ScheduleRender();
     }
 
@@ -1083,8 +1085,7 @@ public partial class MainViewModel
 
         // Thumbnails change too — this alters what each frame IS, not how it is shown.
         if (IsCinemaDiWorkflow) return;
-        foreach (RollFrame f in Frames) SetThumbnail(f, null);
-        RestartThumbnails();
+        RebuildThumbnails();
         ScheduleRender();
     }
 

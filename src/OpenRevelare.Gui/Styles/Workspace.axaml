@@ -640,21 +640,60 @@
         <Setter Property="BorderThickness" Value="0" />
         <Setter Property="Background" Value="Transparent" />
     </Style>
-    <Style Selector="Border.contactMat">
-        <Setter Property="Background" Value="{DynamicResource AppBackgroundBrush}" />
-        <Setter Property="BorderBrush" Value="{DynamicResource BorderSoftBrush}" />
-        <Setter Property="BorderThickness" Value="1" />
+    <Style Selector="Border.filmHolder">
+        <Setter Property="BorderBrush" Value="#777777" />
     </Style>
-    <Style Selector="Border.contactMat.loadedFrame">
-        <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+    <Style Selector="ContentControl.frontCard Border.filmHolder">
+        <Setter Property="BorderBrush" Value="#C0C0C0" />
+    </Style>
+    <Style Selector="Grid#ContactSheetLayer">
+        <Setter Property="Background" Value="#151515" />
+    </Style>
+    <Style Selector="Grid#ContactSheetLayer.day">
+        <Setter Property="Background" Value="#CCCCCC" />
+    </Style>
+    <Style Selector="Border#ContactLightTable">
+        <Setter Property="Background" Value="#323232" />
+    </Style>
+    <Style Selector="Grid.day Border#ContactLightTable">
+        <Setter Property="Background" Value="#E6E6E6" />
+    </Style>
+    <Style Selector="Border.contactMat">
+        <Setter Property="Background" Value="#BEBEBE" />
+        <Setter Property="BorderBrush" Value="#909090" />
         <Setter Property="BorderThickness" Value="2" />
+        <Setter Property="Padding" Value="5" />
+    </Style>
+    <Style Selector="Grid.day Border.contactMat">
+        <Setter Property="Background" Value="#FAFAFA" />
+    </Style>
+    <Style Selector="Grid.proof Border.contactMat">
+        <Setter Property="Background" Value="#222222" />
+    </Style>
+    <Style Selector="Grid.day.proof Border.contactMat">
+        <Setter Property="Background" Value="#D5D5D5" />
+    </Style>
+    <Style Selector="Image.positiveProof, Grid.proof Border.negativeFilm">
+        <Setter Property="IsVisible" Value="False" />
+    </Style>
+    <Style Selector="Grid.proof Image.positiveProof">
+        <Setter Property="IsVisible" Value="True" />
     </Style>
     <Style Selector="Button.contactTile:focus-visible Border.contactMat">
         <Setter Property="BorderBrush" Value="{DynamicResource FocusBrush}" />
         <Setter Property="BorderThickness" Value="2" />
     </Style>
-    <Style Selector="Button.contactTile CheckBox">
-        <Setter Property="Opacity" Value="0" />
+    <Style Selector="Border.contactMat.loadedFrame">
+        <Setter Property="BorderBrush" Value="#F6A631" />
+    </Style>
+    <Style Selector="CheckBox.carrierCheck">
+        <Setter Property="Width" Value="16" />
+        <Setter Property="Height" Value="16" />
+        <Setter Property="MinWidth" Value="0" />
+        <Setter Property="MinHeight" Value="0" />
+        <Setter Property="Padding" Value="0" />
+    </Style>
+    <Style Selector="Button.contactTile CheckBox, CheckBox.carrierCheck">
         <Setter Property="Template">
             <ControlTemplate>
                 <Border Background="Transparent">
@@ -664,9 +703,6 @@
                 </Border>
             </ControlTemplate>
         </Setter>
-    </Style>
-    <Style Selector="Button.contactTile:pointerover CheckBox, Button.contactTile:focus CheckBox, Button.contactTile CheckBox:checked">
-        <Setter Property="Opacity" Value="1" />
     </Style>
     <Style Selector="Border.segmentGroove">
         <Setter Property="Background" Value="{DynamicResource Panel2Brush}" />

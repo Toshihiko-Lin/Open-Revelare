@@ -307,7 +307,11 @@ public partial class MainWindow : Window
                     {
                         FinishComposition(false);
                         StopShutter();
-                        if (vm.IsDarkroomWorkflow) DarkroomEnlargerRig.TriggerCarrierSlide();
+                        if (vm.IsDarkroomWorkflow)
+                        {
+                            CarrierStack.Refresh(advance: true);
+                            DarkroomEnlargerRig.TriggerCarrierSlide();
+                        }
                     }
                     if (args.PropertyName is nameof(MainViewModel.ShowEaselBlades) or nameof(MainViewModel.DarkroomBorderPercent)
                         or nameof(MainViewModel.Rotation) or nameof(MainViewModel.IsDarkroomRotationEditing)
@@ -388,6 +392,7 @@ public partial class MainWindow : Window
                 vm.Frames.CollectionChanged += (_, args) =>
                 {
                     RenumberTimeline();
+                    CarrierStack.Refresh();
                     if (_contactsOpen) LayoutContacts();
                     if (_stashedDustDrafts.Count == 0 ||
                         (args.OldItems is null && args.Action != NotifyCollectionChangedAction.Reset))

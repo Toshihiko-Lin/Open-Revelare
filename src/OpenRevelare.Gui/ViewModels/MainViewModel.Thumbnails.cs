@@ -29,7 +29,7 @@ public partial class MainViewModel
     /// </summary>
     private async Task DecodeThumbnailsAsync(CancellationToken ct)
     {
-        RollFrame[] pending = Frames.Where(f => f.Thumbnail is null).ToArray();
+        RollFrame[] pending = Frames.Where(f => (f.Thumbnail is null || f.NegativeThumbnail is null)).ToArray();
         int done = 0;
         if (pending.Length > 0) ReportPreviewProgress(ct, Loc.F($"缩略图解码 {done}/{pending.Length} …"));
         try
@@ -37,7 +37,7 @@ public partial class MainViewModel
             foreach (RollFrame f in pending)
             {
                 if (ct.IsCancellationRequested) return;
-                if (f.Thumbnail is not null) continue;
+                if (f.Thumbnail is not null && f.NegativeThumbnail is not null) continue;
                 try
                 {
                     // Join the SHARED decode rather than starting a private one. This loop runs
@@ -89,16 +89,30 @@ public partial class MainViewModel
         stamp.RequireCurrent();
         FrameParams p = ForRegion(f.Params.Clone(), f, margin, preview.Pixels);
         ColorPipelineVersion pipelineVersion = _colorPipelineVersion;
-        Bitmap bmp = await Task.Run(() => BuildFallbackBitmap(
-            ThumbnailRenderer.Render(preview, p, pipelineVersion, ColorManagement)), ct);
-        if (_disposed || ct.IsCancellationRequested || !stamp.IsCurrent) { bmp.Dispose(); return; }
+        var (bmp, negative) = await Task.Run(() =>
+        {
+            var rendered = ThumbnailRenderer.Render(preview, p, pipelineVersion, ColorManagement);
+            return BuildThumbnailPair(f, preview, p, rendered);
+        }, ct);
         void Apply()
         {
-            if (_disposed || ct.IsCancellationRequested || !stamp.IsCurrent) { bmp.Dispose(); return; }
-            SetThumbnail(f, bmp);
+            if (_disposed || ct.IsCancellationRequested || !stamp.IsCurrent || !Frames.Contains(f))
+            {
+                bmp.Dispose();
+                negative.Dispose();
+                return;
+            }
+            SetThumbnail(f, bmp, negative);
         }
         if (Dispatcher.UIThread.CheckAccess()) Apply();
         else await Dispatcher.UIThread.InvokeAsync(Apply);
+    }
+
+    private (Bitmap, Bitmap) BuildThumbnailPair(RollFrame frame, WorkingFrame source, FrameParams p, RenderedFrame rendered)
+    {
+        var negative = CreateNegativeThumbnail(source.Pixels, p, frame.Path);
+        try { return (BuildFallbackBitmap(rendered), negative); }
+        catch { negative.Dispose(); throw; }
     }
 
     /// <summary>Regenerate a frame's thumbnail from the in-memory preview (no re-decode).</summary>
@@ -109,7 +123,8 @@ public partial class MainViewModel
             if (_previewWorking is null || _previewStamp is { IsCurrent: false }) return;
             FrameParams p = ForRegion(frame.Params.Clone(), frame, _previewMargin, _previewWorking.Pixels);
             var rendered = ThumbnailRenderer.Render(_previewWorking, p, _colorPipelineVersion, ColorManagement);
-            SetThumbnail(frame, BuildFallbackBitmap(rendered));
+            var (bmp, negative) = BuildThumbnailPair(frame, _previewWorking, p, rendered);
+            SetThumbnail(frame, bmp, negative);
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
@@ -132,7 +147,7 @@ public partial class MainViewModel
         // Use the planned group rather than rebuilding file identities on the UI thread.
         var targets = await Dispatcher.UIThread.InvokeAsync(() =>
             candidates.Where(f => !ct.IsCancellationRequested && Frames.Contains(f)
-                && f.Thumbnail is null && SplitCropOf(f) == margin).ToList());
+                && (f.Thumbnail is null || f.NegativeThumbnail is null) && SplitCropOf(f) == margin).ToList());
         foreach (RollFrame frame in targets)
         {
             if (ct.IsCancellationRequested) return;

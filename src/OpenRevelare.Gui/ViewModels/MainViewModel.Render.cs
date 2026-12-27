@@ -219,12 +219,12 @@ public partial class MainViewModel
         bool wantThumbnail = bypass == default && !IsFilmCalibrationOpen && interactiveSource is null && frame is not null && !RollAnalysisPending
             && !HasDustPreviewOverride;
 
-        (Bitmap bmp, HistogramData hist, Bitmap? thumb, WriteableBitmap? clip,
+        (Bitmap bmp, HistogramData hist, Bitmap? thumb, Bitmap? negativeThumb, WriteableBitmap? clip,
          PresentationScene scene, PresentationScene? clipScene, RenderedFrame rendered) = await Task.Run(async () =>
         {
             await _previewRenderLane.WaitAsync(ct);
             Bitmap? bitmap = null;
-            Bitmap? thumbnail = null;
+            Bitmap? thumbnail = null, negative = null;
             WriteableBitmap? clipping = null;
             try
             {
@@ -265,36 +265,48 @@ public partial class MainViewModel
                         ? ThumbnailRenderer.Render(source, p, pipelineVersion, ColorManagement)
                         : rendered.WithPixels(Resample.Box(outImg, ThumbnailRenderer.MaxEdge));
                     ct.ThrowIfCancellationRequested();
-                    thumbnail = BuildFallbackBitmap(thumbnailFrame);
+                    if (frame != null) (thumbnail, negative) = BuildThumbnailPair(frame, source, p, thumbnailFrame);
                 }
                 bitmap = RenderTrace.Measure("preview.fallback", () => BuildFallbackBitmap(rendered, scene));
                 sourceStamp?.RequireCurrent();
                 ct.ThrowIfCancellationRequested();
                 if (preparedKey is not null) _preparedPreviews.Put(preparedKey, prepared, preparedGeneration);
-                return (bitmap, h, thumbnail, clipping,
+                return (bitmap, h, thumbnail, negative, clipping,
                         scene, clipScene, rendered);
             }
             catch
             {
                 bitmap?.Dispose();
                 thumbnail?.Dispose();
+                negative?.Dispose();
                 clipping?.Dispose();
                 throw;
             }
             finally { _previewRenderLane.Release(); }
         }, ct);
 
-        if (ct.IsCancellationRequested) { bmp.Dispose(); thumb?.Dispose(); clip?.Dispose(); return; }
+        void Discard()
+        {
+            bmp.Dispose();
+            thumb?.Dispose();
+            negativeThumb?.Dispose();
+            clip?.Dispose();
+        }
+
         void Apply()
         {
             using var publishTrace = RenderTrace.Scope("preview.publish");
-            if (ShowLogView || ct.IsCancellationRequested || !ReferenceEquals(frame, CurrentFrame)
+            if (_disposed || ShowLogView || ct.IsCancellationRequested || !ReferenceEquals(frame, CurrentFrame)
                 || (interactiveSource is not null && (!_interacting || _showingNegative || _showingBeforeEdits))
                 || sourceStamp is { IsCurrent: false })
-            { RenderTrace.Count("preview.publish.stale"); bmp.Dispose(); thumb?.Dispose(); clip?.Dispose(); return; }
+            {
+                RenderTrace.Count("preview.publish.stale");
+                Discard();
+                return;
+            }
             if (presentation != PresentationKey())
             {
-                bmp.Dispose(); thumb?.Dispose(); clip?.Dispose();
+                Discard();
                 ScheduleRender(markEdit: false);
                 return;
             }
@@ -306,8 +318,8 @@ public partial class MainViewModel
                 clip,
                 clipScene,
                 refreshSprocketMask: true);
-            if (frame is not null && thumb is not null) SetThumbnail(frame, thumb);
-            else thumb?.Dispose();
+            if (frame is not null && thumb is not null) SetThumbnail(frame, thumb, negativeThumb);
+            else { thumb?.Dispose(); negativeThumb?.Dispose(); }
             if (_frameSwitchTrace is { } switchTrace)
             {
                 RenderTrace.Observe("frame.switch.first-publication", switchTrace.Elapsed.TotalMilliseconds);
@@ -321,7 +333,7 @@ public partial class MainViewModel
         }
         if (_disposed || ct.IsCancellationRequested)
         {
-            bmp.Dispose(); clip?.Dispose(); thumb?.Dispose();
+            Discard();
             return;
         }
         if (Dispatcher.UIThread.CheckAccess()) Apply();

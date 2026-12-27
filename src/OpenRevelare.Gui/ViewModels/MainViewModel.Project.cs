@@ -428,7 +428,7 @@ public partial class MainViewModel
         _paramsLoaded = false;
         _pendingSprocketPrompt = false;
         _undo.Clear(); _redo.Clear(); _committed = null; UpdateUndoState();
-        foreach (RollFrame f in Frames) Retire(f.Thumbnail);   // the outgoing roll's strip
+        ClearThumbnails();
         ClearGreyCard();   // and its grey card — a measurement of that roll under that light
         FilmBaseText = "";
         HighlightConfidenceText = "";
@@ -924,7 +924,7 @@ public partial class MainViewModel
             ClearPreviewCaches(); _negativeWb.Clear(); _fullSlot = null; _regionSlot = null;   // never serve the previous roll's pixels
             lock (_decoding) _decoding.Clear();
         }
-        foreach (RollFrame f in Frames) Retire(f.Thumbnail);   // the outgoing roll's strip
+        ClearThumbnails();
         ClearGreyCard();   // and its grey card — a measurement of that roll under that light
         FilmBaseText = "";
         HighlightConfidenceText = "";

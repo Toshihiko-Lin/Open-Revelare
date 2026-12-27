@@ -213,7 +213,10 @@ internal static class V2AuditPreview
                 negative.Data[i] = MathF.Pow(10, -1.6f * buffer.Data[i]) * (i % 3 == 0 ? .9f : i % 3 == 1 ? .55f : .35f);
             var scan = new WorkingFrame(negative, WorkingSpaceId.LinearAcesCgV1,
                 WorkingAdmission.LegacyUncharacterizedPassthrough, new SourceDescriptor("preview", "preview", encoding, "preview"));
+            Seed("_currentFrame", vm.Frames[4]);
             Seed("_previewWorking", scan);
+            foreach (var frame in vm.Frames)
+                frame.NegativeThumbnail = vm.CreateNegativeThumbnail(negative, frame.Params, frame.Path);
             Seed("_tBaseR", .9);
             Seed("_tBaseG", .55);
             Seed("_tBaseB", .35);
@@ -227,7 +230,22 @@ internal static class V2AuditPreview
             paper.PaperBorderPercent = 6;
             Workflow(RenderWorkflowMode.Darkroom);
             RenderPrint();
-            Capture("darkroom", "ProofingDock", "PreviewToolbar", "PreviewViewport", "TimerWellBorder");
+            Capture("darkroom", "ProofingDock", "PreviewToolbar", "PreviewViewport", "TimerWellBorder", "CarrierStack");
+            Inside(window.CarrierStack, window.DarkroomBench);
+            window.CarrierStack.SetFanPreview(true);
+            Capture("darkroom-carrier-fanned", "CarrierStack");
+            window.CarrierStack.SetFanPreview(false);
+            if (width == 1280)
+            {
+                window.Width = 1000; window.Height = 700;
+                Capture("darkroom", "CarrierStack", "BenchScroll");
+                Inside(window.CarrierStack, window.DarkroomBench);
+                Click("DarkroomCarrierButton");
+                Capture("darkroom-lightbox-negative", "ContactSheetLayer");
+                Click("ReturnToPrint");
+                window.Width = width; window.Height = height;
+                Settle(window);
+            }
             if (window.WorkspaceGrid.ColumnDefinitions[0].ActualWidth != 0 || window.ProofingDock.Bounds.Height != 30)
                 throw new Exception("Unexpected darkroom rail or proofing bar size");
             if (window.InspectorWorkspace.IsEffectivelyVisible || window.PreviewViewport.Parent != window.DarkroomStageHost)
@@ -290,13 +308,17 @@ internal static class V2AuditPreview
             void Click(string name) => Get<Button>(name).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Click("DarkroomCarrierButton");
             Capture("darkroom-contact", "ContactSheetLayer", "ContactLightTable");
+            Capture("darkroom-lightbox-negative", "ContactLightTable");
+            Click("ContactSheetPositiveModeBtn");
+            Capture("darkroom-lightbox-positive", "ContactLightTable");
+            Click("ContactSheetNegativeModeBtn");
             var grid = Get<ItemsControl>("ContactSheetGrid");
             int first = grid.ItemCount;
             CheckTiles();
             Click("ContactNextPage");
             Settle(window);
             CheckTiles();
-            if (first != ContactSheetLayout.Compute(window.PreviewViewport.Bounds.Width, window.PreviewViewport.Bounds.Height, 24).PageSize || first + grid.ItemCount != 24)
+            if (first != ContactSheetLayout.Compute(window.WorkspaceGrid.Bounds.Width, window.WorkspaceGrid.Bounds.Height, 24).PageSize || first + grid.ItemCount != 24)
                 throw new Exception($"Contact pagination: {first} + {grid.ItemCount}");
             Console.WriteLine($"Contact tiles inside sheet: {first} + {grid.ItemCount}");
             void CheckTiles()
@@ -306,13 +328,15 @@ internal static class V2AuditPreview
                 foreach (var tile in tiles) Inside(tile, Get<Border>("ContactLightTable"));
             }
             if (window.DarkroomCarrierBar.IsVisible || window.ProofingDock.IsVisible ||
-                window.ContactLightTable.Bounds.Width != window.PreviewViewport.Bounds.Width - 32)
+                window.ContactSheetLayer.Bounds.Size != window.WorkspaceGrid.Bounds.Size ||
+                window.ContactLightTable.Bounds.Width != window.WorkspaceGrid.Bounds.Width - 32)
                 throw new Exception("Contact view did not take over the viewport");
             Click("ReturnToPrint");
             if (width == 1280 || theme == "light")
             {
                 window.Width = 1280; window.Height = 800;
                 Workflow(RenderWorkflowMode.Modern);
+                vm.Frames[^1].NegativeThumbnail?.Dispose();
                 vm.Frames[^1] = new RollFrame("missing.tif");
                 Seed("_tiffInputAssumption", TiffInputAssumption.Unspecified);
                 Seed("_tiffInputDetection", new TiffInputDetection(TiffInputAssumption.Srgb, null, TiffInputEvidence.ConventionalDefault, "TIFF"));

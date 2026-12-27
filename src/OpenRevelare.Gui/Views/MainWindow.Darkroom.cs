@@ -3,7 +3,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Threading;
-using Avalonia.Animation;
+using System.Diagnostics;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Media;
@@ -18,6 +18,10 @@ public partial class MainWindow
 {
     private Window? _proofWindow;
     private bool _contactsOpen;
+    private bool _contactsTransitioning;
+    private bool _contactsClosing;
+    private int _contactsTransitionGeneration;
+    internal bool IsContactsTransitioning => _contactsTransitioning;
 
     private void SetupDarkroom()
     {
@@ -30,11 +34,11 @@ public partial class MainWindow
         };
         PreviewWorkspace.SizeChanged += (_, _) => SizeProofingDock();
         ProofingContent.SizeChanged += (_, _) => SizeProofingDock();
-        PreviewViewport.SizeChanged += (_, _) =>
-        {
-            UpdateEasel();
-            if (_contactsOpen) LayoutContacts();
-        };
+        PreviewViewport.SizeChanged += (_, _) => UpdateEasel();
+        WorkspaceGrid.SizeChanged += (_, _) => LayoutContacts();
+        Closed += (_, _) => CancelContactsTransition();
+        ActualThemeVariantChanged += (_, _) => UpdateContactTheme();
+        UpdateContactTheme();
         ViewPort.SizeChanged += (_, _) => LayoutEasel();
         AddHandler(KeyDownEvent, (_, e) => HandleDarkroomKey(e), RoutingStrategies.Tunnel);
     }
@@ -52,7 +56,7 @@ public partial class MainWindow
         return e.Handled = true;
     }
 
-    internal bool RequiresManagedOverlay => IsLoupeActive || _managedCropOverlay || _contactsOpen || EaselPaper.IsVisible || PrintComposition.IsVisible || _shutterTarget != null ||
+    internal bool RequiresManagedOverlay => IsLoupeActive || _managedCropOverlay || _contactsOpen || _contactsTransitioning || EaselPaper.IsVisible || PrintComposition.IsVisible || _shutterTarget != null ||
         Vm?.IsOnboardingActive == true;
 
     private void UpdateManagedOverlay()
@@ -167,49 +171,100 @@ public partial class MainWindow
 
     private void OnToggleContactSheet(object? sender, RoutedEventArgs e)
     {
-        if (_contactsOpen) CloseContactSheet();
+        if (_contactsOpen && !_contactsClosing) CloseContactSheet();
         else OpenContactSheet();
+    }
+
+    private void UpdateContactTheme() => ContactSheetLayer.Classes.Set("day", ActualThemeVariant == Avalonia.Styling.ThemeVariant.Light);
+
+    private void OnContactMode(object? sender, RoutedEventArgs e) => SetContactMode(sender == ContactSheetPositiveModeBtn);
+
+    private void SetContactMode(bool positive)
+    {
+        ContactSheetNegativeModeBtn.IsChecked = !positive;
+        ContactSheetPositiveModeBtn.IsChecked = positive;
+        ContactSheetLayer.Classes.Set("proof", positive);
     }
 
     private void OpenContactSheet()
     {
-        if (Vm is not { IsDarkroomWorkflow: true, IsDevelopOpen: true } vm || DustToolbar.IsVisible) return;
-        _contactsOpen = true;
-        DarkroomCarrierButton.IsChecked = true;
+        if (Vm is not { IsDarkroomWorkflow: true, IsDevelopOpen: true, IsFilmCalibrationOpen: false } vm ||
+            DustToolbar.IsVisible || IsCropPanelOpen || (_contactsOpen && !_contactsClosing)) return;
+        int generation = ++_contactsTransitionGeneration;
+        _contactsTransitioning = _contactsOpen = true;
+        _contactsClosing = false;
         UpdateManagedOverlay();
+        DarkroomCarrierButton.IsChecked = true;
+        SetContactMode(false);
         UpdateWorkspaceLayout();
         _contactFocus = vm.CurrentFrame is { } frame ? vm.Frames.IndexOf(frame) : 0;
         LayoutContacts();
-        ContactLightTable.Transitions = null;
-        ContactLightTable.Opacity = 0;
+        if (!ContactSheetLayer.IsVisible) ContactLightTable.Opacity = 0;
+        ContactLightTable.IsHitTestVisible = true;
         ContactSheetLayer.IsVisible = true;
-        if (!MotionPreferences.IsReducedMotionEnabled())
-            ContactLightTable.Transitions = new Transitions
-            {
-                new DoubleTransition { Property = OpacityProperty, Duration = TimeSpan.FromMilliseconds(120) }
-            };
-        ContactLightTable.Opacity = 1;
+        _ = FadeContactsAsync(generation, 1, 140);
     }
 
     private void OnCloseContactSheet(object? sender, RoutedEventArgs e) => CloseContactSheet();
 
     private void CloseContactSheet()
     {
-        if (!_contactsOpen) return;
+        if (!_contactsOpen || _contactsClosing) return;
+        int generation = ++_contactsTransitionGeneration;
+        _contactsTransitioning = _contactsClosing = true;
+        UpdateManagedOverlay();
+        ContactLightTable.IsHitTestVisible = false;
+        _ = FadeContactsAsync(generation, 0, 120);
+    }
+
+    private async Task FadeContactsAsync(int generation, double target, int duration)
+    {
+        double from = ContactLightTable.Opacity;
+        var elapsed = Stopwatch.StartNew();
+        if (!MotionPreferences.IsReducedMotionEnabled())
+        {
+            while (elapsed.ElapsedMilliseconds < duration)
+            {
+                await Task.Delay(15);
+                if (generation != _contactsTransitionGeneration) return;
+                ContactLightTable.Opacity = from + (target - from) * Math.Min(1, elapsed.Elapsed.TotalMilliseconds / duration);
+            }
+        }
+        if (generation != _contactsTransitionGeneration) return;
+        ContactLightTable.Opacity = target;
+        if (_contactsClosing)
+        {
+            HideContacts();
+            UpdateWorkspaceLayout();
+            DarkroomCarrierButton.Focus();
+        }
+        if (generation != _contactsTransitionGeneration) return;
+        _contactsTransitioning = false;
+        UpdateManagedOverlay();
+    }
+
+    private void HideContacts()
+    {
         ContactSheetLayer.IsVisible = false;
         ContactSheetGrid.ItemsSource = null;
-        _contactsOpen = false;
-        UpdateWorkspaceLayout();
+        _contactsClosing = _contactsOpen = false;
         _contactModifiers = KeyModifiers.None;
         DarkroomCarrierButton.IsChecked = false;
-        DarkroomCarrierButton.Focus();
+    }
+
+    private void CancelContactsTransition()
+    {
+        if (!_contactsOpen && !_contactsTransitioning) return;
+        ++_contactsTransitionGeneration;
+        HideContacts();
+        _contactsTransitioning = false;
         UpdateManagedOverlay();
     }
 
     private void LayoutContacts()
     {
-        if (!_contactsOpen || Vm is not { } vm) return;
-        var bounds = PreviewViewport.Bounds;
+        if (!_contactsOpen || _contactsClosing || Vm is not { } vm) return;
+        var bounds = WorkspaceGrid.Bounds;
         int count = vm.Frames.Count;
         _contactFocus = Math.Clamp(_contactFocus, 0, Math.Max(0, count - 1));
         var metrics = ContactSheetLayout.Compute(bounds.Width, bounds.Height, count);
@@ -231,7 +286,7 @@ public partial class MainWindow
 
     private void UpdateContactTitle()
     {
-        if (!_contactsOpen || Vm is not { } vm) return;
+        if (!_contactsOpen || _contactsClosing || Vm is not { } vm) return;
         int current = vm.CurrentFrame is { } frame ? vm.Frames.IndexOf(frame) + 1 : 0;
         string number = current.ToString("00", CultureInfo.InvariantCulture);
         ContactSheetHeaderTitle.Text = Loc.F($"整卷 {vm.Frames.Count} 帧 · 已装片 #{number}") + " · " + Loc.F($"已选 {vm.SelectedFrameCount} 帧");
@@ -247,7 +302,7 @@ public partial class MainWindow
 
     private void FocusContact()
     {
-        if (!_contactsOpen || _sheet.VisibleCount == 0) return;
+        if (!_contactsOpen || _contactsClosing || _sheet.VisibleCount == 0) return;
         ContactSheetGrid.ContainerFromIndex(_contactFocus - _sheet.StartIndex)?.GetVisualDescendants()
             .OfType<Button>().FirstOrDefault(b => b.Classes.Contains("contactTile"))?.Focus(NavigationMethod.Directional);
     }
@@ -276,6 +331,7 @@ public partial class MainWindow
     private bool HandleContactKey(KeyEventArgs e)
     {
         if (Vm is not { } vm) return false;
+        if (_contactsClosing) return e.Handled = true;
         if (e.Key == Key.Escape) CloseContactSheet();
         else if (e.Source is Visual source && source != this && source != ContactSheetLayer &&
                  !source.GetVisualAncestors().Contains(ContactSheetLayer)) return false;
@@ -301,8 +357,10 @@ public partial class MainWindow
 
     private void LoadContact(RollFrame frame)
     {
+        if (_contactsClosing || Vm is not { } vm) return;
         CloseContactSheet();
-        Vm?.FilmstripSelection.SelectSingle(frame);
+        if (vm.CurrentFrame == frame) DarkroomEnlargerRig.TriggerCarrierSlide();
+        vm.FilmstripSelection.SelectSingle(frame);
     }
 
     private void OnContactCheck(object? sender, RoutedEventArgs e)
@@ -323,6 +381,13 @@ public partial class MainWindow
         else if ((_contactModifiers & (Accel | KeyModifiers.Control)) != 0) vm.FilmstripSelection.ToggleCheck(frame);
         else LoadContact(frame);
         _contactModifiers = KeyModifiers.None;
+    }
+
+    private void OnCarrierCheck(object? sender, RoutedEventArgs e)
+    {
+        if (Vm is { } vm && ((sender as CheckBox)?.DataContext as RollFrame ?? vm.CurrentFrame) is { } frame)
+            vm.FilmstripSelection.ToggleCheck(frame);
+        e.Handled = true;
     }
 
     private void MoveCarrier(int delta)

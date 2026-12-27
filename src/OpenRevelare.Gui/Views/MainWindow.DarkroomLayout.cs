@@ -33,10 +33,15 @@ public partial class MainWindow
             InspectorWorkspace.IsVisible = InspectorSplitter.IsVisible = false;
             DarkroomWorkspace.ColumnDefinitions[0].Width = new(Settings.Current.DarkroomBenchWidth);
             NegativeCarrierWindow.Height = Bounds.Height < 820 ? 54 : 66;
-            BenchScroll.MaxHeight = Math.Max(130, Bounds.Height - NegativeCarrierWindow.Height - 310);
+            DarkroomCarrierBar.Height = Bounds.Height < 820 ? 98 : 118;
+            BenchScroll.MaxHeight = Math.Max(100, Bounds.Height - NegativeCarrierWindow.Height - DarkroomCarrierBar.Height - (Bounds.Height <= 700 ? 258 : 276));
         }
         if (!changed) return;
-        if (active) UpdateBenchMat();
+        if (active)
+        {
+            CarrierStack.Refresh();
+            UpdateBenchMat();
+        }
         if (!active)
         {
             ClearEaselCursor();

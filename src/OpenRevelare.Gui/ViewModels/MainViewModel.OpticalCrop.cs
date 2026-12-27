@@ -190,14 +190,22 @@ public partial class MainViewModel
 
     internal Bitmap? CreateCarrierNegative()
     {
-        if (_previewLinear is not { } source) return null;
+        if (_previewLinear is not { } source || CurrentFrame is not { } frame) return null;
         var p = ForPreview(BuildParams());
+        frame.NegativeThumbnail ??= CreateNegativeThumbnail(source, p, frame.Path);
+        return CreateNegativeThumbnail(source, p, frame.Path, 320);
+    }
+
+    internal Bitmap CreateNegativeThumbnail(ImageBuffer source, FrameParams parameters, string path, int edge = 224)
+    {
+        var p = parameters.Clone();
         p.CropRect = null;
-        var small = Resample.ToLongEdge(source, 320, false);
+        p.OutputSpace = CurrentOutputSpace.Name;
+        var small = Resample.ToLongEdge(source, edge, false);
         if (ReferenceEquals(small, source)) small = new ImageBuffer(source.Width, source.Height, (float[])source.Data.Clone());
         var image = GeometryForNegative(small, p);
-        NegativeView.Prepare(image.Data, CurrentNegativeWb(),
-            p.IsPositiveFilm ? p.PositiveCameraToWorking : CurrentNegativeCameraTransform());
+        NegativeView.Prepare(image.Data, NegativeWb(path),
+            p.IsPositiveFilm ? p.PositiveCameraToWorking : NegativeTransform(path));
         NegativeView.ToDisplay(image.Data, p.ResolvedOutputSpace);
         return BitmapConvert.ToBitmap(image, p.ResolvedOutputSpace);
     }

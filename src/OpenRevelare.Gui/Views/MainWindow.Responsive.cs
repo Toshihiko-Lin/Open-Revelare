@@ -82,6 +82,8 @@ public partial class MainWindow
         bool shortWindow = (Bounds.Height > 0 ? Bounds.Height : Height) < 650;
         bool cinema = Vm is { IsDevelopOpen: true, IsCinemaDiWorkflow: true };
         bool darkroom = Vm is { IsDevelopOpen: true, IsDarkroomWorkflow: true };
+        if (!darkroom || DustToolbar.IsVisible || IsCropPanelOpen || Vm?.IsFilmCalibrationOpen == true)
+            CancelContactsTransition();
         UpdateProofingDock();
         bool compact = width < 1040 && Bounds.Height <= 700;
         if (!compact) _compactTimelineExpanded = false;
@@ -97,7 +99,7 @@ public partial class MainWindow
         bool console = cinema && tool == ContextToolKind.None;
         ConfigureCinema(console, width, Bounds.Height > 0 ? Bounds.Height : Height);
         if (!console) UpdateScopeFold();
-        ConfigureBench(darkroom && tool == ContextToolKind.None && !_contactsOpen);
+        ConfigureBench(darkroom && tool == ContextToolKind.None);
         switch (workflow)
         {
             case RenderWorkflowMode.CinemaDi: ApplyCinemaDiLayout(key); break;

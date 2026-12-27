@@ -333,7 +333,7 @@ public sealed class DarkroomWorkbenchControlTests
     }
 
     [AvaloniaFact]
-    public void Real_window_uses_carrier_manages_tools_and_routes_keys()
+    public async Task Real_window_uses_carrier_manages_tools_and_routes_keys()
     {
         // Give the synchronous headless window an already decoded negative. The async VM
         // tests above cover real TIFF admission, frame changes and project persistence.
@@ -439,7 +439,7 @@ public sealed class DarkroomWorkbenchControlTests
         Assert.Equal(sheet.Bounds.Width - 32, Get<Border>("ContactLightTable").Bounds.Width);
         Assert.Single(sheet.GetVisualDescendants().OfType<Button>(), b => b.Content as string == Loc.T("← 返回放印"));
         var grid = Get<ItemsControl>("ContactSheetGrid");
-        var viewport = Get<Border>("PreviewViewport").Bounds;
+        var viewport = Get<Grid>("WorkspaceGrid").Bounds;
         var metrics = ContactSheetLayout.Compute(viewport.Width, viewport.Height, vm.Frames.Count);
         Assert.Equal(metrics.PageSize, grid.ItemCount);
         var tiles = grid.GetVisualDescendants().OfType<Button>().Where(b => b.Classes.Contains("contactTile")).ToArray();
@@ -463,6 +463,7 @@ public sealed class DarkroomWorkbenchControlTests
         Press(Key.Escape);
         Assert.Same(frame, vm.CurrentFrame);
         Assert.Equal(2, vm.SelectedFrameCount);
+        if (window.IsContactsTransitioning) await Task.Delay(200);
         Assert.False(sheet.IsVisible || window.RequiresManagedOverlay);
         Assert.True(dock.IsVisible);
         Assert.Equal(0, grid.ItemCount);
@@ -488,6 +489,7 @@ public sealed class DarkroomWorkbenchControlTests
         Assert.True(Get<Grid>("RingAroundView").IsVisible);
         Click(carrier);
         Press(Key.Escape);
+        if (window.IsContactsTransitioning) await Task.Delay(200);
         Assert.False(sheet.IsVisible);
         Assert.True(vm.IsRingAroundOpen && !vm.IsHdCurveOpen && window.RequiresManagedOverlay);
         Assert.True(Get<Border>("EaselPaper").IsVisible);

@@ -774,11 +774,14 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     }
 
     /// <summary>Replace a film-strip thumbnail, retiring the one it displaces.</summary>
-    private void SetThumbnail(RollFrame f, Bitmap? bmp)
+    private void SetThumbnail(RollFrame f, Bitmap? bmp, Bitmap? negative = null)
     {
         Bitmap? old = f.Thumbnail;
+        var previousNegative = f.NegativeThumbnail;
         f.Thumbnail = bmp;
-        Retire(old);
+        f.NegativeThumbnail = negative;
+        if (old != bmp) Retire(old);
+        if (previousNegative != negative) Retire(previousNegative);
     }
 
     /// <summary>Reclaim bulk-operation buffers without forcing a compacting, stop-the-world GC
@@ -2343,7 +2346,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     /// Keyed by PATH, like the preview cache, so a split scan's frames and any virtual copies
     /// share the one probe. Cleared with the roll.
     /// </summary>
-    private readonly Dictionary<string, double[]?> _negativeWb = new(StringComparer.Ordinal);
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, double[]?> _negativeWb = new(StringComparer.Ordinal);
 
     /// <summary>
     /// The display white balance for the frame on screen, probing the file at most once.
@@ -2353,10 +2356,10 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     /// coefficients cannot be read. Deliberately NOT a fallback guess: inventing gains would put
     /// an invented colour under a tool whose whole job is judging colour by eye.
     /// </summary>
-    private double[]? CurrentNegativeWb()
+    private double[]? CurrentNegativeWb() => CurrentFrame is { } f ? NegativeWb(f.Path) : null;
+
+    private double[]? NegativeWb(string path)
     {
-        if (CurrentFrame is not { } f) return null;
-        string path = f.Path;
         SourceStamp stamp = SourceStamp.Capture(path);
         string key = stamp.Key;
         if (_negativeWb.TryGetValue(key, out double[]? cached)) return cached;
@@ -2373,15 +2376,16 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         if (_showingNegative) RefreshNegativeView();
     }
 
-    private readonly Dictionary<string, double[,]?> _negativeCameraTransforms = new(StringComparer.Ordinal);
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, double[,]?> _negativeCameraTransforms = new(StringComparer.Ordinal);
 
-    private double[,]? CurrentNegativeCameraTransform()
+    private double[,]? CurrentNegativeCameraTransform() => CurrentFrame is { } f ? NegativeTransform(f.Path) : null;
+
+    private double[,]? NegativeTransform(string path)
     {
-        if (!Settings.Current.CharacterizeRawNegativeView || CurrentFrame is not { } frame
-            || !RawDecode.IsRawExtension(frame.Path)) return null;
-        SourceStamp stamp = SourceStamp.Capture(frame.Path);
+        if (!Settings.Current.CharacterizeRawNegativeView || !RawDecode.IsRawExtension(path)) return null;
+        SourceStamp stamp = SourceStamp.Capture(path);
         if (_negativeCameraTransforms.TryGetValue(stamp.Key, out var hit)) return hit;
-        var matrix = CameraCharacterization.ToWorking(RawDecode.CameraToSrgbMatrix(frame.Path));
+        var matrix = CameraCharacterization.ToWorking(RawDecode.CameraToSrgbMatrix(path));
         stamp.RequireCurrent();
         _negativeCameraTransforms[stamp.Key] = matrix;
         return matrix;
@@ -5638,6 +5642,8 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         _renderCts?.Cancel();
         _thumbCts?.Cancel();
         _warmCts?.Cancel();
+        ClearThumbnails();
+        while (_retired.TryDequeue(out var retired)) retired.Bmp.Dispose();
         ImageIo.ClearParentDecode();
         _tiles.Dispose();
         _autoSave.Discard();
