@@ -33,6 +33,11 @@ public sealed partial class RollCard : ObservableObject
     public string Title => Roll.Title;
     public string Subtitle => string.Join(" · ", new[] { Roll.FilmStock,
         Roll.FrameCount > 0 ? Loc.F($"{Roll.FrameCount} 帧") : null }.Where(x => !string.IsNullOrWhiteSpace(x)));
+    public string StockTag => string.IsNullOrWhiteSpace(Roll.FilmStock) ? Roll.RollNumber : Roll.FilmStock;
+    public string Updated => Roll.ModifiedAt == default ? "—" : Roll.ModifiedAt.ToString("yyyy-MM-dd");
+    public string CardStatus => Missing ? Detail : string.Join(" · ",
+        new[] { Loc.F($"{Roll.FrameCount} 帧"), Detail }.Where(part => part.Length > 0));
+
     public bool Missing => Roll.Missing;
     public bool HasOverrides => Roll.OverriddenFrameCount > 0;
     public bool Ready => Roll.CalibrationLocked == true || Roll.HasCalibration == true;
@@ -41,7 +46,7 @@ public sealed partial class RollCard : ObservableObject
     {
         get
         {
-            if (Missing) return Loc.T("工程文件不可用 · 需重新定位");
+            if (Missing) return Loc.T("找不到工程");
             string workflow = Roll.RenderWorkflow switch
             {
                 nameof(RenderWorkflowMode.Modern) or nameof(RenderWorkflowMode.Native) => Loc.T("标准"),
@@ -62,6 +67,9 @@ public sealed partial class RollCard : ObservableObject
     /// <summary>Re-read the title/detail after a rename or a save.</summary>
     public void RefreshText()
     {
+        OnPropertyChanged(nameof(StockTag));
+        OnPropertyChanged(nameof(CardStatus));
+        OnPropertyChanged(nameof(Updated));
         OnPropertyChanged(nameof(Title));
         OnPropertyChanged(nameof(Subtitle));
         OnPropertyChanged(nameof(Detail));
@@ -264,6 +272,10 @@ public sealed partial class LibraryViewModel : ObservableObject
         finally { _restoringSort = false; }
     }
 
+    [ObservableProperty] private bool _listView;
+    public IEnumerable<FilterOption> ActiveFilters => Facets.SelectMany(f => f.Options).Where(o => o.IsChecked);
+    public bool NoMatches => !IsEmpty && Rolls.Count == 0;
+
     [ObservableProperty] private string _searchText = "";
 
     partial void OnSearchTextChanged(string value) => ApplyFilter();
@@ -293,9 +305,7 @@ public sealed partial class LibraryViewModel : ObservableObject
     private bool _isEmpty = true;
 
     /// <summary>Header count, with the number of matches alongside the total during filtering.</summary>
-    public string RollCountText => IsEmpty ? Loc.T("还没有卷")
-        : HasActiveFilter ? Loc.F($"{Rolls.Count} / {_all.Count} 卷")
-        : Loc.F($"{_all.Count} 卷");
+    public string RollCountText => HasActiveFilter ? $"{Rolls.Count}/{_all.Count}" : _all.Count.ToString();
 
     /// <summary>
     /// Reload from the catalog and decode the covers. The ORDER is applied further down, in
@@ -395,7 +405,9 @@ public sealed partial class LibraryViewModel : ObservableObject
         foreach (RollCard card in shown) Rolls.Add(card);
 
         HasActiveFilter = !string.IsNullOrWhiteSpace(SearchText)
-                          || Facets.Any(f => f.Options.Any(o => o.IsChecked));
+                          || ActiveFilters.Any();
+        OnPropertyChanged(nameof(ActiveFilters));
+        OnPropertyChanged(nameof(NoMatches));
         OnPropertyChanged(nameof(RollCountText));
         OnPropertyChanged(nameof(FilterSummary));
 

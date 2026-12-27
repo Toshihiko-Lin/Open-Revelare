@@ -181,6 +181,7 @@ public sealed partial class StripPlan : ObservableObject
         TiltAngle = source.TiltAngle;
         EstimateTilt = source.EstimateTilt;
         IsFallback = source.IsFallback;
+        OnPropertyChanged(nameof(IsFallback));
         UsedDpFallback = source.UsedDpFallback;
         _original = null;
         FrameQuarterTurns.Clear();

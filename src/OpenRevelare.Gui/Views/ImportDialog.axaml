@@ -1,6 +1,7 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:i18n="using:OpenRevelare.Gui.Markup"
+        xmlns:views="using:OpenRevelare.Gui.Views"
         xmlns:ctl="using:OpenRevelare.Gui.Controls"
         x:Class="OpenRevelare.Gui.Views.ImportDialog"
         Classes="dialog"
@@ -14,129 +15,189 @@
         <Style Selector="Border#DropZone.dragOver">
             <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
         </Style>
+        <Style Selector="ListBox#FileList ListBoxItem">
+            <Setter Property="Padding" Value="8,0" />
+            <Setter Property="MinHeight" Value="34" />
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+        </Style>
     </Window.Styles>
 
     <DockPanel Margin="20">
-        <StackPanel DockPanel.Dock="Bottom" Spacing="6" Margin="0,12,0,0">
-            <StackPanel Name="DestinationRow" Orientation="Horizontal" Spacing="16" IsVisible="False">
-                <RadioButton Name="NewRollChoice" GroupName="destination" Content="{i18n:T '新建卷'}" IsChecked="True" />
-                <RadioButton Name="CurrentRollChoice" GroupName="destination" Content="{i18n:T '添加到当前卷'}" IsCheckedChanged="OnDestinationChanged" />
-            </StackPanel>
-            <TextBlock Name="ReadyHint" Classes="dialogNote" IsVisible="False" />
-            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
-                <Button Content="{i18n:T '取消'}" IsCancel="True" Click="OnCancelClick" />
-                <Button Name="OkBtn" Classes="primary" Content="{i18n:T '导入'}" IsDefault="True" Click="OnAcceptClick" IsEnabled="False" />
-            </StackPanel>
+        <Grid DockPanel.Dock="Top" ColumnDefinitions="*,Auto" Margin="0,0,0,12">
+            <TextBlock Classes="sectionHead" Text="{i18n:T '底片文件'}" VerticalAlignment="Center" />
+            <Border Grid.Column="1" Name="DestinationRow" Classes="segmentGroove" IsVisible="False">
+                <StackPanel Orientation="Horizontal">
+                    <RadioButton Classes="dialogSegment" Name="NewRollChoice" GroupName="destination" Content="{i18n:T '新建卷'}" IsChecked="True" />
+                    <RadioButton Classes="dialogSegment" Name="CurrentRollChoice" GroupName="destination" Content="{i18n:T '添加至当前卷'}" IsCheckedChanged="OnDestinationChanged" />
+                </StackPanel>
+            </Border>
+        </Grid>
+        <StackPanel DockPanel.Dock="Bottom" Spacing="8" Margin="0,12,0,0">
+            <TextBlock Name="ReadyHint" Classes="dialogNote" Foreground="{DynamicResource WarnBrush}" IsVisible="False" />
+            <Grid ColumnDefinitions="*,Auto,Auto">
+                <TextBlock Name="Pipeline" Classes="outputSpecBar" Margin="0,0,8,0" />
+                <Button Grid.Column="1" Content="{i18n:T '取消'}" IsCancel="True" Click="OnCancelClick" Margin="0,0,8,0" />
+                <Button Grid.Column="2" Name="OkBtn" Classes="primary" IsDefault="True" Click="OnAcceptClick" IsEnabled="False" />
+            </Grid>
         </StackPanel>
 
         <ScrollViewer HorizontalScrollBarVisibility="Disabled">
             <StackPanel Spacing="12">
-                <StackPanel Spacing="6">
-                    <Grid ColumnDefinitions="*,Auto,Auto">
-                        <TextBlock Classes="sectionHead" Text="{i18n:T '底片文件'}" VerticalAlignment="Center" />
-                        <TextBlock Name="CountLbl" Grid.Column="1" Classes="readout"
-                                   VerticalAlignment="Center" Margin="0,0,8,0" />
-                        <Button Grid.Column="2" Classes="quiet" Padding="8,2" MinHeight="24"
-                                Content="{i18n:T '支持格式 ?'}">
-                            <Button.Flyout>
-                                <Flyout Placement="BottomEdgeAlignedRight">
-                                    <StackPanel Width="360" Spacing="8">
-                                        <TextBlock Classes="groupHint" TextWrapping="Wrap"
-                                                   Text="{i18n:T '相机 RAW 的支持范围取决于机型和压缩方式。'}" />
-                                        <TextBlock Name="RawFormatsHint" Classes="groupHint" TextWrapping="Wrap" />
-                                        <TextBlock Classes="groupHint" TextWrapping="Wrap"
-                                                   Text="{i18n:T 'TIFF 支持 8/16 位无符号整数或 32 位浮点，通道需交错存储。推荐 16 位 RGB。'}" />
-                                        <TextBlock Classes="groupHint" TextWrapping="Wrap"
-                                                   Text="{i18n:T 'FFF 支持 Flextight RGB 扫描。相机后背的 FFF 按 RAW 导入。'}" />
-                                        <TextBlock Classes="groupHint" TextWrapping="Wrap"
-                                                   Text="{i18n:T '扫描 DNG 须为未压缩的 16 位交错 RGB 或 RGBI，默认方向，无分块和额外 DNG 校正。不兼容的文件可转为 48 位 RGB TIFF。'}" />
-                                        <TextBlock Classes="groupHint" TextWrapping="Wrap"
-                                                   Text="{i18n:T '红外除尘仅支持 VueScan RGBI DNG，不适用于传统银盐黑白胶片。'}" />
-                                        <TextBlock Classes="groupHint" TextWrapping="Wrap"
-                                                   Text="{i18n:T '也可导入 8 位 JPEG、BMP 和 PNG。扫描时保留未反转的负片，并在 VueScan 中关闭 Raw save film。'}" />
-                                    </StackPanel>
-                                </Flyout>
-                            </Button.Flyout>
-                        </Button>
-                    </Grid>
-                    <Border Name="DropZone" Background="{DynamicResource Panel2Brush}" BorderThickness="1"
-                            CornerRadius="{DynamicResource RadiusMd}" Height="136">
-                        <Panel>
-                            <ListBox Name="FileList" SelectionMode="Multiple" Background="Transparent" />
-                            <StackPanel Name="EmptyDropHint" IsHitTestVisible="False" Spacing="6"
-                                        HorizontalAlignment="Center" VerticalAlignment="Center" Margin="12,0">
-                                <ctl:Icon Data="{StaticResource IcoFilm}" Foreground="{DynamicResource TextMuteBrush}"
-                                          HorizontalAlignment="Center" />
-                                <TextBlock Text="{i18n:T '拖入底片文件或文件夹'}" FontWeight="SemiBold"
-                                           Foreground="{DynamicResource TextDimBrush}" HorizontalAlignment="Center" />
-                                <TextBlock Text="{i18n:T '支持相机 RAW、TIFF、FFF、扫描 DNG 及常见图像'}"
-                                           Classes="dialogNote" HorizontalAlignment="Center" TextAlignment="Center" />
-                            </StackPanel>
-                        </Panel>
-                    </Border>
-                    <Grid ColumnDefinitions="Auto,Auto,*,Auto,Auto">
-                        <Button Content="{i18n:T '添加文件…'}" Click="OnAddFiles" Margin="0,0,6,0" />
-                        <Button Grid.Column="1" Content="{i18n:T '添加文件夹…'}" Click="OnAddFolder" />
-                        <Button Grid.Column="3" Name="RemoveBtn" Content="{i18n:T '移除选中'}"
-                                Click="OnRemoveSelected" IsEnabled="False" Margin="0,0,6,0" />
-                        <Button Grid.Column="4" Name="ClearBtn" Content="{i18n:T '清空'}"
-                                Click="OnClear" IsEnabled="False" />
-                    </Grid>
-                </StackPanel>
-
-                <StackPanel Name="ImportProcessingOptions" Spacing="12">
-                    <Grid ColumnDefinitions="88,*" RowDefinitions="Auto,Auto">
-                        <TextBlock Text="{i18n:T '底片类型'}" VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,8,0" />
-                        <ComboBox Name="FilmTypeChoice" Grid.Column="1" SelectedIndex="0" SelectionChanged="OnFilmTypeChanged"
-                                  HorizontalAlignment="Stretch">
-                            <ComboBoxItem Content="{i18n:T '彩色负片'}" />
-                            <ComboBoxItem Content="{i18n:T '彩色正片（反转片）'}" />
-                            <ComboBoxItem Content="{i18n:T '黑白负片'}" />
-                            <ComboBoxItem Content="{i18n:T '黑白正片'}" />
-                        </ComboBox>
-                        <TextBlock Name="PositiveImportHint" Grid.Row="1" Grid.Column="1" Classes="dialogNote"
-                                   IsVisible="False" Margin="0,4,0,0" Text="{i18n:T '正片仅手动校准。'}" />
-                    </Grid>
-                    <Expander Name="AdvancedOpticsExpander" Classes="inspectorSection"
-                              Header="{i18n:T '高级采集光学（翻拍光源 / Path A）'}" IsExpanded="False">
-                        <Grid ColumnDefinitions="88,*" RowDefinitions="Auto,Auto">
-                            <TextBlock Text="{i18n:T '翻拍光源'}" VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,8,0" />
-                            <ComboBox Name="LightSourceChoice" Grid.Column="1" HorizontalAlignment="Stretch"
-                                      SelectedIndex="0" SelectionChanged="OnLightSourceChanged"
-                                      ToolTip.Tip="{i18n:T '分别拍摄红、绿、蓝参考图和空白灯板 RAW，放在同一文件夹。软件会自动识别，用于校正通道串扰。'}">
-                                <ComboBoxItem Content="{i18n:T '白光（默认）'}" />
-                                <ComboBoxItem Content="{i18n:T 'RGB 合成光'}" />
-                            </ComboBox>
-                            <Border Name="CalRow" Grid.Row="1" Grid.Column="1" IsVisible="False"
-                                    Margin="0,4,0,0">
-                                <StackPanel Spacing="4">
-                                    <Grid ColumnDefinitions="*,Auto">
-                                        <TextBox Name="CalEdit" IsReadOnly="True" Margin="0,0,6,0"
-                                                 Watermark="{i18n:T '选择含 R/G/B 校正图的文件夹'}" />
-                                        <Button Grid.Column="1" Content="{i18n:T '选择…'}" Click="OnPickCal" />
-                                    </Grid>
-                                    <TextBlock Name="CalDetect" Classes="dialogNote" IsVisible="False" />
+                <Border Name="DropZone" Background="{DynamicResource Panel2Brush}" BorderThickness="1" CornerRadius="4">
+                    <Panel>
+                        <Grid Name="EmptyDropHint" Height="136">
+                            <StackPanel Spacing="8" VerticalAlignment="Center" HorizontalAlignment="Center">
+                                <ctl:Icon Data="{StaticResource IcoFilm}" HorizontalAlignment="Center" />
+                                <TextBlock Text="{i18n:T '拖入底片文件或文件夹'}" HorizontalAlignment="Center" />
+                                <StackPanel Orientation="Horizontal" Spacing="6" HorizontalAlignment="Center">
+                                    <Button Content="{i18n:T '选择文件…'}" Click="OnAddFiles" />
+                                    <Button Content="{i18n:T '选择文件夹…'}" Click="OnAddFolder" />
+                                    <Button Classes="quiet" Content="{i18n:T '支持格式 ?'}">
+                                        <Button.Flyout>
+                                            <Flyout Placement="BottomEdgeAlignedRight">
+                                                <StackPanel Width="360" Spacing="8">
+                                                    <TextBlock Classes="groupHint" TextWrapping="Wrap"
+                                                               Text="{i18n:T '相机 RAW 的支持范围取决于机型和压缩方式。'}" />
+                                                    <TextBlock Name="RawFormatsHint" Classes="groupHint" TextWrapping="Wrap" />
+                                                    <TextBlock Classes="groupHint" TextWrapping="Wrap"
+                                                               Text="{i18n:T 'TIFF 支持 8/16 位无符号整数或 32 位浮点，通道需交错存储。推荐 16 位 RGB。'}" />
+                                                    <TextBlock Classes="groupHint" TextWrapping="Wrap"
+                                                               Text="{i18n:T 'FFF 支持 Flextight RGB 扫描。相机后背的 FFF 按 RAW 导入。'}" />
+                                                    <TextBlock Classes="groupHint" TextWrapping="Wrap"
+                                                               Text="{i18n:T '扫描 DNG 须为未压缩的 16 位交错 RGB 或 RGBI，默认方向，无分块和额外 DNG 校正。不兼容的文件可转为 48 位 RGB TIFF。'}" />
+                                                    <TextBlock Classes="groupHint" TextWrapping="Wrap"
+                                                               Text="{i18n:T '红外除尘仅支持 VueScan RGBI DNG，不适用于传统银盐黑白胶片。'}" />
+                                                    <TextBlock Classes="groupHint" TextWrapping="Wrap"
+                                                               Text="{i18n:T '也可导入 8 位 JPEG、BMP 和 PNG。扫描时保留未反转的负片，并在 VueScan 中关闭 Raw save film。'}" />
+                                                </StackPanel>
+                                            </Flyout>
+                                        </Button.Flyout>
+                                    </Button>
                                 </StackPanel>
-                            </Border>
+                            </StackPanel>
                         </Grid>
-                    </Expander>
-                </StackPanel>
-                <Grid ColumnDefinitions="88,*">
-                    <TextBlock Text="{i18n:T '导入处理'}" VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,8,0" />
-                    <WrapPanel Grid.Column="1" Orientation="Horizontal">
-                        <CheckBox Name="SplitChk" Content="{i18n:T '底片分割'}"
-                                  Margin="0,0,12,0"
-                                  ToolTip.Tip="{i18n:T '识别扫描件或相机 RAW 中的画格，可手动调整分隔线。'}" />
-                        <CheckBox Name="AutoInvertChk" IsChecked="True"
-                                  ToolTip.Tip="{i18n:T '按底片类型为整卷统一黑白点。'}">
-                            <TextBlock Text="{i18n:T '自动分析整卷'}" TextWrapping="Wrap" />
-                        </CheckBox>
-                    </WrapPanel>
+                        <StackPanel Name="FileTray">
+                            <ListBox Name="FileList" MinHeight="64" MaxHeight="200" Background="Transparent"
+                                     ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                                <ListBox.ItemTemplate>
+                                    <DataTemplate x:DataType="x:String">
+                                        <Grid ColumnDefinitions="50,3*,2*,Auto" ToolTip.Tip="{Binding}">
+                                            <TextBlock Classes="readout" VerticalAlignment="Center" Text="{Binding Converter={x:Static views:ImportDialog.Extension}}" />
+                                            <TextBlock Grid.Column="1" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Text="{Binding Converter={x:Static views:ImportDialog.FileName}}" />
+                                            <TextBlock Grid.Column="2" Classes="dialogNote" VerticalAlignment="Center" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"
+                                                       Text="{Binding Converter={x:Static views:ImportDialog.Folder}}" Margin="8,0" />
+                                            <Button Grid.Column="3" Classes="quiet" Padding="6,0" MinHeight="24" Content="×"
+                                                    AutomationProperties.Name="{i18n:T '移除文件'}" Click="OnRemoveFile" />
+                                        </Grid>
+                                    </DataTemplate>
+                                </ListBox.ItemTemplate>
+                            </ListBox>
+                            <DockPanel Margin="4">
+                                <Button DockPanel.Dock="Right" Classes="quiet" Content="{i18n:T '清空'}" Click="OnClear" />
+                                <StackPanel Orientation="Horizontal">
+                                    <Button Classes="quiet" Content="{i18n:T '+ 添加文件…'}" Click="OnAddFiles" />
+                                    <Button Classes="quiet" Content="{i18n:T '+ 添加文件夹…'}" Click="OnAddFolder" />
+                                </StackPanel>
+                            </DockPanel>
+                        </StackPanel>
+                    </Panel>
+                </Border>
+                <Border Name="ImportProcessingOptions" Classes="segmentGroove" AutomationProperties.Name="{i18n:T '底片类型'}">
+                    <Grid ColumnDefinitions="*,*,*,*">
+                        <RadioButton Grid.Column="0" Name="Film0" Classes="dialogSegment" GroupName="film" Padding="2,8"
+                                     AutomationProperties.Name="{i18n:T '彩色负片'}" IsCheckedChanged="OnWorkflowChanged">
+                            <StackPanel Spacing="5">
+                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Spacing="1">
+                                    <Border Width="11" Height="9" Background="#F1C798" />
+                                    <Border Width="11" Height="9" Background="#D69057" />
+                                    <Border Width="11" Height="9" Background="#AF5934" />
+                                    <Border Width="11" Height="9" Background="#733724" />
+                                </StackPanel>
+                                <TextBlock Text="{i18n:T '彩色负片'}" HorizontalAlignment="Center" />
+                            </StackPanel>
+                        </RadioButton>
+                        <RadioButton Grid.Column="1" Name="Film1" Classes="dialogSegment" GroupName="film" Padding="2,8"
+                                     AutomationProperties.Name="{i18n:T '彩色正片'}" IsCheckedChanged="OnWorkflowChanged">
+                            <StackPanel Spacing="5">
+                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Spacing="1">
+                                    <Border Width="11" Height="9" Background="#D07654" />
+                                    <Border Width="11" Height="9" Background="#DEAE54" />
+                                    <Border Width="11" Height="9" Background="#66A68D" />
+                                    <Border Width="11" Height="9" Background="#5582B3" />
+                                </StackPanel>
+                                <TextBlock Text="{i18n:T '彩色正片'}" HorizontalAlignment="Center" />
+                            </StackPanel>
+                        </RadioButton>
+                        <RadioButton Grid.Column="2" Name="Film2" Classes="dialogSegment" GroupName="film" Padding="2,8"
+                                     AutomationProperties.Name="{i18n:T '黑白负片'}" IsCheckedChanged="OnWorkflowChanged">
+                            <StackPanel Spacing="5">
+                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Spacing="1">
+                                    <Border Width="11" Height="9" Background="#EEEEEE" />
+                                    <Border Width="11" Height="9" Background="#AAAAAA" />
+                                    <Border Width="11" Height="9" Background="#777777" />
+                                    <Border Width="11" Height="9" Background="#444444" />
+                                </StackPanel>
+                                <TextBlock Text="{i18n:T '黑白负片'}" HorizontalAlignment="Center" />
+                            </StackPanel>
+                        </RadioButton>
+                        <RadioButton Grid.Column="3" Name="Film3" Classes="dialogSegment" GroupName="film" Padding="2,8"
+                                     AutomationProperties.Name="{i18n:T '黑白正片'}" IsCheckedChanged="OnWorkflowChanged">
+                            <StackPanel Spacing="5">
+                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Spacing="1">
+                                    <Border Width="11" Height="9" Background="#444444" />
+                                    <Border Width="11" Height="9" Background="#777777" />
+                                    <Border Width="11" Height="9" Background="#AAAAAA" />
+                                    <Border Width="11" Height="9" Background="#EEEEEE" />
+                                </StackPanel>
+                                <TextBlock Text="{i18n:T '黑白正片'}" HorizontalAlignment="Center" />
+                            </StackPanel>
+                        </RadioButton>
+                    </Grid>
+                </Border>
+                <Grid ColumnDefinitions="*,Auto">
+                    <TextBlock Classes="fieldLabel" Text="{i18n:T '长条底片分割'}" />
+                    <Border Grid.Column="1" Classes="segmentGroove">
+                        <Grid ColumnDefinitions="*,*" Width="270">
+                            <RadioButton Name="KeepWhole" Classes="dialogSegment" GroupName="split" Content="{i18n:T '保留整张'}" />
+                            <RadioButton Grid.Column="1" Name="SplitChk" Classes="dialogSegment" GroupName="split"
+                                         Content="{i18n:T '检测画格'}" IsCheckedChanged="OnWorkflowChanged" />
+                        </Grid>
+                    </Border>
                 </Grid>
-                <Panel IsVisible="{Binding #AutoInvertChk.IsVisible}">
-                    <TextBlock Classes="dialogNote" IsVisible="{Binding !#AutoInvertChk.IsChecked}"
-                           Text="{i18n:T '导入后需手动完成底片校准。'}" />
-                </Panel>
+                <Grid ColumnDefinitions="*,Auto" IsVisible="{Binding #ImportProcessingOptions.IsVisible}">
+                    <TextBlock Classes="fieldLabel" Text="{i18n:T '整卷校准'}" />
+                    <Border Name="CalibrationChoices" Grid.Column="1" Classes="segmentGroove">
+                        <Grid ColumnDefinitions="*,*" Width="270">
+                            <RadioButton Name="AutoInvertChk" Classes="dialogSegment" GroupName="analysis"
+                                         Content="{i18n:T '自动分析'}" IsCheckedChanged="OnWorkflowChanged" />
+                            <RadioButton Grid.Column="1" Name="Manual" Classes="dialogSegment" GroupName="analysis" Content="{i18n:T '手动校准'}" />
+                        </Grid>
+                    </Border>
+                    <TextBlock Grid.Column="1" Name="PositiveImportHint" Classes="dialogNote" Text="{i18n:T '正片采用手动校准'}" />
+                </Grid>
+                <Expander Name="AdvancedOpticsExpander" Classes="inspectorSection disclosureRow"
+                          IsVisible="{Binding #ImportProcessingOptions.IsVisible}" IsExpanded="False">
+                    <Grid ColumnDefinitions="88,*" RowDefinitions="Auto,Auto">
+                        <TextBlock Text="{i18n:T '翻拍光源'}" VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,8,0" />
+                        <ComboBox Name="LightSourceChoice" Grid.Column="1" HorizontalAlignment="Stretch"
+                                  SelectedIndex="0" SelectionChanged="OnLightSourceChanged"
+                                  ToolTip.Tip="{i18n:T '分别拍摄红、绿、蓝参考图和空白灯板 RAW，放在同一文件夹。软件会自动识别，用于校正通道串扰。'}">
+                            <ComboBoxItem Content="{i18n:T '白光（默认）'}" />
+                            <ComboBoxItem Content="{i18n:T 'RGB 合成光（Path A）'}" />
+                        </ComboBox>
+                        <Border Name="CalRow" Grid.Row="1" Grid.Column="1" IsVisible="False"
+                                Margin="0,4,0,0">
+                            <StackPanel Spacing="4">
+                                <Grid ColumnDefinitions="*,Auto">
+                                    <TextBox Name="CalEdit" IsReadOnly="True" Margin="0,0,6,0"
+                                             Watermark="{i18n:T '选择含 R/G/B 校正图的文件夹'}" />
+                                    <Button Grid.Column="1" Content="{i18n:T '选择…'}" Click="OnPickCal" />
+                                </Grid>
+                                <TextBlock Name="CalDetect" Classes="dialogNote" IsVisible="False" />
+                            </StackPanel>
+                        </Border>
+                    </Grid>
+                </Expander>
             </StackPanel>
         </ScrollViewer>
     </DockPanel>

@@ -9,13 +9,13 @@ namespace OpenRevelare.Gui.Views;
 internal sealed class SplitDialogOverlay(Canvas scene, StripPlan plan, Rect imageRect, double margin,
     int selected, int viewTurns, double zoom)
 {
-    private static readonly IBrush Frame = Brush.Parse("#3DD598");
-    private static readonly IBrush SelectionWash = Brush.Parse("#1A69A3DE");
-    private static readonly IBrush Top = Brush.Parse("#69A3DE");
-    private static readonly IBrush SelectedTop = Brush.Parse("#8EC0F2");
+    private static readonly IBrush Frame = Brush.Parse("#BFC0BE");
+    private static readonly IBrush SelectionWash = Brush.Parse("#0DE7B477");
+    private static readonly IBrush Top = Brush.Parse("#D3D3D3");
+    private static readonly IBrush SelectedTop = Brush.Parse("#E7B477");
     private static readonly IBrush TopOutline = Brush.Parse("#AA121212");
     private static readonly IBrush Badge = Brush.Parse("#CC121212");
-    private static readonly IBrush SelectedBadge = Brush.Parse("#E04177B0");
+    private static readonly IBrush SelectedBadge = Brush.Parse("#EB684521");
     private static readonly IBrush BadgeRim = Brush.Parse("#38FFFFFF");
     private static readonly IBrush SelectedBadgeRim = Brush.Parse("#66FFFFFF");
     private static readonly IBrush BadgeText = Brush.Parse("#F0F1F4");
@@ -93,7 +93,7 @@ internal sealed class SplitDialogOverlay(Canvas scene, StripPlan plan, Rect imag
                 Width = Math.Max(1, r.Width - 2),
                 Height = Math.Max(1, r.Height - 2),
                 Background = i == selected ? SelectionWash : null,
-                BorderBrush = i == selected ? PreviewOverlayStyle.MarqueeBrush : Frame,
+                BorderBrush = i == selected ? SelectedTop : Frame,
                 BorderThickness = new Thickness(i == selected ? 2 : PreviewOverlayStyle.FrameStrokeThickness),
                 UseLayoutRounding = false,
                 CornerRadius = new CornerRadius(2),
@@ -116,7 +116,7 @@ internal sealed class SplitDialogOverlay(Canvas scene, StripPlan plan, Rect imag
     /// </summary>
     private void DrawEndHandles()
     {
-        var brush = new SolidColorBrush(Color.FromRgb(0xFF, 0xC1, 0x07));
+        var brush = SelectedTop;
         double aOrigin = plan.Vertical ? imageRect.Y : imageRect.X;
         double aExtent = plan.Vertical ? imageRect.Height : imageRect.Width;
         double cOrigin = plan.Vertical ? imageRect.X : imageRect.Y;
@@ -168,7 +168,7 @@ internal sealed class SplitDialogOverlay(Canvas scene, StripPlan plan, Rect imag
     /// </summary>
     private void DrawDividers()
     {
-        var brush = new SolidColorBrush(Color.FromRgb(0xFF, 0xC1, 0x07));
+        var brush = SelectedTop;
 
         double cOrigin = plan.Vertical ? imageRect.X : imageRect.Y;
         double cExtent = plan.Vertical ? imageRect.Width : imageRect.Height;
@@ -203,7 +203,7 @@ internal sealed class SplitDialogOverlay(Canvas scene, StripPlan plan, Rect imag
     {
         if (margin <= 0.0005) return;
         double m = margin;
-        var stroke = new SolidColorBrush(Color.FromRgb(0x3D, 0xD5, 0x98), 0.45);
+        var stroke = new SolidColorBrush(Color.FromRgb(0xCF, 0xCF, 0xCF), 0.45);
         for (int i = 0; i < plan.Edges.Count - 1; i++)
         {
             double lo = plan.Edges[i], hi = plan.Edges[i + 1];

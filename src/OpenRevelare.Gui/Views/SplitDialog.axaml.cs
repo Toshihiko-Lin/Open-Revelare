@@ -167,12 +167,12 @@ public partial class SplitDialog : Window
         _current = FileList.SelectedItem as StripPlan;
         _selected = 0;
         _syncing = true;
-        SkipChk.IsChecked = _current?.Skipped ?? false;
+        (_current?.Skipped == true ? SkipChk : CutChoice).IsChecked = true;
         TiltSlider.Value = _current?.TiltAngle ?? 0;
         AutoTilt.IsChecked = _current?.EstimateTilt ?? false;
         FormatBox.SelectedIndex = (int)(_current?.Format ?? StripFormatPreset.Auto);
         _syncing = false;
-        Redraw();
+        AfterEdit();
     }
 
     // ── editing ───────────────────────────────────────────────────────────────────
@@ -531,7 +531,7 @@ public partial class SplitDialog : Window
         e.Handled = true;
     }
 
-    private void UpdateZoomLabel() => ZoomLbl.Text = $"{_zoom * 100:F0}%";
+    private void UpdateZoomLabel() => ZoomLbl.Text = _zoom == MinZoom ? Loc.T("适应窗口") : $"{_zoom:F2}×";
 
     // ── drawing ───────────────────────────────────────────────────────────────────
 
@@ -541,8 +541,9 @@ public partial class SplitDialog : Window
         if (_current is null) { UpdateCountLabel(); return; }
 
         _selected = Math.Clamp(_selected, 0, _current.FrameCount - 1);
-        SelectionLbl.Text = _current.Skipped ? "—" : $"#{_selected + 1} · {_current.FrameQuarterTurns[_selected] * 90}°";
-        OrientationRow.IsEnabled = ApplyBtn.IsEnabled = !_current.Skipped;
+        SelectionLbl.Text = Loc.F($"当前画格 #{_selected + 1}");
+        Angle.Text = _current.Skipped ? "—" : $"{_current.FrameQuarterTurns[_selected] * 90}°";
+        OrientationRow.IsVisible = !_current.Skipped;
         TiltLbl.Text = $"{_current.TiltAngle:F1}°";
         Bitmap? bmp = _current.Preview;
         double stageW = Stage.Bounds.Width, stageH = Stage.Bounds.Height;
@@ -634,7 +635,11 @@ public partial class SplitDialog : Window
 
     private void UpdateTotal()
     {
-        ApplyBtn.IsVisible = Plans.Count > 1;
+        Queue.IsVisible = Plans.Count > 1;
+        int targets = _current is null ? 0 : StripWorkbenchActions.LayoutTargets(_current, Plans).Count();
+        ApplyBtn.IsVisible = Queue.IsVisible && _current is { Skipped: false };
+        ApplyBtn.IsEnabled = targets > 0;
+        ApplyLabel.Text = targets == 1 ? Loc.T("应用布局到其余 1 条同向长条") : Loc.F($"应用布局到其余 {targets} 条同向长条");
         ExportBtn.IsEnabled = Plans.Any(p => !p.Skipped);
         int frames = Plans.Sum(p => p.FrameCount);
         TotalLbl.Text = Loc.F($"共 {Plans.Count} 条 → {frames} 帧");

@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using Avalonia.Controls;
+using Avalonia.Data.Converters;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Platform.Storage;
@@ -39,6 +40,11 @@ public partial class ImportDialog : Window
     public bool AddToCurrent => CurrentRollChoice.IsChecked == true;
     private bool UsesRgbLight => LightSourceChoice.SelectedIndex == 1;
 
+    public static readonly FuncValueConverter<string, string> FileName = new(path => Path.GetFileName(path) ?? "");
+    public static readonly FuncValueConverter<string, string> Folder = new(path => Path.GetDirectoryName(path) ?? "");
+    public static readonly FuncValueConverter<string, string> Extension = new(path => Path.GetExtension(path)?.TrimStart('.').ToUpperInvariant() ?? "");
+
+    internal int FilmTypeChoice => Film1.IsChecked == true ? 1 : Film2.IsChecked == true ? 2 : Film3.IsChecked == true ? 3 : 0;
     private bool _calValid;
     private bool _calChecking;
 
@@ -53,11 +59,17 @@ public partial class ImportDialog : Window
         FileList.ItemsSource = Files;
         SetUpLensDetection();
         // Opens on whatever the last import chose (OnAcceptClick writes them back).
-        AutoInvertChk.IsChecked = Settings.Current.AutoInvertOnImport;
-        SplitChk.IsChecked = Settings.Current.SplitStripsOnImport;
-        UpdateFilmTypeUi();
-        Files.CollectionChanged += (_, _) => UpdateFilesUi();
-        FileList.SelectionChanged += (_, _) => UpdateFileActions();
+        Film0.IsChecked = true;
+        (Settings.Current.AutoInvertOnImport ? AutoInvertChk : Manual).IsChecked = true;
+        (Settings.Current.SplitStripsOnImport ? SplitChk : KeepWhole).IsChecked = true;
+        Files.CollectionChanged += (_, change) =>
+        {
+            if (change.Action == System.Collections.Specialized.NotifyCollectionChangedAction.Add)
+                _scanCount += change.NewItems!.Cast<string>().Count(IsScan);
+            else
+                _scanCount = Files.Count(IsScan);
+            UpdateFilesUi();
+        };
         DestinationRow.IsVisible = canAddToCurrent;
         DragDrop.SetAllowDrop(this, true);
         AddHandler(DragDrop.DragOverEvent, (_, e) =>
@@ -78,6 +90,7 @@ public partial class ImportDialog : Window
         UpdateFilesUi();
     }
 
+    private int _scanCount;
     private bool _rawRoll;
 
     private void UpdateFilesUi()
@@ -86,35 +99,19 @@ public partial class ImportDialog : Window
         if (_rawRoll != raw)
         {
             _rawRoll = raw;
-            SplitChk.IsChecked = !raw && Settings.Current.SplitStripsOnImport;
+            (!raw && Settings.Current.SplitStripsOnImport ? SplitChk : KeepWhole).IsChecked = true;
         }
-        CountLbl.Text = Files.Count == 1 ? Loc.T("1 张") : Loc.F($"{Files.Count} 张");
         EmptyDropHint.IsVisible = Files.Count == 0;
-        UpdateFileActions();
+        FileTray.IsVisible = Files.Count > 0;
         UpdateReadyUi();
     }
 
-    private void UpdateFileActions()
-    {
-        ClearBtn.IsEnabled = Files.Count > 0;
-        RemoveBtn.IsEnabled = Files.Count > 0 && FileList.SelectedIndex >= 0;
-    }
-
-    private void OnFilmTypeChanged(object? sender, SelectionChangedEventArgs e) => UpdateFilmTypeUi();
-
-    private void UpdateFilmTypeUi()
-    {
-        if (AutoInvertChk is null || PositiveImportHint is null) return;
-        bool positive = FilmTypeChoice.SelectedIndex is 1 or 3;
-        AutoInvertChk.IsVisible = !positive && !AddToCurrent;
-        PositiveImportHint.IsVisible = positive;
-    }
+    private void OnWorkflowChanged(object? sender, RoutedEventArgs e) => UpdateReadyUi();
 
     private void OnDestinationChanged(object? sender, RoutedEventArgs e)
     {
         if (ImportProcessingOptions is null) return;
         ImportProcessingOptions.IsVisible = !AddToCurrent;
-        UpdateFilmTypeUi();
         UpdateReadyUi();
     }
 
@@ -154,9 +151,9 @@ public partial class ImportDialog : Window
         await AddPathsAsync(new[] { dir });
     }
 
-    private void OnRemoveSelected(object? sender, RoutedEventArgs e)
+    private void OnRemoveFile(object? sender, RoutedEventArgs e)
     {
-        foreach (var s in FileList.SelectedItems?.Cast<string>().ToList() ?? new()) Files.Remove(s);
+        if (sender is Button { DataContext: string path }) Files.Remove(path);
     }
 
     private void OnClear(object? sender, RoutedEventArgs e) => Files.Clear();
@@ -173,7 +170,21 @@ public partial class ImportDialog : Window
         string issue = !AddToCurrent && UsesRgbLight && !_calValid
             ? _calChecking ? Loc.T("正在查找 RGB 校正图…") : Loc.T("请选择包含 RGB 校正图的文件夹。")
             : "";
-        if (LightSourceChoice.SelectedIndex != 0 || issue.Length > 0) AdvancedOpticsExpander.IsExpanded = true;
+        AdvancedOpticsExpander.Header = UsesRgbLight ? Loc.T("翻拍光源 · RGB 合成光") : Loc.T("翻拍光源 · 白光");
+        if (UsesRgbLight) AdvancedOpticsExpander.IsExpanded = true;
+        if (_scanCount > 0 && _scanCount < Files.Count) issue = Loc.T("请将扫描件和相机 RAW 分卷导入。");
+
+        bool positive = FilmTypeChoice is 1 or 3;
+        CalibrationChoices.IsVisible = !positive;
+        PositiveImportHint.IsVisible = positive;
+        bool split = SplitChk.IsChecked == true;
+        string count = Files.Count == 1 ? Loc.T("1 个文件") : Loc.F($"{Files.Count} 个文件");
+        string step = split ? Loc.T("检测画格") : Loc.T("直接导入");
+        Pipeline.Text = Files.Count == 0 ? "" : count + " → " + step;
+        if (Files.Count > 0 && !AddToCurrent)
+            Pipeline.Text += " → " + (!positive && AutoInvertChk.IsChecked == true ? Loc.T("整卷自动分析") : Loc.T("手动校准"));
+        OkBtn.Content = Files.Count == 0 ? Loc.T("导入") : split ? Loc.T("分割…") :
+            Files.Count == 1 ? Loc.T("导入 1 个文件") : Loc.F($"导入 {Files.Count} 个文件");
         OkBtn.IsEnabled = Files.Count > 0 && issue.Length == 0;
         ReadyHint.Text = issue;
         ReadyHint.IsVisible = issue.Length > 0;
@@ -239,11 +250,11 @@ public partial class ImportDialog : Window
         {
             PathA = UsesRgbLight,
             CalDir = UsesRgbLight ? CalEdit.Text : null,
-            IsPositiveFilm = FilmTypeChoice.SelectedIndex is 1 or 3,
-            Monochrome = FilmTypeChoice.SelectedIndex is 2 or 3,
+            IsPositiveFilm = FilmTypeChoice is 1 or 3,
+            Monochrome = FilmTypeChoice is 2 or 3,
             Lensfun = lensDetection.Calibration,
             LensfunEnabled = lensDetection.Calibration is not null,
-            AutoInvert = FilmTypeChoice.SelectedIndex is not (1 or 3) && AutoInvertChk.IsChecked == true,
+            AutoInvert = FilmTypeChoice is not (1 or 3) && AutoInvertChk.IsChecked == true,
             SplitStrips = SplitChk.IsChecked == true,
             // Left at Unspecified on purpose: that is now "detect", not "unanswered".
         };

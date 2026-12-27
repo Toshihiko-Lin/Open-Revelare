@@ -77,7 +77,25 @@ public partial class LibraryView : UserControl
 
     private void OnCardPressed(object? sender, PointerPressedEventArgs e) => SelectCard(sender);
 
-    private void OnCardMoreClick(object? sender, RoutedEventArgs e) => SelectCard(sender);
+    private void OnGridClick(object? sender, RoutedEventArgs e)
+    {
+        if (Vm is { } vm) vm.ListView = false;
+    }
+
+    private void OnRemoveFacet(object? sender, RoutedEventArgs e)
+    {
+        if (sender is Button { DataContext: FilterOption option }) option.IsChecked = false;
+    }
+
+    private void OnCardMoreClick(object? sender, RoutedEventArgs e)
+    {
+        SelectCard(sender);
+        if (sender is Button button)
+        {
+            var card = button.GetVisualAncestors().OfType<Border>().First(b => b.Name == "Card");
+            card.ContextMenu?.Open(card);
+        }
+    }
 
     private void SelectCard(object? sender)
     {
@@ -87,7 +105,7 @@ public partial class LibraryView : UserControl
     private async void OnCardDoubleTapped(object? sender, TappedEventArgs e)
     {
         if (e.Source is Visual source && source.GetSelfAndVisualAncestors()
-                .OfType<Button>().Any(button => button.Classes.Contains("cardMore")))
+                .OfType<Button>().Any())
             return;
         if (CardOf(sender) is { } card) await Open(card);
     }
