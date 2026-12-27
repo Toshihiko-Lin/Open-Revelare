@@ -5629,6 +5629,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     {
         if (_disposed) return;
         _disposed = true;
+        ClearGallery();
         ClearRing();
         ClearStrip(TestStripTiles);
         ClearStrip(GradeStripTiles);

@@ -116,7 +116,13 @@ public partial class MainViewModel
     public void RefreshPrintLuts() => RefreshPrintLuts(Settings.LutDir);
     internal void RefreshPrintLuts(string folder)
     {
-        if (ShowPrintLutPicker) RebuildPrintLutList(_storedPrintLut, true, folder);
+        if (!ShowPrintLutPicker) return;
+        RebuildPrintLutList(_storedPrintLut, true, folder);
+        if (IsCinemaDiWorkflow)
+        {
+            ClearGallery();
+            ScheduleGallery();
+        }
     }
     public bool HasZoomDetailStatus => _patchRunning || (Patch is not null && ShouldPresentSharpPatch(ShowClipping, ShowSprocketMask));
     public string ZoomDetailStatusText => _patchRunning ? Loc.T("加载原图…") : (Patch is not null && ShouldPresentSharpPatch(ShowClipping, ShowSprocketMask) ? Loc.T("原图细节") : "");

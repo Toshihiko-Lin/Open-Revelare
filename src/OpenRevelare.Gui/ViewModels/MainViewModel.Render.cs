@@ -94,6 +94,7 @@ public partial class MainViewModel
         CancelPreviewWarmup();
         if (_suppressRender || _previewLinear is null) return;
         if (!EnsureCurrentPreviewSource()) return;
+        if (IsCinemaDiWorkflow && IsDevelopOpen) ScheduleGallery();
         // The sprocket overlay is drawn in the FINISHED preview's geometry, so a rotation, a flip
         // or a crop moves it too. Refreshing here catches all of them at once — they each land in
         // this method, and hooking them individually is how one gets missed.

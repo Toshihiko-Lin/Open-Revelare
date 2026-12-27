@@ -2,7 +2,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Shapes;
 using Avalonia.Interactivity;
-using Avalonia.Layout;
+using Avalonia.Threading;
 using Avalonia.Media;
 using OpenRevelare.Gui.Controls;
 using OpenRevelare.Gui.Models;
@@ -24,6 +24,13 @@ public partial class MainWindow
         DiLightR.Changing += value => Vm?.SetPrinterLightsAtomic(value, Vm.PrinterLightG, Vm.PrinterLightB);
         DiLightG.Changing += value => Vm?.SetPrinterLightsAtomic(Vm.PrinterLightR, value, Vm.PrinterLightB);
         DiLightB.Changing += value => Vm?.SetPrinterLightsAtomic(Vm.PrinterLightR, Vm.PrinterLightG, value);
+        TrimScale.SizeChanged += (_, e) =>
+        {
+            double scale = Math.Clamp(e.NewSize.Width / 410, .5, 1);
+            TrimScale.LayoutTransform = scale < 1 ? new ScaleTransform(scale, scale) : null;
+            DiCurvesHost.Width = Math.Clamp(Math.Min(e.NewSize.Height / scale - 24, e.NewSize.Width / scale - 230), 168, 250);
+            DiCurvesHost.MaxHeight = DiCurvesHost.Width + 64;
+        };
         CinemaScopes.SizeChanged += (_, _) => ApplyScopeHeight();
     }
 
@@ -52,7 +59,9 @@ public partial class MainWindow
     {
         bool scopes = ScopesTab.IsVisible && ScopesTab.IsChecked == true;
         CinemaScopes.IsVisible = !ScopesTab.IsVisible || scopes;
+        bool wasVisible = StockDeck.IsVisible;
         StockDeck.IsVisible = !scopes && TrimTab.IsChecked != true;
+        if (!wasVisible && StockDeck.IsVisible && Vm is { } vm) RevealStock(vm.PrintLutIndex);
         TrimDeck.IsVisible = !scopes && !StockDeck.IsVisible;
     }
 
@@ -109,56 +118,50 @@ public partial class MainWindow
         PrinterLightDeck.Classes.Set("selected", vm.SelectedDiNode == 1);
     }
 
+    private async void OnCinemaImportLut(object? sender, RoutedEventArgs e)
+    {
+        if (Vm is { } vm) await vm.PickPrintLutAsync();
+    }
+
+    private void RevealStock(int index)
+    {
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (StockDeck.IsVisible && index >= 0 && index < StockCards.Children.Count)
+                StockCards.Children[index].BringIntoView();
+        }, DispatcherPriority.Loaded);
+    }
+
     private void UpdateStockCards(MainViewModel vm)
     {
-        // Keep arbitrary folder libraries in the full selector. Pin Neutral, two stocks and Browse.
-        int last = vm.PrintLutNames.Count - 1;
-        if (last < 1) return;
-        int FindStock(string stock, int fallback) => Enumerable.Range(1, last - 1)
-            .FirstOrDefault(i => vm.PrintLutNames[i].Contains(stock, StringComparison.OrdinalIgnoreCase), fallback);
-        int kodak = FindStock("2383 D65", 1);
-        int fuji = FindStock("3513DI D65", kodak == 1 ? 2 : 1);
-        int[] indices = last < 3 ? Enumerable.Range(0, last + 1).ToArray() : [0, kodak, fuji, last];
-        if (vm.HasPrintLut && !indices.Contains(vm.PrintLutIndex)) indices[2] = vm.PrintLutIndex;
-        if (StockCards.Children.Count != indices.Length) StockCards.Children.Clear();
-        for (int slot = 0; slot < indices.Length; slot++)
+        int count = Math.Max(0, vm.PrintLutNames.Count - 1);
+        if (StockCards.Children.Count != count) StockCards.Children.Clear();
+        for (int i = 0; i < count; i++)
         {
-            int index = indices[slot];
-            if (StockCards.Children.Count <= slot)
+            if (StockCards.Children.Count == i)
             {
-                var label = new TextBlock { FontSize = 11, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
                 var stack = new StackPanel { Spacing = 3 };
-                stack.Children.Add(new Grid { Height = 12 });
-                stack.Children.Add(label);
-                var button = new Button { Content = stack, Classes = { "stockCard" } };
-                button.Click += (_, _) => { if (Vm != null && button.Tag is int item) Vm.PrintLutIndex = item; };
+                stack.Children.Add(new Image { Height = 68, Stretch = Stretch.Uniform });
+                stack.Children.Add(new TextBlock { FontSize = 11, MaxLines = 1, TextTrimming = TextTrimming.CharacterEllipsis });
+                var button = new Button { Tag = i, Content = stack, Classes = { "stockCard" } };
+                button.Click += (_, _) => { if (Vm is { } model && button.Tag is int index) model.PrintLutIndex = index; };
                 StockCards.Children.Add(button);
             }
-            var card = (Button)StockCards.Children[slot];
-            card.Tag = index;
-            card.Classes.Set("chosen", index == vm.PrintLutIndex && index != last);
-            string name = index == 0 ? Loc.T("中性直出") : vm.PrintLutNames[index];
-            var content = (StackPanel)card.Content!;
-            var labelText = (TextBlock)content.Children[1];
-            if (labelText.Text == name) continue;
-            labelText.Text = name;
-            var strip = (Grid)content.Children[0];
-            strip.Children.Clear();
-            var samples = vm.StockWedge(index);
-            strip.IsVisible = samples != null;
-            if (samples != null)
+            var card = (Button)StockCards.Children[i];
+            var children = ((StackPanel)card.Content!).Children;
+            ((Image)children[0]).Source = vm.CinemaLutPreviews.ElementAtOrDefault(i);
+            string name = i == 0 ? Loc.T("中性直出") : vm.PrintLutNames[i];
+            var label = (TextBlock)children[1];
+            string caption = name.StartsWith("Rec709 ", StringComparison.Ordinal) ? name[7..] : name;
+            bool renamed = label.Text != caption;
+            if (renamed)
             {
-                static byte Code(float x) => (byte)Math.Clamp(x * 255, 0, 255);
-                strip.ColumnDefinitions = new(string.Join(",", Enumerable.Repeat("*", samples.Length / 3)));
-                for (int i = 0; i < samples.Length; i += 3)
-                {
-                    var color = Color.FromRgb(Code(samples[i]), Code(samples[i+1]), Code(samples[i+2]));
-                    var chip = new Border { Background = new SolidColorBrush(color) };
-                    Grid.SetColumn(chip, i / 3);
-                    strip.Children.Add(chip);
-                }
+                label.Text = caption;
+                ToolTip.SetTip(card, name);
             }
-            ToolTip.SetTip(card, name);
+            bool selected = i == vm.PrintLutIndex;
+            if (selected && (renamed || !card.Classes.Contains("chosen"))) RevealStock(i);
+            card.Classes.Set("chosen", selected);
         }
     }
 }

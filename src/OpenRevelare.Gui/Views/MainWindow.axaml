@@ -1049,18 +1049,27 @@
                         <Border Width="2" Background="{DynamicResource BorderBrush2}" IsHitTestVisible="False" />
                     </Border>
                     <Grid Grid.Column="2" RowDefinitions="28,*" Margin="6,0">
-                        <StackPanel Orientation="Horizontal">
-                            <RadioButton Name="StockTab" Classes="segment" GroupName="diDeck" IsChecked="True" Tag="2" Content="{i18n:T '02 胶片 LUT'}" Click="OnDiStage" />
-                            <RadioButton Name="TrimTab" Classes="segment" GroupName="diDeck" Tag="3" Content="{i18n:T '03 曲线与微调'}" Click="OnDiStage" />
-                            <RadioButton Name="ScopesTab" Classes="segment" GroupName="diDeck" Content="{i18n:T '示波器'}" Click="OnDiScopes" />
-                        </StackPanel>
-                        <Grid Name="StockDeck" Grid.Row="1" RowDefinitions="*,Auto,Auto,Auto" Margin="0,4">
-                            <UniformGrid Name="StockCards" Columns="2" />
-                            <Grid Grid.Row="1" ColumnDefinitions="*,Auto" Margin="0,2">
-                                <ComboBox PlaceholderText="{i18n:T '未使用印片 LUT'}" ItemsSource="{Binding PrintLutNames}" DropDownOpened="OnLookLutDropDownOpened" SelectedIndex="{Binding PrintLutIndex}" HorizontalAlignment="Stretch" />
-                                <Button Grid.Column="1" Content="{i18n:T '应用到整卷'}" Click="OnApplyLutRoll" ToolTip.Tip="{i18n:T '仅同步印片 LUT 到整卷'}" />
-                            </Grid>
-                            <Grid Grid.Row="2" ColumnDefinitions="100,*" IsVisible="{Binding CanEditPrintLutContract}">
+                        <Grid ColumnDefinitions="*,Auto">
+                            <Viewbox StretchDirection="DownOnly" HorizontalAlignment="Left">
+                                <StackPanel Orientation="Horizontal">
+                                    <RadioButton Name="StockTab" Classes="segment" GroupName="diDeck" IsChecked="True" Tag="2" Content="{i18n:T '02 胶片 LUT'}" Click="OnDiStage" />
+                                    <RadioButton Name="TrimTab" Classes="segment" GroupName="diDeck" Tag="3" Content="{i18n:T '03 曲线与微调'}" Click="OnDiStage" />
+                                    <RadioButton Name="ScopesTab" Classes="segment" GroupName="diDeck" Content="{i18n:T '示波器'}" Click="OnDiScopes" />
+                                </StackPanel>
+                            </Viewbox>
+                            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="2" IsVisible="{Binding #StockDeck.IsVisible}">
+                                <Button Name="CinemaRefreshLutBtn" Classes="ghost icon" Click="OnRefreshLutListClick" ToolTip.Tip="{i18n:T '刷新 LUT 列表'}" AutomationProperties.Name="{i18n:T '刷新 LUT 列表'}">
+                                    <ctl:Icon Data="{StaticResource IcoReset}" />
+                                </Button>
+                                <Button Name="CinemaImportLutBtn" Classes="ghost" Content="+ .cube…" Click="OnCinemaImportLut" ToolTip.Tip="{i18n:T '导入 LUT…'}" />
+                                <Button Name="CinemaApplyLutRollBtn" Classes="ghost" Content="{i18n:T '应用到整卷'}" Click="OnApplyLutRoll" ToolTip.Tip="{i18n:T '仅同步印片 LUT 到整卷'}" />
+                            </StackPanel>
+                        </Grid>
+                        <Grid Name="StockDeck" Grid.Row="1" RowDefinitions="*,Auto,Auto" Margin="0,4">
+                            <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+                                <WrapPanel Name="StockCards" />
+                            </ScrollViewer>
+                            <Grid Grid.Row="1" ColumnDefinitions="100,*" IsVisible="{Binding CanEditPrintLutContract}">
                                 <TextBlock Classes="fieldLabel" Text="{i18n:T 'LUT 输出 (CST)'}" />
                                 <ComboBox Grid.Column="1" HorizontalAlignment="Stretch"
                                     AutomationProperties.Name="{i18n:T 'LUT 输出 (CST)'}"
@@ -1072,18 +1081,20 @@
                                         IsVisible="{Binding IsEffectiveHdrEnabled}" IsEnabled="{Binding IsEffectiveHdrEnabled}" />
                                 </ComboBox>
                             </Grid>
-                            <TextBlock Grid.Row="3" FontSize="11" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" Text="{Binding PrintLutTargetNote}" ToolTip.Tip="{Binding PrintLutTargetNote}" />
+                            <TextBlock Grid.Row="2" IsVisible="{Binding PrintLutTargetNote, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" FontSize="11" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" Text="{Binding PrintLutTargetNote}" ToolTip.Tip="{Binding PrintLutTargetNote}" />
                         </Grid>
-                        <Grid Name="TrimDeck" Grid.Row="1" RowDefinitions="*,Auto" IsVisible="False">
-                            <Border Name="DiCurvesHost" />
-                            <Grid Grid.Row="1" Grid.IsSharedSizeScope="True" ColumnDefinitions="*,8,*" RowDefinitions="Auto,Auto,Auto">
-                                <ctl:SliderRow Grid.Row="0" Grid.Column="0" Label="{i18n:T '黑场'}" Minimum="-1" Maximum="1" Decimals="2" Increment="0.01" DefaultValue="0" Value="{Binding Black}" Bipolar="True" TrackBrush="{DynamicResource TrackLumBrush}" />
-                                <ctl:SliderRow Grid.Row="0" Grid.Column="2" Label="{i18n:T '阴影'}" Minimum="-1" Maximum="1" Decimals="2" Increment="0.01" DefaultValue="0" Value="{Binding Shadows}" Bipolar="True" TrackBrush="{DynamicResource TrackLumBrush}" />
-                                <ctl:SliderRow Grid.Row="1" Grid.Column="0" Label="{i18n:T '高光'}" Minimum="-1" Maximum="1" Decimals="2" Increment="0.01" DefaultValue="0" Value="{Binding Highlights}" Bipolar="True" TrackBrush="{DynamicResource TrackLumBrush}" />
-                                <ctl:SliderRow Grid.Row="1" Grid.Column="2" Label="{i18n:T '白场'}" Minimum="-1" Maximum="1" Decimals="2" Increment="0.01" DefaultValue="0" Value="{Binding White}" Bipolar="True" TrackBrush="{DynamicResource TrackLumBrush}" />
-                                <ctl:SliderRow Grid.Row="2" Grid.Column="0" Label="{i18n:T '饱和度'}" Minimum="-1" Maximum="1" Decimals="2" Increment="0.01" DefaultValue="0" Value="{Binding Saturation}" Bipolar="True" TrackBrush="{DynamicResource TrackSatBrush}" />
+                        <LayoutTransformControl Grid.Row="1" Name="TrimScale">
+                            <Grid Name="TrimDeck" ColumnDefinitions="Auto,12,*" IsVisible="False">
+                                <Border Name="DiCurvesHost" Width="196" MaxHeight="300" />
+                                <StackPanel Grid.Column="2" Grid.IsSharedSizeScope="True" VerticalAlignment="Center" HorizontalAlignment="Stretch" MaxWidth="360" Spacing="4">
+                                    <ctl:SliderRow Label="{i18n:T '黑场'}" Minimum="-1" Maximum="1" Decimals="2" Increment="0.01" DefaultValue="0" Value="{Binding Black}" Bipolar="True" TrackBrush="{DynamicResource TrackLumBrush}" />
+                                    <ctl:SliderRow Label="{i18n:T '阴影'}" Minimum="-1" Maximum="1" Decimals="2" Increment="0.01" DefaultValue="0" Value="{Binding Shadows}" Bipolar="True" TrackBrush="{DynamicResource TrackLumBrush}" />
+                                    <ctl:SliderRow Label="{i18n:T '高光'}" Minimum="-1" Maximum="1" Decimals="2" Increment="0.01" DefaultValue="0" Value="{Binding Highlights}" Bipolar="True" TrackBrush="{DynamicResource TrackLumBrush}" />
+                                    <ctl:SliderRow Label="{i18n:T '白场'}" Minimum="-1" Maximum="1" Decimals="2" Increment="0.01" DefaultValue="0" Value="{Binding White}" Bipolar="True" TrackBrush="{DynamicResource TrackLumBrush}" />
+                                    <ctl:SliderRow Label="{i18n:T '饱和度'}" Minimum="-1" Maximum="1" Decimals="2" Increment="0.01" DefaultValue="0" Value="{Binding Saturation}" Bipolar="True" TrackBrush="{DynamicResource TrackSatBrush}" />
+                                </StackPanel>
                             </Grid>
-                        </Grid>
+                        </LayoutTransformControl>
                     </Grid>
                     <Border Name="DiRightSplitter" Grid.Column="3" Classes="diGrip" Focusable="True" Cursor="SizeWestEast"
                             PointerPressed="OnDiGripPressed" PointerMoved="OnDiGripMoved" PointerReleased="OnDiGripReleased"

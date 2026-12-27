@@ -5,6 +5,8 @@ using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
+using Avalonia.Interactivity;
 using OpenRevelare.Core;
 using OpenRevelare.Gui.Controls;
 using OpenRevelare.Gui.Models;
@@ -18,6 +20,94 @@ namespace OpenRevelare.Tests;
 public class V4Wave2CinemaDiTests
 {
     private const BindingFlags Private = BindingFlags.Instance | BindingFlags.NonPublic;
+
+    [AvaloniaFact]
+    public async Task Gallery_compares_live_stocks_and_routes_selection_import_and_roll_sync()
+    {
+        using var vm = await PhaseBRoll.Open();
+        vm.EnterDevelop();
+        vm.RenderWorkflow = RenderWorkflowMode.CinemaDi;
+        vm.PrintLutIndex = 0;
+        var window = new MainWindow { DataContext = vm, Width = 1280, Height = 800 };
+        var folder = Directory.CreateTempSubdirectory("cinema-gallery-");
+        string path = Path.Combine(folder.FullName, "gallery.cube");
+        try
+        {
+            window.Show();
+            vm.SelectedDiNode = 2;
+            window.UpdateLayout();
+            await vm.EnsureCinemaLutPreviewsForTestAsync();
+            var deck = window.FindControl<Grid>("StockDeck")!;
+            var cst = Assert.Single(deck.GetVisualDescendants().OfType<ComboBox>());
+            Assert.False(cst.IsEffectivelyVisible);
+            var cards = window.FindControl<WrapPanel>("StockCards")!;
+            var scroll = cards.FindAncestorOfType<ScrollViewer>();
+            Assert.NotNull(scroll);
+            Assert.True(scroll.Extent.Height > scroll.Viewport.Height);
+            Assert.Equal(Enumerable.Range(0, vm.PrintLutNames.Count - 1), cards.Children.Cast<Button>().Select(b => (int)b.Tag!));
+            int Index(string stock) => vm.PrintLutNames.IndexOf(vm.PrintLutNames.Single(n => n.Contains(stock, StringComparison.Ordinal)));
+            byte[] Pixels(int i)
+            {
+                var bitmap = Assert.IsType<Avalonia.Media.Imaging.WriteableBitmap>(vm.CinemaLutPreviews[i]);
+                Assert.Same(bitmap, cards.Children[i].GetVisualDescendants().OfType<Image>().Single().Source);
+                using var buffer = bitmap.Lock();
+                var bytes = new byte[buffer.RowBytes * buffer.Size.Height];
+                System.Runtime.InteropServices.Marshal.Copy(buffer.Address, bytes, 0, bytes.Length);
+                return bytes;
+            }
+            int kodak = Index("Kodak 2383 D65"), fuji = Index("Fujifilm 3513DI D65");
+            var original = Pixels(kodak);
+            Assert.NotEqual(Pixels(0), original);
+            Assert.NotEqual(Pixels(fuji), original);
+            vm.BeginInteractive();
+            vm.PrintExposureEv = .4;
+            vm.PrintExposureEv = .9;
+            vm.EndInteractive();
+            await vm.EnsureCinemaLutPreviewsForTestAsync();
+            Assert.NotEqual(original, Pixels(kodak));
+            vm.DiBypassNode01 = true;
+            await vm.EnsureCinemaLutPreviewsForTestAsync();
+            Assert.Equal(original, Pixels(kodak));
+            int Depth() => ((System.Collections.ICollection)typeof(MainViewModel).GetField("_undo", Private)!.GetValue(vm)!).Count;
+            int before = Depth();
+            void Click(Control button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Click(cards.Children[kodak]);
+            Assert.Equal(kodak, vm.PrintLutIndex);
+            Assert.Equal(before + 1, Depth());
+            Assert.Contains("chosen", cards.Children[kodak].Classes);
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+            Assert.True(scroll.Offset.Y > 0);
+            vm.Undo();
+            Assert.Equal(0, vm.PrintLutIndex);
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+            Assert.True(cards.Children[0].TranslatePoint(default, scroll)!.Value.Y >= 0);
+            await vm.EnsureCinemaLutPreviewsForTestAsync();
+            var cached = vm.CinemaLutPreviews;
+            vm.Saturation = .35;
+            await vm.EnsureCinemaLutPreviewsForTestAsync();
+            Assert.Same(cached, vm.CinemaLutPreviews);
+            File.WriteAllLines(path, new[] { "LUT_3D_SIZE 2" }.Concat(Enumerable.Repeat("0 0 0", 8)));
+            vm.PickFileAsync = () => Task.FromResult<string?>(path);
+            Click(window.FindControl<Button>("CinemaImportLutBtn")!);
+            window.UpdateLayout();
+            Assert.Equal(path, vm.RenderParamsForTest().PrintLut);
+            Assert.True(cst.IsEffectivelyVisible);
+            Assert.Equal(vm.PrintLutNames.Count - 1, cards.Children.Count);
+            Click(window.FindControl<Button>("CinemaApplyLutRollBtn")!);
+            Assert.Equal(path, vm.Frames[1].Params.PrintLut);
+            vm.RenderWorkflow = RenderWorkflowMode.Modern;
+            await vm.EnsureCinemaLutPreviewsForTestAsync();
+            Assert.Empty(vm.CinemaLutPreviews);
+        }
+        finally
+        {
+            window.Close();
+            PrintLuts.Forget(path);
+            folder.Delete(true);
+        }
+    }
 
     [AvaloniaFact]
     public void Shared_hosts_and_splitters_survive_context_and_breakpoint_changes()
@@ -75,6 +165,24 @@ public class V4Wave2CinemaDiTests
                 vm.RenderWorkflow = mode;
                 Hosts(vm.IsCinemaDiWorkflow);
             }
+            vm.SelectedDiNode = 3;
+            foreach (var size in new[] { (1280, 800), (1440, 900) })
+            {
+                (window.Width, window.Height) = size;
+                Layout();
+                var editor = (CurveEditor)Get("Curves");
+                var canvas = editor.FindControl<CurveCanvas>("Canvas")!;
+                Assert.InRange(canvas.Bounds.Width / canvas.Bounds.Height, .75, 1.45);
+                var preserve = editor.FindControl<CheckBox>("PreserveChk")!;
+                Assert.True(preserve.IsEffectivelyVisible);
+                foreach (string name in new[] { "BtnW", "BtnR", "BtnG", "BtnB", "BtnReset" })
+                {
+                    var tab = editor.FindControl<Control>(name)!;
+                    Assert.True(tab.TranslatePoint(new Point(0, tab.Bounds.Height), preserve)!.Value.Y <= 0);
+                }
+                Assert.False(Get("CinemaImportLutBtn").IsEffectivelyVisible);
+            }
+            vm.SelectedDiNode = 2;
             vm.EnterFilmCalibration(); Hosts(false);
             vm.ExitFilmCalibration(); Hosts(true);
             Click("QuickCropBtn"); Hosts(false);

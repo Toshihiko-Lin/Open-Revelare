@@ -339,7 +339,8 @@ public partial class MainWindow : Window
                     if (args.PropertyName == nameof(MainViewModel.SelectedDiNode)) SelectDiDeck(vm.SelectedDiNode);
                     if (args.PropertyName is nameof(MainViewModel.DiSignalStatusText) or nameof(MainViewModel.SelectedDiNode))
                         UpdateDiNodes(vm);
-                    if (vm.IsCinemaDiWorkflow && args.PropertyName == nameof(MainViewModel.PrintLutIndex)) UpdateStockCards(vm);
+                    if (args.PropertyName == nameof(MainViewModel.CinemaLutPreviews) ||
+                        vm.IsCinemaDiWorkflow && args.PropertyName == nameof(MainViewModel.PrintLutIndex)) UpdateStockCards(vm);
                     if (args.PropertyName is nameof(MainViewModel.PrintLutIndex) or nameof(MainViewModel.CurrentFramePosition))
                         RefreshTimeline();
                     if (args.PropertyName is nameof(MainViewModel.IsOnboardingActive) or nameof(MainViewModel.OnboardingStep))

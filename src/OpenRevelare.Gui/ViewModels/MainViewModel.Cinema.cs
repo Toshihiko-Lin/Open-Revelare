@@ -1,4 +1,6 @@
 using System.ComponentModel;
+using Avalonia.Media.Imaging;
+using OpenRevelare.Core;
 using OpenRevelare.Gui.Models;
 using OpenRevelare.Gui.Services;
 
@@ -6,18 +8,109 @@ namespace OpenRevelare.Gui.ViewModels;
 
 public partial class MainViewModel
 {
-    // A code-value wedge identifies bundled stocks without changing the selected LUT or rendering a frame.
-    internal float[]? StockWedge(int index)
+    private sealed record GalleryKey(WorkingFrame Source, RollFrame? Frame, RenderCacheKey Grade, string Paths);
+    private GalleryKey? _galleryKey;
+    private CancellationTokenSource? _galleryRender;
+    private Task _galleryTask = Task.CompletedTask;
+    internal Bitmap?[] CinemaLutPreviews { get; private set; } = [];
+
+    private void ReplaceGallery(Bitmap?[] images)
     {
-        if (index < 0 || index >= _printLutPaths.Count - 1) return null;
-        var path = _printLutPaths[index];
-        if (index != 0 && !Core.PrintLuts.IsBuiltin(path)) return null;
-        float[] values = [.12f,.12f,.12f, .29f,.29f,.29f, .44f,.44f,.44f, .56f,.56f,.56f, .72f,.72f,.72f,
-            .65f,.49f,.36f, .55f,.38f,.36f, .44f,.51f,.39f, .34f,.46f,.56f, .41f,.36f,.49f];
-        if (index == 0) return values;
-        if (Core.PrintLuts.Resolve(path) is not { } lut) return null;
-        lut.Apply(values);
-        return values;
+        var previous = CinemaLutPreviews;
+        CinemaLutPreviews = images;
+        try { OnPropertyChanged(nameof(CinemaLutPreviews)); }
+        finally { foreach (var image in previous) image?.Dispose(); }
+    }
+
+    private void ClearGallery()
+    {
+        _galleryRender?.Cancel();
+        _galleryRender = null;
+        _galleryKey = null;
+        if (CinemaLutPreviews.Length != 0) ReplaceGallery([]);
+    }
+
+    internal async Task EnsureCinemaLutPreviewsForTestAsync()
+    {
+        ScheduleGallery();
+        Task pending;
+        do
+        {
+            pending = _galleryTask;
+            await pending;
+        } while (pending != _galleryTask);
+    }
+
+    private void ScheduleGallery()
+    {
+        if (_disposed || !IsCinemaDiWorkflow || !IsDevelopOpen || !HasImage ||
+            _previewWorking is not { } source || _printLutPaths.Count < 2)
+        {
+            ClearGallery();
+            return;
+        }
+
+        // Keep the light grade, but compare stocks before any output trim or monitoring taps.
+        var p = new CinemaDiBypassState(PreviewBypass.Lights, true, true).ApplyPreviewBypass(ForPreview(BuildParams()));
+        p.PrintLutOutput = string.Empty;
+        int custom = _printLutOutput != DefaultOutputForState() && CanEditPrintLutContract ? PrintLutIndex : -1;
+        if (custom >= 0)
+        {
+            p.PrintLut = _printLutPaths[custom];
+            p.PrintLutOutput = PrintLutOutputName;
+        }
+        var version = _colorPipelineVersion;
+        var key = new GalleryKey(source, CurrentFrame, PreviewParametersKey.Render(p, version), string.Join(char.MinValue, _printLutPaths));
+        if (_galleryKey == key) return;
+        if (_galleryKey?.Source != source || _galleryKey.Paths != key.Paths) ClearGallery();
+        _galleryRender?.Cancel();
+        _galleryKey = key;
+        _galleryRender = new CancellationTokenSource();
+        _galleryTask = RenderGalleryAsync(source, p, version, _printLutPaths.Take(_printLutPaths.Count - 1).ToArray(), custom, _galleryRender);
+    }
+
+    private async Task RenderGalleryAsync(WorkingFrame source, FrameParams p, ColorPipelineVersion version,
+        string[] paths, int custom, CancellationTokenSource generation)
+    {
+        var token = generation.Token;
+        Bitmap?[] images = [];
+        try
+        {
+            await Task.Delay(70, token);
+            images = new Bitmap?[paths.Length];
+            await Task.Run(() =>
+            {
+                var tile = source.WithPixels(Resample.ToLongEdge(source.Pixels, 160, allowUpscale: false));
+                var grade = ThumbnailRenderer.ForSize(p, tile.Pixels.Width, tile.Pixels.Height);
+                string declared = p.PrintLutOutput;
+                for (int i = 0; i < paths.Length; i++)
+                {
+                    token.ThrowIfCancellationRequested();
+                    try
+                    {
+                        grade.PrintLut = paths[i];
+                        if (i != 0 && PrintLuts.Resolve(paths[i]) is null) continue;
+                        grade.PrintLutOutput = i == 0 ? string.Empty : i == custom ? declared : PrefillOutput(paths[i], null).ToString();
+                        images[i] = BuildFallbackBitmap(Pipeline.RenderSdrRendition(tile, grade, version, ColorManagement));
+                    }
+                    catch (Exception ex) when (ex is not OutOfMemoryException and not OperationCanceledException)
+                    {
+                        System.Diagnostics.Debug.WriteLine($"LUT preview unavailable for {paths[i]}: {ex}");
+                    }
+                }
+            }, token);
+            if (_galleryRender != generation || token.IsCancellationRequested) return;
+            var completed = images;
+            images = [];
+            ReplaceGallery(completed);
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        finally
+        {
+            foreach (var image in images) image?.Dispose();
+            if (_galleryRender == generation) _galleryRender = null;
+            generation.Dispose();
+        }
     }
 
     private int _selectedDiNode = 1;
@@ -72,6 +165,9 @@ public partial class MainViewModel
 
     private void TrackDiSignal(object? sender, PropertyChangedEventArgs e)
     {
+        if (e.PropertyName is nameof(IsCinemaDiWorkflow) or nameof(IsDevelopOpen) or nameof(HasImage)
+            or nameof(PreviewImage) or nameof(PrintLutIndex) or nameof(PrintLutOutputIndex)) ScheduleGallery();
+        if (e.PropertyName == nameof(CurrentFrame)) ClearGallery();
         bool reset = e.PropertyName is nameof(CurrentFrame) or nameof(RenderWorkflow) or nameof(ActiveWorkbenchView);
         if (!reset && e.PropertyName is not (nameof(ObservationMode) or nameof(HasNonNeutralDiPrintGrade)
             or nameof(HasPrintLut) or nameof(PrintLutIndex) or nameof(Black) or nameof(Shadows)

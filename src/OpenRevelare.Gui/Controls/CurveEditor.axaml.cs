@@ -40,11 +40,9 @@ public partial class CurveEditor : UserControl
         Canvas.MinHeight = cinema ? 24 : 200;
         Canvas.Height = cinema ? double.NaN : 220;
         ((Grid)Canvas.Parent!).RowDefinitions[1].Height = cinema ? GridLength.Star : GridLength.Auto;
-        Grid.SetRow(PreserveChk, cinema ? 0 : 2);
-        PreserveChk.Margin = cinema ? new Avalonia.Thickness(128, 0, 28, 0) : default;
         if (cinema)
         {
-            PreserveChk.MinHeight = PreserveChk.Height = 26;
+            PreserveChk.MinHeight = PreserveChk.Height = 30;
             PreserveChk.Content = Services.Loc.T("保留色相");
         }
         else

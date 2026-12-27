@@ -744,8 +744,12 @@
         <Setter Property="Padding" Value="5,0" />
     </Style>
     <Style Selector="Grid#GradingConsole Button.stockCard">
-        <Setter Property="Margin" Value="2" />
-        <Setter Property="BorderThickness" Value="2,1,1,1" />
+        <Setter Property="Width" Value="130" />
+        <Setter Property="Height" Value="98" />
+        <Setter Property="Margin" Value="3" />
+        <Setter Property="Padding" Value="3" />
+        <Setter Property="Background" Value="{DynamicResource PreviewMatBrush}" />
+        <Setter Property="BorderThickness" Value="2" />
         <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush2}" />
     </Style>
     <Style Selector="Grid#GradingConsole Button.stockCard.chosen">
@@ -763,6 +767,7 @@
     <Style Selector="Rectangle.diFrame.cut"><Setter Property="StrokeDashArray" Value="4,3" /></Style>
     <Style Selector="Grid#SerialGraph Button.bypassed"><Setter Property="Foreground" Value="{DynamicResource AccentBrush}" /></Style>
     <Style Selector="Expander.inspectorSection.cinemaCurve">
+        <Setter Property="Margin" Value="0" />
         <Setter Property="Template">
             <ControlTemplate><ContentPresenter Content="{TemplateBinding Content}" /></ControlTemplate>
         </Setter>

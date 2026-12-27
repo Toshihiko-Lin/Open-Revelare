@@ -175,36 +175,6 @@ internal static class V2AuditPreview
             Console.WriteLine("Status slots stable with a 1024-character message");
             vm.StatusText = original;
             diagnostic.IsVisible = false;
-            Workflow(RenderWorkflowMode.CinemaDi);
-            if (cinemaCaptured.Add((language, theme)))
-            {
-                vm.RefreshPrintLuts();
-                var cinemaEncoding = new UncharacterizedPixelEncoding(CaptureKind.Synthetic, "Cinema",
-                    CompatibilityPolicy.LegacyTreatNumbersAsWorking, TransferState.Unknown, NumericRange.Extended);
-                foreach (var (w, h) in new[] { (1000, 700), (1280, 800), (1440, 900) })
-                {
-                    window.Width = w;
-                    window.Height = h;
-                    vm.SelectedDiNode = 2;
-                    Capture("cinema-di", "DiTimelineContainer", "PreviewViewport", "SerialGraph", "LightWheel", "StockDeck", "ScopePlotHost");
-                    if (window.InspectorWorkspace.IsEffectivelyVisible) throw new Exception("DI inspector leaked");
-                    Inside(window.LightWheel, window.GradingConsole);
-                    Inside(window.ScopePlotHost, window.GradingConsole);
-                    vm.SelectedDiNode = 3;
-                    Seed("_previewWorking", new WorkingFrame(buffer, WorkingSpaceId.LinearAcesCgV1,
-                        WorkingAdmission.LegacyUncharacterizedPassthrough, new SourceDescriptor("preview", "preview", cinemaEncoding, "preview")));
-                    vm.ShowCineonLogView();
-                    Save(window, output, $"cinema-di-log-{language}-{theme}-{w}x{h}", ["LogProbe", "TrimDeck", "Curves"]);
-                    Inside(window.Curves, window.GradingConsole);
-                    Inside(window.Curves.FindControl<CurveCanvas>("Canvas")!, window.DiCurvesHost);
-                    typeof(MainViewModel).GetField("_previewWorking", Instance)!.SetValue(vm, null);
-                    vm.HideCineonLogView();
-                    vm.PreviewImage = null;
-                }
-                window.Width = width;
-                window.Height = height;
-                Settle(window);
-            }
             var encoding = new UncharacterizedPixelEncoding(CaptureKind.Synthetic, "Proofs",
                 CompatibilityPolicy.LegacyTreatNumbersAsWorking, TransferState.Unknown, NumericRange.Extended);
             // The reference JPEG is a positive. Supply a synthetic linear negative to the carrier and proofs.
@@ -213,10 +183,6 @@ internal static class V2AuditPreview
                 negative.Data[i] = MathF.Pow(10, -1.6f * buffer.Data[i]) * (i % 3 == 0 ? .9f : i % 3 == 1 ? .55f : .35f);
             var scan = new WorkingFrame(negative, WorkingSpaceId.LinearAcesCgV1,
                 WorkingAdmission.LegacyUncharacterizedPassthrough, new SourceDescriptor("preview", "preview", encoding, "preview"));
-            Seed("_currentFrame", vm.Frames[4]);
-            Seed("_previewWorking", scan);
-            foreach (var frame in vm.Frames)
-                frame.NegativeThumbnail = vm.CreateNegativeThumbnail(negative, frame.Params, frame.Path);
             Seed("_tBaseR", .9);
             Seed("_tBaseG", .55);
             Seed("_tBaseB", .35);
@@ -226,6 +192,52 @@ internal static class V2AuditPreview
                 var print = Pipeline.Render(scan, p, ColorPipelineVersion.DiV3, vm.PresentationColorManagement);
                 vm.PreviewImage = OpenRevelare.Gui.Interop.BitmapConvert.ToBitmap(print.Pixels, p.ResolvedOutputSpace);
             }
+            Workflow(RenderWorkflowMode.CinemaDi);
+            if (cinemaCaptured.Add((language, theme)))
+            {
+                vm.RefreshPrintLuts();
+                Seed("_previewWorking", scan);
+                var previews = vm.EnsureCinemaLutPreviewsForTestAsync();
+                using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+                while (!previews.IsCompleted)
+                {
+                    timeout.Token.ThrowIfCancellationRequested();
+                    Dispatcher.UIThread.RunJobs();
+                    Thread.Sleep(5);
+                }
+                previews.GetAwaiter().GetResult();
+                if (vm.CinemaLutPreviews.Length != vm.PrintLutNames.Count - 1 || vm.CinemaLutPreviews.Any(image => image is null))
+                    throw new Exception($"Missing Cinema DI samples for {language} {theme}");
+                foreach (var (w, h) in new[] { (1000, 700), (1280, 800), (1440, 900) })
+                {
+                    window.Width = w;
+                    window.Height = h;
+                    vm.SelectedDiNode = 2;
+                    RenderPrint();
+                    Capture("cinema-di", "DiTimelineContainer", "PreviewViewport", "SerialGraph", "LightWheel", "StockDeck", "ScopePlotHost");
+                    if (window.InspectorWorkspace.IsEffectivelyVisible) throw new Exception("DI inspector leaked");
+                    Inside(window.LightWheel, window.GradingConsole);
+                    Inside(window.ScopePlotHost, window.GradingConsole);
+                    vm.SelectedDiNode = 3;
+                    vm.ShowCineonLogView();
+                    Save(window, output, $"cinema-di-log-{language}-{theme}-{w}x{h}", ["LogProbe", "TrimDeck", "Curves"]);
+                    Inside(window.Curves, window.GradingConsole);
+                    Inside(window.Curves.FindControl<CurveCanvas>("Canvas")!, window.DiCurvesHost);
+                    // Leave Log without scheduling a competing viewport render for the synthetic scan.
+                    typeof(MainViewModel).GetField("_previewWorking", Instance)!.SetValue(vm, null);
+                    vm.HideCineonLogView();
+                    Seed("_previewWorking", scan);
+                    vm.PreviewImage = null;
+                }
+                typeof(MainViewModel).GetField("_previewWorking", Instance)!.SetValue(vm, null);
+                window.Width = width;
+                window.Height = height;
+                Settle(window);
+            }
+            Seed("_currentFrame", vm.Frames[4]);
+            Seed("_previewWorking", scan);
+            foreach (var frame in vm.Frames)
+                frame.NegativeThumbnail = vm.CreateNegativeThumbnail(negative, frame.Params, frame.Path);
             var paper = (DarkroomModeSettings)typeof(MainViewModel).GetField("_darkroomSettings", Instance)!.GetValue(vm)!;
             paper.PaperBorderPercent = 6;
             Workflow(RenderWorkflowMode.Darkroom);
@@ -445,8 +457,10 @@ internal static class V2AuditPreview
     private static void Inside(Control control, Control parent)
     {
         var point = control.TranslatePoint(default, parent) ?? throw new Exception($"Detached {control.Name}");
+        var end = control.TranslatePoint(new Point(control.Bounds.Width, control.Bounds.Height), parent)
+            ?? throw new Exception($"Detached {control.Name}");
         if (!control.IsEffectivelyVisible || point.X < -1 || point.Y < -1 || control.Bounds.Width < 1 || control.Bounds.Height < 1
-            || point.X + control.Bounds.Width > parent.Bounds.Width + 1 || point.Y + control.Bounds.Height > parent.Bounds.Height + 1)
+            || end.X > parent.Bounds.Width + 1 || end.Y > parent.Bounds.Height + 1)
             throw new Exception($"{control.Name} clipped in {parent.Name}: {point}, {control.Bounds} / {parent.Bounds}");
     }
 
