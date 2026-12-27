@@ -27,8 +27,8 @@
             <TextBlock Classes="sectionHead" Text="{i18n:T '底片文件'}" VerticalAlignment="Center" />
             <Border Grid.Column="1" Name="DestinationRow" Classes="segmentGroove" IsVisible="False">
                 <StackPanel Orientation="Horizontal">
-                    <RadioButton Classes="dialogSegment" Name="NewRollChoice" GroupName="destination" Content="{i18n:T '新建卷'}" IsChecked="True" />
-                    <RadioButton Classes="dialogSegment" Name="CurrentRollChoice" GroupName="destination" Content="{i18n:T '添加至当前卷'}" IsCheckedChanged="OnDestinationChanged" />
+                    <RadioButton Classes="dialogSegment" MinHeight="32" Name="NewRollChoice" GroupName="destination" Content="{i18n:T '新建卷'}" IsChecked="True" />
+                    <RadioButton Classes="dialogSegment" MinHeight="32" Name="CurrentRollChoice" GroupName="destination" Content="{i18n:T '添加至当前卷'}" IsCheckedChanged="OnDestinationChanged" />
                 </StackPanel>
             </Border>
         </Grid>
@@ -36,14 +36,14 @@
             <TextBlock Name="ReadyHint" Classes="dialogNote" Foreground="{DynamicResource WarnBrush}" IsVisible="False" />
             <Grid ColumnDefinitions="*,Auto,Auto">
                 <TextBlock Name="Pipeline" Classes="outputSpecBar" Margin="0,0,8,0" />
-                <Button Grid.Column="1" Content="{i18n:T '取消'}" IsCancel="True" Click="OnCancelClick" Margin="0,0,8,0" />
-                <Button Grid.Column="2" Name="OkBtn" Classes="primary" IsDefault="True" Click="OnAcceptClick" IsEnabled="False" />
+                <Button Grid.Column="1" Classes="btnAction" Height="{DynamicResource BtnActionHeight}" Content="{i18n:T '取消'}" IsCancel="True" Click="OnCancelClick" Margin="0,0,8,0" />
+                <Button Grid.Column="2" Name="OkBtn" Classes="primary btnPrimary" Height="{DynamicResource BtnPrimaryHeight}" MinWidth="112" IsDefault="True" Click="OnAcceptClick" IsEnabled="False" />
             </Grid>
         </StackPanel>
 
         <ScrollViewer HorizontalScrollBarVisibility="Disabled">
             <StackPanel Spacing="12">
-                <Border Name="DropZone" Background="{DynamicResource Panel2Brush}" BorderThickness="1" CornerRadius="4">
+                <Border Name="DropZone" Height="138" Background="{DynamicResource Panel2Brush}" BorderThickness="1" CornerRadius="4">
                     <Panel>
                         <Grid Name="EmptyDropHint" Height="136">
                             <StackPanel Spacing="8" VerticalAlignment="Center" HorizontalAlignment="Center">
@@ -77,7 +77,7 @@
                             </StackPanel>
                         </Grid>
                         <StackPanel Name="FileTray">
-                            <ListBox Name="FileList" MinHeight="64" MaxHeight="200" Background="Transparent"
+                            <ListBox Name="FileList" Height="88" Background="Transparent"
                                      ScrollViewer.HorizontalScrollBarVisibility="Disabled">
                                 <ListBox.ItemTemplate>
                                     <DataTemplate x:DataType="x:String">
@@ -86,17 +86,21 @@
                                             <TextBlock Grid.Column="1" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Text="{Binding Converter={x:Static views:ImportDialog.FileName}}" />
                                             <TextBlock Grid.Column="2" Classes="dialogNote" VerticalAlignment="Center" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"
                                                        Text="{Binding Converter={x:Static views:ImportDialog.Folder}}" Margin="8,0" />
-                                            <Button Grid.Column="3" Classes="quiet" Padding="6,0" MinHeight="24" Content="×"
-                                                    AutomationProperties.Name="{i18n:T '移除文件'}" Click="OnRemoveFile" />
+                                            <Button Grid.Column="3" Classes="icon iconCompact" Width="30" Height="30" MinHeight="30"
+                                                    AutomationProperties.Name="{Binding Converter={x:Static views:ImportDialog.RemoveName}}"
+                                                    ToolTip.Tip="{i18n:T '移除文件'}" Click="OnRemoveFile">
+                                                <ctl:Icon Data="{StaticResource IcoClose}" />
+                                            </Button>
                                         </Grid>
                                     </DataTemplate>
                                 </ListBox.ItemTemplate>
                             </ListBox>
-                            <DockPanel Margin="4">
-                                <Button DockPanel.Dock="Right" Classes="quiet" Content="{i18n:T '清空'}" Click="OnClear" />
-                                <StackPanel Orientation="Horizontal">
-                                    <Button Classes="quiet" Content="{i18n:T '+ 添加文件…'}" Click="OnAddFiles" />
-                                    <Button Classes="quiet" Content="{i18n:T '+ 添加文件夹…'}" Click="OnAddFolder" />
+                            <Border Height="1" Background="{DynamicResource BorderSoftBrush}" />
+                            <DockPanel Margin="6,7">
+                                <Button DockPanel.Dock="Right" Classes="quiet btnAction" Content="{i18n:T '清空'}" Click="OnClear" />
+                                <StackPanel Orientation="Horizontal" Spacing="6">
+                                    <Button Classes="quiet btnAction" Content="{i18n:T '+ 添加文件…'}" Click="OnAddFiles" />
+                                    <Button Classes="quiet btnAction" Content="{i18n:T '+ 添加文件夹…'}" Click="OnAddFolder" />
                                 </StackPanel>
                             </DockPanel>
                         </StackPanel>
@@ -104,7 +108,7 @@
                 </Border>
                 <Border Name="ImportProcessingOptions" Classes="segmentGroove" AutomationProperties.Name="{i18n:T '底片类型'}">
                     <Grid ColumnDefinitions="*,*,*,*">
-                        <RadioButton Grid.Column="0" Name="Film0" Classes="dialogSegment" GroupName="film" Padding="2,8"
+                        <RadioButton Grid.Column="0" Name="Film0" Classes="dialogSegment" MinHeight="32" GroupName="film" Padding="2,8"
                                      AutomationProperties.Name="{i18n:T '彩色负片'}" IsCheckedChanged="OnWorkflowChanged">
                             <StackPanel Spacing="5">
                                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Spacing="1">
@@ -116,7 +120,7 @@
                                 <TextBlock Text="{i18n:T '彩色负片'}" HorizontalAlignment="Center" />
                             </StackPanel>
                         </RadioButton>
-                        <RadioButton Grid.Column="1" Name="Film1" Classes="dialogSegment" GroupName="film" Padding="2,8"
+                        <RadioButton Grid.Column="1" Name="Film1" Classes="dialogSegment" MinHeight="32" GroupName="film" Padding="2,8"
                                      AutomationProperties.Name="{i18n:T '彩色正片'}" IsCheckedChanged="OnWorkflowChanged">
                             <StackPanel Spacing="5">
                                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Spacing="1">
@@ -128,7 +132,7 @@
                                 <TextBlock Text="{i18n:T '彩色正片'}" HorizontalAlignment="Center" />
                             </StackPanel>
                         </RadioButton>
-                        <RadioButton Grid.Column="2" Name="Film2" Classes="dialogSegment" GroupName="film" Padding="2,8"
+                        <RadioButton Grid.Column="2" Name="Film2" Classes="dialogSegment" MinHeight="32" GroupName="film" Padding="2,8"
                                      AutomationProperties.Name="{i18n:T '黑白负片'}" IsCheckedChanged="OnWorkflowChanged">
                             <StackPanel Spacing="5">
                                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Spacing="1">
@@ -140,7 +144,7 @@
                                 <TextBlock Text="{i18n:T '黑白负片'}" HorizontalAlignment="Center" />
                             </StackPanel>
                         </RadioButton>
-                        <RadioButton Grid.Column="3" Name="Film3" Classes="dialogSegment" GroupName="film" Padding="2,8"
+                        <RadioButton Grid.Column="3" Name="Film3" Classes="dialogSegment" MinHeight="32" GroupName="film" Padding="2,8"
                                      AutomationProperties.Name="{i18n:T '黑白正片'}" IsCheckedChanged="OnWorkflowChanged">
                             <StackPanel Spacing="5">
                                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Spacing="1">
@@ -157,9 +161,9 @@
                 <Grid ColumnDefinitions="*,Auto">
                     <TextBlock Classes="fieldLabel" Text="{i18n:T '长条底片分割'}" />
                     <Border Grid.Column="1" Classes="segmentGroove">
-                        <Grid ColumnDefinitions="*,*" Width="270">
-                            <RadioButton Name="KeepWhole" Classes="dialogSegment" GroupName="split" Content="{i18n:T '保留整张'}" />
-                            <RadioButton Grid.Column="1" Name="SplitChk" Classes="dialogSegment" GroupName="split"
+                        <Grid ColumnDefinitions="*,*" MinWidth="236" MaxWidth="270">
+                            <RadioButton Name="KeepWhole" Classes="dialogSegment" MinHeight="32" GroupName="split" Content="{i18n:T '保留整张'}" />
+                            <RadioButton Grid.Column="1" Name="SplitChk" Classes="dialogSegment" MinHeight="32" GroupName="split"
                                          Content="{i18n:T '检测画格'}" IsCheckedChanged="OnWorkflowChanged" />
                         </Grid>
                     </Border>
@@ -167,10 +171,10 @@
                 <Grid ColumnDefinitions="*,Auto" IsVisible="{Binding #ImportProcessingOptions.IsVisible}">
                     <TextBlock Classes="fieldLabel" Text="{i18n:T '整卷校准'}" />
                     <Border Name="CalibrationChoices" Grid.Column="1" Classes="segmentGroove">
-                        <Grid ColumnDefinitions="*,*" Width="270">
-                            <RadioButton Name="AutoInvertChk" Classes="dialogSegment" GroupName="analysis"
+                        <Grid ColumnDefinitions="*,*" MinWidth="236" MaxWidth="270">
+                            <RadioButton Name="AutoInvertChk" Classes="dialogSegment" MinHeight="32" GroupName="analysis"
                                          Content="{i18n:T '自动分析'}" IsCheckedChanged="OnWorkflowChanged" />
-                            <RadioButton Grid.Column="1" Name="Manual" Classes="dialogSegment" GroupName="analysis" Content="{i18n:T '手动校准'}" />
+                            <RadioButton Grid.Column="1" Name="Manual" Classes="dialogSegment" MinHeight="32" GroupName="analysis" Content="{i18n:T '手动校准'}" />
                         </Grid>
                     </Border>
                     <TextBlock Grid.Column="1" Name="PositiveImportHint" Classes="dialogNote" Text="{i18n:T '正片采用手动校准'}" />
@@ -189,11 +193,11 @@
                                 Margin="0,4,0,0">
                             <StackPanel Spacing="4">
                                 <Grid ColumnDefinitions="*,Auto">
-                                    <TextBox Name="CalEdit" IsReadOnly="True" Margin="0,0,6,0"
+                                    <TextBox Name="CalEdit" BorderBrush="{DynamicResource InputOutlineBrush}" IsReadOnly="True" Margin="0,0,6,0"
                                              Watermark="{i18n:T '选择含 R/G/B 校正图的文件夹'}" />
                                     <Button Grid.Column="1" Content="{i18n:T '选择…'}" Click="OnPickCal" />
                                 </Grid>
-                                <TextBlock Name="CalDetect" Classes="dialogNote" IsVisible="False" />
+                                <TextBlock Name="CalDetect" TextWrapping="Wrap" Classes="dialogNote" IsVisible="False" />
                             </StackPanel>
                         </Border>
                     </Grid>

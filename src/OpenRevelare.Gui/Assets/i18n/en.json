@@ -2970,5 +2970,9 @@
   "应用布局到其余 {0} 条同向长条": "Apply layout to {0} other aligned strips",
   "更多…": "More…",
   "另存分割后的 16-bit TIFF…": "Save split frames as 16-bit TIFF…",
-  "应用布局到其余 1 条同向长条": "Apply layout to 1 other aligned strip"
+  "应用布局到其余 1 条同向长条": "Apply layout to 1 other aligned strip",
+  "无法删除工程。请关闭占用文件的程序，检查写入权限后重试。": "Could not delete the project. Close any app using the file, check write permissions and try again.",
+  "切换长条列表": "Toggle strip list",
+  "倾角与自动检测": "Tilt and detection",
+  "未识别到画格边界，已保留原布局。": "No frame boundaries detected. Kept the previous layout."
 }

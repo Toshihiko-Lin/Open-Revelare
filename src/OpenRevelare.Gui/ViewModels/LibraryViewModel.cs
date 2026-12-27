@@ -7,6 +7,21 @@ using OpenRevelare.Gui.Services;
 
 namespace OpenRevelare.Gui.ViewModels;
 
+public sealed record RollRow(RollCard[] Cards);
+
+internal sealed class WallCollection<T> : ObservableCollection<T>
+{
+    public void Replace(IEnumerable<T> values)
+    {
+        CheckReentrancy();
+        Items.Clear();
+        foreach (var value in values) Items.Add(value);
+        OnPropertyChanged(new(nameof(Count)));
+        OnPropertyChanged(new("Item[]"));
+        OnCollectionChanged(new(System.Collections.Specialized.NotifyCollectionChangedAction.Reset));
+    }
+}
+
 /// <summary>
 /// One roll as the library shows it: its catalog entry, plus the cover decoded off disk.
 ///
@@ -33,7 +48,8 @@ public sealed partial class RollCard : ObservableObject
     public string Title => Roll.Title;
     public string Subtitle => string.Join(" · ", new[] { Roll.FilmStock,
         Roll.FrameCount > 0 ? Loc.F($"{Roll.FrameCount} 帧") : null }.Where(x => !string.IsNullOrWhiteSpace(x)));
-    public string StockTag => string.IsNullOrWhiteSpace(Roll.FilmStock) ? Roll.RollNumber : Roll.FilmStock;
+    public string StockTag => string.Join(" · ", new[] { Roll.RollNumber, Roll.FilmStock }
+        .Where(part => !string.IsNullOrWhiteSpace(part)));
     public string Updated => Roll.ModifiedAt == default ? "—" : Roll.ModifiedAt.ToString("yyyy-MM-dd");
     public string CardStatus => Missing ? Detail : string.Join(" · ",
         new[] { Loc.F($"{Roll.FrameCount} 帧"), Detail }.Where(part => part.Length > 0));
@@ -185,6 +201,7 @@ public sealed partial class LibraryViewModel : ObservableObject
     /// </summary>
     public LibraryViewModel()
     {
+        Rolls.CollectionChanged += (_, _) => OnPropertyChanged(nameof(Rows));
         RestoreSort();
         Loc.Changed += RetranslateText;
     }
@@ -201,14 +218,26 @@ public sealed partial class LibraryViewModel : ObservableObject
         foreach (RollCard c in _all) c.RefreshText();
     }
 
-    /// <summary>What the wall currently SHOWS — the 新建 tile plus whatever survives the filter.</summary>
-    public ObservableCollection<RollCard> Rolls { get; } = new();
+    /// <summary>Group the filtered rolls into rows for the virtualizing panel.</summary>
+    private readonly WallCollection<RollCard> _rolls = new();
+    public ObservableCollection<RollCard> Rolls => _rolls;
+    public RollRow[] Rows => Rolls.Chunk(Columns).Select(cards => new RollRow(cards)).ToArray();
+    internal int Columns => ListView ? 1 : _gridColumns;
+    private int _gridColumns = 1;
+
+    internal void SetGridColumns(int columns)
+    {
+        if (_gridColumns == columns) return;
+        _gridColumns = columns;
+        if (!ListView) OnPropertyChanged(nameof(Rows));
+    }
 
     /// <summary>Every roll's card, filtered or not. Held separately so narrowing the filter is a
     /// list rebuild and never a cover re-decode: the cards keep the bitmaps they already own.</summary>
     private readonly List<RollCard> _all = new();
 
-    public ObservableCollection<FilterFacet> Facets { get; } = new();
+    private readonly WallCollection<FilterFacet> _facets = new();
+    public ObservableCollection<FilterFacet> Facets => _facets;
 
     // ── 排序 ────────────────────────────────────────────────────────────────────
     //
@@ -272,7 +301,10 @@ public sealed partial class LibraryViewModel : ObservableObject
         finally { _restoringSort = false; }
     }
 
-    [ObservableProperty] private bool _listView;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(Rows))] private bool _listView;
+    public IEnumerable<FilterOption> VisibleFilters => ActiveFilters.Take(3);
+    public bool HasOverflow => ActiveFilters.Skip(3).Any();
+    public string FilterOverflow => $"+{Math.Max(0, ActiveFilters.Count() - 3)}";
     public IEnumerable<FilterOption> ActiveFilters => Facets.SelectMany(f => f.Options).Where(o => o.IsChecked);
     public bool NoMatches => !IsEmpty && Rolls.Count == 0;
 
@@ -344,7 +376,7 @@ public sealed partial class LibraryViewModel : ObservableObject
             .ToHashSet();
 
         _rebuilding = true;
-        Facets.Clear();
+        var facets = new List<FilterFacet>();
         // Every field of 卷信息 that GROUPS. 卷号 is deliberately absent — it is unique per roll,
         // so a facet built on it is a list of one-item buckets; the search box covers it instead.
         // A facet whose values are all blank adds nothing and is dropped below, so a user who
@@ -374,8 +406,9 @@ public sealed partial class LibraryViewModel : ObservableObject
                 {
                     IsChecked = ticked.Contains((key, g.Key)),
                 });
-            if (facet.Options.Count > 0) Facets.Add(facet);
+            if (facet.Options.Count > 0) facets.Add(facet);
         }
+        _facets.Replace(facets);
         _rebuilding = false;
     }
 
@@ -396,17 +429,20 @@ public sealed partial class LibraryViewModel : ObservableObject
         if (_rebuilding) return;
 
         RollCard? previous = Selected;
-        Rolls.Clear();
+
         RollSortKey key = SelectedSort?.Key ?? RollSortKey.ImportedAt;
         IEnumerable<RollCard> shown = _all
             .Where(Matches)
             .OrderBy(c => c.Roll, Comparer<Catalog.Roll>.Create(
                 (a, b) => RollOrder.Compare(a, b, key, SortDescending)));
-        foreach (RollCard card in shown) Rolls.Add(card);
+        _rolls.Replace(shown);
 
         HasActiveFilter = !string.IsNullOrWhiteSpace(SearchText)
                           || ActiveFilters.Any();
         OnPropertyChanged(nameof(ActiveFilters));
+        OnPropertyChanged(nameof(VisibleFilters));
+        OnPropertyChanged(nameof(HasOverflow));
+        OnPropertyChanged(nameof(FilterOverflow));
         OnPropertyChanged(nameof(NoMatches));
         OnPropertyChanged(nameof(RollCountText));
         OnPropertyChanged(nameof(FilterSummary));
@@ -449,8 +485,8 @@ public sealed partial class LibraryViewModel : ObservableObject
     {
         _rebuilding = true;
         foreach (FilterOption option in Facets.SelectMany(f => f.Options)) option.IsChecked = false;
+        SearchText = "";
         _rebuilding = false;
-        SearchText = "";   // setter runs ApplyFilter; do it last so one pass covers everything
         ApplyFilter();
     }
 
@@ -571,12 +607,17 @@ public sealed partial class LibraryViewModel : ObservableObject
 
     /// <summary>Forget a roll. <paramref name="deleteProject"/> also removes its .ncproj — i.e.
     /// the edit itself — which is why the caller confirms it separately.</summary>
-    public void Remove(RollCard card, bool deleteProject)
+    public string? Remove(RollCard card, bool deleteProject)
     {
         Catalog.Roll roll = card.Roll;
         if (deleteProject)
         {
-            try { File.Delete(roll.ProjectPath); } catch { /* already gone */ }
+            try { File.Delete(roll.ProjectPath); }
+            catch (FileNotFoundException) { /* Already deleted. */ }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                return Loc.T("无法删除工程。请关闭占用文件的程序，检查写入权限后重试。") + "\n" + ex.Message;
+            }
         }
         SheetStore.Delete(roll.Id);
         Catalog.Remove(roll.Id);
@@ -586,5 +627,6 @@ public sealed partial class LibraryViewModel : ObservableObject
         ApplyFilter();
         card.Cover?.Dispose();
         card.Cover = null;
+        return null;
     }
 }

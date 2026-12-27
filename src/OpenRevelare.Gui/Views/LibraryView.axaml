@@ -29,10 +29,10 @@
             <Setter Property="BorderBrush" Value="{DynamicResource AccentSoftBrush}" />
             <Setter Property="Background" Value="{DynamicResource ElevatedBrush}" />
         </Style>
-        <Style Selector="ItemsControl.wall">
-            <Setter Property="ItemsPanel"><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></Setter>
+        <Style Selector="ItemsControl.rollRow">
+            <Setter Property="ItemsPanel"><ItemsPanelTemplate><StackPanel Orientation="Horizontal" /></ItemsPanelTemplate></Setter>
         </Style>
-        <Style Selector="ItemsControl.wall.list">
+        <Style Selector="ItemsControl.wall.list ItemsControl.rollRow">
             <Setter Property="ItemsPanel"><ItemsPanelTemplate><StackPanel /></ItemsPanelTemplate></Setter>
         </Style>
         <Style Selector="Border.tile.selected Border.selection">
@@ -40,7 +40,7 @@
         </Style>
         <Style Selector="Border.tile">
             <Setter Property="Width" Value="{Binding $parent[views:LibraryView].RollCardWidth}" />
-            <Setter Property="Margin" Value="5" />
+            <Setter Property="Margin" Value="6" />
         </Style>
         <Style Selector="ItemsControl.wall.list Border.tile">
             <Setter Property="Width" Value="NaN" />
@@ -58,15 +58,18 @@
             <Setter Property="Margin" Value="6,0" />
         </Style>
         <Style Selector="Button.cardMore">
-            <Setter Property="Opacity" Value="0" />
+            <Setter Property="Opacity" Value="0.35" />
             <Setter Property="Transitions">
                 <Transitions>
                     <DoubleTransition Property="Opacity" Duration="0:0:0.12" />
                 </Transitions>
             </Setter>
         </Style>
-        <Style Selector="Border.tile:pointerover Button.cardMore, Border.tile:focus-within Button.cardMore">
+        <Style Selector="Border.tile:pointerover Button.cardMore, Border.tile:focus-within Button.cardMore, ItemsControl.wall:focus Border.tile.selected Button.cardMore">
             <Setter Property="Opacity" Value="1" />
+        </Style>
+        <Style Selector="ItemsControl.wall:focus Border.tile.selected Border.selection">
+            <Setter Property="BorderBrush" Value="{DynamicResource FocusRingBrush}" />
         </Style>
     </UserControl.Styles>
 
@@ -122,7 +125,7 @@
                     </ScrollViewer>
                 </DockPanel>
             </Border>
-            <Border Name="FilterSidebarExpandStrip" Width="32" IsVisible="False"
+            <Border Name="FilterSidebarExpandStrip" Width="36" IsVisible="False"
                     Background="{DynamicResource PanelBrush}" BorderBrush="{DynamicResource PaneDividerBrush}"
                     BorderThickness="0,0,1,0">
                 <Button Name="FilterSidebarExpandBtn" Classes="icon" Click="OnToggleFilterSidebar"
@@ -135,7 +138,7 @@
 
         <Grid Grid.Column="1" RowDefinitions="40,Auto,Auto,*" Margin="8,8,8,0" IsVisible="{Binding !IsEmpty}">
             <Grid ColumnDefinitions="*,Auto,Auto" Margin="5,0">
-                <TextBox Text="{Binding SearchText}" Watermark="{i18n:T '搜索卷名 / 卷号 / 胶卷 / 相机'}"
+                <TextBox MaxWidth="440" MinWidth="220" HorizontalAlignment="Left" Text="{Binding SearchText}" Watermark="{i18n:T '搜索卷名 / 卷号 / 胶卷 / 相机'}"
                          VerticalAlignment="Center" Margin="0,0,10,0" />
                 <Grid Grid.Column="1" ColumnDefinitions="Auto,Auto" VerticalAlignment="Center">
                     <ComboBox Grid.Column="0" HorizontalAlignment="Stretch"
@@ -148,7 +151,7 @@
                             </DataTemplate>
                         </ComboBox.ItemTemplate>
                     </ComboBox>
-                    <Button Grid.Column="1" Classes="icon" Margin="4,0,0,0"
+                    <Button Grid.Column="1" Classes="icon iconCompact" Width="30" Height="30" MinHeight="30" Margin="4,0,0,0"
                             Click="OnSortDirectionClick"
                             AutomationProperties.Name="{i18n:T '排序方向'}"
                             ToolTip.Tip="{Binding SortDirectionTip}">
@@ -175,18 +178,22 @@
                 </Border>
             </Grid>
             <DockPanel Grid.Row="1" IsVisible="{Binding HasActiveFilter}" Margin="5,4">
-                <Button DockPanel.Dock="Right" Classes="quiet" Content="{i18n:T '清除'}" Click="OnClearFiltersClick" />
-                <ItemsControl ItemsSource="{Binding ActiveFilters}">
-                    <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                <Button DockPanel.Dock="Right" Classes="quiet btnTool" IsVisible="{Binding !NoMatches}" Content="{i18n:T '清除'}" Click="OnClearFiltersClick" />
+                <Border DockPanel.Dock="Right" IsVisible="{Binding HasOverflow}" Background="{DynamicResource ElevatedBrush}"
+                        CornerRadius="10" VerticalAlignment="Center" Padding="8,3" Margin="4,0">
+                    <TextBlock Text="{Binding FilterOverflow}" />
+                </Border>
+                <ItemsControl ItemsSource="{Binding VisibleFilters}" ClipToBounds="True">
+                    <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
                     <ItemsControl.ItemTemplate>
                         <DataTemplate x:DataType="vm:FilterOption">
-                            <Button Content="{Binding Value, StringFormat='{}{0}  ×'}" Click="OnRemoveFacet" Margin="0,0,4,2" Padding="8,2" />
+                            <Button Content="{Binding Value, StringFormat='{}{0}  ×'}" MaxWidth="168" ToolTip.Tip="{Binding Value}" Click="OnRemoveFacet" Margin="0,0,4,2" Padding="8,2" />
                         </DataTemplate>
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>
             </DockPanel>
             <Grid Grid.Row="2" Classes="archiveRow" IsVisible="{Binding ListView}" Margin="12,6,38,4"
-                  ColumnDefinitions="64,2*,1.5*,1.3*,52,2*,94">
+                  ColumnDefinitions="64,2*,1.5*,1.3*,68,2*,94">
                 <TextBlock Grid.Column="1" Text="{i18n:T '卷名'}" />
                 <TextBlock Grid.Column="2" Text="{i18n:T '胶卷'}" />
                 <TextBlock Grid.Column="3" Text="{i18n:T '相机'}" />
@@ -194,90 +201,103 @@
                 <TextBlock Grid.Column="5" Text="{i18n:T '工作流 / 校准'}" />
                 <TextBlock Grid.Column="6" Text="{i18n:T '更新日期'}" />
             </Grid>
-            <Button Grid.Row="3" Classes="quiet" HorizontalAlignment="Center" VerticalAlignment="Center"
-                    Content="{i18n:T '清除筛选'}" IsVisible="{Binding NoMatches}" Click="OnClearFiltersClick" />
-            <ScrollViewer Grid.Row="3" Name="RollWallScroll" Margin="0,4,0,0" IsVisible="{Binding !NoMatches}">
-            <ItemsControl Classes="wall" Classes.list="{Binding ListView}" ItemsSource="{Binding Rolls}">
-                <ItemsControl.ItemTemplate>
-                    <DataTemplate x:DataType="vm:RollCard">
-                        <Border Name="Card" Classes="tile" Classes.selected="{Binding IsSelected}"
-                                CornerRadius="5" Cursor="Hand"
-                                DoubleTapped="OnCardDoubleTapped"
-                                PointerPressed="OnCardPressed">
-                            <Border.ContextMenu>
-                                <ContextMenu>
-                                    <MenuItem Header="{i18n:T '打开这一卷'}" Click="OnOpenClick" />
-                                    <MenuItem Header="{i18n:T '重命名…'}" Click="OnRenameClick" />
-                                    <MenuItem Header="{i18n:T '卷信息…'}" Click="OnInfoClick"
-                                              ToolTip.Tip="{i18n:T '相机 / 胶卷 / 卷号 / 冲洗 …，会烧在印样标识条上'}" />
-                                    <MenuItem Header="{i18n:T '保存封面印样副本…'}" Click="OnExportSheetClick"
-                                              ToolTip.Tip="{i18n:T '另存这一卷的印样封面（不需要重新解码整卷）'}" />
-                                    <MenuItem Header="{i18n:T '重新定位工程…'}" Click="OnRelocateClick"
-                                              ToolTip.Tip="{i18n:T '工程文件被移动过时，指向它的新位置'}" />
-                                    <Separator />
-                                    <MenuItem Header="{i18n:T '在资源管理器中显示'}" Click="OnRevealClick" />
-                                    <Separator />
-                                    <MenuItem Header="{i18n:T '从目录移除（保留工程文件）'}" Click="OnForgetClick" />
-                                    <MenuItem Header="{i18n:T '删除工程文件…'}" Click="OnDeleteClick" />
-                                </ContextMenu>
-                            </Border.ContextMenu>
+            <StackPanel Grid.Row="3" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="10" IsVisible="{Binding NoMatches}">
+                <TextBlock Text="{i18n:T '没有匹配的结果'}" HorizontalAlignment="Center" />
+                <Button Classes="btnAction" HorizontalAlignment="Center" Content="{i18n:T '清除筛选'}" Click="OnClearFiltersClick" />
+            </StackPanel>
+            <ScrollViewer Grid.Row="3" Name="RollWallScroll" Margin="0,4,0,0" IsVisible="{Binding !NoMatches}" HorizontalScrollBarVisibility="Disabled">
+                <ItemsControl Name="Wall" Classes="wall" Classes.list="{Binding ListView}" ItemsSource="{Binding Rows}"
+                              Focusable="True" KeyboardNavigation.TabNavigation="Once"
+                              KeyDown="OnWallKeyDown" GotFocus="OnWallFocus" AutomationProperties.Name="{i18n:T '图库'}">
+                    <ItemsControl.ItemsPanel><ItemsPanelTemplate><VirtualizingStackPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="vm:RollRow">
+                            <ItemsControl Classes="rollRow" ItemsSource="{Binding Cards}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate x:DataType="vm:RollCard">
+                                        <Border Name="Card" Classes="tile" Classes.selected="{Binding IsSelected}"
+                                                CornerRadius="5" Cursor="Hand"
+                                                DoubleTapped="OnCardDoubleTapped"
+                                                PointerPressed="OnCardPressed">
+                                            <Border.ContextMenu>
+                                                <ContextMenu>
+                                                    <MenuItem Header="{i18n:T '打开这一卷'}" Click="OnOpenClick" />
+                                                    <MenuItem Header="{i18n:T '重命名…'}" Click="OnRenameClick" />
+                                                    <MenuItem Header="{i18n:T '卷信息…'}" Click="OnInfoClick"
+                                                              ToolTip.Tip="{i18n:T '相机 / 胶卷 / 卷号 / 冲洗 …，会烧在印样标识条上'}" />
+                                                    <Separator />
+                                                    <MenuItem Header="{i18n:T '保存封面印样副本…'}" Click="OnExportSheetClick"
+                                                              ToolTip.Tip="{i18n:T '另存这一卷的印样封面（不需要重新解码整卷）'}" />
+                                                    <MenuItem Header="{i18n:T '重新定位工程…'}" Click="OnRelocateClick"
+                                                              ToolTip.Tip="{i18n:T '工程文件被移动过时，指向它的新位置'}" />
+                                                    <MenuItem Header="{i18n:T '在资源管理器中显示'}" Click="OnRevealClick" />
+                                                    <Separator />
+                                                    <MenuItem Header="{i18n:T '从目录移除（保留工程文件）'}" Click="OnForgetClick" />
+                                                    <MenuItem Header="{i18n:T '删除工程文件…'}" Click="OnDeleteClick" />
+                                                </ContextMenu>
+                                            </Border.ContextMenu>
 
-                            <Panel>
-                                <Grid RowDefinitions="22,190,48" Classes="binder">
-                                    <TextBlock Text="{Binding StockTag}" Margin="9,0,32,0" Classes="readout"
-                                               Foreground="{DynamicResource TextDimBrush}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
-                                    <Border Grid.Row="1" Background="#141414">
-                                        <Panel>
-                                            <Image Source="{Binding Cover}" Stretch="Uniform" />
-                                            <Border IsVisible="{Binding HasNoCover}" Background="#282828" CornerRadius="3" Padding="8,3"
-                                                    HorizontalAlignment="Center" VerticalAlignment="Center">
-                                                <TextBlock Text="{i18n:T '暂无印样'}" Foreground="#AAAAAA" FontSize="11" />
-                                            </Border>
-                                        </Panel>
-                                    </Border>
-                                    <StackPanel Grid.Row="2" Margin="9,4" Spacing="2">
-                                        <TextBlock Text="{Binding Title}" FontSize="13" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
-                                        <DockPanel>
-                                            <Button DockPanel.Dock="Right" Classes="quiet" IsVisible="{Binding Missing}" Click="OnRelocateClick"
-                                                    Content="{i18n:T '重新定位'}" Padding="4,0" MinHeight="18" FontSize="11" />
-                                            <TextBlock Classes="rollStatus" Classes.missing="{Binding Missing}" Text="{Binding CardStatus}"
-                                                       ToolTip.Tip="{Binding CardStatus}" FontSize="11" TextTrimming="CharacterEllipsis" />
-                                        </DockPanel>
-                                    </StackPanel>
-                                </Grid>
-                                <Grid Classes="archiveRow" ColumnDefinitions="64,2*,1.5*,1.3*,52,2*,94" Height="54"
-                                      Margin="6,0,32,0">
-                                    <Border Background="#141414" Margin="0,4">
-                                        <Panel>
-                                            <Image Source="{Binding Cover}" Stretch="Uniform" />
-                                            <TextBlock IsVisible="{Binding HasNoCover}" Text="{i18n:T '暂无印样'}" Foreground="#AAAAAA" FontSize="10" />
-                                        </Panel>
-                                    </Border>
-                                    <TextBlock Grid.Column="1" Text="{Binding Title}" FontWeight="SemiBold" />
-                                    <TextBlock Grid.Column="2" Text="{Binding Roll.FilmStock}" />
-                                    <TextBlock Grid.Column="3" Text="{Binding Roll.CameraBody}" />
-                                    <TextBlock Grid.Column="4" Text="{Binding Roll.FrameCount}" Classes="readout" />
-                                    <StackPanel Grid.Column="5" VerticalAlignment="Center">
-                                        <TextBlock Classes="rollStatus" Classes.missing="{Binding Missing}" Text="{Binding Detail}" ToolTip.Tip="{Binding Detail}" />
-                                        <Button Classes="quiet" IsVisible="{Binding Missing}" Click="OnRelocateClick"
-                                                Content="{i18n:T '重新定位'}" Padding="6,0" MinHeight="20" />
-                                    </StackPanel>
-                                    <TextBlock Grid.Column="6" Classes="readout" Text="{Binding Updated}" />
-                                </Grid>
-                                <Button Classes="icon cardMore" HorizontalAlignment="Right" VerticalAlignment="Top"
-                                        Width="24" Height="22" MinHeight="22" Padding="0" Margin="0,0,4,0" Click="OnCardMoreClick"
-                                        ToolTip.Tip="{i18n:T '卷操作'}" AutomationProperties.Name="{i18n:T '卷操作'}">
-                                    <ctl:Icon Data="{StaticResource IcoMore}" />
-                                </Button>
-                                <Border Classes="selection" IsHitTestVisible="False" BorderThickness="2" Margin="-1"
-                                        CornerRadius="5">
-                                    <Border.Transitions><Transitions><BrushTransition Property="BorderBrush" Duration="0:0:0.12" /></Transitions></Border.Transitions>
-                                </Border>
-                            </Panel>
-                        </Border>
-                    </DataTemplate>
-                </ItemsControl.ItemTemplate>
-            </ItemsControl>
+                                            <Panel>
+                                                <Grid RowDefinitions="26,194,54" Classes="binder">
+                                                    <TextBlock Text="{Binding StockTag}" FontSize="12" Margin="9,0,32,0" Classes="readout"
+                                                               Foreground="{DynamicResource TextDimBrush}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                                                    <Border Grid.Row="1" Background="{DynamicResource ContactMatBrush}">
+                                                        <Panel>
+                                                            <Image Source="{Binding Cover}" Stretch="Uniform" />
+                                                            <Border IsVisible="{Binding HasNoCover}" Background="{DynamicResource ContactPlaceholderBrush}" BorderThickness="1" BorderBrush="{DynamicResource BorderSoftBrush}" CornerRadius="3" Padding="8,3"
+                                                                    HorizontalAlignment="Center" VerticalAlignment="Center">
+                                                                <TextBlock Text="{i18n:T '暂无印样'}" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" />
+                                                            </Border>
+                                                        </Panel>
+                                                    </Border>
+                                                    <StackPanel Grid.Row="2" Margin="9,1" Spacing="1">
+                                                        <TextBlock Text="{Binding Title}" ToolTip.Tip="{Binding Title}" FontSize="14" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                                        <DockPanel>
+                                                            <Button DockPanel.Dock="Right" Classes="recovery" IsVisible="{Binding Missing}" Click="OnRelocateClick"
+                                                                    Content="{i18n:T '重新定位'}" Padding="4,0" Height="30" FontSize="12" />
+                                                            <TextBlock Classes="rollStatus" Classes.missing="{Binding Missing}" Text="{Binding CardStatus}"
+                                                                       ToolTip.Tip="{Binding CardStatus}" VerticalAlignment="Center" FontSize="12" TextTrimming="CharacterEllipsis" />
+                                                        </DockPanel>
+                                                    </StackPanel>
+                                                </Grid>
+                                                <Grid Classes="archiveRow" ColumnDefinitions="64,2*,1.5*,1.3*,68,2*,94" Height="54"
+                                                      Margin="6,0,32,0">
+                                                    <Border Background="{DynamicResource ContactMatBrush}" Margin="0,4">
+                                                        <Panel>
+                                                            <Image Source="{Binding Cover}" Stretch="Uniform" />
+                                                            <Border IsVisible="{Binding HasNoCover}" Background="{DynamicResource ContactPlaceholderBrush}" BorderThickness="1" BorderBrush="{DynamicResource BorderSoftBrush}">
+                                                                <TextBlock Text="{i18n:T '暂无印样'}" Foreground="{DynamicResource TextMutedBrush}" FontSize="10" HorizontalAlignment="Center" />
+                                                            </Border>
+                                                        </Panel>
+                                                    </Border>
+                                                    <TextBlock Grid.Column="1" Text="{Binding Title}" ToolTip.Tip="{Binding Title}" FontWeight="SemiBold" />
+                                                    <TextBlock Grid.Column="2" Text="{Binding Roll.FilmStock}" />
+                                                    <TextBlock Grid.Column="3" Text="{Binding Roll.CameraBody}" />
+                                                    <TextBlock Grid.Column="4" Text="{Binding Roll.FrameCount}" Classes="readout" />
+                                                    <DockPanel Grid.Column="5" VerticalAlignment="Center">
+                                                        <Button DockPanel.Dock="Right" Classes="recovery" IsVisible="{Binding Missing}" Click="OnRelocateClick"
+                                                                Content="{i18n:T '重新定位'}" Padding="6,0" Height="30" FontSize="12" />
+                                                        <TextBlock Classes="rollStatus" Classes.missing="{Binding Missing}" Text="{Binding Detail}" FontSize="12" ToolTip.Tip="{Binding Detail}" />
+                                                    </DockPanel>
+                                                    <TextBlock Grid.Column="6" Classes="readout" Text="{Binding Updated}" />
+                                                </Grid>
+                                                <Button Classes="icon iconCompact cardMore" HorizontalAlignment="Right" VerticalAlignment="Top"
+                                                        Width="30" Height="30" MinHeight="30" Padding="0" Margin="0,0,4,0" Click="OnCardMoreClick"
+                                                        ToolTip.Tip="{i18n:T '卷操作'}" AutomationProperties.Name="{i18n:T '卷操作'}">
+                                                    <ctl:Icon Data="{StaticResource IcoMore}" />
+                                                </Button>
+                                                <Border Classes="selection" IsHitTestVisible="False" BorderThickness="2" Margin="-1"
+                                                        CornerRadius="5">
+                                                    <Border.Transitions><Transitions><BrushTransition Property="BorderBrush" Duration="0:0:0.12" /></Transitions></Border.Transitions>
+                                                </Border>
+                                            </Panel>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
             </ScrollViewer>
         </Grid>
         <StackPanel Grid.ColumnSpan="2" IsVisible="{Binding IsEmpty}" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="16" MaxWidth="460" Margin="24">
@@ -286,20 +306,13 @@
                     </Viewbox>
                 <TextBlock Text="{i18n:T '导入一卷负片或扫描件，完成底片校准后进入冲印与导出。'}"
                            Foreground="{DynamicResource TextDimBrush}" TextWrapping="Wrap" TextAlignment="Center" />
-                <Button Name="ImportFirstRollButton" Classes="primary" Click="OnNewRollClick" HorizontalAlignment="Center" Padding="22,10">
+                <Button Name="ImportFirstRollButton" Classes="primary btnPrimary" Foreground="{DynamicResource PrimaryInkBrush}" Click="OnNewRollClick" HorizontalAlignment="Center" Padding="22,0">
                     <Grid ColumnDefinitions="Auto,*">
-                        <ctl:Icon Grid.Column="0" Margin="0,0,8,0" VerticalAlignment="Center" Data="{StaticResource IcoPlus}" />
-                        <TextBlock Grid.Column="1" TextWrapping="Wrap" Text="{i18n:T '导入第一卷'}" />
+                        <ctl:Icon Grid.Column="0" Margin="0,0,8,0" VerticalAlignment="Center" Data="{StaticResource IcoPlus}" Foreground="{DynamicResource PrimaryInkBrush}" />
+                        <TextBlock Grid.Column="1" Foreground="{DynamicResource PrimaryInkBrush}" TextWrapping="Wrap" Text="{i18n:T '导入第一卷'}" />
                     </Grid>
                 </Button>
                 <Button Classes="quiet" Click="OnOpenProject" HorizontalAlignment="Center" Content="{i18n:T '打开已有工程…'}" />
-                <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Center" Margin="0,12,0,0">
-                    <TextBlock Text="{i18n:T '导入'}" Foreground="{DynamicResource TextMuteBrush}" />
-                    <ctl:Icon Data="{StaticResource IcoChevron}" Width="12" Height="12" Foreground="{DynamicResource TextMuteBrush}" />
-                    <TextBlock Text="{i18n:T '底片校准'}" Foreground="{DynamicResource TextMuteBrush}" />
-                    <ctl:Icon Data="{StaticResource IcoChevron}" Width="12" Height="12" Foreground="{DynamicResource TextMuteBrush}" />
-                    <TextBlock Text="{i18n:T '冲印导出'}" Foreground="{DynamicResource TextMuteBrush}" />
-                </StackPanel>
             </StackPanel>
     </Grid>
 </UserControl>
