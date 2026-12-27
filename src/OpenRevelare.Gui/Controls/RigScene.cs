@@ -319,56 +319,81 @@ internal sealed class RigScene(RigFrame frame, DarkroomEnlargerRigRenderer? draw
     void Head()
     {
         float y = k.HeadSeat;
-        Block(new(0, y, 0), 152, 9, 118, 0xffe6e4d7);
+        var led = Beam(frame);
+        SKColor diffuser = frame.Mode == EnlargerHeadMode.AdditiveRgbLed
+            ? new SKColor((byte)(170 + 80 * led.R), (byte)(170 + 80 * led.G), (byte)(170 + 80 * led.B))
+            : 0xffe8e4d4;
+        Block(new(0, y, 0), 152, 8, 118, diffuser);
         if (frame.Mode == EnlargerHeadMode.AdditiveRgbLed)
         {
-            Block(new(0, y + 9, 0), 178, 39, 128, Cast, true);
-            for (int i = -8; i <= 8; i++) Block(new(i * 10, y + 48, 0), 4, 14, 120, Dark);
-            Block(new(0, y + 14, 64), 159, 29, 3, Black);
-            var led = Beam(frame);
-            for (int i = -1; i <= 1; i++)
+            Block(new(0, y + 8, 0), 178, 36, 128, Cast, true);
+            for (int i = -8; i <= 8; i++) Block(new(i * 10, y + 44, 0), 4, 14, 120, Dark);
+            Block(new(0, y + 13, 64), 160, 24, 2, 0xff1b1f23);
+            Line(new(-79, y + 37, 66), new(79, y + 37, 66), 0x66ffffff, .7f);
+            draw?.Engrave(new(-32, y + 23, 67), "LED · RGB", 5.0f, Silver);
+            for (int i = 0; i < 3; i++)
             {
-                SKColor color = i < 0 ? 0xffff413c : i == 0 ? 0xff48ff94 : 0xff499aff;
-                byte power = (byte)(255 * (i < 0 ? led.R : i == 0 ? led.G : led.B));
-                var center = new Vector3(i * 50, y + 28, 66);
-                Glow(center, 17, 10, color.WithAlpha(power));
-                for (int row = -1; row <= 1; row++) for (int col = -3; col <= 3; col++)
-                    {
-                        var p = center + UnitX * (col * 6) + UnitY * (row * 7);
-                        Line(p - UnitX * 2, p + UnitX * 2, color.WithAlpha(power), 1.7f);
-                    }
-                Tube(new(89, y + 28, i * 12), new(91, y + 28, i * 12), 3, Black, color.WithAlpha(power));
+                SKColor color = i == 0 ? 0xffff4a44 : i == 1 ? 0xff4ee88d : 0xff52a0ff;
+                byte power = (byte)(65 + 190 * (i == 0 ? led.R : i == 1 ? led.G : led.B));
+                var p = new Vector3(28 + i * 18, y + 25, 66);
+                Tube(p, p + UnitZ * 2.5f, 4.5f, Black, color.WithAlpha(power));
+                Glow(p + UnitZ * 2.5f, 5.5f, 4.5f, color.WithAlpha((byte)(power * .65)));
             }
+            for (int i = -1; i <= 1; i++)
+                Block(new(89, y + 16 + (i + 1) * 7, 0), 3, 2, 92, Black);
         }
         else Dichroic(y);
     }
 
     void Dichroic(float y)
     {
-        Block(new(0, y + 9, 0), 178, 106, 134, 0xff555d66, true);
-        Loft(Quad.Rect(new(0, y + 115, 0), 178, 134), Quad.Rect(new(0, y + 136, 0), 148, 103), 0xff747c85, 0xffa3abb1, true);
-        for (int i = 0; i < 7; i++) Block(new(89, y + 62 + i * 7, -6), 4, 3, 84, Black);
-        Block(new(-4, y + 15, 68), 150, 94, 4, Black);
-        var lamp = new Vector3(-21, y + 98, 71);
-        Panel(new(lamp - UnitX * 11, lamp + UnitX * 11, new(27, y + 17, 71), new(-68, y + 17, 71)), 0x63ffcf72);
-        for (int i = -8; i < 8; i++)
+        // Solid die-cast single-halogen dichroic color head (Durst CLS 605 / LPL 7452 silhouette).
+        Block(new(0, y + 8, 0), 178, 96, 134, 0xff4c535b, true);
+        Loft(Quad.Rect(new(0, y + 104, 0), 178, 134), Quad.Rect(new(0, y + 124, 0), 146, 102), 0xff656d76, 0xff8c949c, true);
+        // Top single-bulb halogen lamp chimney with baffled louvers and warm internal tungsten glow.
+        Ring(new(0, y + 124, 0), 6, 44, Dark, true);
+        Ring(new(0, y + 130, 0), 22, 38, 0xff3b4046, true);
+        Glow(new(0, y + 141, 20), 24, 9, 0x88ffbe58);
+        for (int i = -4; i <= 4; i++)
         {
-            Vector3 Cup(float t) => lamp + new Vector3(t * 3, 8 - .27f * t * t, 0);
-            Line(Cup(i), Cup(i + 1), Silver, 1.7f);
+            float a = i * .24f + .35f;
+            var p = new Vector3(38 * MathF.Sin(a), y + 133, 38 * MathF.Cos(a));
+            Line(p, p + UnitY * 15, 0xffffc76a, 1.2f);
+            Line(p + UnitX * 2, p + UnitX * 2 + UnitY * 15, Black, 1.4f);
         }
-        Glow(lamp, 21, 13, 0xffffbe53);
-        Tube(lamp, lamp + UnitZ * 3, 9, Amber, 0xfffffadb);
+        Ring(new(0, y + 152, 0), 7, 42, Cast, true);
+        // Side cooling louvers on right face.
+        for (int i = 0; i < 7; i++) Block(new(89, y + 48 + i * 7, -6), 4, 3, 84, Black);
+        // Recessed solid front instrument faceplate (no open cutaway).
+        Block(new(0, y + 16, 67), 156, 78, 3, 0xff1d2126);
+        Line(new(-77, y + 94, 70), new(77, y + 94, 70), 0x55ffffff, .7f);
+        Bolt(new(-71, y + 87, 70), UnitZ, 2.6f);
+        Bolt(new(71, y + 87, 70), UnitZ, 2.6f);
+        Bolt(new(-71, y + 23, 70), UnitZ, 2.6f);
+        Bolt(new(71, y + 23, 70), UnitZ, 2.6f);
+        // Single halogen bulb pilot jewel + engraved head badge.
+        var jewel = new Vector3(-52, y + 77, 70);
+        Tube(jewel, jewel + UnitZ * 2.5f, 5.2f, Silver, 0xffffdf91);
+        Glow(jewel + UnitZ * 2.5f, 11, 8, 0xccffbe52);
+        draw?.Engrave(new(6, y + 74, 70), "CLS · HALOGEN", 4.6f, Silver);
+        Line(new(-64, y + 64, 70), new(64, y + 64, 70), 0xff32383e, .8f);
+        // Compact flush Y / M / C backlit scale windows and knurled adjustment drums.
         for (int i = 0; i < 3; i++)
         {
             double cc = i == 0 ? frame.Yellow : i == 1 ? frame.Magenta : frame.Cyan;
-            SKColor color = i == 0 ? 0xffffdf41 : i == 1 ? 0xffff529f : 0xff48ddfb;
-            float h = y + 72 - 20 * i;
-            float reach = 52 + (float)Math.Clamp(cc, -100, 100) * .42f;
-            Block(new(-74 + reach / 2, h, 72), reach, 10, 3, color.WithAlpha(166));
-            Line(new(-74, h + 10, 74), new(-74 + reach, h + 10, 74), color, 1);
-            draw?.Engrave(new(44, h, 72), System.FormattableString.Invariant($"{"YMC"[i]}{cc:+0;-0;+0}"), 5.3f, color);
+            SKColor color = i == 0 ? 0xffffdf41 : i == 1 ? 0xffff66ad : 0xff54d8fa;
+            float cx = -44 + i * 44;
+            // Tiny backlit numeric window.
+            Block(new(cx, y + 46, 70), 34, 12, 2, 0xff0d1013);
+            Line(new(cx - 16, y + 58, 72), new(cx + 16, y + 58, 72), color.WithAlpha(185), 1.2f);
+            draw?.Engrave(new(cx, y + 49, 72), System.FormattableString.Invariant($"{"YMC"[i]}{cc:+0;-0;+0}"), 4.3f, color);
+            // Recessed thumbwheel drum below scale window.
+            Block(new(cx, y + 26, 70), 22, 13, 5, 0xff2b3036);
+            for (int t = -3; t <= 3; t++)
+                Line(new(cx + t * 2.8f, y + 27, 75), new(cx + t * 2.8f, y + 38, 75), Black, .9f);
+            float marker = (float)Math.Clamp(cc, -100, 100) * .08f;
+            Line(new(cx + marker, y + 27, 76), new(cx + marker, y + 38, 76), color, 1.3f);
         }
-        Line(new(-68, y + 18, 72), new(30, y + 18, 72), White, 2);
     }
 
     void Loupe()
