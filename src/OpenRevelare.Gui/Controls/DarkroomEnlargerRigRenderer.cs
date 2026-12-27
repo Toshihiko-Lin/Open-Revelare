@@ -337,7 +337,7 @@ internal sealed class DarkroomEnlargerRigRenderer : IDisposable
     void Labels()
     {
         bool led = s.Mode == EnlargerHeadMode.AdditiveRgbLed;
-        Tag(HeadMode, led ? Tr("冷光 RGB ⇄ YMC", "LED RGB ⇄ YMC") : Tr("二向色 YMC ⇄ RGB", "Dichroic YMC ⇄ RGB"), new(-72, k.HeadSeat + (led ? 34 : 109), led ? 66 : 70));
+        Tag(HeadMode, led ? Tr("冷光 RGB ⇄ YMC", "LED RGB ⇄ YMC") : Tr("二向色 YMC ⇄ RGB", "Dichroic YMC ⇄ RGB"), new(-86, k.HeadSeat + (led ? 20 : 110), led ? 64 : 67));
         Tag(LiftCarriage, Tr("↕ 放大裁切 ", "↕ Crop ") + Invariant($"{s.Magnification:F2}×"), Wheel(k), s.Magnification > 1.001);
         Tag(RubySafeFilter, Tr("红滤片", "Ruby filter"), k.Ruby(s.Safe) + new Vector3(32, 0, 0), s.Safe > .5);
         Tag(FocusingLoupe, s.Picked ? Tr("对焦镜 · 使用中", "Loupe · in use") : Tr("对焦镜", "Loupe"), LoupeBase + new Vector3(29, s.Picked ? 35 : 7, 48), s.Picked);

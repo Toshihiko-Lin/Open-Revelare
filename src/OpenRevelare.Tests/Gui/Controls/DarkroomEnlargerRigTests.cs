@@ -323,4 +323,27 @@ public sealed class DarkroomEnlargerRigTests
             window.Close();
         }
     }
+
+    [AvaloniaFact]
+    public void HeadExteriorTracksMechanicalFiltersOnly()
+    {
+        using var renderer = new DarkroomEnlargerRigRenderer();
+        using var surface = SKSurface.Create(new SKImageInfo(380, 412));
+        var neutral = new DarkroomEnlargerRigView().Frame;
+        byte[] UpperRig(RigFrame frame)
+        {
+            renderer.Draw(surface.Canvas, 380, 412, false, frame);
+            // At 1x the upper rig includes the seat and excludes the lens and beam.
+            using var image = surface.Snapshot(new SKRectI(0, 0, 380, 180));
+            using var data = image.Encode(SKEncodedImageFormat.Png, 100);
+            return data.ToArray();
+        }
+
+        var led = neutral with { Mode = EnlargerHeadMode.AdditiveRgbLed };
+        Assert.Equal(UpperRig(led), UpperRig(led with { Red = 2, Green = -2, Blue = 1 }));
+        var baseline = UpperRig(neutral);
+        Assert.NotEqual(baseline, UpperRig(neutral with { Yellow = 55 }));
+        Assert.NotEqual(baseline, UpperRig(neutral with { Magenta = -35 }));
+        Assert.NotEqual(baseline, UpperRig(neutral with { Cyan = 20 }));
+    }
 }
