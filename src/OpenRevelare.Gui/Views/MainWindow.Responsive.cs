@@ -13,6 +13,7 @@ public partial class MainWindow
 {
     private WorkspaceLayoutKey? _workspaceLayout;
     private bool _compactFilmRail;
+    private double? _railWidth, _inspectorWidth;
     private bool _timelineCollapsed, _compactTimelineExpanded;
     private bool? _shortWorkspace;
     private bool _scopeAutoFolded;
@@ -79,27 +80,24 @@ public partial class MainWindow
     private void UpdateWorkspaceLayout()
     {
         double width = Bounds.Width > 0 ? Bounds.Width : Width;
-        bool shortWindow = (Bounds.Height > 0 ? Bounds.Height : Height) < 650;
+        double height = Bounds.Height > 0 ? Bounds.Height : Height;
         bool cinema = Vm is { IsDevelopOpen: true, IsCinemaDiWorkflow: true };
         bool darkroom = Vm is { IsDevelopOpen: true, IsDarkroomWorkflow: true };
         if (!darkroom || DustToolbar.IsVisible || IsCropPanelOpen || Vm?.IsFilmCalibrationOpen == true)
             CancelContactsTransition();
         UpdateProofingDock();
-        bool compact = width < 1040 && Bounds.Height <= 700;
-        if (!compact) _compactTimelineExpanded = false;
-        _timelineCollapsed = shortWindow || Settings.Current.DiTimelineCollapsed || compact && !_compactTimelineExpanded;
-        _shortWorkspace = shortWindow;
+        _shortWorkspace = height < 650;
 
         int mode = width < 1040 ? 0 : width < 1400 ? 1 : 2;
         NavigationBar.Classes.Set("compactNav", mode == 0);
         var workflow = cinema ? RenderWorkflowMode.CinemaDi : darkroom ? RenderWorkflowMode.Darkroom : RenderWorkflowMode.Modern;
         var tool = DustToolbar.IsVisible ? ContextToolKind.Dust : IsCropPanelOpen ? ContextToolKind.Crop :
             Vm?.IsFilmCalibrationOpen == true ? ContextToolKind.FilmCalibration : ContextToolKind.None;
-        var key = new WorkspaceLayoutKey(mode, workflow, tool, _contactsOpen, _timelineCollapsed, _compactFilmRail);
         bool console = cinema && tool == ContextToolKind.None;
-        ConfigureCinema(console, width, Bounds.Height > 0 ? Bounds.Height : Height);
+        ConfigureCinema(console, width, height);
+        var key = new WorkspaceLayoutKey(mode, workflow, tool, _contactsOpen, _timelineCollapsed, _compactFilmRail);
         if (!console) UpdateScopeFold();
-        ConfigureBench(darkroom && tool == ContextToolKind.None);
+        ConfigureBench(darkroom && tool == ContextToolKind.None, width);
         switch (workflow)
         {
             case RenderWorkflowMode.CinemaDi: ApplyCinemaDiLayout(key); break;
@@ -129,17 +127,27 @@ public partial class MainWindow
 
         // Keep splitter sizes across context changes.
         if (previousMode == mode && (WorkspaceGrid.ColumnDefinitions[0].MaxWidth > 0) == rail) return;
-        double inspectorWidth = WorkspaceGrid.ColumnDefinitions[4].ActualWidth;
-        string railColumns = !rail ? "0,0" : mode == 2 ? "144,Auto" : "132,Auto";
-        WorkspaceGrid.ColumnDefinitions = new ColumnDefinitions($"{railColumns},*,Auto,{(mode == 2 ? 360 : 348)}");
+        static int DefaultRail(int tier) => tier == 2 ? 124 : 116;
+        static int DefaultInspector(int tier) => tier switch { 0 => 336, 1 => 328, _ => 344 };
+
+        // GridSplitter writes pixel widths. Remember only overrides, never a hidden rail or a tier default.
+        var columns = WorkspaceGrid.ColumnDefinitions;
+        if (previousMode is int previous)
+        {
+            if (columns[0].MaxWidth > 0 && columns[0].Width.Value != (_railWidth ?? DefaultRail(previous)))
+                _railWidth = columns[0].Width.Value;
+            if (columns[4].Width.Value != (_inspectorWidth ?? DefaultInspector(previous)))
+                _inspectorWidth = columns[4].Width.Value;
+        }
+        WorkspaceGrid.ColumnDefinitions = new ColumnDefinitions(rail ? "Auto,Auto,*,Auto,Auto" : "0,0,*,Auto,Auto");
+        if (rail) WorkspaceGrid.ColumnDefinitions[0].Width = new(_railWidth ?? DefaultRail(mode));
+        WorkspaceGrid.ColumnDefinitions[4].Width = new(_inspectorWidth ?? DefaultInspector(mode));
         WorkspaceGrid.RowDefinitions = new RowDefinitions("*,Auto");
         WorkspaceGrid.ColumnDefinitions[0].MinWidth = rail ? 112 : 0;
         WorkspaceGrid.ColumnDefinitions[0].MaxWidth = rail ? 220 : 0;
         WorkspaceGrid.ColumnDefinitions[2].MinWidth = mode == 0 ? 260 : 400;
         WorkspaceGrid.ColumnDefinitions[4].MinWidth = mode == 2 ? 336 : 308;
         WorkspaceGrid.ColumnDefinitions[4].MaxWidth = mode == 2 ? 480 : 390;
-        if (inspectorWidth > 0 && mode == previousMode)
-            WorkspaceGrid.ColumnDefinitions[4].Width = new GridLength(inspectorWidth);
         Grid.SetRow(InspectorWorkspace, 0);
         Grid.SetColumn(InspectorWorkspace, 4);
         Grid.SetRowSpan(FilmRail, 1);

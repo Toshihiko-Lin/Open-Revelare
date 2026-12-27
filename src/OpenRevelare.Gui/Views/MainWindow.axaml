@@ -761,12 +761,14 @@
                                     <Button Grid.Column="1" Classes="ghost" Foreground="#DDDDDD" Click="OnResetExposure" Content="{i18n:T '归零'}" />
                                 </Grid>
                             </Border>
-                            <UniformGrid Columns="4">
-                                <Button Name="EnlargerStepMinusHalf" HorizontalAlignment="Stretch" Classes="ghost" Content="−½" Tag="-0.5" Click="OnStepEnlargerStops" />
-                                <Button Name="EnlargerStepMinus" HorizontalAlignment="Stretch" Classes="ghost" Content="−¼" Tag="-0.25" Click="OnStepEnlargerStops" />
-                                <Button Name="EnlargerStepPlus" HorizontalAlignment="Stretch" Classes="ghost" Content="+¼" Tag="0.25" Click="OnStepEnlargerStops" />
-                                <Button Name="EnlargerStepPlusHalf" HorizontalAlignment="Stretch" Classes="ghost" Content="+½" Tag="0.5" Click="OnStepEnlargerStops" />
-                            </UniformGrid>
+                            <Border Classes="segmentGroove" MinHeight="26" Padding="1,0">
+                                <UniformGrid Columns="4">
+                                    <Button Name="EnlargerStepMinusHalf" HorizontalAlignment="Stretch" Classes="ghost" MinHeight="26" Content="−½" Tag="-0.5" Click="OnStepEnlargerStops" />
+                                    <Button Name="EnlargerStepMinus" HorizontalAlignment="Stretch" Classes="ghost" MinHeight="26" Content="−¼" Tag="-0.25" Click="OnStepEnlargerStops" />
+                                    <Button Name="EnlargerStepPlus" HorizontalAlignment="Stretch" Classes="ghost" MinHeight="26" Content="+¼" Tag="0.25" Click="OnStepEnlargerStops" />
+                                    <Button Name="EnlargerStepPlusHalf" HorizontalAlignment="Stretch" Classes="ghost" MinHeight="26" Content="+½" Tag="0.5" Click="OnStepEnlargerStops" />
+                                </UniformGrid>
+                            </Border>
                             <ctl:SliderRow Grid.IsSharedSizeScope="True" Name="ExposureTrack" Classes="enlarger" Label="{i18n:T '曝光 (f)'}" ShowTickBand="True" TickCount="17" MajorTickInterval="4" Minimum="-4" Maximum="4" Increment="0.05" Decimals="2" FormatString="+0.00;-0.00;+0.00" DefaultValue="0" Value="{Binding EnlargerExposureStops}" Bipolar="True" TrackBrush="{DynamicResource TrackLumBrush}" AutomationProperties.Name="{i18n:T '曝光时间 (f)'}" />
                             <StackPanel IsVisible="{Binding IsDarkroomColorPaper}" Spacing="4">
                                 <StackPanel IsVisible="{Binding IsSubtractiveHeadMode}">
@@ -788,7 +790,7 @@
                                             <TextBlock VerticalAlignment="Center" Text="{i18n:T '智能滤色'}" />
                                         </StackPanel>
                                     </Button>
-                                    <Button Classes="ghost" Grid.Column="4" HorizontalAlignment="Stretch" Click="OnResetDarkroomEnlarger" Content="{i18n:T '归零'}" />
+                                    <Button Classes="btnTool" Grid.Column="4" HorizontalAlignment="Stretch" Click="OnResetDarkroomEnlarger" Content="{i18n:T '归零'}" />
                                 </Grid>
                             </StackPanel>
                             <StackPanel IsVisible="{Binding IsDarkroomMonochromePaper}">
@@ -866,10 +868,11 @@
                                         <TextBlock Text="{Binding SelectedFrameCount}" VerticalAlignment="Center" FontSize="11" />
                                     </StackPanel>
                                 </Border>
+                                <Border Width="1" Height="16" Margin="2,0" Background="{DynamicResource BorderBrush2}" />
                                 <ToggleButton Name="DarkroomCarrierButton" Classes="ghost" Height="26" MinHeight="26" Content="{i18n:T '灯箱选片'}" Click="OnToggleContactSheet" ToolTip.Tip="{Binding DarkroomCarrierText}" />
                                 <Button Classes="ghost" Content="{i18n:T '同步…'}" Click="OnCinemaSync" />
                             </StackPanel>
-                            <ctl:DarkroomCarrierStack Grid.Row="1" Name="CarrierStack" AutomationProperties.Name="{i18n:T '负片片夹'}">
+                            <ctl:DarkroomCarrierStack Grid.Row="1" Name="CarrierStack" Margin="0,0,0,4" AutomationProperties.Name="{i18n:T '负片片夹'}">
                                 <ctl:DarkroomCarrierStack.CardTemplate>
                                     <DataTemplate x:DataType="models:RollFrame">
                                         <Border Classes="filmHolder" Background="#242424" BorderThickness="1" CornerRadius="3" BoxShadow="0 1 2 0 #99000000" Padding="2">
@@ -903,13 +906,13 @@
                 <Grid Name="DarkroomStageHost" Grid.Column="2" RowDefinitions="Auto,Auto,*,Auto" />
             </Grid>
             <Grid Name="CinemaWorkspace" Grid.Column="2" RowDefinitions="0,*,0,0,0,0" ColumnDefinitions="*,0,0">
-                <Grid Name="SerialGraph" ColumnDefinitions="*,Auto" Grid.Column="2" Grid.Row="1" RowDefinitions="Auto,*" Background="{DynamicResource Panel2Brush}" IsVisible="False">
-                    <Grid Name="GraphHeader" Grid.ColumnSpan="2" ColumnDefinitions="*,Auto,Auto" Height="28" Margin="6,0">
-                        <TextBlock Name="GraphTitle" Text="{i18n:T '串行节点'}" FontWeight="SemiBold" VerticalAlignment="Center" />
+                <Grid Name="SerialGraph" ColumnDefinitions="Auto,*,Auto" Grid.Column="2" Grid.Row="1" RowDefinitions="Auto,*" Background="{DynamicResource Panel2Brush}" IsVisible="False">
+                    <TextBlock Name="GraphTitle" Margin="6,0" Text="{i18n:T '串行节点'}" FontWeight="SemiBold" VerticalAlignment="Center" />
+                    <Grid Name="GraphHeader" VerticalAlignment="Center" Grid.Column="1" Grid.ColumnSpan="2" ColumnDefinitions="*,Auto,Auto" Height="28" Margin="6,0">
                         <Button Name="FoldGraph" Grid.Column="1" Classes="ghost" Click="OnGraphFold" />
                         <ToggleButton Name="SkipAll" Grid.Column="2" ToolTip.Tip="{i18n:T 'B 旁路当前节点'}" IsEnabled="{Binding CanBypassAll}" IsChecked="{Binding DiBypassAll, Mode=TwoWay}" Content="{i18n:T '跳过全部处理'}" />
                     </Grid>
-                    <Grid Grid.Row="1" Name="GraphNetwork" Grid.ColumnSpan="2" Margin="6,2,6,4">
+                    <Grid Grid.Row="1" Name="GraphNetwork" MaxHeight="256" Grid.ColumnSpan="3" Margin="6,2,6,4">
                         <ctl:SerialWires Name="GraphWires" Grid.RowSpan="3" Grid.ColumnSpan="7" IsHitTestVisible="False" />
                         <Grid Name="DiCard00" MaxHeight="106" VerticalAlignment="Stretch">
                             <Rectangle Name="DiFrame00" Classes="diFrame" RadiusX="6" RadiusY="6" />
@@ -996,45 +999,47 @@
                     <Grid Name="PrinterLightDeck" RowDefinitions="28,*,Auto,Auto,28" Grid.IsSharedSizeScope="True" Margin="8,0">
                         <Grid ColumnDefinitions="*,Auto,Auto">
                             <TextBlock Text="{i18n:T '01 印片配光'}" VerticalAlignment="Center" FontWeight="SemiBold" />
-                            <StackPanel Grid.Column="1" Orientation="Horizontal" IsVisible="{Binding HasDiPrinterLights}">
-                                <RadioButton Name="DiStepHalf" Classes="segment" GroupName="diPrinterStep" Content="{i18n:T '½ 点'}" IsChecked="True" Click="OnPrinterStepModeChanged" />
-                                <RadioButton Name="DiStepFull" Classes="segment" GroupName="diPrinterStep" Content="{i18n:T '1 点'}" IsChecked="False" Click="OnPrinterStepModeChanged" />
-                            </StackPanel>
-                            <Button Grid.Column="2" Classes="ghost" Content="{i18n:T '归零'}" Click="OnResetDiPrintGradeClick" />
+                            <Border Grid.Column="1" Classes="segmentGroove" Padding="1,0" IsVisible="{Binding HasDiPrinterLights}">
+                                <StackPanel Orientation="Horizontal">
+                                    <RadioButton Name="DiStepHalf" Classes="segment" GroupName="diPrinterStep" Content="{i18n:T '½ 点'}" IsChecked="True" Click="OnPrinterStepModeChanged" />
+                                    <RadioButton Name="DiStepFull" Classes="segment" GroupName="diPrinterStep" Content="{i18n:T '1 点'}" IsChecked="False" Click="OnPrinterStepModeChanged" />
+                                </StackPanel>
+                            </Border>
+                            <Button Grid.Column="2" Classes="btnMicro" Margin="4,0,0,0" Content="{i18n:T '归零'}" Click="OnResetDiPrintGradeClick" />
                         </Grid>
                         <Grid Grid.Row="1" ColumnDefinitions="2.6*,*,*,*" IsVisible="{Binding HasDiPrinterLights}">
                             <ctl:PrinterLightWheel Name="LightWheel" Cursor="Cross" ToolTip.Tip="{i18n:T '拖动平衡印片光，Shift 精调，双击归零'}" />
-                            <Grid Grid.Column="1" RowDefinitions="*,16,21">
+                            <Grid Grid.Column="1" RowDefinitions="*,16,26">
                                 <ctl:PrinterLightFader Name="DiLightR" Cursor="SizeNorthSouth" Channel="{DynamicResource CurveRBrush}" AutomationProperties.Name="{i18n:T '印片光 R'}" />
                                 <TextBlock Grid.Row="1" Name="DiReadR" Classes="readout" FontSize="11" HorizontalAlignment="Center" />
-                                <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Center">
+                                <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Center" Spacing="4">
                                     <Button Name="DiRMinus" Classes="ptStepper ghost" Tag="-1" Click="OnPrinterStep" Content="−" AutomationProperties.Name="{i18n:T '印片光 R 减'}" />
                                     <Button Name="DiRPlus" Classes="ptStepper ghost" Tag="1" Click="OnPrinterStep" Content="+" AutomationProperties.Name="{i18n:T '印片光 R 加'}" />
                                 </StackPanel>
                             </Grid>
-                            <Grid Grid.Column="2" RowDefinitions="*,16,21">
+                            <Grid Grid.Column="2" RowDefinitions="*,16,26">
                                 <ctl:PrinterLightFader Name="DiLightG" Cursor="SizeNorthSouth" Channel="{DynamicResource CurveGBrush}" AutomationProperties.Name="{i18n:T '印片光 G'}" />
                                 <TextBlock Grid.Row="1" Name="DiReadG" Classes="readout" FontSize="11" HorizontalAlignment="Center" />
-                                <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Center">
+                                <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Center" Spacing="4">
                                     <Button Name="DiGMinus" Classes="ptStepper ghost" Tag="-2" Click="OnPrinterStep" Content="−" AutomationProperties.Name="{i18n:T '印片光 G 减'}" />
                                     <Button Name="DiGPlus" Classes="ptStepper ghost" Tag="2" Click="OnPrinterStep" Content="+" AutomationProperties.Name="{i18n:T '印片光 G 加'}" />
                                 </StackPanel>
                             </Grid>
-                            <Grid Grid.Column="3" RowDefinitions="*,16,21">
+                            <Grid Grid.Column="3" RowDefinitions="*,16,26">
                                 <ctl:PrinterLightFader Name="DiLightB" Cursor="SizeNorthSouth" Channel="{DynamicResource CurveBBrush}" AutomationProperties.Name="{i18n:T '印片光 B'}" />
                                 <TextBlock Grid.Row="1" Name="DiReadB" Classes="readout" FontSize="11" HorizontalAlignment="Center" />
-                                <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Center">
+                                <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Center" Spacing="4">
                                     <Button Name="DiBMinus" Classes="ptStepper ghost" Tag="-3" Click="OnPrinterStep" Content="−" AutomationProperties.Name="{i18n:T '印片光 B 减'}" />
                                     <Button Name="DiBPlus" Classes="ptStepper ghost" Tag="3" Click="OnPrinterStep" Content="+" AutomationProperties.Name="{i18n:T '印片光 B 加'}" />
                                 </StackPanel>
                             </Grid>
                         </Grid>
-                        <ctl:SliderRow Grid.Row="2" Classes="printGrade" Label="{i18n:T '印片曝光 EV'}" Minimum="-3" Maximum="3" Decimals="2" Increment="0.05" DefaultValue="0" Bipolar="True" TrackBrush="{DynamicResource TrackLumBrush}" Value="{Binding PrintExposureEv}" />
-                        <ctl:SliderRow Grid.Row="3" Classes="printGrade" Label="{i18n:T '印片反差'}" Minimum="-1" Maximum="1" Decimals="2" Increment="0.01" Bipolar="True" Value="{Binding PrintContrast}" />
+                        <ctl:SliderRow Grid.Row="2" Classes="printGrade" IsVisible="{Binding !#CinemaFocusViewerBtn.IsChecked}" Label="{i18n:T '印片曝光 EV'}" Minimum="-3" Maximum="3" Decimals="2" Increment="0.05" DefaultValue="0" Bipolar="True" TrackBrush="{DynamicResource TrackLumBrush}" Value="{Binding PrintExposureEv}" />
+                        <ctl:SliderRow Grid.Row="3" Classes="printGrade" IsVisible="{Binding !#CinemaFocusViewerBtn.IsChecked}" Label="{i18n:T '印片反差'}" Minimum="-1" Maximum="1" Decimals="2" Increment="0.01" Bipolar="True" Value="{Binding PrintContrast}" />
                         <Grid Grid.Row="4" ColumnDefinitions="*,*,Auto">
-                            <ToggleButton Name="DiNeutralBtn" Classes="ghost" IsVisible="{Binding HasDiPrinterLights}" Content="{i18n:T '中性吸管'}" Click="OnSampleDisplayNeutralClick" />
-                            <Button Name="SmartLightsButton" Grid.Column="1" Tag="Lights" Click="OnSmartBalance" Classes="smartAction ghost" Content="{i18n:T '智能印片光'}" IsVisible="{Binding HasDiPrinterLights}" />
-                            <Button Grid.Column="2" Name="CinemaSync" Content="{i18n:T '同步…'}" Click="OnCinemaSync" />
+                            <ToggleButton Name="DiNeutralBtn" Classes="btnMicro" IsVisible="{Binding HasDiPrinterLights}" Content="{i18n:T '中性吸管'}" Click="OnSampleDisplayNeutralClick" />
+                            <Button Name="SmartLightsButton" Grid.Column="1" Tag="Lights" Click="OnSmartBalance" Classes="smartAction btnMicro" Margin="4,0" Content="{i18n:T '智能印片光'}" IsVisible="{Binding HasDiPrinterLights}" />
+                            <Button Grid.Column="2" Name="CinemaSync" Classes="btnMicro" Content="{i18n:T '同步…'}" Click="OnCinemaSync" />
                         </Grid>
                     </Grid>
                     <Border Name="DiLeftSplitter" Grid.Column="1" Classes="diGrip" Focusable="True" Cursor="SizeWestEast"
@@ -1144,31 +1149,55 @@
                                         </StackPanel>
                                     </ToggleButton>
                                     <StackPanel Name="DarkroomPrintTools" Orientation="Horizontal" Spacing="2" IsVisible="False">
-                                        <ComboBox Name="DarkroomPaperAspectCombo" Width="76" MinHeight="24" Height="24" Padding="5,0" FontSize="12" ToolTip.Tip="{i18n:T '相纸比例'}">
-                                            <ComboBoxItem Content="{i18n:T '原比例'}" />
-                                            <ComboBoxItem Content="3:2" />
-                                            <ComboBoxItem Content="4:3" />
-                                            <ComboBoxItem Content="5:4" />
-                                            <ComboBoxItem Content="7:5" />
-                                            <ComboBoxItem Content="1:1" />
-                                        </ComboBox>
-                                        <Button Name="DarkroomPaperOrientationBtn" Classes="ghost" Padding="4,0" Content="{i18n:T '横/竖'}" IsVisible="{Binding CanSwapDarkroomPaperOrientation}" ToolTip.Tip="{i18n:T '切换相纸横竖方向'}" />
-                                        <Button Name="DarkroomRotateLeftBtn" Classes="icon" Width="24" Padding="0" Click="OnRotateCcwClick" ToolTip.Tip="{i18n:T '逆时针 90°'}">
-                                            <ctl:Icon Data="{StaticResource IcoRotateCcw}" />
+                                        <Button Name="DarkroomPaperEaselBtn" Classes="btnTool" Height="28" Padding="8,0"
+                                                BorderBrush="{DynamicResource BorderBrush2}" Background="{DynamicResource Panel2Brush}">
+                                            <StackPanel Orientation="Horizontal" Spacing="4">
+                                                <TextBlock Name="DarkroomPaperEaselSummary" VerticalAlignment="Center" />
+                                                <ctl:Icon Data="{StaticResource IcoChevronDown}" Width="12" Height="12" />
+                                            </StackPanel>
+                                            <Button.Flyout>
+                                                <Flyout Placement="BottomEdgeAlignedLeft">
+                                                    <Border Width="260" Padding="12">
+                                                        <StackPanel Spacing="10">
+                                                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                                                <ComboBox Name="DarkroomPaperAspectCombo" MinWidth="116" MinHeight="28" Padding="5,0" FontSize="12" ToolTip.Tip="{i18n:T '相纸比例'}">
+                                                                    <ComboBoxItem Content="{i18n:T '原比例'}" />
+                                                                    <ComboBoxItem Content="3:2" />
+                                                                    <ComboBoxItem Content="4:3" />
+                                                                    <ComboBoxItem Content="5:4" />
+                                                                    <ComboBoxItem Content="7:5" />
+                                                                    <ComboBoxItem Content="1:1" />
+                                                                </ComboBox>
+                                                                <Button Name="DarkroomPaperOrientationBtn" Classes="btnTool" Padding="4,0" Content="{i18n:T '横/竖'}" IsEnabled="{Binding CanSwapDarkroomPaperOrientation}" ToolTip.Tip="{i18n:T '切换相纸横竖方向'}" />
+                                                            </StackPanel>
+                                                            <StackPanel Orientation="Horizontal" Spacing="6">
+                                                                <Button Name="DarkroomRotateLeftBtn" Classes="icon" Width="28" Height="28" MinWidth="28" MinHeight="28" Padding="0" Click="OnRotateCcwClick" ToolTip.Tip="{i18n:T '逆时针 90°'}">
+                                                                    <ctl:Icon Data="{StaticResource IcoRotateCcw}" />
+                                                                </Button>
+                                                                <Button Name="DarkroomRotateRightBtn" Classes="icon" Width="28" Height="28" MinWidth="28" MinHeight="28" Padding="0" Click="OnRotateCwClick" ToolTip.Tip="{i18n:T '顺时针 90°'}">
+                                                                    <ctl:Icon Data="{StaticResource IcoRotateCw}" />
+                                                                </Button>
+                                                                <Button Name="DarkroomRotationReadoutBtn" Classes="btnTool" MinWidth="64" Padding="0" FontSize="12" ToolTip.Tip="{i18n:T '拖动相纸边缘或尺框旋转（按住 Shift 1° 吸附）；点击归零'}" />
+                                                            </StackPanel>
+                                                            <StackPanel Orientation="Horizontal" Spacing="6">
+                                                                <TextBlock VerticalAlignment="Center" Text="{i18n:T '白边'}" />
+                                                                <Border Classes="segmentGroove">
+                                                                    <StackPanel Name="BorderChoices" Orientation="Horizontal">
+                                                                        <RadioButton Classes="segment" FontSize="12" MinHeight="26" Padding="8,1" GroupName="border" Tag="0" Content="{i18n:T '无'}" Click="OnBorderChoice" />
+                                                                        <RadioButton Classes="segment" FontSize="12" MinHeight="26" Padding="8,1" GroupName="border" Tag="3" Content="3%" Click="OnBorderChoice" />
+                                                                        <RadioButton Classes="segment" FontSize="12" MinHeight="26" Padding="8,1" GroupName="border" Tag="6" Content="6%" Click="OnBorderChoice" />
+                                                                        <RadioButton Classes="segment" FontSize="12" MinHeight="26" Padding="8,1" GroupName="border" Tag="10" Content="10%" Click="OnBorderChoice" />
+                                                                    </StackPanel>
+                                                                </Border>
+                                                            </StackPanel>
+                                                            <ToggleButton Name="DarkroomEaselToggleBtn" Classes="btnTool" Content="{i18n:T '尺框'}"
+                                                                          IsChecked="{Binding ShowEaselBlades, Mode=TwoWay}" />
+                                                        </StackPanel>
+                                                    </Border>
+                                                </Flyout>
+                                            </Button.Flyout>
                                         </Button>
-                                        <Button Name="DarkroomRotateRightBtn" Classes="icon" Width="24" Padding="0" Click="OnRotateCwClick" ToolTip.Tip="{i18n:T '顺时针 90°'}">
-                                            <ctl:Icon Data="{StaticResource IcoRotateCw}" />
-                                        </Button>
-                                        <Button Name="DarkroomRotationReadoutBtn" Classes="ghost" Width="52" Padding="0" FontSize="12" ToolTip.Tip="{i18n:T '拖动相纸边缘或尺框旋转（按住 Shift 1° 吸附）；点击归零'}" />
-                                        <TextBlock VerticalAlignment="Center" Text="{i18n:T '白边'}" />
-                                        <StackPanel Name="BorderChoices" Orientation="Horizontal">
-                                            <RadioButton Classes="segment" FontSize="12" Padding="4,1" GroupName="border" Tag="0" Content="{i18n:T '无'}" Click="OnBorderChoice" />
-                                            <RadioButton Classes="segment" FontSize="12" Padding="4,1" GroupName="border" Tag="3" Content="3%" Click="OnBorderChoice" />
-                                            <RadioButton Classes="segment" FontSize="12" Padding="4,1" GroupName="border" Tag="6" Content="6%" Click="OnBorderChoice" />
-                                            <RadioButton Classes="segment" FontSize="12" Padding="4,1" GroupName="border" Tag="10" Content="10%" Click="OnBorderChoice" />
-                                        </StackPanel>
-                                        <ToggleButton Classes="ghost" Padding="4,0" Content="{i18n:T '尺框'}" IsChecked="{Binding ShowEaselBlades, Mode=TwoWay}" />
-                                        <Button Classes="ghost" Padding="4,0" Name="ResetOpticalCrop" Click="OnOpticalReset" IsVisible="{Binding HasDarkroomOpticalCrop}" />
+                                        <Button Name="ResetOpticalCrop" Classes="btnTool" Padding="5,0" Click="OnOpticalReset" IsVisible="{Binding HasDarkroomOpticalCrop}" />
                                     </StackPanel>
                                 </StackPanel>
                                 <StackPanel Name="DustToolbar" Classes="previewTools" IsVisible="False" Orientation="Horizontal" Spacing="4">
@@ -1555,6 +1584,7 @@
                             </StackPanel>
                             <StackPanel Name="ProofActions" Grid.Column="1" Orientation="Horizontal" IsVisible="{Binding HasAnyDarkroomFloatingWindow}">
                                 <Border Name="WideProofOptions" />
+                                <ToggleButton Name="CompactProofingBtn" Classes="btnMicro" Click="OnCompactProofingClick" />
                                 <Button Name="DetachProof" Classes="ghost" Click="OnDetachProof" ToolTip.Tip="{i18n:T '分离窗口'}" AutomationProperties.Name="{i18n:T '分离窗口'}">
                                     <ctl:Icon Data="{StaticResource IcoScopeExpand}" Width="14" Height="14" />
                                 </Button>
@@ -1620,12 +1650,15 @@
                 <Border Name="DiTimelineContainer" Grid.Row="4" IsVisible="False" Background="{DynamicResource Panel2Brush}" ClipToBounds="True">
                     <Grid RowDefinitions="28,*">
                         <Border Name="DiTimelineBar" Height="28" Padding="6,0">
-                            <Grid ColumnDefinitions="Auto,4,Auto,8,Auto,*,Auto">
+                            <Grid ColumnDefinitions="Auto,4,Auto,8,Auto,*,Auto,Auto">
                                 <Button Name="TimelinePrevious" Classes="icon detent" Width="24" Height="24" MinWidth="24" MinHeight="24" Padding="0" AutomationProperties.Name="{i18n:T '上一帧'}" ToolTip.Tip="{i18n:T '上一帧'}" Click="OnTimelineNavigate"><ctl:Icon Data="{StaticResource IcoChevronLeft}" /></Button>
                                 <Button Name="TimelineNext" Grid.Column="2" Classes="icon detent" Width="24" Height="24" MinWidth="24" MinHeight="24" Padding="0" AutomationProperties.Name="{i18n:T '下一帧'}" ToolTip.Tip="{i18n:T '下一帧'}" Click="OnTimelineNavigate"><ctl:Icon Data="{StaticResource IcoChevronRight}" /></Button>
                                 <TextBlock Name="TimelineCounter" Grid.Column="4" Classes="readout" MinWidth="54" VerticalAlignment="Center" />
                                 <TextBlock Name="TimelineSummary" Grid.Column="5" Margin="8,0" Classes="readout" Foreground="{DynamicResource TextMuteBrush}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
-                                <Button Name="TimelineToggle" Grid.Column="6" Classes="quiet detent" Height="24" MinHeight="24" Click="OnTimelineToggle">
+                                <ToggleButton Name="CinemaFocusViewerBtn" Grid.Column="6" Classes="btnTool" Height="26" MinHeight="26" Margin="0,0,6,0"
+                                              Content="{i18n:T '专注监看'}" IsCheckedChanged="OnCinemaFocusChanged"
+                                              ToolTip.Tip="{i18n:T '专注监看：收起时间线并精简控制台以放大画面'}" />
+                                <Button Name="TimelineToggle" Grid.Column="7" Classes="quiet detent" Height="24" MinHeight="24" Click="OnTimelineToggle">
                                     <StackPanel Orientation="Horizontal" Spacing="4">
                                         <TextBlock Name="TimelineToggleText" VerticalAlignment="Center" />
                                         <ctl:Icon Name="TimelineToggleIcon" Width="12" Height="12" VerticalAlignment="Center" Data="{StaticResource IcoChevronDown}" />

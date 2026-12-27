@@ -2970,5 +2970,8 @@
   "应用布局到其余 {0} 条同向长条": "Apply layout to {0} other aligned strips",
   "更多…": "More…",
   "另存分割后的 16-bit TIFF…": "Save split frames as 16-bit TIFF…",
-  "应用布局到其余 1 条同向长条": "Apply layout to 1 other aligned strip"
+  "应用布局到其余 1 条同向长条": "Apply layout to 1 other aligned strip",
+  "紧凑": "Compact",
+  "专注监看": "Grading Focus",
+  "专注监看：收起时间线并精简控制台以放大画面": "Grading Focus: collapse the timeline and simplify the console to enlarge the viewer"
 }
