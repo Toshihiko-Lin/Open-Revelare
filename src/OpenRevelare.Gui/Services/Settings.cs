@@ -141,6 +141,9 @@ public static class Settings
         [JsonConverter(typeof(JsonStringEnumConverter))]
         public SheetStyle SheetStyle { get; set; } = SheetStyle.Light;
 
+        [JsonConverter(typeof(JsonStringEnumConverter))]
+        public SheetTemplate SheetTemplate { get; set; } = SheetTemplate.ClassicArchival;
+
         /// <summary>Which proportion to lay the sheet out for (印样窗口 → 版面比例). Like
         /// <see cref="SheetStyle"/> this is a standing preference: you print sheets the shape you
         /// file or post them in, not a shape you re-decide per roll.</summary>

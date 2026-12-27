@@ -62,7 +62,43 @@
                     <Grid>
                         <ScrollViewer IsVisible="{Binding #LayoutTab.IsChecked}">
                             <StackPanel Spacing="8" Margin="0,0,8,0">
-                                <TextBlock Classes="sectionHead" Text="{i18n:T '印样样式'}" />
+                                <TextBlock Classes="sectionHead" Text="{i18n:T '印样模板'}" />
+                                <Border Classes="segmentGroove">
+                                    <UniformGrid Name="TemplatePanel" Columns="3">
+                                        <RadioButton Name="TemplateClassic" Classes="dialogSegment" GroupName="SheetTemplate"
+                                                     AutomationProperties.Name="{i18n:T '经典档案'}" Padding="2,8" IsCheckedChanged="OnTemplateChanged">
+                                            <StackPanel Spacing="6">
+                                                <Canvas Width="64" Height="42" Background="#F4F2ED" HorizontalAlignment="Center">
+                                                    <Path Fill="#847F75" Data="M4 4h17v12h-17z M23 4h17v12h-17z M42 4h17v12h-17z M4 18h17v12h-17z M23 18h17v12h-17z M42 18h17v12h-17z" />
+                                                    <Path Fill="#605C54" Data="M4 33h55v1h-55z M4 35h13v3h-13z M20 36h18v1h-18z M41 36h18v1h-18z" />
+                                                </Canvas>
+                                                <TextBlock Text="{i18n:T '经典档案'}" TextAlignment="Center" FontSize="12" TextWrapping="Wrap" />
+                                            </StackPanel>
+                                        </RadioButton>
+                                        <RadioButton Name="TemplateStrip" Classes="dialogSegment" GroupName="SheetTemplate"
+                                                     AutomationProperties.Name="{i18n:T '暗房胶片条'}" Padding="2,8" IsCheckedChanged="OnTemplateChanged">
+                                            <StackPanel Spacing="6">
+                                                <Canvas Width="64" Height="42" Background="#F4F2ED" HorizontalAlignment="Center">
+                                                    <Path Fill="#292827" Data="M3 3h21v1h-21z M43 3h18v1h-18z M3 6h58v14h-58z M3 22h58v14h-58z M3 38h10v1h-10z" />
+                                                    <Path Fill="#A29A8F" Data="M6 9h16v8h-16z M24 9h16v8h-16z M42 9h16v8h-16z M6 25h16v8h-16z M24 25h16v8h-16z M42 25h16v8h-16z" />
+                                                    <Path Stroke="#F4F2ED" StrokeThickness="1" StrokeDashArray="2,2" Data="M5 7.5h54 M5 18.5h54 M5 23.5h54 M5 34.5h54" />
+                                                </Canvas>
+                                                <TextBlock Text="{i18n:T '暗房胶片条'}" TextAlignment="Center" FontSize="12" TextWrapping="Wrap" />
+                                            </StackPanel>
+                                        </RadioButton>
+                                        <RadioButton Name="TemplateGallery" Classes="dialogSegment" GroupName="SheetTemplate"
+                                                     AutomationProperties.Name="{i18n:T '画廊极简'}" Padding="2,8" IsCheckedChanged="OnTemplateChanged">
+                                            <StackPanel Spacing="6">
+                                                <Canvas Width="64" Height="42" Background="#F4F2ED" HorizontalAlignment="Center">
+                                                    <Path Fill="#847F75" Data="M10 5h14v1h-14z M46 5h8v1h-8z M10 9h13v9h-13z M25 9h13v9h-13z M40 9h13v9h-13z M10 21h13v9h-13z M25 21h13v9h-13z M40 21h13v9h-13z" />
+                                                    <Path Fill="#605C54" Data="M19 33h26v1h-26z M24 36h16v1h-16z" />
+                                                </Canvas>
+                                                <TextBlock Text="{i18n:T '画廊极简'}" TextAlignment="Center" FontSize="12" TextWrapping="Wrap" />
+                                            </StackPanel>
+                                        </RadioButton>
+                                    </UniformGrid>
+                                </Border>
+                                <TextBlock Classes="sectionHead" Margin="0,10,0,0" Text="{i18n:T '印样样式'}" />
                                 <Border Classes="segmentGroove">
                                     <UniformGrid Columns="2">
                                         <RadioButton Classes="dialogSegment" Name="StyleLight" GroupName="SheetStyle" IsCheckedChanged="OnStyleChanged">

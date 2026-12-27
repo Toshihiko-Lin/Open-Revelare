@@ -111,14 +111,19 @@ public static class SheetInfoBar
         }
     }
 
-    private static void DrawBrandLockup(DrawingContext ctx, Metrics m, double top, SheetTheme theme)
+    internal static Bitmap Wordmark(SheetTheme theme)
     {
         _wordmark ??= new Bitmap(AssetLoader.Open(
             new Uri("avares://OpenRevelare/Assets/branding/contact-sheet-wordmark.png")));
         _wordmarkInverted ??= new Bitmap(AssetLoader.Open(
             new Uri("avares://OpenRevelare/Assets/branding/contact-sheet-wordmark-inverted.png")));
 
-        Bitmap mark = theme.PaperRgb == SheetTheme.Dark.PaperRgb ? _wordmarkInverted : _wordmark;
+        return theme.PaperRgb == SheetTheme.Dark.PaperRgb ? _wordmarkInverted : _wordmark;
+    }
+
+    private static void DrawBrandLockup(DrawingContext ctx, Metrics m, double top, SheetTheme theme)
+    {
+        Bitmap mark = Wordmark(theme);
         double wordmarkX = m.Pad;
         double wordmarkMaxW = m.BrandReserveW - m.BrandRuleGap - wordmarkX;
         double aspect = (double)mark.PixelSize.Width / mark.PixelSize.Height;

@@ -3,7 +3,14 @@ using Avalonia.Media;
 
 namespace OpenRevelare.Gui.Services;
 
-/// <summary>Which of the two contact-sheet looks to print.</summary>
+public enum SheetTemplate
+{
+    ClassicArchival,
+    DarkroomStrip,
+    GalleryEditorial,
+}
+
+/// <summary>Paper palette, independent of the selected template.</summary>
 public enum SheetStyle
 {
     /// <summary>Graphite paper, black rebate — matches the app and shows on a screen.</summary>
