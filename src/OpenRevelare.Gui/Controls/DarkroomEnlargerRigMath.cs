@@ -7,15 +7,13 @@ namespace OpenRevelare.Gui.Controls;
 public enum EnlargerHeadMode
 {
     DichroicYmc,
-    AdditiveRgbLed,
-    CondenserMultigrade
+    AdditiveRgbLed
 }
 
 public enum EnlargerHotZone
 {
     None,
     HeadMode,
-    MultigradeFilter,
     LiftCarriage,
     NegativeCarrier,
     LensAperture,
@@ -24,7 +22,7 @@ public enum EnlargerHotZone
     FocusingLoupe
 }
 
-internal readonly record struct RigFrame(EnlargerHeadMode Mode, double Exposure, double Yellow, double Magenta, double Cyan, double Red, double Green, double Blue, double Grade, double Flash, double Magnification, double OffsetX, double OffsetY, bool Blades, bool Picked, double Safe, double Slide, double Dip, EnlargerHotZone Hover);
+internal readonly record struct RigFrame(EnlargerHeadMode Mode, double Exposure, double Yellow, double Magenta, double Cyan, double Red, double Green, double Blue, double Magnification, double OffsetX, double OffsetY, bool Blades, bool Picked, double Safe, double Slide, double Dip, EnlargerHotZone Hover);
 internal static class DarkroomEnlargerRigMath
 {
     internal readonly record struct Stage(double Scale, double X, double Y)
@@ -79,12 +77,6 @@ internal static class DarkroomEnlargerRigMath
             return new(r, g, b, (r + g + b) / 3);
         }
 
-        if (s.Mode == EnlargerHeadMode.CondenserMultigrade)
-        {
-            double t = Math.Clamp(s.Grade / 6, 0, 1);
-            return new(.92 - .14 * t, .94 - .57 * t, .26 + .74 * t, 1);
-        }
-
         return new(.96 * Filter(s.Cyan), .86 * Filter(s.Magenta), .68 * Filter(s.Yellow), 1);
     }
 
@@ -98,24 +90,22 @@ internal static class DarkroomEnlargerRigMath
     internal static Vector3 Wheel(Mechanics k) => Column(k.StageY) + new Vector3(78, 0, 0);
     internal static (float X, float Y, float W) Badge(EnlargerHotZone zone, Mechanics k, bool picked) => zone switch
     {
-        HeadMode or MultigradeFilter => (-10, -32, 126),
+        HeadMode => (-10, -32, 126),
         LiftCarriage => (246, RigCamera3D.Project(Wheel(k)).Y + 32, 108),
         RubySafeFilter => (276, RigCamera3D.Project(k.Pivot).Y - 10, 78),
-        FocusingLoupe => picked ? (233, 339, 121) : (276, 339, 78),
-        _ => (-10, RigCamera3D.Project(k.Pivot).Y - 26, 100)
+        _ => picked ? (233, 339, 121) : (276, 339, 78)
     };
 
     internal static EnlargerHotZone Hit(double x, double y, RigFrame s)
     {
         var k = Linkage(s.Magnification);
-        foreach (var z in (ReadOnlySpan<EnlargerHotZone>)[HeadMode, LiftCarriage, RubySafeFilter, FocusingLoupe, None])
+        foreach (var z in (ReadOnlySpan<EnlargerHotZone>)[HeadMode, LiftCarriage, RubySafeFilter, FocusingLoupe])
         {
-            if (z == None && s.Flash <= 0) continue;
             var (l, t, w) = Badge(z, k, s.Picked);
             double dx = Math.Max(0, Math.Abs(x - l - w / 2) - w / 2 + 5);
             double dy = Math.Max(0, Math.Abs(y - t - 11) - 6);
             if (dx * dx + dy * dy <= 25)
-                return z == HeadMode && s.Mode == EnlargerHeadMode.CondenserMultigrade ? MultigradeFilter : z;
+                return z;
         }
         return new RigScene(s, null, new((float)x, (float)y)).MovingParts();
     }

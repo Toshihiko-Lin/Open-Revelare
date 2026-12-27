@@ -61,11 +61,6 @@ public sealed class DarkroomEnlargerRigTests
         };
         Assert.Equal(1 - Math.Exp(-20d / 11), Beam(led).R, 10);
         Assert.True(Beam(led with { Exposure = -1 }).Power < Beam(led).Power);
-        var mg = neutral with
-        {
-            Mode = EnlargerHeadMode.CondenserMultigrade
-        };
-        Assert.True(Beam(mg).B < Beam(mg with { Grade = 6 }).B);
     }
 
     [Fact]
@@ -113,7 +108,7 @@ public sealed class DarkroomEnlargerRigTests
             foreach (bool picked in new[] { false, true })
             {
                 var rects = new List<SKRect>();
-                foreach (var zone in new[] { HeadMode, LiftCarriage, RubySafeFilter, FocusingLoupe, None })
+                foreach (var zone in new[] { HeadMode, LiftCarriage, RubySafeFilter, FocusingLoupe })
                 {
                     var (x, y, w) = Badge(zone, k, picked);
                     var rect = SKRect.Create(x + 18, y + 40, w, 22);
@@ -137,14 +132,12 @@ public sealed class DarkroomEnlargerRigTests
                 {
                     var p = Project(v); return Hit(p.X, p.Y, state);
                 }
-                bool mg = mode == EnlargerHeadMode.CondenserMultigrade;
-                Assert.Equal(mg ? MultigradeFilter : HeadMode, Hit(50, -20, frame));
+                Assert.Equal(HeadMode, Hit(50, -20, frame));
                 Assert.Equal(LiftCarriage, At(Wheel(k), frame));
                 Assert.Equal(NegativeCarrier, At(new(0, k.StageY - 9, 73), frame));
                 Assert.Equal(NegativeCarrier, At(new(-168, k.StageY + 2, 15), frame with { Slide = 1 }));
                 Assert.Equal(LensAperture, At(new(0, k.LensY - 40, 38), frame));
                 Assert.Equal(MiniEasel, At(EaselCenter, frame));
-                if (mg) Assert.Equal(MultigradeFilter, At(new(0, k.HeadSeat + 62, 72), frame));
                 foreach (double safe in new[] { 0, .5, 1 })
                     Assert.Equal(RubySafeFilter, At(k.Ruby(safe), frame with { Safe = safe }));
                 Assert.Equal(FocusingLoupe, At(LoupeBase + Vector3.UnitY * 8, frame));
@@ -221,7 +214,6 @@ public sealed class DarkroomEnlargerRigTests
             view.NegativeViewToggleRequested += (_, _) => events.Add("ruby");
             view.EaselBladesToggleRequested += (_, _) => events.Add("easel");
             view.LoupeToggleRequested += (_, _) => events.Add("loupe");
-            view.MultigradeStepRequested += (_, e) => events.Add($"mg{e.Delta}");
             void Click(Point p, RawInputModifiers mods = RawInputModifiers.None)
             {
                 window.MouseMove(p, mods);
@@ -241,10 +233,7 @@ public sealed class DarkroomEnlargerRigTests
             Click(Screen(k.Ruby(0)));
             Click(Screen(EaselCenter));
             Click(Screen(LoupeBase + 8 * Vector3.UnitY));
-            view.HeadMode = EnlargerHeadMode.CondenserMultigrade;
-            Click(Screen(new(0, k.HeadSeat + 62, 72)));
-            window.MouseWheel(Screen(new(0, k.HeadSeat + 62, 72)), new Avalonia.Vector(0, -1));
-            Assert.Equal(new[] { "head", "lens1", "lens-1", "lens1", "frame1", "box", "frame-1", "ruby", "easel", "loupe", "mg1", "mg-1" }, events);
+            Assert.Equal(new[] { "head", "lens1", "lens-1", "lens1", "frame1", "box", "frame-1", "ruby", "easel", "loupe" }, events);
         }
         finally
         {
@@ -323,13 +312,11 @@ public sealed class DarkroomEnlargerRigTests
         {
             view.TriggerCarrierSlide();
             view.IsNegativeView = true;
-            view.PreflashPercent = 6.5;
             await Task.Delay(350);
             Assert.False(view.Animating);
             Assert.Equal(1, view.Frame.Safe);
             Assert.Equal(1, view.Frame.Dip);
             Assert.Equal(0, view.Frame.Slide);
-            Assert.Equal(6.5, view.Frame.Flash);
         }
         finally
         {

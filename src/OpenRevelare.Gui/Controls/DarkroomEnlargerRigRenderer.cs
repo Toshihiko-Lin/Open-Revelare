@@ -321,13 +321,6 @@ internal sealed class DarkroomEnlargerRigRenderer : IDisposable
         Flat();
     }
 
-    string Grade => s.Grade switch
-    {
-        0 => "00",
-        .5 => "00/0",
-        _ => Invariant($"{s.Grade - 1:0.#}")
-    };
-
     internal static string Tr(string zh, string en) => Loc.Current == "en" ? en : Loc.T(zh);
     void Tag(EnlargerHotZone zone, string text, Vector3 target, bool active = false)
     {
@@ -343,12 +336,10 @@ internal sealed class DarkroomEnlargerRigRenderer : IDisposable
 
     void Labels()
     {
-        bool mg = s.Mode == EnlargerHeadMode.CondenserMultigrade;
         bool led = s.Mode == EnlargerHeadMode.AdditiveRgbLed;
-        Tag(mg ? MultigradeFilter : HeadMode, mg ? Tr("聚光多反差 MG ", "Condenser MG ") + Grade : led ? Tr("冷光 RGB ⇄ YMC", "LED RGB ⇄ YMC") : Tr("二向色 YMC ⇄ RGB", "Dichroic YMC ⇄ RGB"), new(-72, k.HeadSeat + (mg ? 59 : led ? 34 : 109), mg ? 69 : led ? 66 : 70));
+        Tag(HeadMode, led ? Tr("冷光 RGB ⇄ YMC", "LED RGB ⇄ YMC") : Tr("二向色 YMC ⇄ RGB", "Dichroic YMC ⇄ RGB"), new(-72, k.HeadSeat + (led ? 34 : 109), led ? 66 : 70));
         Tag(LiftCarriage, Tr("↕ 放大裁切 ", "↕ Crop ") + Invariant($"{s.Magnification:F2}×"), Wheel(k), s.Magnification > 1.001);
         Tag(RubySafeFilter, Tr("红滤片", "Ruby filter"), k.Ruby(s.Safe) + new Vector3(32, 0, 0), s.Safe > .5);
         Tag(FocusingLoupe, s.Picked ? Tr("对焦镜 · 使用中", "Loupe · in use") : Tr("对焦镜", "Loupe"), LoupeBase + new Vector3(29, s.Picked ? 35 : 7, 48), s.Picked);
-        if (s.Flash > 0) Tag(None, Tr("预闪 ", "Preflash ") + Invariant($"{s.Flash:F1}%"), new(-24, k.LensY - 72, 0));
     }
 }

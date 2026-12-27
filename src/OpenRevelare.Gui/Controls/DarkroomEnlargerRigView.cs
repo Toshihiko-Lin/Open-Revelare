@@ -25,11 +25,6 @@ public sealed class ExposureStepEventArgs(double deltaStops) : EventArgs
     public double DeltaStops { get; } = deltaStops;
 }
 
-public sealed class GradeStepEventArgs(int delta) : EventArgs
-{
-    public int Delta { get; } = delta;
-}
-
 public sealed class CarrierAdvanceEventArgs(int delta, bool openLightbox) : EventArgs
 {
     public int Delta { get; } = delta;
@@ -62,12 +57,6 @@ public sealed class DarkroomEnlargerRigView : Control
     public static readonly StyledProperty<double> BlueStopsProperty = AvaloniaProperty.Register<DarkroomEnlargerRigView, double>(nameof(BlueStops), 0, coerce: (_, v) => double.IsNaN(v) ? 0 : Math.Clamp(v, -3, 3));
     public double BlueStops { get => GetValue(BlueStopsProperty); set => SetValue(BlueStopsProperty, value); }
 
-    public static readonly StyledProperty<double> PaperGradeProperty = AvaloniaProperty.Register<DarkroomEnlargerRigView, double>(nameof(PaperGrade), 3, coerce: (_, v) => double.IsNaN(v) ? 3 : Math.Clamp(v, 0, 6));
-    public double PaperGrade { get => GetValue(PaperGradeProperty); set => SetValue(PaperGradeProperty, value); }
-
-    public static readonly StyledProperty<double> PreflashPercentProperty = AvaloniaProperty.Register<DarkroomEnlargerRigView, double>(nameof(PreflashPercent), 0, coerce: (_, v) => double.IsNaN(v) ? 0 : Math.Clamp(v, 0, 10));
-    public double PreflashPercent { get => GetValue(PreflashPercentProperty); set => SetValue(PreflashPercentProperty, value); }
-
     public static readonly StyledProperty<double> CropMagnificationProperty = AvaloniaProperty.Register<DarkroomEnlargerRigView, double>(nameof(CropMagnification), 1, coerce: (_, v) => double.IsNaN(v) ? 1 : Math.Clamp(v, 1, 3));
     public double CropMagnification { get => GetValue(CropMagnificationProperty); set => SetValue(CropMagnificationProperty, value); }
 
@@ -89,9 +78,8 @@ public sealed class DarkroomEnlargerRigView : Control
     public static readonly StyledProperty<Bitmap?> NegativePreviewProperty = AvaloniaProperty.Register<DarkroomEnlargerRigView, Bitmap?>(nameof(NegativePreview));
     public Bitmap? NegativePreview { get => GetValue(NegativePreviewProperty); set => SetValue(NegativePreviewProperty, value); }
 
-    static DarkroomEnlargerRigView() => AffectsRender<DarkroomEnlargerRigView>(HeadModeProperty, ExposureStopsProperty, YellowCcProperty, MagentaCcProperty, CyanCcProperty, RedStopsProperty, GreenStopsProperty, BlueStopsProperty, PaperGradeProperty, PreflashPercentProperty, CropMagnificationProperty, CropOffsetXProperty, CropOffsetYProperty, IsNegativeViewProperty, ShowEaselBladesProperty, IsLoupePickedProperty, NegativePreviewProperty);
+    static DarkroomEnlargerRigView() => AffectsRender<DarkroomEnlargerRigView>(HeadModeProperty, ExposureStopsProperty, YellowCcProperty, MagentaCcProperty, CyanCcProperty, RedStopsProperty, GreenStopsProperty, BlueStopsProperty, CropMagnificationProperty, CropOffsetXProperty, CropOffsetYProperty, IsNegativeViewProperty, ShowEaselBladesProperty, IsLoupePickedProperty, NegativePreviewProperty);
     public event EventHandler? HeadModeToggleRequested, MagnificationResetRequested, NegativeViewToggleRequested, EaselBladesToggleRequested, LoupeToggleRequested;
-    public event EventHandler<GradeStepEventArgs>? MultigradeStepRequested;
     public event EventHandler<MagnificationEventArgs>? MagnificationChanging, MagnificationCommitted;
     public event EventHandler<ExposureStepEventArgs>? ExposureStopStepRequested;
     public event EventHandler<CarrierAdvanceEventArgs>? CarrierAdvanceRequested;
@@ -100,8 +88,8 @@ public sealed class DarkroomEnlargerRigView : Control
         Interval = TimeSpan.FromMilliseconds(16)
     };
     DarkroomEnlargerRigRenderer? renderer;
-    double safe, flash, slide, dip = 1, safeFrom, flashFrom;
-    long swing = -1000, shutter = -1000, pull = -1000, frost = -1000;
+    double safe, slide, dip = 1, safeFrom;
+    long swing = -1000, shutter = -1000, pull = -1000;
     EnlargerHotZone hover, pressed;
     IPointer? pointer;
     Point start;
@@ -151,13 +139,6 @@ public sealed class DarkroomEnlargerRigView : Control
             swing = Environment.TickCount64;
             TriggerShutterDip();
         }
-
-        if (change.Property == PreflashPercentProperty)
-        {
-            flashFrom = flash;
-            frost = Environment.TickCount64;
-            Animate();
-        }
     }
 
     public void TriggerCarrierSlide()
@@ -188,26 +169,24 @@ public sealed class DarkroomEnlargerRigView : Control
     void Settle()
     {
         timer.Stop();
-        swing = shutter = pull = frost = -1000;
+        swing = shutter = pull = -1000;
         safe = IsNegativeView ? 1 : 0;
         slide = 0;
         dip = 1;
-        flash = PreflashPercent;
     }
 
     void Tick()
     {
         long now = Environment.TickCount64;
         safe = safeFrom + ((IsNegativeView ? 1 : 0) - safeFrom) * Ease(now - swing, 180);
-        flash = flashFrom + (PreflashPercent - flashFrom) * Ease(now - frost, 150);
         slide = CarrierSlide(now - pull);
         dip = ShutterDip(now - shutter);
-        if (now - swing >= 180 && now - frost >= 150 && now - pull >= 220 && now - shutter >= 195)
+        if (now - swing >= 180 && now - pull >= 220 && now - shutter >= 195)
             Settle();
         InvalidateVisual();
     }
 
-    internal RigFrame Frame => new(HeadMode, ExposureStops, YellowCc, MagentaCc, CyanCc, RedStops, GreenStops, BlueStops, PaperGrade, flash, CropMagnification, CropOffsetX, CropOffsetY, ShowEaselBlades, IsLoupePicked, safe, slide, dip, hover);
+    internal RigFrame Frame => new(HeadMode, ExposureStops, YellowCc, MagentaCc, CyanCc, RedStops, GreenStops, BlueStops, CropMagnification, CropOffsetX, CropOffsetY, ShowEaselBlades, IsLoupePicked, safe, slide, dip, hover);
 
     public override void Render(DrawingContext context)
     {
@@ -255,7 +234,6 @@ public sealed class DarkroomEnlargerRigView : Control
         ToolTip.SetTip(this, z switch
         {
             EnlargerHotZone.HeadMode => Tr("切换 YMC / RGB 光源", "Switch YMC / RGB"),
-            EnlargerHotZone.MultigradeFilter => Tr("点击或滚轮切换号数", "Click or scroll to change grade"),
             EnlargerHotZone.LiftCarriage => Tr("拖动放大裁切 · Shift 微调 · 双击复位", "Drag to crop · Shift for fine control · Double-click to reset"),
             EnlargerHotZone.NegativeCarrier => Tr("下一帧 · Shift 点击打开灯箱", "Next frame · Shift-click for lightbox"),
             EnlargerHotZone.LensAperture => Tr("曝光 +1 f · Shift 点击 −1 f", "Exposure +1 f · Shift-click −1 f"),
@@ -286,9 +264,6 @@ public sealed class DarkroomEnlargerRigView : Control
         {
             case EnlargerHotZone.HeadMode:
                 HeadModeToggleRequested?.Invoke(this, EventArgs.Empty);
-                break;
-            case EnlargerHotZone.MultigradeFilter:
-                MultigradeStepRequested?.Invoke(this, new(step));
                 break;
             case EnlargerHotZone.NegativeCarrier:
                 CarrierAdvanceRequested?.Invoke(this, new(shift ? 0 : step, shift));
@@ -396,7 +371,7 @@ public sealed class DarkroomEnlargerRigView : Control
         var z = Zone(e.GetPosition(this));
         if (z == EnlargerHotZone.LiftCarriage)
             Zoom(CropMagnification * Math.Exp(.15 * e.Delta.Y), true);
-        else if (z is EnlargerHotZone.LensAperture or EnlargerHotZone.NegativeCarrier or EnlargerHotZone.MultigradeFilter)
+        else if (z is EnlargerHotZone.LensAperture or EnlargerHotZone.NegativeCarrier)
             Activate(z, z == EnlargerHotZone.NegativeCarrier ? -step : step);
         else
             return;
@@ -411,7 +386,7 @@ public sealed class DarkroomEnlargerRigView : Control
         else if (e.Key is Key.Up or Key.Down)
             Zoom(CropMagnification + (e.Key == Key.Up ? .1 : -.1), true);
         else if (e.Key is Key.Enter or Key.Space)
-            Activate(hover == EnlargerHotZone.None ? HeadMode == EnlargerHeadMode.CondenserMultigrade ? EnlargerHotZone.MultigradeFilter : EnlargerHotZone.HeadMode : hover, 1, e.KeyModifiers.HasFlag(KeyModifiers.Shift));
+            Activate(hover == EnlargerHotZone.None ? EnlargerHotZone.HeadMode : hover, 1, e.KeyModifiers.HasFlag(KeyModifiers.Shift));
         else if (e.Key == Key.Escape && pointer != null)
             pointer.Capture(null);
         else

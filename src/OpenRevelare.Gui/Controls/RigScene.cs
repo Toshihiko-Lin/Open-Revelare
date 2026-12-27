@@ -294,11 +294,6 @@ internal sealed class RigScene(RigFrame frame, DarkroomEnlargerRigRenderer? draw
         for (int i = 0; i < 6; i++) draw?.Engrave(Scale((i - 2.5f) * .46f + .45f, -56), Stops[i], 3.3f, White);
         float index = .45f - (float)Math.Clamp(frame.Exposure, -3, 3) * .36f;
         Line(Scale(index, -46), Scale(index, -41), Amber, 1.6f);
-        if (frame.Flash > 0)
-        {
-            Ring(new(0, y - 76, 0), 5, 28, 0xfffff7e6);
-            Glow(new(0, y - 76, 0), 23, 9, 0x88fff3dd);
-        }
     }
 
     void Ruby()
@@ -345,7 +340,6 @@ internal sealed class RigScene(RigFrame frame, DarkroomEnlargerRigRenderer? draw
                 Tube(new(89, y + 28, i * 12), new(91, y + 28, i * 12), 3, Black, color.WithAlpha(power));
             }
         }
-        else if (frame.Mode == EnlargerHeadMode.CondenserMultigrade) Condenser(y);
         else Dichroic(y);
     }
 
@@ -375,49 +369,6 @@ internal sealed class RigScene(RigFrame frame, DarkroomEnlargerRigRenderer? draw
             draw?.Engrave(new(44, h, 72), System.FormattableString.Invariant($"{"YMC"[i]}{cc:+0;-0;+0}"), 5.3f, color);
         }
         Line(new(-68, y + 18, 72), new(30, y + 18, 72), White, 2);
-    }
-
-    void Condenser(float y)
-    {
-        Block(new(0, y + 9, 0), 162, 69, 128, Cast, true);
-        Block(new(0, y + 13, 65), 134, 38, 3, Black);
-        Span<SKPoint> glass = stackalloc SKPoint[26];
-        for (int i = 0; i < 2; i++)
-        {
-            var p = new Vector3(0, y + 16 + 18 * i, 68);
-            for (int j = 0; j <= 12; j++)
-            {
-                float u = (j - 6) / 6f;
-                var mid = p + UnitX * (56 * u) + UnitY * 6;
-                var bend = UnitY * (2 + 5 * (1 - u * u));
-                glass[j] = Project(mid + bend);
-                glass[25 - j] = Project(mid - bend);
-            }
-            Face(glass, 0xff91b6c7);
-            for (int j = 0; j < 12; j++) draw?.Stroke(glass[j], glass[j + 1], White, .85f);
-            Line(p + UnitY * 6 - UnitX * 47, p + UnitY * 6 + UnitX * 47, 0x99ffffff);
-        }
-        Ring(new(0, y + 78, 0), 7, 73, Dark, true);
-        Ring(new(0, y + 85, 0), 59, 64, Dark, true);
-        for (int i = -6; i <= 6; i++)
-        {
-            float angle = i * .21f + .45f;
-            var p = new Vector3(64 * MathF.Sin(angle), y + 116, 64 * MathF.Cos(angle));
-            Line(p, p + UnitY * 20, Black, 1.5f);
-        }
-        for (int i = 0; i < 7; i++)
-        {
-            float Radius(int j) => 64 * MathF.Sqrt(1 - j * j / 64f);
-            Tube(new(0, y + 144 + i * 4, 0), new(0, y + 148 + i * 4, 0), Radius(i), Cast, Rim, true, Radius(i + 1));
-        }
-        Ring(new(0, y + 172, 0), 9, 30, Dark, true);
-        zone = MultigradeFilter;
-        float x = -8 - (float)frame.Grade * 3;
-        Block(new(x, y + 53, 0), 160, 18, 138, Dark);
-        Block(new(x - 84, y + 51, 3), 11, 22, 74, Rim);
-        var light = Beam(frame);
-        Block(new(x, y + 56, 70), 84, 11, 3, new SKColor((byte)(light.R * 255), (byte)(light.G * 255), (byte)(light.B * 255)));
-        draw?.Engrave(new(x, y + 56, 73), "MG", 4.6f, Black);
     }
 
     void Loupe()
