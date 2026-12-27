@@ -47,62 +47,62 @@
                  width that fits 「曝光」 clips it. -->
             <x:Double x:Key="LabelColumn">66</x:Double>
 
-            <!-- Neutral surfaces protect colour judgement; blue marks actions and selection. -->
+            <!-- Neutral surfaces protect colour judgement; amber marks actions and selection. -->
             <ResourceDictionary.ThemeDictionaries>
                 <ResourceDictionary x:Key="Dark">
                     <!-- Inspector groups differ in luminance, keeping the photo the visual focus. -->
 
                     <SolidColorBrush x:Key="BgBrush">#141414</SolidColorBrush>
                     <SolidColorBrush x:Key="ChromeBrush">#191919</SolidColorBrush>
-                    <SolidColorBrush x:Key="PanelBrush">#1E1E1E</SolidColorBrush>
-                    <SolidColorBrush x:Key="DarkroomPanelBrush">#1E1E1E</SolidColorBrush>
-                    <SolidColorBrush x:Key="DarkroomPrimaryBrush">#2E66A0</SolidColorBrush>
+                    <SolidColorBrush x:Key="PanelBrush">#202020</SolidColorBrush>
+                    <SolidColorBrush x:Key="DarkroomPanelBrush">#202020</SolidColorBrush>
+                    <SolidColorBrush x:Key="DarkroomPrimaryBrush">#EAEAEA</SolidColorBrush>
                     <SolidColorBrush x:Key="TimerWellBrush">#111111</SolidColorBrush>
-                    <SolidColorBrush x:Key="TimerInkBrush">#D9A760</SolidColorBrush>
+                    <SolidColorBrush x:Key="TimerInkBrush">#E7B477</SolidColorBrush>
                     <SolidColorBrush x:Key="TrackYellowBrush">#A0904E</SolidColorBrush>
                     <SolidColorBrush x:Key="TrackMagentaBrush">#986C88</SolidColorBrush>
                     <SolidColorBrush x:Key="TrackCyanBrush">#598D96</SolidColorBrush>
                     <LinearGradientBrush x:Key="PanelFadeBrush" StartPoint="0%,0%" EndPoint="0%,100%">
-                        <GradientStop Offset="0" Color="#001E1E1E" />
-                        <GradientStop Offset="1" Color="#F01E1E1E" />
+                        <GradientStop Offset="0" Color="#00202020" />
+                        <GradientStop Offset="1" Color="#F0202020" />
                     </LinearGradientBrush>
                     <SolidColorBrush x:Key="CurveRBrush">#DC6B6B</SolidColorBrush>
                     <SolidColorBrush x:Key="CurveGBrush">#5EC271</SolidColorBrush>
                     <SolidColorBrush x:Key="CurveBBrush">#6B94E8</SolidColorBrush>
                     <SolidColorBrush x:Key="FrameBadgeBgBrush">#CC121212</SolidColorBrush>
-                    <SolidColorBrush x:Key="Panel2Brush">#242424</SolidColorBrush>
-                    <SolidColorBrush x:Key="ElevatedBrush">#2E2E2E</SolidColorBrush>
+                    <SolidColorBrush x:Key="Panel2Brush">#252525</SolidColorBrush>
+                    <SolidColorBrush x:Key="ElevatedBrush">#303030</SolidColorBrush>
                     <SolidColorBrush x:Key="TextBrush">#EAEAEA</SolidColorBrush>
-                    <SolidColorBrush x:Key="TextDimBrush">#B5B5B5</SolidColorBrush>
-                    <SolidColorBrush x:Key="TextMuteBrush">#8E8E8E</SolidColorBrush>
-                    <SolidColorBrush x:Key="BorderBrush2">#3A3A3A</SolidColorBrush>
-                    <SolidColorBrush x:Key="PaneDividerBrush">#333333</SolidColorBrush>
-                    <SolidColorBrush x:Key="BorderSoftBrush">#2B2B2B</SolidColorBrush>
-                    <SolidColorBrush x:Key="GrooveBrush">#141414</SolidColorBrush>
+                    <SolidColorBrush x:Key="TextDimBrush">#C2C2C2</SolidColorBrush>
+                    <SolidColorBrush x:Key="TextMuteBrush">#B0B0B0</SolidColorBrush>
+                    <SolidColorBrush x:Key="BorderBrush2">#404040</SolidColorBrush>
+                    <SolidColorBrush x:Key="PaneDividerBrush">#363636</SolidColorBrush>
+                    <SolidColorBrush x:Key="BorderSoftBrush">#2D2D2D</SolidColorBrush>
+                    <SolidColorBrush x:Key="GrooveBrush">#171717</SolidColorBrush>
                     <!-- Instrument grey: sliders and meters read as measurement, not decoration. -->
-                    <SolidColorBrush x:Key="TrackFillBrush">#828282</SolidColorBrush>
-                    <SolidColorBrush x:Key="AccentBrush">#7FB3EB</SolidColorBrush>
-                    <SolidColorBrush x:Key="AccentHoverBrush">#9BCBFF</SolidColorBrush>
-                    <SolidColorBrush x:Key="AccentSoftBrush">#247FB3EB</SolidColorBrush>
-                    <SolidColorBrush x:Key="AccentTextBrush">#9BCBFF</SolidColorBrush>
-                    <SolidColorBrush x:Key="AccentFgBrush">#FFFFFF</SolidColorBrush>
-                    <SolidColorBrush x:Key="ControlHoverBrush">#383838</SolidColorBrush>
+                    <SolidColorBrush x:Key="TrackFillBrush">#A0A0A0</SolidColorBrush>
+                    <SolidColorBrush x:Key="AccentBrush">#E7B477</SolidColorBrush>
+                    <SolidColorBrush x:Key="AccentHoverBrush">#F2C58E</SolidColorBrush>
+                    <SolidColorBrush x:Key="AccentSoftBrush">#19E7B477</SolidColorBrush>
+                    <SolidColorBrush x:Key="AccentTextBrush">#E7B477</SolidColorBrush>
+                    <SolidColorBrush x:Key="AccentFgBrush">#191919</SolidColorBrush>
+                    <SolidColorBrush x:Key="ControlHoverBrush">#353535</SolidColorBrush>
                     <SolidColorBrush x:Key="ScopeBgBrush">#141414</SolidColorBrush>
-                    <SolidColorBrush x:Key="PrimaryBorderBrush">#38FFFFFF</SolidColorBrush>
-                    <SolidColorBrush x:Key="ThumbFaceBrush">#E6E6E6</SolidColorBrush>
-                    <SolidColorBrush x:Key="ThumbRimBrush">#141414</SolidColorBrush>
-                    <SolidColorBrush x:Key="SurfaceBorderBrush">#2B2B2B</SolidColorBrush>
+                    <SolidColorBrush x:Key="PrimaryBorderBrush">Transparent</SolidColorBrush>
+                    <SolidColorBrush x:Key="ThumbFaceBrush">#E5E5E5</SolidColorBrush>
+                    <SolidColorBrush x:Key="ThumbRimBrush">#151515</SolidColorBrush>
+                    <SolidColorBrush x:Key="SurfaceBorderBrush">#2D2D2D</SolidColorBrush>
                     <SolidColorBrush x:Key="DialogBorderBrush">#18FFFFFF</SolidColorBrush>
-                    <SolidColorBrush x:Key="PrimaryBgBrush">#2E66A0</SolidColorBrush>
-                    <SolidColorBrush x:Key="PrimaryHoverBgBrush">#3A76B5</SolidColorBrush>
+                    <SolidColorBrush x:Key="PrimaryBgBrush">#EAEAEA</SolidColorBrush>
+                    <SolidColorBrush x:Key="PrimaryHoverBgBrush">#FFFFFF</SolidColorBrush>
                     <SolidColorBrush x:Key="HoverSoftBrush">#14FFFFFF</SolidColorBrush>
                     <SolidColorBrush x:Key="PressSoftBrush">#0AFFFFFF</SolidColorBrush>
-                    <SolidColorBrush x:Key="WarnBrush">#D49A3A</SolidColorBrush>
-                    <SolidColorBrush x:Key="WarnSoftBrush">#24D49A3A</SolidColorBrush>
+                    <SolidColorBrush x:Key="WarnBrush">#F1C96B</SolidColorBrush>
+                    <SolidColorBrush x:Key="WarnSoftBrush">#24F1C96B</SolidColorBrush>
                     <!-- Keyboard focus. Brighter than the accent on purpose: it has to be
                          findable at a glance on a dark panel, and it is only ever on screen
                          while the pointer is not being used. -->
-                    <SolidColorBrush x:Key="FocusBrush">#9BCBFF</SolidColorBrush>
+                    <SolidColorBrush x:Key="FocusBrush">#F2C58E</SolidColorBrush>
                     <!-- Slider track gradients (SliderRow.TrackBrush). Saturation is held down
                          to the panel's graphite register: the colour is a direction cue read
                          up close, not a stripe that competes with the photo. -->
@@ -144,35 +144,33 @@
                         <GradientStop Offset="0" Color="#6678B4" />
                         <GradientStop Offset="1" Color="#A8915A" />
                     </LinearGradientBrush>
-                    <Color x:Key="SystemAccentColor">#3B6EA5</Color>
-                    <Color x:Key="SystemAccentColorDark1">#3B6EA5</Color>
-                    <Color x:Key="SystemAccentColorDark2">#315C89</Color>
-                    <Color x:Key="SystemAccentColorDark3">#294D73</Color>
-                    <Color x:Key="SystemAccentColorLight1">#4A80BA</Color>
-                    <SolidColorBrush x:Key="CalReadyBrush">#45B97C</SolidColorBrush>
-                    <SolidColorBrush x:Key="CalRescueBrush">#D49A3A</SolidColorBrush>
+                    <Color x:Key="SystemAccentColor">#E7B477</Color>
+                    <Color x:Key="SystemAccentColorDark1">#D4A060</Color>
+                    <Color x:Key="SystemAccentColorDark2">#BA8749</Color>
+                    <Color x:Key="SystemAccentColorDark3">#9A6B33</Color>
+                    <Color x:Key="SystemAccentColorLight1">#F2C58E</Color>
+                    <SolidColorBrush x:Key="CalReadyBrush">#8BCCAA</SolidColorBrush>
+                    <SolidColorBrush x:Key="CalRescueBrush">#E7B477</SolidColorBrush>
                     <SolidColorBrush x:Key="CalRescueBgBrush">#2A2218</SolidColorBrush>
                     <SolidColorBrush x:Key="CalRescueBorderBrush">#6E522B</SolidColorBrush>
                     <SolidColorBrush x:Key="NodeBadgeBgBrush">#292929</SolidColorBrush>
                     <SolidColorBrush x:Key="NodeConnectorBrush">#3A3A3A</SolidColorBrush>
                     <SolidColorBrush x:Key="GroupHeadBgBrush">#292929</SolidColorBrush>
                     <SolidColorBrush x:Key="AppBackgroundBrush">#141414</SolidColorBrush>
-                    <SolidColorBrush x:Key="ControlBgBrush">#2E2E2E</SolidColorBrush>
-                    <SolidColorBrush x:Key="ControlPressedBrush">#424242</SolidColorBrush>
+                    <SolidColorBrush x:Key="ControlBgBrush">#2B2B2B</SolidColorBrush>
+                    <SolidColorBrush x:Key="ControlPressedBrush">#404040</SolidColorBrush>
                     <SolidColorBrush x:Key="HdGridBrush">#2B2B2B</SolidColorBrush>
-                    <SolidColorBrush x:Key="ControlOutlineBrush">#7C7C7C</SolidColorBrush>
+                    <SolidColorBrush x:Key="ControlOutlineBrush">#454545</SolidColorBrush>
                     <SolidColorBrush x:Key="TextPrimaryBrush">#EAEAEA</SolidColorBrush>
                     <SolidColorBrush x:Key="HdCurveLumaBrush">#EAEAEA</SolidColorBrush>
-                    <SolidColorBrush x:Key="TextSecondaryBrush">#B5B5B5</SolidColorBrush>
-                    <SolidColorBrush x:Key="TextMutedBrush">#8E8E8E</SolidColorBrush>
+                    <SolidColorBrush x:Key="TextSecondaryBrush">#C2C2C2</SolidColorBrush>
+                    <SolidColorBrush x:Key="TextMutedBrush">#B0B0B0</SolidColorBrush>
                     <SolidColorBrush x:Key="HdAxisBrush">#8E8E8E</SolidColorBrush>
-                    <SolidColorBrush x:Key="PrimaryFillBrush">#2E66A0</SolidColorBrush>
-                    <SolidColorBrush x:Key="PrimaryPressedBgBrush">#255382</SolidColorBrush>
-                    <SolidColorBrush x:Key="PrimaryInkBrush">#FFFFFF</SolidColorBrush>
-                    <SolidColorBrush x:Key="FocusRingBrush">#9BCBFF</SolidColorBrush>
-                    <SolidColorBrush x:Key="TimerPulseBrush">#4DD9A760</SolidColorBrush>
-                    <SolidColorBrush x:Key="TimerWellLipBrush">#1AFFFFFF</SolidColorBrush>
-                    <SolidColorBrush x:Key="TimerWellShadowTopBrush">#1F000000</SolidColorBrush>
+                    <SolidColorBrush x:Key="PrimaryFillBrush">#EAEAEA</SolidColorBrush>
+                    <SolidColorBrush x:Key="PrimaryPressedBgBrush">#D6D6D6</SolidColorBrush>
+                    <SolidColorBrush x:Key="PrimaryInkBrush">#191919</SolidColorBrush>
+                    <SolidColorBrush x:Key="FocusRingBrush">#F2C58E</SolidColorBrush>
+                    <SolidColorBrush x:Key="TimerPulseBrush">#4DE7B477</SolidColorBrush>
                     <SolidColorBrush x:Key="PreviewMatBrush">#262626</SolidColorBrush>
                     <SolidColorBrush x:Key="MgfbGrade00Brush">#2EDBB336</SolidColorBrush>
                     <SolidColorBrush x:Key="MgfbGrade0Brush">#2ED6B950</SolidColorBrush>
@@ -181,57 +179,65 @@
                     <SolidColorBrush x:Key="MgfbGrade3Brush">#2EBC8BA9</SolidColorBrush>
                     <SolidColorBrush x:Key="MgfbGrade4Brush">#2EBE629B</SolidColorBrush>
                     <SolidColorBrush x:Key="MgfbGrade5Brush">#2EB5448C</SolidColorBrush>
+                    <SolidColorBrush x:Key="TextDisabledBrush">#787878</SolidColorBrush>
+                    <SolidColorBrush x:Key="ReadoutBrush">#D8D8D8</SolidColorBrush>
+                    <SolidColorBrush x:Key="EssentialOutlineBrush">#9A9A9A</SolidColorBrush>
+                    <SolidColorBrush x:Key="SurfaceHighlightBrush">#0FFFFFFF</SolidColorBrush>
+                    <SolidColorBrush x:Key="WellShadowBrush">#30000000</SolidColorBrush>
+                    <SolidColorBrush x:Key="TrackBaseBrush">#595959</SolidColorBrush>
+                    <SolidColorBrush x:Key="ErrorBrush">#F18B88</SolidColorBrush>
+                    <SolidColorBrush x:Key="SuccessBrush">#8BCCAA</SolidColorBrush>
                 </ResourceDictionary>
 
                 <ResourceDictionary x:Key="Light">
 
-                    <SolidColorBrush x:Key="BgBrush">#E5E5E5</SolidColorBrush>
+                    <SolidColorBrush x:Key="BgBrush">#E7E7E7</SolidColorBrush>
                     <SolidColorBrush x:Key="ChromeBrush">#EEEEEE</SolidColorBrush>
-                    <SolidColorBrush x:Key="PanelBrush">#F6F5F3</SolidColorBrush>
-                    <SolidColorBrush x:Key="DarkroomPanelBrush">#F6F5F3</SolidColorBrush>
-                    <SolidColorBrush x:Key="DarkroomPrimaryBrush">#265C94</SolidColorBrush>
+                    <SolidColorBrush x:Key="PanelBrush">#F5F5F5</SolidColorBrush>
+                    <SolidColorBrush x:Key="DarkroomPanelBrush">#F5F5F5</SolidColorBrush>
+                    <SolidColorBrush x:Key="DarkroomPrimaryBrush">#202020</SolidColorBrush>
                     <SolidColorBrush x:Key="TimerWellBrush">#222222</SolidColorBrush>
-                    <SolidColorBrush x:Key="TimerInkBrush">#F0C47F</SolidColorBrush>
+                    <SolidColorBrush x:Key="TimerInkBrush">#F2C58E</SolidColorBrush>
                     <SolidColorBrush x:Key="TrackYellowBrush">#998647</SolidColorBrush>
                     <SolidColorBrush x:Key="TrackMagentaBrush">#AA698F</SolidColorBrush>
                     <SolidColorBrush x:Key="TrackCyanBrush">#48828B</SolidColorBrush>
                     <LinearGradientBrush x:Key="PanelFadeBrush" StartPoint="0%,0%" EndPoint="0%,100%">
-                        <GradientStop Offset="0" Color="#00F6F5F3" />
-                        <GradientStop Offset="1" Color="#F0F6F5F3" />
+                        <GradientStop Offset="0" Color="#00F5F5F5" />
+                        <GradientStop Offset="1" Color="#F0F5F5F5" />
                     </LinearGradientBrush>
                     <SolidColorBrush x:Key="CurveRBrush">#B83B3B</SolidColorBrush>
                     <SolidColorBrush x:Key="CurveGBrush">#2E8B47</SolidColorBrush>
                     <SolidColorBrush x:Key="CurveBBrush">#3564C4</SolidColorBrush>
                     <SolidColorBrush x:Key="FrameBadgeBgBrush">#D9FFFFFF</SolidColorBrush>
-                    <SolidColorBrush x:Key="Panel2Brush">#FAFAFA</SolidColorBrush>
+                    <SolidColorBrush x:Key="Panel2Brush">#EBEBEB</SolidColorBrush>
                     <SolidColorBrush x:Key="ElevatedBrush">#FFFFFF</SolidColorBrush>
-                    <SolidColorBrush x:Key="TextBrush">#1E1E1E</SolidColorBrush>
-                    <SolidColorBrush x:Key="TextDimBrush">#505050</SolidColorBrush>
-                    <SolidColorBrush x:Key="TextMuteBrush">#666666</SolidColorBrush>
+                    <SolidColorBrush x:Key="TextBrush">#202020</SolidColorBrush>
+                    <SolidColorBrush x:Key="TextDimBrush">#454545</SolidColorBrush>
+                    <SolidColorBrush x:Key="TextMuteBrush">#595959</SolidColorBrush>
                     <SolidColorBrush x:Key="BorderBrush2">#C8C8C8</SolidColorBrush>
-                    <SolidColorBrush x:Key="PaneDividerBrush">#CFCFCF</SolidColorBrush>
-                    <SolidColorBrush x:Key="BorderSoftBrush">#DCDCDC</SolidColorBrush>
-                    <SolidColorBrush x:Key="GrooveBrush">#D8D8D8</SolidColorBrush>
-                    <SolidColorBrush x:Key="TrackFillBrush">#6E6E6E</SolidColorBrush>
-                    <SolidColorBrush x:Key="AccentBrush">#245A93</SolidColorBrush>
-                    <SolidColorBrush x:Key="AccentHoverBrush">#2F6CA8</SolidColorBrush>
-                    <SolidColorBrush x:Key="AccentSoftBrush">#20245A93</SolidColorBrush>
-                    <SolidColorBrush x:Key="AccentTextBrush">#1F4F82</SolidColorBrush>
+                    <SolidColorBrush x:Key="PaneDividerBrush">#CDCDCD</SolidColorBrush>
+                    <SolidColorBrush x:Key="BorderSoftBrush">#DDDDDD</SolidColorBrush>
+                    <SolidColorBrush x:Key="GrooveBrush">#E1E1E1</SolidColorBrush>
+                    <SolidColorBrush x:Key="TrackFillBrush">#616161</SolidColorBrush>
+                    <SolidColorBrush x:Key="AccentBrush">#7A4419</SolidColorBrush>
+                    <SolidColorBrush x:Key="AccentHoverBrush">#69380F</SolidColorBrush>
+                    <SolidColorBrush x:Key="AccentSoftBrush">#147A4419</SolidColorBrush>
+                    <SolidColorBrush x:Key="AccentTextBrush">#7A4419</SolidColorBrush>
                     <SolidColorBrush x:Key="AccentFgBrush">#FFFFFF</SolidColorBrush>
-                    <SolidColorBrush x:Key="ControlHoverBrush">#E4E4E4</SolidColorBrush>
-                    <SolidColorBrush x:Key="ScopeBgBrush">#E5E5E5</SolidColorBrush>
-                    <SolidColorBrush x:Key="PrimaryBorderBrush">#28000000</SolidColorBrush>
-                    <SolidColorBrush x:Key="ThumbFaceBrush">#FFFFFF</SolidColorBrush>
-                    <SolidColorBrush x:Key="ThumbRimBrush">#7A7A7A</SolidColorBrush>
-                    <SolidColorBrush x:Key="SurfaceBorderBrush">#DCDCDC</SolidColorBrush>
+                    <SolidColorBrush x:Key="ControlHoverBrush">#DEDEDE</SolidColorBrush>
+                    <SolidColorBrush x:Key="ScopeBgBrush">#ECECEC</SolidColorBrush>
+                    <SolidColorBrush x:Key="PrimaryBorderBrush">Transparent</SolidColorBrush>
+                    <SolidColorBrush x:Key="ThumbFaceBrush">#444444</SolidColorBrush>
+                    <SolidColorBrush x:Key="ThumbRimBrush">#FFFFFF</SolidColorBrush>
+                    <SolidColorBrush x:Key="SurfaceBorderBrush">#DDDDDD</SolidColorBrush>
                     <SolidColorBrush x:Key="DialogBorderBrush">#D4D6DA</SolidColorBrush>
-                    <SolidColorBrush x:Key="PrimaryBgBrush">#265C94</SolidColorBrush>
-                    <SolidColorBrush x:Key="PrimaryHoverBgBrush">#2F6CA8</SolidColorBrush>
+                    <SolidColorBrush x:Key="PrimaryBgBrush">#202020</SolidColorBrush>
+                    <SolidColorBrush x:Key="PrimaryHoverBgBrush">#121212</SolidColorBrush>
                     <SolidColorBrush x:Key="HoverSoftBrush">#0E000000</SolidColorBrush>
                     <SolidColorBrush x:Key="PressSoftBrush">#16000000</SolidColorBrush>
-                    <SolidColorBrush x:Key="FocusBrush">#155EAA</SolidColorBrush>
-                    <SolidColorBrush x:Key="WarnBrush">#996B14</SolidColorBrush>
-                    <SolidColorBrush x:Key="WarnSoftBrush">#1A996B14</SolidColorBrush>
+                    <SolidColorBrush x:Key="FocusBrush">#69380F</SolidColorBrush>
+                    <SolidColorBrush x:Key="WarnBrush">#785400</SolidColorBrush>
+                    <SolidColorBrush x:Key="WarnSoftBrush">#1A785400</SolidColorBrush>
                     <LinearGradientBrush x:Key="TrackTempBrush" StartPoint="0%,50%" EndPoint="100%,50%">
                         <GradientStop Offset="0" Color="#6A8CBE" />
                         <GradientStop Offset="0.5" Color="#B8BCC2" />
@@ -267,36 +273,34 @@
                         <GradientStop Offset="0" Color="#7286C8" />
                         <GradientStop Offset="1" Color="#C8AC64" />
                     </LinearGradientBrush>
-                    <Color x:Key="SystemAccentColor">#2F5E91</Color>
-                    <Color x:Key="SystemAccentColorDark1">#294F7A</Color>
-                    <Color x:Key="SystemAccentColorDark2">#244569</Color>
-                    <Color x:Key="SystemAccentColorDark3">#1C3856</Color>
-                    <Color x:Key="SystemAccentColorLight1">#3A6FA8</Color>
-                    <SolidColorBrush x:Key="CalReadyBrush">#268C58</SolidColorBrush>
-                    <SolidColorBrush x:Key="CalRescueBrush">#A66E12</SolidColorBrush>
+                    <Color x:Key="SystemAccentColor">#7A4419</Color>
+                    <Color x:Key="SystemAccentColorDark1">#69380F</Color>
+                    <Color x:Key="SystemAccentColorDark2">#572E0C</Color>
+                    <Color x:Key="SystemAccentColorDark3">#442309</Color>
+                    <Color x:Key="SystemAccentColorLight1">#945828</Color>
+                    <SolidColorBrush x:Key="CalReadyBrush">#216C43</SolidColorBrush>
+                    <SolidColorBrush x:Key="CalRescueBrush">#7A4419</SolidColorBrush>
                     <SolidColorBrush x:Key="CalRescueBgBrush">#FBF2E3</SolidColorBrush>
                     <SolidColorBrush x:Key="CalRescueBorderBrush">#D9B477</SolidColorBrush>
                     <SolidColorBrush x:Key="NodeBadgeBgBrush">#E6E6E6</SolidColorBrush>
                     <SolidColorBrush x:Key="NodeConnectorBrush">#CFCFCF</SolidColorBrush>
                     <SolidColorBrush x:Key="GroupHeadBgBrush">#EAEAEA</SolidColorBrush>
-                    <SolidColorBrush x:Key="AppBackgroundBrush">#E5E5E5</SolidColorBrush>
-                    <SolidColorBrush x:Key="ControlBgBrush">#FFFFFF</SolidColorBrush>
-                    <SolidColorBrush x:Key="ControlPressedBrush">#D8D8D8</SolidColorBrush>
+                    <SolidColorBrush x:Key="AppBackgroundBrush">#E7E7E7</SolidColorBrush>
+                    <SolidColorBrush x:Key="ControlBgBrush">#E5E5E5</SolidColorBrush>
+                    <SolidColorBrush x:Key="ControlPressedBrush">#D6D6D6</SolidColorBrush>
                     <SolidColorBrush x:Key="HdGridBrush">#DCDCDC</SolidColorBrush>
-                    <SolidColorBrush x:Key="ControlOutlineBrush">#7A7A7A</SolidColorBrush>
-                    <SolidColorBrush x:Key="TextPrimaryBrush">#1E1E1E</SolidColorBrush>
+                    <SolidColorBrush x:Key="ControlOutlineBrush">#C5C5C5</SolidColorBrush>
+                    <SolidColorBrush x:Key="TextPrimaryBrush">#202020</SolidColorBrush>
                     <SolidColorBrush x:Key="HdCurveLumaBrush">#1E1E1E</SolidColorBrush>
-                    <SolidColorBrush x:Key="TextSecondaryBrush">#505050</SolidColorBrush>
-                    <SolidColorBrush x:Key="TextMutedBrush">#666666</SolidColorBrush>
+                    <SolidColorBrush x:Key="TextSecondaryBrush">#454545</SolidColorBrush>
+                    <SolidColorBrush x:Key="TextMutedBrush">#595959</SolidColorBrush>
                     <SolidColorBrush x:Key="HdAxisBrush">#666666</SolidColorBrush>
-                    <SolidColorBrush x:Key="PrimaryFillBrush">#265C94</SolidColorBrush>
-                    <SolidColorBrush x:Key="PrimaryPressedBgBrush">#1E4B7A</SolidColorBrush>
-                    <SolidColorBrush x:Key="PrimaryInkBrush">#FFFFFF</SolidColorBrush>
-                    <SolidColorBrush x:Key="FocusRingBrush">#155EAA</SolidColorBrush>
-                    <SolidColorBrush x:Key="TimerPulseBrush">#59F0C47F</SolidColorBrush>
-                    <SolidColorBrush x:Key="TimerWellLipBrush">#0AFFFFFF</SolidColorBrush>
-                    <SolidColorBrush x:Key="TimerWellShadowTopBrush">#1F000000</SolidColorBrush>
-                    <SolidColorBrush x:Key="PreviewMatBrush">#B8B8B8</SolidColorBrush>
+                    <SolidColorBrush x:Key="PrimaryFillBrush">#202020</SolidColorBrush>
+                    <SolidColorBrush x:Key="PrimaryPressedBgBrush">#303030</SolidColorBrush>
+                    <SolidColorBrush x:Key="PrimaryInkBrush">#F5F5F5</SolidColorBrush>
+                    <SolidColorBrush x:Key="FocusRingBrush">#69380F</SolidColorBrush>
+                    <SolidColorBrush x:Key="TimerPulseBrush">#59F2C58E</SolidColorBrush>
+                    <SolidColorBrush x:Key="PreviewMatBrush">#D8D8D8</SolidColorBrush>
                     <SolidColorBrush x:Key="MgfbGrade00Brush">#26DBB336</SolidColorBrush>
                     <SolidColorBrush x:Key="MgfbGrade0Brush">#26D6B950</SolidColorBrush>
                     <SolidColorBrush x:Key="MgfbGrade1Brush">#26CABA78</SolidColorBrush>
@@ -304,12 +308,19 @@
                     <SolidColorBrush x:Key="MgfbGrade3Brush">#26BC8BA9</SolidColorBrush>
                     <SolidColorBrush x:Key="MgfbGrade4Brush">#26BE629B</SolidColorBrush>
                     <SolidColorBrush x:Key="MgfbGrade5Brush">#26B5448C</SolidColorBrush>
+                    <SolidColorBrush x:Key="TextDisabledBrush">#898989</SolidColorBrush>
+                    <SolidColorBrush x:Key="ReadoutBrush">#303030</SolidColorBrush>
+                    <SolidColorBrush x:Key="EssentialOutlineBrush">#666666</SolidColorBrush>
+                    <SolidColorBrush x:Key="SurfaceHighlightBrush">#80FFFFFF</SolidColorBrush>
+                    <SolidColorBrush x:Key="WellShadowBrush">#10000000</SolidColorBrush>
+                    <SolidColorBrush x:Key="TrackBaseBrush">#B7B7B7</SolidColorBrush>
+                    <SolidColorBrush x:Key="ErrorBrush">#A12D30</SolidColorBrush>
+                    <SolidColorBrush x:Key="SuccessBrush">#216C43</SolidColorBrush>
                 </ResourceDictionary>
             </ResourceDictionary.ThemeDictionaries>
 
-            <!-- Photo backdrop. Default = a Lightroom-style neutral mid grey; replaced at
-                 startup from Settings.ViewerBackground (预览区右键 → 背景色). -->
-            <SolidColorBrush x:Key="ViewerBrush">#5E5E5E</SolidColorBrush>
+            <!-- Theme mat unless the user selects a fixed viewing condition. -->
+            <SolidColorBrush x:Key="ViewerBrush">#262626</SolidColorBrush>
 
             <ControlTheme x:Key="InstrumentThumbTheme" TargetType="Thumb">
                 <!-- SliderRow.ThumbSize mirrors the stationary hit target. -->
@@ -319,47 +330,28 @@
                 <Setter Property="Template">
                     <ControlTemplate>
                         <Border Background="{TemplateBinding Background}">
-                            <Border Name="ThumbVisual" Width="10" Height="14" CornerRadius="3"
+                            <Border Name="ThumbVisual" Width="8" Height="12" CornerRadius="2"
                                     HorizontalAlignment="Center" VerticalAlignment="Center"
-                                    Background="{DynamicResource ThumbFaceBrush}" BorderThickness="1"
-                                    RenderTransformOrigin="50%,50%">
+                                    Background="{DynamicResource ThumbFaceBrush}" BorderThickness="1">
                                 <Border Width="1" Height="8" Background="{DynamicResource ThumbRimBrush}" Opacity="0.35" />
                             </Border>
                         </Border>
                     </ControlTemplate>
                 </Setter>
                 <Style Selector="^ /template/ Border#ThumbVisual">
-                    <Setter Property="RenderTransform" Value="scale(1)" />
                     <Setter Property="BorderBrush" Value="{DynamicResource ThumbRimBrush}" />
                     <Setter Property="Transitions">
                         <Transitions>
-                            <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.14" Easing="CubicEaseOut" />
                             <BrushTransition Property="Background" Duration="0:0:0.10" Easing="CubicEaseOut" />
                             <BrushTransition Property="BorderBrush" Duration="0:0:0.10" Easing="CubicEaseOut" />
                         </Transitions>
                     </Setter>
                 </Style>
                 <Style Selector="^:pointerover /template/ Border#ThumbVisual">
-                    <Setter Property="RenderTransform" Value="scale(1.10)" />
                     <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
-                    <Setter Property="Transitions">
-                        <Transitions>
-                            <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.09" Easing="CubicEaseOut" />
-                            <BrushTransition Property="Background" Duration="0:0:0.10" Easing="CubicEaseOut" />
-                            <BrushTransition Property="BorderBrush" Duration="0:0:0.10" Easing="CubicEaseOut" />
-                        </Transitions>
-                    </Setter>
                 </Style>
                 <Style Selector="^:pressed /template/ Border#ThumbVisual">
-                    <Setter Property="RenderTransform" Value="scale(1.18)" />
-                    <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
-                    <Setter Property="Transitions">
-                        <Transitions>
-                            <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.07" Easing="CubicEaseOut" />
-                            <BrushTransition Property="Background" Duration="0:0:0.10" Easing="CubicEaseOut" />
-                            <BrushTransition Property="BorderBrush" Duration="0:0:0.10" Easing="CubicEaseOut" />
-                        </Transitions>
-                    </Setter>
+                    <Setter Property="BorderBrush" Value="{DynamicResource FocusRingBrush}" />
                 </Style>
             </ControlTheme>
 
@@ -380,7 +372,7 @@
             </ControlTheme>
 
             <ControlTheme x:Key="{x:Type Slider}" TargetType="Slider">
-                <Setter Property="Background" Value="{DynamicResource GrooveBrush}" />
+                <Setter Property="Background" Value="{DynamicResource TrackBaseBrush}" />
                 <Setter Property="MinHeight" Value="20" />
                 <Setter Property="VerticalAlignment" Value="Center" />
                 <Setter Property="Template">
@@ -388,6 +380,13 @@
                         <Grid x:Name="HorizontalTemplate" MinHeight="20">
                             <Border x:Name="TrackBackground" Height="2" CornerRadius="1"
                                     VerticalAlignment="Center" Background="{TemplateBinding Background}" />
+                            <Border Name="CenterFill" IsHitTestVisible="False" IsVisible="False"
+                                    HorizontalAlignment="Left" VerticalAlignment="Center"
+                                    Height="2" CornerRadius="1"
+                                    Background="{DynamicResource TrackFillBrush}" />
+                            <Border Name="ZeroTick" IsHitTestVisible="False" IsVisible="False"
+                                    HorizontalAlignment="Left" VerticalAlignment="Center"
+                                    Width="1" Height="7" />
                             <Track x:Name="PART_Track" Orientation="Horizontal"
                                    Minimum="{TemplateBinding Minimum}" Maximum="{TemplateBinding Maximum}"
                                    Value="{TemplateBinding Value, Mode=TwoWay}"
@@ -410,10 +409,10 @@
                      its way. Opacity rather than a template swap keeps the button's hit area,
                      so clicking the track still steps the value. -->
                 <Style Selector="^.gradient /template/ Border#TrackBackground">
-                    <Setter Property="Height" Value="4" />
-                    <Setter Property="CornerRadius" Value="2" />
+                    <Setter Property="Height" Value="3" />
+                    <Setter Property="CornerRadius" Value="1.5" />
                     <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush2}" />
-                    <Setter Property="BorderThickness" Value="1" />
+                    <Setter Property="BorderThickness" Value="0" />
                 </Style>
                 <Style Selector="^.gradient /template/ RepeatButton#PART_DecreaseButton">
                     <Setter Property="Opacity" Value="0" />
@@ -632,10 +631,10 @@
              The padding and the row height come from the rhythm of the sliders these
              sit between, not from a touch target — this is a pointer-driven tool.
              ════════════════════════════════════════════════════════════════ -->
-        <Style Selector="Button">
-            <Setter Property="Background" Value="{DynamicResource ElevatedBrush}" />
+        <Style Selector="Button, Button.surfaceAction">
+            <Setter Property="Background" Value="{DynamicResource ControlBgBrush}" />
             <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
-            <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush2}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource ControlOutlineBrush}" />
             <Setter Property="BorderThickness" Value="1" />
             <Setter Property="CornerRadius" Value="{DynamicResource RadiusMd}" />
             <Setter Property="Padding" Value="10,4" />
@@ -648,29 +647,25 @@
              land on the same two brushes of the same presenter. -->
         <Style Selector="Button /template/ ContentPresenter#PART_ContentPresenter">
             <Setter Property="RenderTransformOrigin" Value="50%,50%" />
-            <Setter Property="RenderTransform" Value="scale(1)" />
             <Setter Property="Transitions">
                 <Transitions>
-                    <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.13" Easing="CubicEaseOut" />
-                    <BrushTransition Property="Background" Duration="0:0:0.12" Easing="CubicEaseOut" />
-                    <BrushTransition Property="BorderBrush" Duration="0:0:0.12" Easing="CubicEaseOut" />
+                    <BrushTransition Property="Background" Duration="0:0:0.09" Easing="CubicEaseOut" />
+                    <BrushTransition Property="BorderBrush" Duration="0:0:0.09" Easing="CubicEaseOut" />
                 </Transitions>
             </Setter>
         </Style>
         <Style Selector="Button:pointerover /template/ ContentPresenter#PART_ContentPresenter">
             <Setter Property="Background" Value="{DynamicResource ControlHoverBrush}" />
-            <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource ControlOutlineBrush}" />
             <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
         </Style>
         <Style Selector="Button:pressed /template/ ContentPresenter#PART_ContentPresenter, ToggleButton:pressed /template/ ContentPresenter#PART_ContentPresenter">
-            <Setter Property="RenderTransform" Value="scale(0.97)" />
             <Setter Property="Background" Value="{DynamicResource ControlPressedBrush}" />
-            <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource ControlOutlineBrush}" />
             <Setter Property="Transitions">
                 <Transitions>
-                    <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.055" Easing="CubicEaseOut" />
-                    <BrushTransition Property="Background" Duration="0:0:0.12" Easing="CubicEaseOut" />
-                    <BrushTransition Property="BorderBrush" Duration="0:0:0.12" Easing="CubicEaseOut" />
+                    <BrushTransition Property="Background" Duration="0:0:0.07" Easing="CubicEaseOut" />
+                    <BrushTransition Property="BorderBrush" Duration="0:0:0.07" Easing="CubicEaseOut" />
                 </Transitions>
             </Setter>
         </Style>
@@ -706,7 +701,7 @@
 
         <Style Selector="Button.primary">
             <Setter Property="Background" Value="{DynamicResource PrimaryBgBrush}" />
-            <Setter Property="Foreground" Value="{DynamicResource AccentFgBrush}" />
+            <Setter Property="Foreground" Value="{DynamicResource PrimaryInkBrush}" />
             <Setter Property="BorderBrush" Value="{DynamicResource PrimaryBorderBrush}" />
             <Setter Property="BorderThickness" Value="1" />
             <Setter Property="FontWeight" Value="SemiBold" />
@@ -714,16 +709,16 @@
         <Style Selector="Button.primary:pointerover /template/ ContentPresenter#PART_ContentPresenter">
             <Setter Property="Background" Value="{DynamicResource PrimaryHoverBgBrush}" />
             <Setter Property="BorderBrush" Value="{DynamicResource PrimaryBorderBrush}" />
-            <Setter Property="Foreground" Value="{DynamicResource AccentFgBrush}" />
+            <Setter Property="Foreground" Value="{DynamicResource PrimaryInkBrush}" />
         </Style>
         <Style Selector="Button.primary:pressed /template/ ContentPresenter#PART_ContentPresenter">
             <Setter Property="Background" Value="{DynamicResource PrimaryPressedBgBrush}" />
             <Setter Property="BorderBrush" Value="{DynamicResource PrimaryBorderBrush}" />
-            <Setter Property="Foreground" Value="{DynamicResource AccentFgBrush}" />
+            <Setter Property="Foreground" Value="{DynamicResource PrimaryInkBrush}" />
         </Style>
         <Style Selector="Button.primary:focus-visible /template/ ContentPresenter#PART_ContentPresenter">
             <Setter Property="BorderBrush" Value="{DynamicResource FocusBrush}" />
-            <Setter Property="Foreground" Value="{DynamicResource AccentFgBrush}" />
+            <Setter Property="Foreground" Value="{DynamicResource PrimaryInkBrush}" />
         </Style>
         <Style Selector="Button.saveStatus.warning">
             <Setter Property="Foreground" Value="{DynamicResource WarnBrush}" />
@@ -758,9 +753,9 @@
 
         <!-- ══ Toggles ════════════════════════════════════════════════════════ -->
         <Style Selector="ToggleButton">
-            <Setter Property="Background" Value="{DynamicResource ElevatedBrush}" />
+            <Setter Property="Background" Value="{DynamicResource ControlBgBrush}" />
             <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
-            <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush2}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource ControlOutlineBrush}" />
             <Setter Property="BorderThickness" Value="1" />
             <Setter Property="CornerRadius" Value="{DynamicResource RadiusMd}" />
             <Setter Property="Padding" Value="10,4" />
@@ -770,18 +765,16 @@
         </Style>
         <Style Selector="ToggleButton /template/ ContentPresenter#PART_ContentPresenter">
             <Setter Property="RenderTransformOrigin" Value="50%,50%" />
-            <Setter Property="RenderTransform" Value="scale(1)" />
             <Setter Property="Transitions">
                 <Transitions>
-                    <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.13" Easing="CubicEaseOut" />
-                    <BrushTransition Property="Background" Duration="0:0:0.12" Easing="CubicEaseOut" />
-                    <BrushTransition Property="BorderBrush" Duration="0:0:0.12" Easing="CubicEaseOut" />
+                    <BrushTransition Property="Background" Duration="0:0:0.09" Easing="CubicEaseOut" />
+                    <BrushTransition Property="BorderBrush" Duration="0:0:0.09" Easing="CubicEaseOut" />
                 </Transitions>
             </Setter>
         </Style>
         <Style Selector="ToggleButton:pointerover /template/ ContentPresenter#PART_ContentPresenter">
             <Setter Property="Background" Value="{DynamicResource ControlHoverBrush}" />
-            <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource ControlOutlineBrush}" />
             <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
         </Style>
         <Style Selector="ToggleButton:checked /template/ ContentPresenter#PART_ContentPresenter">

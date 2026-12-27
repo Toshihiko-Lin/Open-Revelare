@@ -1,3 +1,4 @@
+using Avalonia.VisualTree;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
@@ -19,6 +20,14 @@ namespace OpenRevelare.Gui.Controls;
 /// </summary>
 public partial class SliderRow : UserControl
 {
+    public static readonly StyledProperty<Control?> LabelToolProperty =
+        AvaloniaProperty.Register<SliderRow, Control?>(nameof(LabelTool));
+    public Control? LabelTool { get => GetValue(LabelToolProperty); set => SetValue(LabelToolProperty, value); }
+
+    public static readonly StyledProperty<Control?> TrackToolProperty =
+        AvaloniaProperty.Register<SliderRow, Control?>(nameof(TrackTool));
+    public Control? TrackTool { get => GetValue(TrackToolProperty); set => SetValue(TrackToolProperty, value); }
+
     public static readonly StyledProperty<string> LabelProperty =
         AvaloniaProperty.Register<SliderRow, string>(nameof(Label), "");
 
@@ -128,8 +137,13 @@ public partial class SliderRow : UserControl
         // field compiles but is still null here.
         if (this.FindControl<Slider>("Sld") is not { } sld) return;
         _sld = sld;
-        _centerFill = this.FindControl<Border>("CenterFill");
-        _zeroTick = this.FindControl<Border>("ZeroTick");
+        sld.TemplateApplied += (_, e) =>
+        {
+            _centerFill = e.NameScope.Find<Border>("CenterFill");
+            _zeroTick = e.NameScope.Find<Border>("ZeroTick");
+            UpdateMarks(refreshTicks: true);
+        };
+        AttachReadout(this.FindControl<NumericUpDown>("Spin")!);
         _tickBand = this.FindControl<Canvas>("TickBand");
         sld.SizeChanged += (_, _) => UpdateMarks(refreshTicks: true);
         // TUNNEL, and handled events too: Avalonia's Slider hands the drag to a Thumb which
@@ -142,6 +156,68 @@ public partial class SliderRow : UserControl
         // Backstop: releasing outside the window, or anything else that steals capture, would
         // otherwise strand the preview in drag mode at half resolution.
         sld.PointerCaptureLost += (_, _) => Release();
+    }
+
+    private void AttachReadout(NumericUpDown spin)
+    {
+        IPointer? pointer = null;
+        double lastX = 0, steps = 0, start = 0, beforeEdit = 0;
+        bool scrubbing = false;
+        spin.GotFocus += (_, _) => beforeEdit = Value;
+        spin.AddHandler(KeyDownEvent, (_, e) =>
+        {
+            if (e.Key != Key.Escape || !spin.IsKeyboardFocusWithin) return;
+            e.Handled = true;
+            TopLevel.GetTopLevel(spin)?.FocusManager?.ClearFocus();
+            SetCurrentValue(ValueProperty, beforeEdit);
+            spin.SetCurrentValue(NumericUpDown.ValueProperty, (decimal)beforeEdit);
+        }, RoutingStrategies.Tunnel);
+
+        spin.AddHandler(PointerPressedEvent, (_, e) =>
+        {
+            if (pointer != null || spin.IsKeyboardFocusWithin || !e.GetCurrentPoint(spin).Properties.IsLeftButtonPressed) return;
+            pointer = e.Pointer;
+            lastX = e.GetPosition(this).X;
+            start = Value;
+            steps = 0;
+            pointer.Capture(spin);
+            e.Handled = true;
+        }, RoutingStrategies.Tunnel);
+        spin.PointerMoved += (_, e) =>
+        {
+            if (e.Pointer != pointer) return;
+            double x = e.GetPosition(this).X;
+            if (!scrubbing)
+            {
+                if (Math.Abs(x - lastX) <= 3) return;
+                scrubbing = true;
+                Grab();
+            }
+            // Accumulate fractional steps so changing Shift mid-drag never jumps.
+            steps += (x - lastX) * (e.KeyModifiers.HasFlag(KeyModifiers.Shift) ? .25 : 1);
+            lastX = x;
+            SetCurrentValue(ValueProperty, Math.Clamp(start + Math.Round(steps) * Increment, Minimum, Maximum));
+            e.Handled = true;
+        };
+        spin.AddHandler(PointerReleasedEvent, (_, e) =>
+        {
+            if (e.Pointer != pointer) return;
+            bool click = !scrubbing;
+            e.Pointer.Capture(null);
+            if (click && spin.GetVisualDescendants().OfType<TextBox>().FirstOrDefault() is { } editor)
+            {
+                editor.Focus();
+                editor.SelectAll();
+            }
+            e.Handled = true;
+        }, RoutingStrategies.Tunnel);
+        spin.PointerCaptureLost += (_, e) =>
+        {
+            if (e.Pointer != pointer) return;
+            pointer = null;
+            if (scrubbing) Release();
+            scrubbing = false;
+        };
     }
 
     private void Grab()
@@ -234,7 +310,7 @@ public partial class SliderRow : UserControl
         {
             if (_sld is { } sld)
             {
-                // Null falls back to the theme's groove via the slider's own style, so a row
+                // Null falls back to the theme's base track via the slider's own style, so a row
                 // that loses its brush does not keep a stale one.
                 if (TrackBrush is { } b) sld.Background = b;
                 else sld.ClearValue(BackgroundProperty);
@@ -245,14 +321,15 @@ public partial class SliderRow : UserControl
     }
 
     /// <summary>
-    /// Places the zero tick and the centre-growing fill under the slider. Track geometry
+    /// Places the zero tick and the centre-growing fill above the base track and below the thumb. Track geometry
     /// mirrors the Slider template: the thumb is <c>ThumbSize</c> wide and the value spans the
     /// track minus the thumb, so the position of value <c>v</c> is the thumb's centre at <c>v</c>.
     /// </summary>
     private void UpdateMarks(bool refreshTicks = false)
     {
-        if (_sld is not { } sld || _centerFill is not { } fill || _zeroTick is not { } tick) return;
+        if (_sld is not { } sld) return;
         if (refreshTicks && _tickBand is { } band) UpdateTicks(band, sld.Bounds.Width);
+        if (_centerFill is not { } fill || _zeroTick is not { } tick) return;
         bool bipolar = Bipolar;
         bool gradient = TrackBrush is not null;
         sld.Classes.Set("bipolar", bipolar);

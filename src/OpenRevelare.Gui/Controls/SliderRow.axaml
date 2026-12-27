@@ -6,21 +6,21 @@
              x:DataType="ctl:SliderRow"
              x:Name="Root">
     <UserControl.Styles>
-        <Style Selector="Border#ZeroTick"><Setter Property="Background" Value="{DynamicResource TextMuteBrush}" /></Style>
-        <Style Selector="ctl|SliderRow.enlarger Border#ZeroTick"><Setter Property="Background" Value="{DynamicResource TimerInkBrush}" /></Style>
+        <Style Selector="Slider /template/ Border#ZeroTick"><Setter Property="Background" Value="{DynamicResource TextMuteBrush}" /></Style>
+        <Style Selector="ctl|SliderRow.enlarger Slider /template/ Border#ZeroTick"><Setter Property="Background" Value="{DynamicResource TimerInkBrush}" /></Style>
         <!-- A row that has been moved off its default reads brighter than one that has not, so a
              glance down the panel says which parameters this frame actually carries. -->
         <Style Selector="ctl|SliderRow:modified TextBlock#LabelText">
             <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
         </Style>
-        <Style Selector="ctl|SliderRow:modified NumericUpDown#Spin">
-            <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
-        </Style>
         <Style Selector="ctl|SliderRow NumericUpDown#Spin">
-            <Setter Property="Foreground" Value="{DynamicResource TextDimBrush}" />
+            <Setter Property="Foreground" Value="{DynamicResource ReadoutBrush}" />
             <Setter Property="Background" Value="Transparent" />
             <Setter Property="BorderBrush" Value="Transparent" />
             <Setter Property="BorderThickness" Value="1" />
+        </Style>
+        <Style Selector="ctl|SliderRow:modified NumericUpDown#Spin">
+            <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
         </Style>
         <Style Selector="ctl|SliderRow NumericUpDown#Spin:pointerover">
             <Setter Property="Background" Value="{DynamicResource GrooveBrush}" />
@@ -50,6 +50,8 @@
             </Setter>
         </Style>
         <Style Selector="NumericUpDown#Spin">
+            <Setter Property="Width" Value="56" />
+            <Setter Property="Padding" Value="3,0" />
             <Setter Property="Transitions">
                 <Transitions>
                     <BrushTransition Property="Background" Duration="0:0:0.12" Easing="CubicEaseOut" />
@@ -57,17 +59,40 @@
                 </Transitions>
             </Setter>
         </Style>
+        <Style Selector="ctl|SliderRow.printGrade NumericUpDown#Spin">
+            <Setter Property="Width" Value="60" />
+        </Style>
+        <Style Selector="ctl|SliderRow.printerLight NumericUpDown#Spin">
+            <!-- Reserve the second fractional digit of the exposure and contrast displays. -->
+            <Setter Property="Padding" Value="3,0,10,0" />
+        </Style>
+        <Style Selector="Grid#RowLabel">
+            <Setter Property="MinWidth" Value="{DynamicResource LabelColumn}" />
+        </Style>
+        <Style Selector="ctl|SliderRow.trackOnly Grid#RowLabel">
+            <Setter Property="MinWidth" Value="0" />
+        </Style>
+        <Style Selector="ctl|SliderRow.trackOnly Ellipse#ModifiedDot, ctl|SliderRow.gradeScale NumericUpDown#Spin, ctl|SliderRow.gradeScale Grid#RowLabel">
+            <Setter Property="IsVisible" Value="False" />
+        </Style>
+        <Style Selector="ctl|SliderRow.gradeScale Slider#Sld">
+            <Setter Property="TickFrequency" Value="0.5" />
+            <Setter Property="IsSnapToTickEnabled" Value="True" />
+        </Style>
         <Style Selector="Canvas#TickBand Border">
             <Setter Property="Background" Value="{DynamicResource TextMuteBrush}" />
         </Style>
-        <Style Selector="ctl|SliderRow:resetPulse Border#ZeroTick">
+        <Style Selector="ctl|SliderRow:resetPulse Slider /template/ Border#ZeroTick">
             <Setter Property="Background" Value="{DynamicResource AccentBrush}" />
         </Style>
         <Style Selector="ctl|SliderRow:resetPulse NumericUpDown#Spin">
             <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
         </Style>
+        <Style Selector="ctl|SliderRow.printerLight Ellipse#ModifiedDot">
+            <Setter Property="IsVisible" Value="False" />
+        </Style>
     </UserControl.Styles>
-    <!-- 标签（双击重置）| 滑条 | 数字框 —— 复刻 Python _make_row 布局 -->
+    <!-- 标签（双击重置）| 滑条 | 数字框 -->
     <!-- Auto, not a fixed width: 「曝光」 is two glyphs and "Exposure" is eight, so a width
          that fits the Chinese label clips the English one. The MinWidth is the panel's shared
          LabelColumn, which is what lines this row's slider up with every other control in the
@@ -76,9 +101,10 @@
         <Grid.ColumnDefinitions>
             <ColumnDefinition Width="Auto" SharedSizeGroup="SliderLabel" />
             <ColumnDefinition Width="*" />
-            <ColumnDefinition Width="56" />
+            <ColumnDefinition Width="Auto" />
+            <ColumnDefinition Width="Auto" />
         </Grid.ColumnDefinitions>
-        <Grid ColumnDefinitions="8,Auto" MinWidth="{DynamicResource LabelColumn}">
+        <Grid Name="RowLabel" ColumnDefinitions="8,*,Auto">
             <Ellipse Name="ModifiedDot" Width="4" Height="4" Fill="{DynamicResource AccentBrush}"
                      HorizontalAlignment="Left" VerticalAlignment="Center" IsHitTestVisible="False" />
             <TextBlock Name="LabelText" Grid.Column="1"
@@ -86,19 +112,10 @@
                    VerticalAlignment="Center" FontSize="{DynamicResource FontSm}"
                    ToolTip.Tip="{i18n:T '双击重置'}"
                    DoubleTapped="OnLabelDoubleTapped" />
+            <ContentControl Grid.Column="2" Content="{Binding LabelTool, ElementName=Root}" VerticalAlignment="Center" />
         </Grid>
-        <!-- The slider sits on top of two passive marks the row positions itself (see
-             UpdateMarks): a fill that grows from the zero point rather than the left edge,
-             for bipolar rows on a plain track, and a hairline tick at the zero point. Both
-             ignore the pointer so the slider underneath keeps the whole strip as hit area. -->
+        <!-- The slider template layers the neutral marks between the track and thumb. -->
         <Grid Grid.Column="1" Margin="6,0" VerticalAlignment="Center" RowDefinitions="Auto,Auto">
-            <Border Name="CenterFill" IsHitTestVisible="False" IsVisible="False"
-                    HorizontalAlignment="Left" VerticalAlignment="Center"
-                    Height="2" CornerRadius="1"
-                    Background="{DynamicResource TrackFillBrush}" />
-            <Border Name="ZeroTick" IsHitTestVisible="False" IsVisible="False"
-                    HorizontalAlignment="Left" VerticalAlignment="Center"
-                    Width="1" Height="7" />
             <Slider Name="Sld"
                     Minimum="{Binding Minimum, ElementName=Root}"
                     Maximum="{Binding Maximum, ElementName=Root}"
@@ -106,15 +123,16 @@
                     VerticalAlignment="Center" />
             <Canvas Name="TickBand" Grid.Row="1" Height="8" IsHitTestVisible="False" IsVisible="False" VerticalAlignment="Bottom" />
         </Grid>
-        <NumericUpDown Name="Spin"
-                       Grid.Column="2"
+        <ContentControl Grid.Column="2" Content="{Binding TrackTool, ElementName=Root}" VerticalAlignment="Center" />
+        <NumericUpDown Name="Spin" FontFamily="JetBrains Mono, Consolas, monospace"
+                       Grid.Column="3" MinWidth="0"
                        Minimum="{Binding Minimum, ElementName=Root}"
                        Maximum="{Binding Maximum, ElementName=Root}"
                        Value="{Binding SpinValue, ElementName=Root, Mode=TwoWay}"
                        Increment="{Binding Increment, ElementName=Root}"
                        FormatString="{Binding FormatString, ElementName=Root}"
                        ShowButtonSpinner="False"
-                       Height="22" MinHeight="22" Padding="3,0" CornerRadius="{DynamicResource RadiusSm}"
+                       Height="22" MinHeight="22" CornerRadius="{DynamicResource RadiusSm}"
                        VerticalAlignment="Center"
                        HorizontalContentAlignment="Right">
             <NumericUpDown.Resources>

@@ -38,6 +38,7 @@ public static class Settings
         /// Defaults to "auto" so the interface follows the operating system UI language.</summary>
         public string Language { get; set; } = "auto";
 
+        public bool ScopeResized { get; set; }
         public double ScopeHeight { get; set; } = ScopeSizing.DefaultHeight;
 
         // ── Disk cache for Adobe-converted linear DNGs ──────────────────────────
@@ -72,11 +73,8 @@ public static class Settings
         /// <summary>Force one application-managed worker per exported photo. Otherwise use available memory.</summary>
         public bool SequentialPhotoExport { get; set; }
 
-        /// <summary>Backdrop the photo is judged against (预览区右键 → 背景色). Deliberately
-        /// independent of <see cref="Theme"/>: it is a viewing condition, not UI chrome, and a
-        /// neutral mid grey is what keeps simultaneous contrast from biasing a colour call.
-        /// Default is Lightroom's medium-grey-ish neutral.</summary>
-        public string ViewerBackground { get; set; } = "#5E5E5E";
+        /// <summary>"auto" follows the theme mat. Explicit hex colors remain fixed across theme changes.</summary>
+        public string ViewerBackground { get; set; } = "auto";
 
         // ── Roll-cover contact sheets (the catalog's thumbnails) ────────────────
         // Regenerable cache, so it lives in %LOCALAPPDATA%, not beside the license. ~300 KB per

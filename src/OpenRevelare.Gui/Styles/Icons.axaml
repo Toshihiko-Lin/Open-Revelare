@@ -13,6 +13,7 @@
       copy / check / crop / grid), extended with the glyphs this UI needs.
     -->
 
+    <StreamGeometry x:Key="IcoMenu">M2.5 4.5H13.5M2.5 8H13.5M2.5 11.5H13.5</StreamGeometry>
     <StreamGeometry x:Key="IcoDownload">M8 2.5V10M4.5 6.5L8 10L11.5 6.5M2.5 10.5V13.5H13.5V10.5</StreamGeometry>
 
     <!-- ── History / state ─────────────────────────────────────────────────── -->
@@ -24,11 +25,14 @@
     <StreamGeometry x:Key="IcoFilm">M2.5 4H13.5V12H2.5ZM5 4V12M11 4V12M2.5 6H5M2.5 8H5M2.5 10H5M11 6H13.5M11 8H13.5M11 10H13.5</StreamGeometry>
     <StreamGeometry x:Key="IcoFilmRail">M2.5 3H13.5V13H2.5ZM7 3V13M2.5 6.33H7M2.5 9.67H7</StreamGeometry>
     <StreamGeometry x:Key="IcoVisualize">M1.5 8Q8 -0.5 14.5 8Q8 16.5 1.5 8ZM8 6.25A1.75 1.75 0 1 0 8 9.75A1.75 1.75 0 1 0 8 6.25</StreamGeometry>
+    <StreamGeometry x:Key="IcoClipWarn">M8 1.5L14.5 8L8 14.5L1.5 8ZM8 5V8.5M8 10.7V11</StreamGeometry>
+    <StreamGeometry x:Key="IcoPicker">M3 11L10 4L12 6L5 13H3ZM8 4L12 8M10 4L12 2L14 4L12 6M3 13L2 14</StreamGeometry>
     <StreamGeometry x:Key="IcoCompare">M2.5 3.5H13.5V12.5H2.5ZM8 2.5V13.5M4 8H6.3M5.2 6.9L4 8L5.2 9.1M12 8H9.7M10.8 6.9L12 8L10.8 9.1</StreamGeometry>
     <StreamGeometry x:Key="IcoFit">M6 2.5H3.5A1 1 0 0 0 2.5 3.5V6M10 2.5H12.5A1 1 0 0 1 13.5 3.5V6M6 13.5H3.5A1 1 0 0 1 2.5 12.5V10M10 13.5H12.5A1 1 0 0 0 13.5 12.5V10</StreamGeometry>
     <StreamGeometry x:Key="IcoScopeExpand">M9.5 2.5H13.5V6.5M13.5 2.5L9 7M6.5 13.5H2.5V9.5M2.5 13.5L7 9</StreamGeometry>
     <StreamGeometry x:Key="IcoScopeRestore">M13.5 2.5L9.5 6.5M9.5 2.5V6.5H13.5M2.5 13.5L6.5 9.5M6.5 13.5V9.5H2.5</StreamGeometry>
     <StreamGeometry x:Key="IcoActual">M2.5 2.5H13.5V13.5H2.5ZM6 6H10V10H6Z</StreamGeometry>
+    <StreamGeometry x:Key="IcoList">M2 4H3M6 4H14M2 8H3M6 8H14M2 12H3M6 12H14</StreamGeometry>
     <StreamGeometry x:Key="IcoGrid">M2.5 2.5H7V7H2.5ZM9 2.5H13.5V7H9ZM2.5 9H7V13.5H2.5ZM9 9H13.5V13.5H9Z</StreamGeometry>
     <StreamGeometry x:Key="IcoSun">M8 5A3 3 0 1 0 8 11A3 3 0 1 0 8 5M8 1.5V3M8 13V14.5M1.5 8H3M13 8H14.5M3.4 3.4L4.5 4.5M11.5 11.5L12.6 12.6M12.6 3.4L11.5 4.5M4.5 11.5L3.4 12.6</StreamGeometry>
     <StreamGeometry x:Key="IcoMoon">M12.8 10.7A5.5 5.5 0 0 1 5.3 3.2A5.5 5.5 0 1 0 12.8 10.7Z</StreamGeometry>
@@ -82,11 +86,6 @@
     <StreamGeometry x:Key="IcoChevronRight">M6 3.5L10.5 8L6 12.5</StreamGeometry>
     <StreamGeometry x:Key="IcoChevronDown">M3.5 6L8 10.5L12.5 6</StreamGeometry>
     <StreamGeometry x:Key="IcoChevronUp">M3.5 10L8 5.5L12.5 10</StreamGeometry>
-    <StreamGeometry x:Key="IcoRingAround">M2.5 8A5.5 5.5 0 1 0 13.5 8A5.5 5.5 0 1 0 2.5 8ZM6 8A2 2 0 1 0 10 8A2 2 0 1 0 6 8Z</StreamGeometry>
-    <StreamGeometry x:Key="IcoTestStrip">M2.5 3H13.5V13H2.5ZM6 3V13M10 3V13M3 6H6M6 8H10M10 10H13</StreamGeometry>
-    <StreamGeometry x:Key="IcoGradeStrip">M2.5 13H13.5M4 10V9M8 10V6M12 10V3</StreamGeometry>
-    <StreamGeometry x:Key="IcoHdCurve">M2.5 2.5V13.5H13.5M5 10.5C10 10.5 7 4 13 4</StreamGeometry>
-    <StreamGeometry x:Key="IcoEasel">M2.5 3H13.5V13H2.5ZM5 5.5H11V10.5H5Z</StreamGeometry>
     <StreamGeometry x:Key="IcoContactSheet">M2.5 3.5H13.5V12.5H2.5ZM6.2 3.5V12.5M9.8 3.5V12.5M2.5 8H13.5</StreamGeometry>
     <StreamGeometry x:Key="IcoTimeline">M2.5 5H13.5V11H2.5ZM6 5V11M10 5V11M8 2.5V5</StreamGeometry>
     <StreamGeometry x:Key="IcoChevron">M6 3.5L10.5 8L6 12.5</StreamGeometry>

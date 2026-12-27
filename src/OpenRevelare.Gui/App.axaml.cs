@@ -1,3 +1,4 @@
+using Avalonia.Media;
 using System.Runtime.InteropServices;
 using Avalonia.Controls;
 using Avalonia;
@@ -28,31 +29,31 @@ public partial class App : Avalonia.Application
             Current.RequestedThemeVariant = theme == "light"
                 ? Avalonia.Styling.ThemeVariant.Light
                 : Avalonia.Styling.ThemeVariant.Dark;
+        ApplyViewerBackground();
     }
 
-    /// <summary>
-    /// Repaint the photo backdrop (预览区右键 → 背景色). Unlike every other colour this one is
-    /// NOT in the theme dictionaries — the surround a negative is judged against is a viewing
-    /// condition the user picks, so it must survive a light/dark switch. Overwriting the
-    /// app-level <c>ViewerBrush</c> works because the preview binds it with DynamicResource.
-    /// </summary>
+    internal static string ViewerSelection(string? value) =>
+        string.IsNullOrWhiteSpace(value) ? "auto" :
+        value.Equals("#0E0F11", StringComparison.OrdinalIgnoreCase) ? "#101010" : value;
+
+    internal static Color ViewerColor(string? value)
+    {
+        if (Color.TryParse(ViewerSelection(value), out var color)) return color;
+        if (Current is { } app && app.TryGetResource("PreviewMatBrush", app.ActualThemeVariant, out var mat)
+            && mat is ISolidColorBrush brush) return brush.Color;
+        return Color.Parse("#262626");
+    }
+
     public static void ApplyViewerBackground(string? hex = null)
     {
-        hex ??= Services.Settings.Current.ViewerBackground;
-        if (Current is null) return;
-        try
-        {
-            Current.Resources["ViewerBrush"] =
-                new Avalonia.Media.SolidColorBrush(Avalonia.Media.Color.Parse(hex));
-        }
-        catch (FormatException) { /* a hand-edited settings.json → keep the current backdrop */ }
+        if (Current is { } app)
+            app.Resources["ViewerBrush"] = new SolidColorBrush(ViewerColor(hex ?? Services.Settings.Current.ViewerBackground));
     }
 
     public override void OnFrameworkInitializationCompleted()
     {
         Services.Loc.Apply();       // language first: the main window resolves its text as it loads
         ApplyTheme();               // honour the saved theme before the window shows
-        ApplyViewerBackground();    // …and the saved photo backdrop
         if (Environment.GetEnvironmentVariable("OPENREVELARE_GPU") is null)
             OpenRevelare.Core.GpuAcceleration.Mode = Services.Settings.Current.GpuMode;
         // Supply the session DNG cache and temporary storage to Core. Caching pays for the

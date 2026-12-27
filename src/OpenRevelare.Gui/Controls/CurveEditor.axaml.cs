@@ -56,6 +56,7 @@ public partial class CurveEditor : UserControl
     private void SwitchChannel(int idx)
     {
         _active = idx;
+        PreserveChk.IsVisible = idx == 0;
         for (int i = 0; i < _buttons.Length; i++)
             _buttons[i].IsChecked = i == idx;
         Canvas.CurveColor = Colors[idx];

@@ -10,7 +10,11 @@ internal static class WindowLayout
     public static void Register() => Window.WindowOpenedEvent.AddClassHandler<Window>((window, _) =>
     {
         if (window is not Views.MainWindow) window.Classes.Add("dialog");
-        Dispatcher.UIThread.Post(() => FitToScreen(window), DispatcherPriority.Loaded);
+        // A detached proof can close before the first layout callback runs.
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (window.IsVisible) FitToScreen(window);
+        }, DispatcherPriority.Loaded);
     });
 
     internal static void FitToScreen(Window window)

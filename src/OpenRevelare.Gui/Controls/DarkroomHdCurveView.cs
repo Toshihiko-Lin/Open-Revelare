@@ -3,6 +3,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
 using OpenRevelare.Core;
+using OpenRevelare.Gui.Services;
 
 namespace OpenRevelare.Gui.Controls;
 
@@ -47,25 +48,65 @@ public sealed class DarkroomHdCurveView : Control
 
     public override void Render(DrawingContext context)
     {
-        if (Data is not { } data || Bounds.Width < 80 || Bounds.Height < 80) return;
-        var plot = new Rect(35, 12, Bounds.Width - 48, Bounds.Height - 60);
-        double max = Math.Ceiling(data.DMax.Max() * 2) / 2;
         if ((TextBrush ?? AxisBrush ?? CurveLumaBrush) is not { } ink) return;
-        var typeface = new Typeface(LabelFontFamily);
+        var face = new Typeface(LabelFontFamily);
+        FormattedText Measure(string text) => new(text, CultureInfo.InvariantCulture,
+            FlowDirection.LeftToRight, face, 11, ink);
+        if (Data is not { } data)
+        {
+            var empty = Measure(Loc.T("暂无相纸曲线"));
+            context.DrawText(empty, new((Bounds.Width - empty.Width) / 2, (Bounds.Height - empty.Height) / 2));
+            return;
+        }
+
         var axis = new Pen(AxisBrush ?? ink, 1, DashStyle.Dash);
-        void Label(string label, double x, double y) => context.DrawText(new FormattedText(label,
-            CultureInfo.InvariantCulture, FlowDirection.LeftToRight, typeface, 11, ink), new Point(x, y));
+        var floorPen = new Pen(ink, 1.25, DashStyle.Dot);
         var grid = new Pen(GridBrush ?? ink, .5);
+        double max = Math.Ceiling(data.DMax.Max() * 2) / 2;
+        var density = Measure("D");
+        var exposure = Measure("log H");
+        var xs = Enumerable.Range(0, 5).Select(i => Measure($"{data.LogExposure[0] + i * (data.LogExposure[^1] - data.LogExposure[0]) / 4:0.0}")).ToArray();
+        var ys = Enumerable.Range(0, 5).Select(i => Measure($"{max * i / 4:0.00}")).ToArray();
+        double left = density.Width + ys.Max(t => t.Width) + 12;
+        double lineHeight = Math.Max(density.Height, exposure.Height) + 4;
+        double right = Bounds.Width - Math.Max(exposure.Width, xs[^1].Width / 2) - 4;
+        double top = lineHeight + ys[^1].Height / 2;
+        double bottom = Bounds.Height - lineHeight - ys[0].Height / 2;
+        if (right <= left || bottom <= top) return;
+        var plot = new Rect(left, top, right - left, bottom - top);
+        context.DrawText(density, new(1, plot.Center.Y - density.Height / 2));
+        context.DrawText(exposure, new(plot.Right + 4, plot.Bottom - exposure.Height));
+
+        double cursor = 2;
+        void Legend(string text, Pen pen)
+        {
+            var label = Measure(text);
+            if (cursor + 22 + label.Width > Bounds.Width) return;
+            context.DrawLine(pen, new(cursor, label.Height / 2), new(cursor + 18, label.Height / 2));
+            context.DrawText(label, new(cursor + 22, 0));
+            cursor += label.Width + 36;
+        }
+        Legend(Loc.T("实测"), new Pen(ink, 1.5));
+        if (Flash > 0) Legend(Loc.T("预闪"), axis);
+        if (Matte > 0) Legend(Loc.T("哑光下限"), floorPen);
+
+        double lastRight = 0, lastTop = Bounds.Height;
         for (int i = 0; i <= 4; i++)
         {
             double x = plot.Left + i * plot.Width / 4, y = plot.Bottom - i * plot.Height / 4;
             context.DrawLine(i == 2 ? axis : grid, new(x, plot.Top), new(x, plot.Bottom));
             context.DrawLine(grid, new(plot.Left, y), new(plot.Right, y));
-            Label($"{max * i / 4:0.00}", 4, y - 7);
-            Label($"{data.LogExposure[0] + i * (data.LogExposure[^1] - data.LogExposure[0]) / 4:0.0}", x - 10, plot.Bottom + 2);
+            if (y + ys[i].Height / 2 <= lastTop)
+            {
+                context.DrawText(ys[i], new(plot.Left - ys[i].Width - 5, y - ys[i].Height / 2));
+                lastTop = y - ys[i].Height / 2 - 2;
+            }
+            if (x - xs[i].Width / 2 >= lastRight)
+            {
+                context.DrawText(xs[i], new(x - xs[i].Width / 2, plot.Bottom + ys[0].Height / 2 + 2));
+                lastRight = x + xs[i].Width / 2 + 6;
+            }
         }
-        Label("D", 2, plot.Top + 8);
-        Label("log H", plot.Center.X + 26, plot.Bottom + 2);
         IBrush[] colors = data.Density.Length == 1 ? [CurveLumaBrush ?? ink]
             : [CurveRBrush ?? ink, CurveGBrush ?? ink, CurveBBrush ?? ink];
         for (int c = 0; c < colors.Length; c++)
@@ -89,10 +130,8 @@ public sealed class DarkroomHdCurveView : Control
         if (Matte > 0)
         {
             double y = plot.Bottom - plot.Height * floor / max;
-            context.DrawLine(axis, new(plot.Left, y), new(plot.Right, y));
+            context.DrawLine(floorPen, new(plot.Left, y), new(plot.Right, y));
         }
-        double min = data.PaperBaseReflectance.Average(v => -Math.Log10(v));
-        Label($"Dmin {min:0.00}    Dmax {data.DMax.Average():0.00}    Dmatte {floor:0.00}", 14, plot.Bottom + 25);
     }
 }
 
@@ -103,7 +142,7 @@ public sealed class RingAroundPanel : Panel
     protected override Size MeasureOverride(Size availableSize)
     {
         double width = Math.Min(availableSize.Width, 368);
-        var cell = new Size(width / 3, width * 100 / 444);
+        var cell = new Size(width / 3, Math.Min(availableSize.Height / 3, width * 100 / 444));
         foreach (var child in Children) child.Measure(cell);
         return new Size(width, cell.Height * 3);
     }

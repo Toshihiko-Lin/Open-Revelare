@@ -48,11 +48,6 @@
         <Setter Property="CornerRadius" Value="{DynamicResource RadiusMd}" />
         <Setter Property="HorizontalContentAlignment" Value="Stretch" />
     </Style>
-    <Style Selector="Window.dialog ListBox.preferencesNav ListBoxItem:selected">
-        <Setter Property="Background" Value="{DynamicResource AccentSoftBrush}" />
-        <Setter Property="Foreground" Value="{DynamicResource AccentTextBrush}" />
-        <Setter Property="FontWeight" Value="SemiBold" />
-    </Style>
     <Style Selector="Window.dialog Border.preferenceCard">
         <Setter Property="Background" Value="{DynamicResource Panel2Brush}" />
         <Setter Property="BorderBrush" Value="{DynamicResource DialogBorderBrush}" />
@@ -64,18 +59,18 @@
     <Style Selector="Window.dialog Button.destructive">
         <Setter Property="Foreground" Value="{DynamicResource WarnBrush}" />
     </Style>
-    <Style Selector="CheckBox:checked /template/ Border#NormalRectangle">
+    <Style Selector="Window.dialog CheckBox:checked /template/ Border#NormalRectangle">
         <Setter Property="Background" Value="{DynamicResource PrimaryBgBrush}" />
         <Setter Property="BorderBrush" Value="{DynamicResource PrimaryBgBrush}" />
     </Style>
-    <Style Selector="CheckBox:checked /template/ Path#CheckGlyph">
-        <Setter Property="Fill" Value="{DynamicResource AccentFgBrush}" />
+    <Style Selector="Window.dialog CheckBox:checked /template/ Path#CheckGlyph">
+        <Setter Property="Fill" Value="{DynamicResource PrimaryInkBrush}" />
     </Style>
-    <Style Selector="RadioButton:checked /template/ Ellipse#CheckOuterEllipse">
+    <Style Selector="Window.dialog RadioButton:checked /template/ Ellipse#CheckOuterEllipse">
         <Setter Property="Fill" Value="{DynamicResource PrimaryBgBrush}" />
     </Style>
-    <Style Selector="RadioButton:checked /template/ Ellipse#CheckGlyph">
-        <Setter Property="Fill" Value="{DynamicResource AccentFgBrush}" />
+    <Style Selector="Window.dialog RadioButton:checked /template/ Ellipse#CheckGlyph">
+        <Setter Property="Fill" Value="{DynamicResource PrimaryInkBrush}" />
     </Style>
     <Style Selector="ListBox.exportIntentNav">
         <Setter Property="Background" Value="{DynamicResource Panel2Brush}" />
@@ -87,8 +82,73 @@
         <Setter Property="CornerRadius" Value="3" />
         <Setter Property="FontSize" Value="13" />
     </Style>
-    <Style Selector="ListBox.exportIntentNav ListBoxItem:selected">
-        <Setter Property="Background" Value="{DynamicResource AccentSoftBrush}" />
-        <Setter Property="Foreground" Value="{DynamicResource AccentTextBrush}" />
+    <Style Selector="ListBox.exportIntentNav ListBoxItem, ListBox.preferencesNav ListBoxItem, ListBox.stripQueue ListBoxItem">
+        <Setter Property="Template">
+            <ControlTemplate>
+                <Border Background="{TemplateBinding Background}" BorderThickness="1"
+                        BorderBrush="{TemplateBinding BorderBrush}" CornerRadius="4">
+                    <ContentPresenter Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}"
+                                      Padding="{TemplateBinding Padding}" VerticalContentAlignment="Center" />
+                </Border>
+            </ControlTemplate>
+        </Setter>
+        <Setter Property="BorderBrush" Value="Transparent" />
+        <Setter Property="Background" Value="Transparent" />
+    </Style>
+    <Style Selector="ListBox.exportIntentNav ListBoxItem:pointerover, ListBox.preferencesNav ListBoxItem:pointerover, ListBox.stripQueue ListBoxItem:pointerover">
+        <Setter Property="Background" Value="{DynamicResource HoverSoftBrush}" />
+    </Style>
+    <Style Selector="ListBox.exportIntentNav ListBoxItem:selected, ListBox.preferencesNav ListBoxItem:selected, ListBox.stripQueue ListBoxItem:selected">
+        <Setter Property="Background" Value="{DynamicResource ElevatedBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource BorderSoftBrush}" />
+        <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+    <Style Selector="ListBox.exportIntentNav ListBoxItem:focus-visible, ListBox.preferencesNav ListBoxItem:focus-visible, ListBox.stripQueue ListBoxItem:focus-visible">
+        <Setter Property="BorderBrush" Value="{DynamicResource FocusBrush}" />
+    </Style>
+    <Style Selector="CheckBox.facetRow">
+        <Setter Property="HorizontalAlignment" Value="Stretch" />
+        <Setter Property="MinHeight" Value="26" />
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="Foreground" Value="{DynamicResource TextDimBrush}" />
+        <Setter Property="Template">
+            <ControlTemplate>
+                <Border Background="{TemplateBinding Background}" CornerRadius="4" Padding="8,4">
+                    <Grid ColumnDefinitions="*,Auto" VerticalAlignment="Center">
+                        <TextBlock Text="{TemplateBinding Content}" TextTrimming="CharacterEllipsis" />
+                        <TextBlock Grid.Column="1" Classes="readout" Text="{TemplateBinding Tag}" Margin="8,0,0,0"
+                                   Foreground="{DynamicResource TextMuteBrush}" />
+                    </Grid>
+                </Border>
+            </ControlTemplate>
+        </Setter>
+    </Style>
+    <Style Selector="CheckBox.facetRow:pointerover, CheckBox.facetRow:focus-visible">
+        <Setter Property="Background" Value="{DynamicResource HoverSoftBrush}" />
+        <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
+    </Style>
+    <Style Selector="CheckBox.facetRow:checked">
+        <Setter Property="Background" Value="{DynamicResource ElevatedBrush}" />
+        <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+    <Style Selector="Border.segmentGroove">
+        <Setter Property="Background" Value="{DynamicResource GrooveBrush}" />
+    </Style>
+    <Style Selector="RadioButton.dialogSegment">
+        <Setter Property="HorizontalAlignment" Value="Stretch" />
+    </Style>
+    <Style Selector="Expander.disclosureRow">
+        <Setter Property="BorderThickness" Value="0,1,0,0" />
+        <Setter Property="BorderBrush" Value="{DynamicResource BorderSoftBrush}" />
+        <Setter Property="HorizontalAlignment" Value="Stretch" />
+    </Style>
+    <Style Selector="TextBlock.outputSpecBar">
+        <Setter Property="FontFamily" Value="JetBrains Mono, Consolas, monospace" />
+        <Setter Property="FontSize" Value="11" />
+        <Setter Property="Foreground" Value="{DynamicResource TextDimBrush}" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+        <Setter Property="TextWrapping" Value="Wrap" />
     </Style>
 </Styles>
