@@ -128,6 +128,10 @@
                         <GradientStop Offset="0" Color="#262626" />
                         <GradientStop Offset="1" Color="#B8B8B8" />
                     </LinearGradientBrush>
+                    <LinearGradientBrush x:Key="TrackPrintExposureBrush" StartPoint="0%,50%" EndPoint="100%,50%">
+                        <GradientStop Offset="0" Color="#B8B8B8" />
+                        <GradientStop Offset="1" Color="#262626" />
+                    </LinearGradientBrush>
                     <LinearGradientBrush x:Key="TrackSatBrush" StartPoint="0%,50%" EndPoint="100%,50%">
                         <GradientStop Offset="0" Color="#5A5A5A" />
                         <GradientStop Offset="0.5" Color="#6E6E6E" />
@@ -271,6 +275,10 @@
                     <LinearGradientBrush x:Key="TrackLumBrush" StartPoint="0%,50%" EndPoint="100%,50%">
                         <GradientStop Offset="0" Color="#3A3D42" />
                         <GradientStop Offset="1" Color="#DADDE1" />
+                    </LinearGradientBrush>
+                    <LinearGradientBrush x:Key="TrackPrintExposureBrush" StartPoint="0%,50%" EndPoint="100%,50%">
+                        <GradientStop Offset="0" Color="#858585" />
+                        <GradientStop Offset="1" Color="#3D3D3D" />
                     </LinearGradientBrush>
                     <LinearGradientBrush x:Key="TrackSatBrush" StartPoint="0%,50%" EndPoint="100%,50%">
                         <GradientStop Offset="0" Color="#A4A8AE" />

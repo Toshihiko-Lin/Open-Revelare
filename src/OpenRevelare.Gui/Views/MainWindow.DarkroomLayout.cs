@@ -36,8 +36,10 @@ public partial class MainWindow
             double bench = Settings.Current.DarkroomBenchWidth;
             DarkroomWorkspace.ColumnDefinitions[0].Width = new(width <= 1040 && !_benchResized && bench == 388 ? 340 : bench);
             NegativeCarrierWindow.Height = Bounds.Height < 820 ? 54 : 66;
-            DarkroomCarrierBar.Height = Bounds.Height < 820 ? 98 : 118;
-            BenchScroll.MaxHeight = Math.Max(100, Bounds.Height - NegativeCarrierWindow.Height - DarkroomCarrierBar.Height - (Bounds.Height <= 700 ? 258 : 276));
+            DarkroomCarrierBar.Height = Bounds.Height < 820 ? 136 : 164;
+            // Reserve the window chrome, enlarger and carrier margins before measuring the scrollable tools.
+            double reserved = 70 + (Bounds.Height <= 700 ? 182 : 200) + DarkroomCarrierBar.Margin.Top + DarkroomCarrierBar.Margin.Bottom;
+            BenchScroll.MaxHeight = Math.Max(0, Bounds.Height - reserved - NegativeCarrierWindow.Height - DarkroomCarrierBar.Height);
         }
         if (!changed) return;
         if (active)

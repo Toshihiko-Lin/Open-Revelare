@@ -7,10 +7,10 @@ public sealed class ContactSheetLayoutTests
 {
     [Theory]
     [InlineData(594, 574, 4, 3)]
-    [InlineData(874, 674, 5, 4)]
-    [InlineData(1022, 774, 6, 5)]
+    [InlineData(874, 674, 6, 4)]
+    [InlineData(1022, 774, 7, 5)]
     [InlineData(1000, 630, 6, 4)]
-    [InlineData(1280, 730, 8, 4)]
+    [InlineData(1280, 730, 8, 5)]
     [InlineData(1440, 830, 9, 5)]
     public void Every_frame_appears_once_in_whole_rows(int width, int height, int columns, int rows)
     {
@@ -24,12 +24,12 @@ public sealed class ContactSheetLayoutTests
             for (int page = 0; page < pages; page++)
             {
                 var m = ContactSheetLayout.Compute(width, height, count, page);
-                Assert.Equal(width - 32, m.SheetWidth);
+                Assert.Equal(width, m.SheetWidth);
                 Assert.Equal(count == 1 ? (1, 1) : (columns, rows), (m.Columns, m.Rows));
                 Assert.Equal((size, pages), (m.PageSize, m.PageCount));
                 Assert.Equal(m.CellHeight, m.ThumbHeight);
                 Assert.InRange(m.Columns * m.CellWidth + (m.Columns - 1) * 8,
-                               (width - 56) * .99, width - 56);
+                               (width - 26) * .99, width - 26);
                 Assert.Equal(seen, m.StartIndex);
                 Assert.Equal(Math.Min(size, count - seen), m.VisibleCount);
                 seen += m.VisibleCount;
@@ -40,8 +40,8 @@ public sealed class ContactSheetLayoutTests
     }
 
     [Theory]
-    [InlineData(739, 620, 4)]
-    [InlineData(741, 620, 5)]
+    [InlineData(709, 620, 4)]
+    [InlineData(711, 620, 5)]
     [InlineData(380, 1100, 2)]
     [InlineData(2000, 290, 13)]
     [InlineData(190, 380, 1)]
@@ -68,16 +68,16 @@ public sealed class ContactSheetLayoutTests
 
     private static void VerifyBounds(ContactSheetMetrics m, double width, double height)
     {
-        Assert.True(m.SheetWidth <= width - 32 && m.SheetHeight <= height - 32);
+        Assert.True(m.SheetWidth <= width && m.SheetHeight <= height);
         for (int i = 0; i < m.PageSize; i++)
         {
-            double x = 12 + i % m.Columns * (m.CellWidth + 8);
-            double y = 60 + i / m.Columns * (m.CellHeight + 8);
-            Assert.True(x + m.CellWidth <= m.SheetWidth - 12);
-            Assert.True(y + m.CellHeight <= m.SheetHeight - 60);
+            double x = 13 + i % m.Columns * (m.CellWidth + 8);
+            double y = 61 + i / m.Columns * (m.CellHeight + 8);
+            Assert.True(x + m.CellWidth <= m.SheetWidth - 13);
+            Assert.True(y + m.CellHeight <= m.SheetHeight - 61);
         }
-        Assert.Equal(m.SheetHeight, 120 + m.Rows * m.CellHeight + (m.Rows - 1) * 8);
-        Assert.InRange(height - 32 - m.SheetHeight, 0, m.Rows - 1);
+        Assert.Equal(m.SheetHeight, 122 + m.Rows * m.CellHeight + (m.Rows - 1) * 8);
+        Assert.InRange(height - m.SheetHeight, 0, m.Rows - 1);
     }
 
     [Fact]

@@ -202,7 +202,7 @@ public sealed class V4Wave3DarkroomBenchTests
     public void Paper_base_is_encoded_in_destination_space_and_rows_are_unchanged()
     {
         var paper = new DarkroomModeSettings();
-        Assert.Equal(0, paper.PaperBorderPercent);
+        Assert.Equal(3, paper.PaperBorderPercent);
         paper.PaperBorderPercent = 4;
         Assert.Throws<ArgumentOutOfRangeException>(paper.Validate);
         paper.PaperBorderPercent = 6;
@@ -232,6 +232,37 @@ public sealed class V4Wave3DarkroomBenchTests
         vm.RenderWorkflow = RenderWorkflowMode.Darkroom;
         await PhaseBRoll.Settle(vm);
         return vm;
+    }
+
+    [AvaloniaFact]
+    public async Task Borderless_print_keeps_blades_inside_the_managed_preview()
+    {
+        using var vm = await Open();
+        var window = new MainWindow { DataContext = vm, Width = 1000, Height = 700 };
+        try
+        {
+            window.Show();
+            Assert.Equal(3, vm.DarkroomBorderPercent);
+            Assert.Contains("3%", window.DarkroomPaperEaselSummary.Text);
+            foreach (var border in new[] { 0, 3, 6, 10, 0 })
+            foreach (var blades in new[] { true, false })
+            {
+                vm.DarkroomBorderPercent = border;
+                vm.ShowEaselBlades = blades;
+                window.UpdateLayout();
+                Assert.Equal(border > 0, window.EaselPaper.IsVisible);
+                Assert.Equal(blades, window.EaselBladesOverlay.IsVisible);
+                Assert.Equal(blades || border > 0, window.RequiresManagedOverlay);
+                if (border == 0)
+                    Assert.Equal(new Thickness(blades ? EaselBladesOverlay.Blade : 0), window.ViewPort.Margin);
+                if (!blades) continue;
+                var overlay = window.EaselBladesOverlay;
+                var viewport = window.PreviewViewport;
+                var bounds = new Rect(overlay.TranslatePoint(default, viewport)!.Value, overlay.Bounds.Size);
+                Assert.True(bounds.Width > 0 && bounds.Height > 0 && new Rect(viewport.Bounds.Size).Contains(bounds), bounds.ToString());
+            }
+        }
+        finally { window.DataContext = null; window.Close(); }
     }
 
     [AvaloniaFact]

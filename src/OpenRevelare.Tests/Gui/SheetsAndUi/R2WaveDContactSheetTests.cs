@@ -155,12 +155,12 @@ public sealed class R2WaveDContactSheetTests
     }
 
     [Theory]
-    [InlineData(1000, 630, 24, 24, 1)]
-    [InlineData(1280, 730, 24, 32, 1)]
-    [InlineData(1280, 730, 36, 32, 2)]
-    [InlineData(1440, 830, 24, 45, 1)]
-    [InlineData(1440, 830, 36, 45, 1)]
-    public void Lightbox_fills_the_work_area(int width, int height, int count, int capacity, int pages)
+    [InlineData(780, 479, 24, 15, 2)]
+    [InlineData(998, 555, 24, 18, 2)]
+    [InlineData(998, 555, 36, 18, 2)]
+    [InlineData(1040, 631, 24, 28, 1)]
+    [InlineData(1040, 631, 36, 28, 2)]
+    public void Lightbox_fills_the_floating_card(int width, int height, int count, int capacity, int pages)
     {
         var grid = ContactSheetLayout.Compute(width, height, count);
         Assert.Equal((capacity, pages), (grid.PageSize, grid.PageCount));
@@ -208,10 +208,10 @@ public sealed class R2WaveDContactSheetTests
             window.DarkroomCarrierButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Layout(window);
             var tiles = Tiles();
-            Assert.Equal(Math.Min(24, count), tiles.Length);
+            Assert.Equal(Math.Min(15, count), tiles.Length);
             Assert.All(tiles, tile => Assert.Empty(tile.GetVisualDescendants().OfType<TextBlock>()));
-            Assert.Equal(count > 24, window.ContactPrevPage.IsVisible);
-            Assert.Equal(count > 24, window.ContactNextPage.IsVisible);
+            Assert.Equal(count > 15, window.ContactPrevPage.IsVisible);
+            Assert.Equal(count > 15, window.ContactNextPage.IsVisible);
             var loaded = tiles[0].GetVisualDescendants().OfType<Border>().Single(b => b.Classes.Contains("contactContour"));
             Assert.Equal(new Thickness(2), loaded.BorderThickness);
             Assert.Equal(Color.Parse("#754300"), Assert.IsAssignableFrom<ISolidColorBrush>(loaded.BorderBrush).Color);
@@ -232,6 +232,8 @@ public sealed class R2WaveDContactSheetTests
                     {
                         mode.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                         Layout(window);
+                        var scrim = Assert.IsAssignableFrom<ISolidColorBrush>(window.ContactSheetBackdrop.Background);
+                        Assert.Equal(Color.Parse(theme == ThemeVariant.Dark ? "#94000000" : "#66000000"), scrim.Color);
                         bool darkProof = theme == ThemeVariant.Dark && mode == window.ContactSheetPositiveModeBtn;
                         AssertContour(window, frame, Color.Parse(darkProof ? "#FFF0D4" : "#754300"));
                     }
@@ -262,23 +264,23 @@ public sealed class R2WaveDContactSheetTests
                 new PointerWheelEventArgs(window.ContactLightSurface, pointer, window, point, timestamp,
                     new PointerPointProperties(), KeyModifiers.None, new Vector(0, delta)));
             Wheel(1000, -.5);
-            Assert.Equal("1 / 3", window.ContactSheetPageText.Text);
+            Assert.Equal("1 / 5", window.ContactSheetPageText.Text);
             Wheel(1010, -.5);
-            Assert.Equal("2 / 3", window.ContactSheetPageText.Text);
+            Assert.Equal("2 / 5", window.ContactSheetPageText.Text);
             Wheel(1129, -1);
             Layout(window);
-            Assert.Equal("2 / 3", window.ContactSheetPageText.Text);
-            Assert.Equal("· #25–#48", window.ContactSheetRange.Text);
-            Assert.Same(vm.Frames[28], Assert.Single(Tiles(), tile => tile.IsFocused).DataContext);
+            Assert.Equal("2 / 5", window.ContactSheetPageText.Text);
+            Assert.Equal("· #16–#30", window.ContactSheetRange.Text);
+            Assert.Same(vm.Frames[19], Assert.Single(Tiles(), tile => tile.IsFocused).DataContext);
             Wheel(1130, -1);
-            Assert.Equal("3 / 3", window.ContactSheetPageText.Text);
+            Assert.Equal("3 / 5", window.ContactSheetPageText.Text);
             Wheel(1250, 1);
             Layout(window);
             window.Width = 1440;
             window.Height = 900;
             Layout(window);
-            Assert.Equal("1 / 2", window.ContactSheetPageText.Text);
-            Assert.Same(vm.Frames[28], Assert.Single(Tiles(), tile => tile.IsFocused).DataContext);
+            Assert.Equal("1 / 3", window.ContactSheetPageText.Text);
+            Assert.Same(vm.Frames[19], Assert.Single(Tiles(), tile => tile.IsFocused).DataContext);
         }
         finally
         {
