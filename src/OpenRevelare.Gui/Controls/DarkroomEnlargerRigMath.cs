@@ -1,3 +1,5 @@
+using System.Numerics;
+using SkiaSharp;
 using OpenRevelare.Core;
 using static OpenRevelare.Gui.Controls.EnlargerHotZone;
 
@@ -36,22 +38,25 @@ internal static class DarkroomEnlargerRigMath
         return new(scale, (width - 380 * scale) / 2, (height - 412 * scale) / 2);
     }
 
-    internal readonly record struct Mechanics(float Lift, float U, float HalfWidth, float Crank)
+    internal readonly record struct Mechanics(float StageY, float U, float Crank)
     {
-        public float Shift => U - 24 * 1.64f;
-        public float Lens => Lift + Shift;
-
-        public (float X, float Y) Ruby(double mix)
+        public float LensY => StageY - U;
+        public float BellowsTop => StageY - 22;
+        public float BellowsBottom => LensY + 9;
+        public float HeadSeat => StageY + 25;
+        public Vector3 Pivot => new(60, LensY - 100, 0);
+        public Vector3 Ruby(double mix)
         {
-            double angle = -2.45 * (1 - Math.Clamp(mix, 0, 1));
-            return (200 - 43 * (float)Math.Cos(angle), 246 + Lens - 43 * (float)Math.Sin(angle));
+            float angle = 2.72f * (1 - (float)Math.Clamp(mix, 0, 1));
+            return Pivot + new Vector3(-60 * MathF.Cos(angle), 0, -60 * MathF.Sin(angle));
         }
     }
 
     internal static Mechanics Linkage(double magnification)
     {
         float m = (float)Math.Clamp(magnification, 1, 3);
-        return new(-32 * (m - 1), 24 * (1 + 1 / m), 56 * m, .74f + 2 * (m - 1));
+        const float focalLength = 66;
+        return new(380 + 62 * (m - 1), focalLength * (1 + 1 / m), .74f + 2 * (m - 1));
     }
 
     internal static (double X, double Y, double Width, double Height) CropRect(double m, double x, double y)
@@ -83,44 +88,35 @@ internal static class DarkroomEnlargerRigMath
         return new(.96 * Filter(s.Cyan), .86 * Filter(s.Magenta), .68 * Filter(s.Yellow), 1);
     }
 
+    internal static readonly Vector3 Board = Vector3.Zero;
+    internal static readonly RigCamera3D.Quad BoardTop = RigCamera3D.Quad.Rect(Board, 460, 420);
+    internal static readonly Vector3 Flange = new(168, 0, -151);
+    internal static readonly Vector3 EaselCenter = Vector3.Zero;
+    internal static readonly Vector3 LoupeBase = new(185, 0, 138);
+    internal static Vector3 Column(float y) => Flange + new Vector3(0, y, .105f * y);
+    internal static Vector3 Rail(float y) => new(78, y, -25);
+    internal static Vector3 Wheel(Mechanics k) => Column(k.StageY) + new Vector3(78, 0, 0);
     internal static (float X, float Y, float W) Badge(EnlargerHotZone zone, Mechanics k, bool picked) => zone switch
     {
-        HeadMode or MultigradeFilter => (-10, -32, 124),
-        LiftCarriage => (249, 170 + k.Lift, 108),
-        RubySafeFilter => (258, 217 + k.Lens, 72),
-        FocusingLoupe => picked ? (235, 337, 122) : (279, 337, 78),
-        _ => (-8, 235 + k.Lens, 101)};
-    // Instrument origin is 18,40 within the uniformly fitted stage.
+        HeadMode or MultigradeFilter => (-10, -32, 126),
+        LiftCarriage => (246, RigCamera3D.Project(Wheel(k)).Y + 32, 108),
+        RubySafeFilter => (276, RigCamera3D.Project(k.Pivot).Y - 10, 78),
+        FocusingLoupe => picked ? (233, 339, 121) : (276, 339, 78),
+        _ => (-10, RigCamera3D.Project(k.Pivot).Y - 26, 100)
+    };
+
     internal static EnlargerHotZone Hit(double x, double y, RigFrame s)
     {
         var k = Linkage(s.Magnification);
-        bool In(double l, double t, double w, double h) => x >= l && x <= l + w && y >= t && y <= t + h;
-        bool Tag(EnlargerHotZone z)
+        foreach (var z in (ReadOnlySpan<EnlargerHotZone>)[HeadMode, LiftCarriage, RubySafeFilter, FocusingLoupe, None])
         {
-            var(l, t, w) = Badge(z, k, s.Picked);
-            return In(l, t, w, 22);
+            if (z == None && s.Flash <= 0) continue;
+            var (l, t, w) = Badge(z, k, s.Picked);
+            double dx = Math.Max(0, Math.Abs(x - l - w / 2) - w / 2 + 5);
+            double dy = Math.Max(0, Math.Abs(y - t - 11) - 6);
+            if (dx * dx + dy * dy <= 25)
+                return z == HeadMode && s.Mode == EnlargerHeadMode.CondenserMultigrade ? MultigradeFilter : z;
         }
-
-        bool mg = s.Mode == EnlargerHeadMode.CondenserMultigrade;
-        if (Tag(HeadMode))
-            return mg ? MultigradeFilter : HeadMode;
-        int up = s.Picked ? 9 : 0;
-        if (Tag(FocusingLoupe) || In(308, 285 - up, 51, 35) || In(327, 253 - up, 34, 33))
-            return FocusingLoupe;
-        var(rx, ry) = k.Ruby(s.Safe);
-        if (Tag(RubySafeFilter) || Math.Pow((x - rx) / 23, 2) + Math.Pow((y - ry) / 10, 2) <= 1)
-            return RubySafeFilter;
-        if (In(110, 218 + k.Lens, 94, 24))
-            return LensAperture;
-        if (In(53, 283, 215, 37))
-            return MiniEasel;
-        if (mg && In(84, 103 + k.Lift, 135, 20))
-            return MultigradeFilter;
-        double grip = 49 - 36 * s.Slide;
-        if (In(grip, 154 + k.Lift, 239 - grip, 23))
-            return NegativeCarrier;
-        if (Tag(LiftCarriage) || In(234, 103 + k.Lift, 103, 62) || In(95, 82 + k.Lift, 131, 75))
-            return LiftCarriage;
-        return None;
+        return new RigScene(s, null, new((float)x, (float)y)).MovingParts();
     }
 }

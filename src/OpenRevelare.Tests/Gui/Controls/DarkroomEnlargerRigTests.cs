@@ -1,3 +1,6 @@
+using System.Numerics;
+using SkiaSharp;
+using static OpenRevelare.Gui.Controls.RigCamera3D;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
@@ -19,9 +22,9 @@ public sealed class DarkroomEnlargerRigTests
         var a = Linkage(1);
         var b = Linkage(2);
         var c = Linkage(3);
-        Assert.True(a.Lift > b.Lift && b.Lift > c.Lift);
-        Assert.Equal((48f, 36f, 32f), (a.U, b.U, c.U));
-        Assert.Equal(a.HalfWidth * 3, c.HalfWidth);
+        Assert.True(a.StageY < b.StageY && b.StageY < c.StageY);
+        Assert.Equal((132f, 99f, 88f), (a.U, b.U, c.U));
+        Assert.Equal(66 * (1 + 1 / 2.25), Linkage(2.25).U, 4);
         Assert.Equal(a, Linkage(0));
         Assert.Equal(c, Linkage(4));
         Assert.Equal((.5, 0d, .5, .5), CropRect(2, 1, -1));
@@ -66,47 +69,87 @@ public sealed class DarkroomEnlargerRigTests
     }
 
     [Fact]
+    public void FourBoardCornersAndContactsShareThePaperPlane()
+    {
+        var q = BoardTop;
+        Vector3[] corners = [q.A, q.B, q.C, q.D];
+        Assert.Equal(4, corners.Distinct().Count());
+        Assert.Equal(460, Vector3.Distance(q.A, q.B));
+        Assert.Equal(420, Vector3.Distance(q.B, q.C));
+        Assert.Equal(0, Vector3.Dot(q.B - q.A, q.C - q.B));
+        var matrix = ProjectPlaneHomography(Board, Vector3.UnitX, Vector3.UnitZ);
+        foreach (var v in corners.Concat(new[] { Flange, EaselCenter, LoupeBase, new Vector3(-122, 0, 87) }))
+        {
+            Assert.Equal(0, v.Y);
+            var p = Project(v); var mapped = matrix.MapPoint(v.X, v.Z);
+            Assert.InRange(Math.Abs(p.X - mapped.X) + Math.Abs(p.Y - mapped.Y), 0, .001f);
+        }
+        foreach (var rect in new[] { Quad.Rect(Flange, 102, 104), Quad.Rect(EaselCenter, 296, 222), Quad.Rect(LoupeBase, 70, 126) })
+        {
+            Assert.InRange(rect.A.X, q.A.X, q.B.X); Assert.InRange(rect.C.X, q.A.X, q.B.X);
+            Assert.InRange(rect.A.Z, q.A.Z, q.C.Z); Assert.InRange(rect.C.Z, q.A.Z, q.C.Z);
+        }
+    }
+
+    static Point Screen(Vector3 v)
+    {
+        var p = Project(v);
+        return new(p.X + 18, p.Y + 40);
+    }
+
+    [Fact]
+    public void MovingJointsMeetAndPillsStayInsideTheFittedStage()
+    {
+        for (int step = 0; step <= 40; step++)
+        {
+            var k = Linkage(1 + step / 20d);
+            Assert.Equal(k.StageY - 17 - 5, k.BellowsTop);
+            Assert.Equal(k.LensY + 4 + 5, k.BellowsBottom, 3);
+            Assert.True(k.BellowsBottom < k.BellowsTop);
+            Assert.InRange(k.LensY, k.StageY - 151 + 9, k.StageY - 29);
+            Assert.Equal(k.LensY - 10, k.Pivot.Y + 90, 3);
+            Assert.Equal(new Vector3(0, k.Pivot.Y, 0), k.Ruby(1));
+            Assert.Equal(60, Vector3.Distance(k.Pivot, k.Ruby(.5)), 3);
+            foreach (bool picked in new[] { false, true })
+            {
+                var rects = new List<SKRect>();
+                foreach (var zone in new[] { HeadMode, LiftCarriage, RubySafeFilter, FocusingLoupe, None })
+                {
+                    var (x, y, w) = Badge(zone, k, picked);
+                    var rect = SKRect.Create(x + 18, y + 40, w, 22);
+                    Assert.True(SKRect.Create(380, 412).Contains(rect));
+                    Assert.DoesNotContain(rects, r => r.IntersectsWith(rect));
+                    rects.Add(rect);
+                }
+            }
+        }
+    }
+
+    [Fact]
     public void PhysicalTargetsFollowMovingAssemblies()
     {
         foreach (var mode in Enum.GetValues<EnlargerHeadMode>())
-            foreach (double m in new[]
+            foreach (double m in new[] { 1, 2.25, 3 })
             {
-                1,
-                2.25,
-                3
-            }
-
-            )
-            {
-                var frame = default(RigFrame)with
-                {
-                    Mode = mode,
-                    Magnification = m
-                };
+                var frame = default(RigFrame) with { Mode = mode, Magnification = m };
                 var k = Linkage(m);
+                EnlargerHotZone At(Vector3 v, RigFrame state)
+                {
+                    var p = Project(v); return Hit(p.X, p.Y, state);
+                }
                 bool mg = mode == EnlargerHeadMode.CondenserMultigrade;
                 Assert.Equal(mg ? MultigradeFilter : HeadMode, Hit(50, -20, frame));
-                Assert.Equal(mg ? MultigradeFilter : LiftCarriage, Hit(157, 113 + k.Lift, frame));
-                Assert.Equal(LiftCarriage, Hit(300, 133 + k.Lift, frame));
-                Assert.Equal(NegativeCarrier, Hit(60, 162 + k.Lift, frame));
-                Assert.Equal(LensAperture, Hit(157, 226 + k.Lens, frame));
-                Assert.Equal(MiniEasel, Hit(120, 303, frame));
-                foreach (double safe in new[]
-                {
-                    0,
-                    .5,
-                    1
-                }
-
-                )
-                {
-                    var(x, y) = k.Ruby(safe);
-                    Assert.Equal(RubySafeFilter, Hit(x, y, frame with { Safe = safe }));
-                }
-
-                Assert.Equal(FocusingLoupe, Hit(330, 300, frame));
-                Assert.Equal(None, Hit(342, 249, frame));
-                Assert.Equal(FocusingLoupe, Hit(342, 249, frame with { Picked = true }));
+                Assert.Equal(LiftCarriage, At(Wheel(k), frame));
+                Assert.Equal(NegativeCarrier, At(new(0, k.StageY - 9, 73), frame));
+                Assert.Equal(NegativeCarrier, At(new(-168, k.StageY + 2, 15), frame with { Slide = 1 }));
+                Assert.Equal(LensAperture, At(new(0, k.LensY - 40, 38), frame));
+                Assert.Equal(MiniEasel, At(EaselCenter, frame));
+                if (mg) Assert.Equal(MultigradeFilter, At(new(0, k.HeadSeat + 62, 72), frame));
+                foreach (double safe in new[] { 0, .5, 1 })
+                    Assert.Equal(RubySafeFilter, At(k.Ruby(safe), frame with { Safe = safe }));
+                Assert.Equal(FocusingLoupe, At(LoupeBase + Vector3.UnitY * 8, frame));
+                Assert.Equal(FocusingLoupe, At(LoupeBase + Vector3.UnitY * 36, frame with { Picked = true }));
+                Assert.Equal(None, Hit(-12, 170, frame));
             }
     }
 
@@ -187,19 +230,20 @@ public sealed class DarkroomEnlargerRigTests
             }
 
             Click(new(50, 20));
-            Point lens = new(175, 275), carrier = new(80, 204);
+            var k = Linkage(1);
+            Point lens = Screen(new(0, k.LensY - 40, 38)), carrier = Screen(new(0, k.StageY - 9, 73));
             Click(lens);
             Click(lens, RawInputModifiers.Shift);
-            window.MouseWheel(lens, new Vector(0, 1));
+            window.MouseWheel(lens, new Avalonia.Vector(0, 1));
             Click(carrier);
             Click(carrier, RawInputModifiers.Shift);
-            window.MouseWheel(carrier, new Vector(0, 1));
-            Click(new(251, 322));
-            Click(new(166, 342));
-            Click(new(350, 343));
+            window.MouseWheel(carrier, new Avalonia.Vector(0, 1));
+            Click(Screen(k.Ruby(0)));
+            Click(Screen(EaselCenter));
+            Click(Screen(LoupeBase + 8 * Vector3.UnitY));
             view.HeadMode = EnlargerHeadMode.CondenserMultigrade;
-            Click(new(175, 153));
-            window.MouseWheel(new(175, 153), new Vector(0, -1));
+            Click(Screen(new(0, k.HeadSeat + 62, 72)));
+            window.MouseWheel(Screen(new(0, k.HeadSeat + 62, 72)), new Avalonia.Vector(0, -1));
             Assert.Equal(new[] { "head", "lens1", "lens-1", "lens1", "frame1", "box", "frame-1", "ruby", "easel", "loupe", "mg1", "mg-1" }, events);
         }
         finally
@@ -219,7 +263,7 @@ public sealed class DarkroomEnlargerRigTests
             int resets = 0;
             view.MagnificationCommitted += (_, e) => commits.Add(e.Magnification);
             view.MagnificationResetRequested += (_, _) => resets++;
-            Point start = new(318, 173), end = new(318, 141);
+            Point start = Screen(Wheel(Linkage(1))), end = new(start.X, start.Y - 32);
             window.MouseMove(start);
             window.MouseDown(start, MouseButton.Left);
             window.MouseMove(end, RawInputModifiers.LeftMouseButton);
@@ -233,7 +277,7 @@ public sealed class DarkroomEnlargerRigTests
 
             Assert.Equal(1, resets);
             Assert.Equal(1, view.CropMagnification);
-            window.MouseWheel(start, new Vector(0, 1));
+            window.MouseWheel(start, new Avalonia.Vector(0, 1));
             Assert.Equal(2, commits.Count);
         }
         finally
@@ -253,10 +297,10 @@ public sealed class DarkroomEnlargerRigTests
             var changes = new List<double>();
             view.MagnificationChanging += (_, e) => changes.Add(e.Magnification);
             view.MagnificationCommitted += (_, _) => commits++;
-            Point start = new(318, 173);
+            Point start = Screen(Wheel(Linkage(1)));
             window.MouseMove(start);
             window.MouseDown(start, MouseButton.Left);
-            window.MouseMove(new Point(318, 141), RawInputModifiers.LeftMouseButton | RawInputModifiers.Shift);
+            window.MouseMove(new Point(start.X, start.Y - 32), RawInputModifiers.LeftMouseButton | RawInputModifiers.Shift);
             Assert.Equal(1.15, view.CropMagnification, 6);
             window.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
             window.MouseUp(start, MouseButton.Left);

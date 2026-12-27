@@ -51,6 +51,13 @@ internal static class EnlargerRigPreview
         Render("crop-225x-dark", neutral with { Magnification = 2.25, OffsetX = .35, OffsetY = -.25 });
         Render("safe-preflash-loupe-dark", neutral with { Safe = 1, Flash = 6.5, Picked = true });
         Render("ymc-light", neutral, true);
+        foreach (bool day in new[] { false, true })
+            foreach (double zoom in new[] { 1, 2.25, 3 })
+                Render($"limits-{zoom * 100:0}-{(day ? "light" : "dark")}", neutral with
+                {
+                    Mode = EnlargerHeadMode.CondenserMultigrade, Magnification = zoom,
+                    Flash = 6.5, Picked = true, Safe = 1, Slide = 1
+                }, day);
         using var grid = sheet.Snapshot();
         Save("showcase-grid", grid);
         foreach (int scale in new[]
