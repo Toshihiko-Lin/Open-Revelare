@@ -274,7 +274,7 @@ public partial class MainViewModel
 
     public bool CanEditNegativeChannels => IsNegativeFilm && IsColourRoll;
     public string CalibrationTabTitle => IsPositiveFilm ? Loc.T("翻拍校准（标签）") : Loc.T("底片校准（标签）");
-    public string FinishingTabTitle => IsDarkroomWorkflow ? Loc.T("相纸放印") : IsCinemaDiWorkflow ? Loc.T("DI 印片") : IsPositiveFilm ? Loc.T("调色") : Loc.T("成片调整");
+    public string FinishingTabTitle => CanChooseRenderWorkflow ? Loc.T("调整") : IsPositiveFilm ? Loc.T("调色") : Loc.T("成片调整");
     public string OriginalViewLabel => IsPositiveFilm ? Loc.T("原图") : Loc.T("负片");
     public string OriginalViewHint => IsPositiveFilm
         ? Loc.T("查看校准与调色前的翻拍原图（N）。")
@@ -829,7 +829,7 @@ public partial class MainViewModel
             if (CanChooseRenderWorkflow)
             {
                 string target = HdrEnabled ? range : space;
-                if (!IsCinemaDiWorkflow) return Loc.F($"原生光转数 · {target}");
+                if (!IsCinemaDiWorkflow) return Loc.F($"标准 · {target}");
                 string stock = HasPrintLut ? PrintLutNames[PrintLutIndex] : Loc.T("无 LUT");
                 return Loc.F($"电影 DI · {stock} · {target}");
             }

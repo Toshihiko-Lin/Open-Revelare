@@ -16,6 +16,30 @@ public partial class MainWindow
     private bool ClipboardUsesCalibration => Vm is { CanChooseRenderWorkflow: true } vm
         ? vm.ActiveEditScope == EditScope.Calibration : _legacyCalibration;
 
+    private bool IsCropPanelOpen => _mode == SampleMode.Crop;
+
+    private void UpdateInspectorPanels()
+    {
+        if (Vm is not { } vm) return;
+        bool dust = DustToolbar.IsVisible;
+        DustInspectorPanel.IsVisible = dust;
+        CropInspectorPanel.IsVisible = !dust && IsCropPanelOpen;
+        FilmCalibrationPanel.IsVisible = vm.IsFilmCalibrationOpen && !IsCropPanelOpen && !dust;
+        CalibrationFooter.IsVisible = FilmCalibrationPanel.IsVisible && !DustToolbar.IsVisible;
+        WorkflowInspectorBody.IsVisible = !vm.IsFilmCalibrationOpen && !IsCropPanelOpen && !dust;
+        InspectorSyncFooter.IsVisible = WorkflowInspectorBody.IsVisible && PanelTabs.SelectedItem != InfoPage;
+        UpdateScopeFold();
+        ApplyScopeHeight();
+        DevelopExportGroup.IsEnabled = WorkflowInspectorBody.IsVisible && !DustToolbar.IsVisible;
+    }
+
+    private void OnApplySync(object? sender, RoutedEventArgs e)
+    {
+        SyncControllerButton.Flyout?.Hide();
+        if (PanelTabs.SelectedItem == CalibrationPage) OnApplyCalToTargetsClick(sender, e);
+        else OnApplySceneToTargetsClick(sender, e);
+    }
+
     private void SyncInspector()
     {
         if (Vm is not { } vm) return;
@@ -23,23 +47,20 @@ public partial class MainWindow
             PanelTabs.SelectedItem = WorkbenchPage;
         bool calibration = !vm.CanChooseRenderWorkflow && PanelTabs.SelectedItem == CalibrationPage;
         bool main = PanelTabs.SelectedItem == WorkbenchPage;
-        bool geometry = PanelTabs.SelectedItem == GeometryPage;
-        vm.ActiveInspectorSection = geometry ? InspectorSection.GeometryOptics :
-            PanelTabs.SelectedItem == InfoPage ? InspectorSection.Info : InspectorSection.MainWorkbench;
+        vm.ActiveInspectorSection = PanelTabs.SelectedItem == InfoPage ? InspectorSection.Info : InspectorSection.MainWorkbench;
         if (main || calibration) _legacyCalibration = calibration;
-        CalibrationSyncFooter.IsVisible = calibration;
-        SceneSyncFooter.IsVisible = main;
-        GeometrySyncFooter.IsVisible = geometry;
-        SyncOptionsFlyoutBtn.IsVisible = calibration || main;
-        InspectorSyncFooter.IsVisible = !vm.IsFilmCalibrationOpen && (calibration || main || geometry);
+        CalibrationSyncOptions.IsVisible = calibration;
+        SceneSyncOptions.IsVisible = main;
+        DiSignalNavigator.IsVisible = main && vm.IsCinemaDiWorkflow;
+        UpdateInspectorPanels();
         var host = vm.IsCinemaDiWorkflow ? DiCurvesHost : StandardCurvesHost;
         if (host.Child != WorkflowCurves)
         {
             if (WorkflowCurves.Parent is Border oldHost) oldHost.Child = null;
             host.Child = WorkflowCurves;
         }
-        StandardCurvesHost.IsVisible = !vm.IsCinemaDiWorkflow;
-        WorkflowCurves.IsVisible = true;
+        StandardCurvesHost.IsVisible = !vm.IsCinemaDiWorkflow && !vm.IsDarkroomWorkflow;
+        WorkflowCurves.IsVisible = !vm.IsDarkroomWorkflow;
     }
 
     private void OnInspectorTabKeyDown(object? sender, KeyEventArgs e)
@@ -76,13 +97,6 @@ public partial class MainWindow
         ViewNegBtn.IsChecked = CalibrationNegative.IsChecked = vm.ObservationMode == PreviewObservationMode.Negative;
         bool rescue = vm.IsCurrentFrameCalibrationOverridden;
         bool ready = vm.CalibrationRevision > 0 || vm.CurrentFrame?.HasCalibration == true;
-        BaselineScope.IsChecked = !rescue;
-        RescueScope.IsChecked = rescue;
-        CalibrationLockIcon.Data = WorkbenchIcon(vm.CalibrationLocked ? "IcoLock" : "IcoUnlock");
-        string lockText = vm.CalibrationLocked ? Loc.T("已锁定") : Loc.T("锁定基准");
-        CalibrationLockText.Text = lockText;
-        Avalonia.Automation.AutomationProperties.SetName(CalibrationLock, lockText);
-        ToolTip.SetTip(CalibrationLock, lockText);
 
         bool marked = rescue || ready || vm.CalibrationLocked;
         CalMarkIcon.IsVisible = marked;
@@ -95,7 +109,6 @@ public partial class MainWindow
             CalDot.Stroke = marked ? null : color;
             CalDot.StrokeThickness = marked ? 0 : 1;
         }
-        CalibrationScopeFooterText.Text = rescue ? Loc.T("当前范围：仅本帧") : Loc.T("当前范围：整卷基准");
         ScopeSignalStageBadge.Text = vm.ObservationMode == PreviewObservationMode.Negative ? Loc.T("负片") :
             vm.ShowLogView ? Loc.T("Cineon Log") :
             vm.IsCalibrationDiagnosticNeutralPreview ? Loc.T("中性正像") :
@@ -109,12 +122,6 @@ public partial class MainWindow
         if (_mode != SampleMode.None) ExitMode();
         CloseDustToolbar();
         if (vm.IsFilmCalibrationOpen) vm.ExitFilmCalibration(false); else vm.EnterFilmCalibration();
-    }
-
-    private void OnLockAndReturn(object? sender, RoutedEventArgs e)
-    {
-        if (_mode != SampleMode.None) ExitMode();
-        Vm?.ExitFilmCalibration(true);
     }
 
     private void OnWorkflowClick(object? sender, RoutedEventArgs e)
@@ -139,25 +146,37 @@ public partial class MainWindow
     private Avalonia.Media.Geometry? WorkbenchIcon(string key) =>
         this.TryFindResource(key, ActualThemeVariant, out var value) ? value as Avalonia.Media.Geometry : null;
 
+    private void OnCalOrientation(object? sender, RoutedEventArgs e)
+    {
+        if (sender is Button { Tag: string tag } && Enum.TryParse(tag, out MainViewModel.OrientationAction action))
+            Vm?.ApplyOrientationActionToScope(action);
+    }
+
     private void OnCalibrationLock(object? sender, RoutedEventArgs e) => Vm?.ToggleCalibrationLock();
     private void OnRestoreBaseline(object? sender, RoutedEventArgs e) { Vm?.RestoreCurrentFrameToRollBaseline(); UpdateWorkbench(); }
     private void OnRescue(object? sender, RoutedEventArgs e) { Vm?.EnableFrameCalibrationOverride(); UpdateWorkbench(); }
     private void OnApplyLutRoll(object? sender, RoutedEventArgs e) => Vm?.ApplyPrintLutToRoll();
-    private void OnCalOrientation(object? sender, RoutedEventArgs e)
-    {
-        if (sender is Button button && Enum.TryParse<MainViewModel.OrientationAction>(button.Tag?.ToString(), out var action))
-            Vm?.ApplyOrientationActionToScope(action);
-    }
-
     private async void OnSmartBalance(object? sender, RoutedEventArgs e)
     {
         if (Vm is not { } vm || sender is not Button button) return;
+        if (!vm.IsDeepWbInstalled) { OnInstallDeepWbClick(sender, e); return; }
         await (button.Tag switch
         {
             "Slope" => vm.AutoRollSlopeAiAsync(),
             "Lights" => vm.AutoDiPrinterLightsAiAsync(),
             _ => vm.AutoModernWbAiAsync(),
         });
+    }
+
+    private void OnDiStage(object? sender, RoutedEventArgs e)
+    {
+        var node = sender == DiStage01 ? DiNode01 : sender == DiStage02 ? DiNode02 : DeliveryNode;
+        node.IsExpanded = true;
+        Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+        {
+            if (node.TranslatePoint(default, PanelScroll) is { } position)
+                PanelScroll.Offset = new Vector(0, PanelScroll.Offset.Y + position.Y);
+        }, Avalonia.Threading.DispatcherPriority.Loaded);
     }
 
     private void UpdateDiNodes(MainViewModel vm)

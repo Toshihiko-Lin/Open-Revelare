@@ -54,7 +54,7 @@ public partial class MainWindow
 
         // 窗口内的菜单条让位：mac 上它和顶端系统菜单栏是同一份东西，留着就是画两遍。
         // 只藏 Menu 自己，不藏那圈 Border——标题和右侧的撤销/重做按钮还在里面。
-        WindowMenu.IsVisible = false;
+        AppMenuButton.IsVisible = false;
 
         RebuildNativeMenu();
 
@@ -221,7 +221,7 @@ public partial class MainWindow
             Items =
             {
                 Item(Loc.T("操作指引 / 技术原理…"), OnDocsClick),
-                Item(Loc.T("重新查看 2.0 引导…"), OnTourClick),
+                Item(Loc.T("使用引导…"), OnTourClick),
                 Item(Loc.T("快捷键…"), OnHelpClick),
                 Sub(Loc.T("资源与文件夹"), new NativeMenu
                 {
@@ -351,12 +351,13 @@ public partial class MainWindow
     /// </summary>
     private static readonly (string Label, string Hex)[] ViewerBackgrounds =
     {
+        ("跟随主题", "auto"),
         ("白", "#FFFFFF"),
         ("浅灰", "#B4B4B4"),
-        ("中灰（默认）", "#5E5E5E"),
+        ("中灰", "#5E5E5E"),
         ("18% 中性灰", "#777777"),
         ("深灰", "#323232"),
-        ("黑", "#0E0F11"),
+        ("黑", "#101010"),
     };
 
     // ── 小工具 ──────────────────────────────────────────────────────────────────

@@ -792,7 +792,8 @@ public partial class MainViewModel : ViewModelBase, IDisposable
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(DisplayStatus), nameof(TaskCenterForegroundText), nameof(TaskCenterSummary))]
-    private string _statusText = Loc.T("打开一张负片（RAW 或 TIFF）开始。");
+    private string _statusText = EmptyRollPrompt;
+    private static string EmptyRollPrompt => Loc.T("打开一张负片（RAW 或 TIFF）开始。");
     /// <summary>Which background stage is running (识别校正图 / 解耦矩阵 / 色度补偿 / 后台解码).
     /// Empty when idle. Shown in the status bar beside <see cref="StatusText"/>.</summary>
     [ObservableProperty]
@@ -852,6 +853,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     [NotifyPropertyChangedFor(nameof(CanResetCropToSplitCell), nameof(ShowAutoCropSplitHint))]
     [NotifyPropertyChangedFor(nameof(CanSyncReferenceCrop))]
     [NotifyPropertyChangedFor(nameof(CanToggleLogView))]
+    [NotifyPropertyChangedFor(nameof(DisplayStatus))]
     private bool _hasImage;
     [ObservableProperty] private string _fileName = "";
     [ObservableProperty] private HistogramData? _histogram;   // RGB histogram of the rendered positive
@@ -859,6 +861,20 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     partial void OnHistogramChanged(HistogramData? value) => OnPropertyChanged(nameof(HistogramTooltip));
 
     // ══ Roll (multi-frame) ══════════════════════════════════════════════════════
+    public string ArchivalSummary
+    {
+        get
+        {
+            static string Line(params string[] values) => string.Join(" · ",
+                values.Where(value => !string.IsNullOrWhiteSpace(value)).Select(value => value.Trim()));
+            var n = Notes;
+            string[] lines = [Line(n.FilmStock, n.Format, string.IsNullOrWhiteSpace(n.FilmIso) ? "" : $"ISO {n.FilmIso.Trim()}"),
+                Line(n.CameraBody, n.DevProcess, n.DevDate), Line(n.DevLab, n.Location, n.RollNumber, n.RollNote)];
+            string summary = string.Join(Environment.NewLine, lines.Where(line => line.Length > 0));
+            return summary.Length == 0 ? Loc.T("未填写卷信息") : summary;
+        }
+    }
+
     public RollNotes Notes { get; } = new();
     public ObservableCollection<RollFrame> Frames { get; } = new();
     [ObservableProperty]
@@ -5575,7 +5591,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         Library.LiveNotesFor = id => _roll?.Id == id ? Notes : null;
         // Roll notes feed both the .ncproj and the roll list's subtitle, so editing them in the
         // contact-sheet dialog has to dirty the roll like any other change.
-        Notes.PropertyChanged += (_, _) => MarkRollDirty();
+        Notes.PropertyChanged += (_, _) => { MarkRollDirty(); OnPropertyChanged(nameof(ArchivalSummary)); };
         Loc.Changed += RetranslateText;
     }
 
@@ -5628,9 +5644,10 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         NotifyRollBroadcastHints();
         OnPropertyChanged(nameof(SmartCastFeedbackText));
         OnPropertyChanged(nameof(DeepWbInstallHint));
+        OnPropertyChanged(nameof(SmartActionHint));
         OnPropertyChanged(nameof(RecalibrationNoticeText));
         NotifyCalibrationInfo();
-        if (Frames.Count == 0) StatusText = Loc.T("打开一张负片（RAW 或 TIFF）开始。");
+        if (Frames.Count == 0) StatusText = EmptyRollPrompt;
         if (!LccAvailable) LccStatus = Loc.T("未载入平场校正");
         if (_calibrationDiagnosticsRollWide && _rollBaseCalibration is { } baseCalibration)
             UpdateCalibrationConfidence(

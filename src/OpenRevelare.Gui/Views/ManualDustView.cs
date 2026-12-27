@@ -33,29 +33,30 @@ internal sealed class ManualDustView
         }
         Preview = new(() => { view.DustDetail.Source = Preview?.Bitmap; redraw(); }, Retire);
         Patch = new(() => { updateLayout(); redraw(); }, Retire);
-        BindPercent(view.DustFeather, view.DustFeatherReadout, value => _tool.Feather = value);
-        BindPercent(view.DustOpacity, view.DustOpacityReadout, value => _tool.Opacity = value);
-        BindPercent(view.DustThreshold, view.DustThresholdReadout, value => _tool.VisualizeThreshold = value);
+        BindPercent(view.DustFeather, value => _tool.Feather = value);
+        BindPercent(view.DustOpacity, value => _tool.Opacity = value);
+        BindPercent(view.DustThreshold, value => _tool.VisualizeThreshold = value);
         view.DustVisualizeBtn.Click += (_, _) => Visualize(view.DustVisualizeBtn.IsChecked == true);
-        view.DustThreshold.ValueChanged += (_, _) => UpdateDetail();
+        view.DustThreshold.PropertyChanged += (_, e) =>
+        {
+            if (e.Property == Controls.SliderRow.ValueProperty) UpdateDetail();
+        };
     }
 
-    private static void BindPercent(Slider slider, TextBlock readout, Action<double> setValue)
+    private static void BindPercent(Controls.SliderRow slider, Action<double> setValue)
     {
-        void SyncValue()
+        setValue(slider.Value);
+        slider.PropertyChanged += (_, e) =>
         {
-            setValue(slider.Value);
-            readout.Text = $"{slider.Value * 100:F0}%";
-        }
-        SyncValue();
-        slider.ValueChanged += (_, _) => SyncValue();
+            if (e.Property == Controls.SliderRow.ValueProperty) setValue(slider.Value);
+        };
     }
 
     private void Visualize(bool value)
     {
         _tool.VisualizeSpots = value;
         _view.DustVisualizeBtn.IsChecked = value;
-        _view.DustThreshold.IsVisible = _view.DustThresholdReadout.IsVisible = value;
+        _view.DustThreshold.IsVisible = value;
         UpdateDetail();
     }
 

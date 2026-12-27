@@ -59,7 +59,7 @@ public partial class MainViewModel
             nameof(SelectedFrameCount), nameof(HasFrameSelection), nameof(SelectionContext), nameof(FrameCountText),
             nameof(HasOtherFrames), nameof(CanApplySceneToRoll), nameof(ContextTargetCount),
             nameof(CanApplyContextTargets), nameof(ContextTargetsUnavailableHint), nameof(BroadcastSourceText), nameof(BroadcastTargetText),
-            nameof(CalibrationApplyLabel), nameof(SceneApplyLabel), nameof(CompositionTargetLabel), nameof(CompositionSyncButtonLabel),
+            nameof(CalibrationApplyLabel), nameof(SceneApplyLabel), nameof(CompositionTargetLabel), nameof(SyncControllerLabel),
             nameof(CropBatchDetectionLabel), nameof(CanSyncReferenceCrop), nameof(CropSyncLabel), nameof(GeometrySyncLabel), nameof(SprocketSyncLabel) }) OnPropertyChanged(property);
     }
     private bool SyncDiPrintGrade => HasDiPreLutControls && Sync.DiPrintGrade;

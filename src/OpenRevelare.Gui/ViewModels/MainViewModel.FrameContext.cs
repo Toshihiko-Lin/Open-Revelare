@@ -38,9 +38,7 @@ public partial class MainViewModel
     public string CompositionTargetLabel => HasFrameSelection
         ? Loc.F($"勾选 {ContextTargetCount} 帧")
         : Loc.F($"其余 {ContextTargetCount} 帧");
-    public string CompositionSyncButtonLabel => CanApplyContextTargets
-        ? Loc.F($"同步构图到 {CompositionTargetLabel}")
-        : Loc.T("同步构图");
+    public string SyncControllerLabel => CanApplyContextTargets ? Loc.F($"同步到{CompositionTargetLabel}") : Loc.T("同步…");
     public string CropSyncLabel => Loc.F($"同步本帧裁切到{CompositionTargetLabel}");
     public bool CanSyncReferenceCrop => HasImage && !IsBusy && CurrentCrop is not null
         && FrameScope.OtherFrames(Frames,CurrentFrame,Frames.Any(f=>f.IsSelected)).Count > 0;

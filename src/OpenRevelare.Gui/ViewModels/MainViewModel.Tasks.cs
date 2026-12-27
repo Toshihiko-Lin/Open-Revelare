@@ -92,7 +92,8 @@ public partial class MainViewModel
     [NotifyPropertyChangedFor(nameof(DisplayStatus), nameof(TaskCenterForegroundText), nameof(TaskCenterSummary))]
     private string _longTaskStatus = "";
 
-    public string DisplayStatus => HasLongTask ? LongTaskStatus : StatusText;
+    public string DisplayStatus => HasLongTask ? LongTaskStatus
+        : HasImage && (string.IsNullOrWhiteSpace(StatusText) || StatusText == EmptyRollPrompt) ? string.Empty : StatusText;
     public bool ShowProgress => HasLongTask || IsBusy;
     public bool HasTaskCenterContent => HasLongTask || IsBusy || BackgroundStatus.Length > 0
         || LastBatchExportJob is not null || SaveNeedsAttention;

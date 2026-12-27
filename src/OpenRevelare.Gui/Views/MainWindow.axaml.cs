@@ -88,29 +88,27 @@ public partial class MainWindow : Window
 
     private (IPointer Pointer, double StartY, double StartHeight)? _scopeResizeDrag;
     private double? _scopeDragHeight;
-    private double RequestedScopeHeight => _scopeDragHeight ?? ScopeSizing.Clamp(Settings.Current.ScopeHeight);
-
     private void ApplyScopeHeight()
     {
-        double height = RequestedScopeHeight;
-        ScopePlotHost.Height = ScopeSizing.Clamp(height, InspectorWorkspace.Bounds.Height);
-        ScopeExpandBtn.IsChecked = ScopeCollapseBtn.IsChecked == true && ScopeSizing.IsExpanded(height);
+        var settings = Settings.Current;
+        double fallback = Vm switch
+        {
+            { IsFilmCalibrationOpen: true } => 128,
+            { IsCinemaDiWorkflow: true } => 156,
+            { IsDarkroomWorkflow: true } => 96,
+            _ => 112,
+        };
+        double height = _scopeDragHeight ?? (settings.ScopeResized || settings.ScopeHeight != ScopeSizing.DefaultHeight
+            ? ScopeSizing.Clamp(settings.ScopeHeight) : fallback);
+        ScopePlotHost.Height = Math.Min(height, ScopeSizing.MaxHeightForWorkspace(InspectorWorkspace.Bounds.Height));
     }
 
-    private void SaveScopeHeight(double height)
+    private void SaveScopeHeight(double height, bool manual = true)
     {
+        Settings.Current.ScopeResized = manual;
         Settings.Current.ScopeHeight = height;
         ApplyScopeHeight();
         Settings.Save();
-    }
-
-    private void OnScopeExpandClick(object? sender, RoutedEventArgs e)
-    {
-        double height = ScopeCollapseBtn.IsChecked == true
-            ? ScopeSizing.Toggle(RequestedScopeHeight)
-            : ScopeSizing.ExpandedHeight;
-        ScopeCollapseBtn.IsChecked = true;
-        SaveScopeHeight(height);
     }
 
     private void OnScopeResizePressed(object? sender, PointerPressedEventArgs e)
@@ -119,7 +117,7 @@ public partial class MainWindow : Window
             return;
 
         if (e.ClickCount >= 2)
-            SaveScopeHeight(ScopeSizing.DefaultHeight);
+            SaveScopeHeight(ScopeSizing.DefaultHeight, manual: false);
         else
         {
             _scopeResizeDrag = (e.Pointer, e.GetPosition(this).Y, ScopePlotHost.Height);
@@ -207,9 +205,14 @@ public partial class MainWindow : Window
         // hidden past the fold without any obvious sign.
         // One scroller for the whole panel now, so one thing to watch.
         WireMoreBelowHint(PanelScroll, TabsMoreHint);
-        ActualThemeVariantChanged += (_, _) => UpdateWorkbench();
+        ActualThemeVariantChanged += (_, _) =>
+        {
+            UpdateWorkbench();
+            QueueWindowsPresentation();
+        };
         Loc.Changed += UpdateWorkbench;
         Loc.Changed += UpdateNoticeStrip;
+        SyncShortcuts.AddHandler(Button.ClickEvent, (_, _) => SyncControllerButton.Flyout?.Hide());
         PanelTabs.SelectionChanged += (_, e) =>
         {
             if (e.Source != PanelTabs) return;
@@ -287,7 +290,10 @@ public partial class MainWindow : Window
                 };
                 vm.PropertyChanged += (_, args) =>
                 {
-                    if (args.PropertyName is nameof(MainViewModel.HasAnyDarkroomFloatingWindow)) UpdateManagedOverlay();
+                    if (args.PropertyName is nameof(MainViewModel.HasAnyDarkroomFloatingWindow) or nameof(MainViewModel.HasImage))
+                        UpdateProofingDock();
+                    if (args.PropertyName == nameof(MainViewModel.SelectedFrameCount)) UpdateContactTitle();
+                    if (args.PropertyName == nameof(MainViewModel.EnlargerExposureStops)) PulseExposure(vm.EnlargerExposureStops);
                     if (args.PropertyName is nameof(MainViewModel.ShowEaselBorder) or nameof(MainViewModel.IsDarkroomWorkflow)
                         or nameof(MainViewModel.ActiveWorkbenchView) or nameof(MainViewModel.HasImage) or nameof(MainViewModel.CurrentOutputSpace)
                         or nameof(MainViewModel.DarkroomPaperBaseDisplayRgb) or nameof(MainViewModel.PreviewImage)) UpdateEasel();
@@ -335,6 +341,7 @@ public partial class MainWindow : Window
                         (args.PropertyName == nameof(MainViewModel.CurrentFrame) && !vm.IsReorderingFrames))
                     {
                         CloseDustToolbar(stashDraft: true);
+                        UpdateOutputToolbar();
                         _stashedDustDrafts.RetainOnly(vm.Frames);
                     }
                     if (args.PropertyName is nameof(MainViewModel.HasLongTask) or nameof(MainViewModel.IsBusy))
@@ -1179,7 +1186,8 @@ public partial class MainWindow : Window
         DarkroomGreyBtn.IsChecked = DiNeutralBtn.IsChecked = NeutralBtn.IsChecked = _mode == SampleMode.DisplayNeutral;
         BlackBtn.IsChecked = _mode == SampleMode.Black;
         WhiteBtn.IsChecked = _mode == SampleMode.White;
-        CalibrationCropBtn.IsChecked = QuickCropBtn.IsChecked = CropBtn.IsChecked = _mode == SampleMode.Crop;
+        CalibrationCropBtn.IsChecked = QuickCropBtn.IsChecked = IsCropPanelOpen;
+        UpdateInspectorPanels();
         DustAddBtn.IsChecked = _mode == SampleMode.DustAdd;
         DustEraseBtn.IsChecked = _mode == SampleMode.DustErase;
         StraightenHBtn.IsChecked = _mode == SampleMode.StraightenH;
@@ -1327,7 +1335,7 @@ public partial class MainWindow : Window
     {
         bool show = !_bannerHintDismissed;
         BannerText.IsVisible = show;
-        Banner.IsVisible = show || crop;
+        Banner.IsVisible = show;
         BannerCloseBtn.IsVisible = show;
         // Dismissing help must not dismiss the crop transaction's mouse actions (D07).
         CropApplyBtn.IsVisible = crop;
@@ -1407,7 +1415,8 @@ public partial class MainWindow : Window
     private void ToggleSampling(object? sender, SampleMode mode, string banner, bool useNegative)
     {
         if (Vm?.HasImage != true || (Vm.IsFilmCalibrationOpen &&
-            (!Vm.CanEditCalibration || mode is not (SampleMode.FilmBase or SampleMode.DMax or SampleMode.NeutralGrey))))
+            (!Vm.CanEditCalibration || mode is not (SampleMode.FilmBase or SampleMode.DMax or SampleMode.NeutralGrey
+                or SampleMode.Crop or SampleMode.StraightenH or SampleMode.StraightenV))))
         {
             UpdateModeButtons();
             return;
@@ -1583,6 +1592,13 @@ public partial class MainWindow : Window
 
     protected override void OnKeyDown(KeyEventArgs e)
     {
+        if (AppMenuButton.IsVisible && ((e.Key == Key.F10 && e.KeyModifiers == KeyModifiers.None) || (e.Key == Key.F && e.KeyModifiers == KeyModifiers.Alt)))
+        {
+            AppMenuButton.Focus();
+            AppMenuButton.Flyout?.ShowAt(AppMenuButton);
+            e.Handled = true;
+            return;
+        }
         if (HandleDarkroomKey(e)) return;
         bool ctrl = e.KeyModifiers.HasFlag(Accel);
         bool shift = e.KeyModifiers.HasFlag(KeyModifiers.Shift);
@@ -1939,7 +1955,7 @@ public partial class MainWindow : Window
     /// instances).</summary>
     private void SyncViewerBgChecks()
     {
-        string cur = Services.Settings.Current.ViewerBackground;
+        string cur = App.ViewerSelection(Services.Settings.Current.ViewerBackground);
         foreach (object? child in BgMenu.Items)
             if (child is MenuItem { Tag: string hex } mi)
                 mi.IsChecked = string.Equals(hex, cur, StringComparison.OrdinalIgnoreCase);

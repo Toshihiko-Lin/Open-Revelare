@@ -36,9 +36,10 @@ public partial class MainWindow
         if (Vm is not { HasImage: true } vm || vm.CurrentFrame is not { } frame ||
             HasDustReview || vm.IsBusy || vm.HasLongTask || CurrentInfraredSupport() != InfraredDust.Support.Supported) return;
         using var owner = new CancellationTokenSource();
+        _dustOperationKind = DustOperation.DetectInfrared;
         _dustReviewOperation = owner;
         UpdateDustToolbar();
-        vm.StatusText = Loc.T("正在读取红外通道并检测灰尘…");
+        DustReviewStatus.Text = vm.StatusText = Loc.T("正在读取红外通道并检测灰尘…");
         try
         {
             var stamp = SourceStamp.Capture(frame.Path);
@@ -68,7 +69,11 @@ public partial class MainWindow
             vm.StatusText = Loc.T("红外检测完成。请检查遮罩后应用。");
         }
         catch (OperationCanceledException) when (owner.IsCancellationRequested) { }
-        catch (Exception ex) { vm.StatusText = Loc.T("红外除尘失败") + " · " + ex.Message; }
+        catch (Exception ex)
+        {
+            if (ReferenceEquals(_dustReviewOperation, owner))
+                DustReviewStatus.Text = vm.StatusText = Loc.T("红外除尘失败") + " · " + ex.Message;
+        }
         finally
         {
             if (ReferenceEquals(_dustReviewOperation, owner)) _dustReviewOperation = null;
@@ -98,7 +103,8 @@ public partial class MainWindow
             sizeOf: draft => draft.Workspace is { } path ? StoragePaths.DirectoryBytes(path) : 0);
     private DustReviewDraft? _dustReviewDraft;
     private readonly DustTrainingSession _dustTraining;
-    private bool _exportingDustTraining;
+    internal enum DustOperation { InstallPureNeg, DetectPureNeg, DetectInfrared, ExportTraining }
+    private DustOperation _dustOperationKind;
     private bool _installingPureNeg;
     private CancellationTokenSource? _dustReviewOperation;
     private DustView _dustView = DustView.After;
@@ -212,6 +218,7 @@ public partial class MainWindow
     {
         DustOptionsBtn.Flyout?.Hide();
         DustToolBtn.IsChecked = false;
+        DustConsent.IsVisible = false;
         DustToolbar.IsVisible = false;
         EndDustComparison(refresh: false);
         EndOverlayGesture();
@@ -248,10 +255,16 @@ public partial class MainWindow
 
     private void UpdateOutputToolbar()
     {
-        bool dust = DustToolbar.IsVisible;
+        bool develop = Vm is { IsLibraryMode: false };
+        bool dust = develop && DustToolbar.IsVisible;
+        ContextStatus.IsVisible = !dust;
+        DustReviewStatus.IsVisible = dust;
+        DustApplyBtn.IsVisible = DustCancelBtn.IsVisible = dust;
+        TaskCenterButton.IsVisible = !dust;
+        RailDiagnostics.IsVisible = !dust;
         bool print = Vm is { IsDarkroomWorkflow: true, IsDevelopOpen: true };
-        RenderSummaryButton.IsVisible = !dust && !print;
-        DarkroomOutputSummary.IsVisible = !dust && print;
+        RenderSummaryButton.IsVisible = develop && !dust && !print;
+        DarkroomOutputSummary.IsVisible = develop && !dust && print;
         if (print && Vm is { } vm)
             DarkroomOutputSummaryText.Text = Loc.F($"相纸放印 · 反射式 SDR · {vm.ActiveDarkroomPaperName}");
     }
@@ -262,8 +275,8 @@ public partial class MainWindow
         bool idle = _dustReviewOperation is null;
         bool installed = PureNegComponent.IsInstalled;
         bool open = DustToolbar.IsVisible;
-        InfraredDustButton.IsVisible = open;
-        var support = CurrentInfraredSupport();
+        if (!open) DustConsent.IsVisible = false;
+        var support = open ? CurrentInfraredSupport() : InfraredDust.Support.UnsupportedSource;
         InfraredDustButton.IsEnabled = !HasDustReview && Vm is { HasImage: true, IsBusy: false, HasLongTask: false }
             && support == InfraredDust.Support.Supported;
         ToolTip.SetShowOnDisabled(InfraredDustButton, true);
@@ -273,12 +286,21 @@ public partial class MainWindow
             InfraredDust.Support.RegionTooLarge => Loc.T("当前图像或区域超过红外除尘的 1 亿像素上限。"),
             _ => Loc.T("红外除尘需要 VueScan RGBI DNG 或带独立红外页的 TIFF 文件。"),
         });
+        if (support != InfraredDust.Support.Supported || !open) PureNegMethod.IsChecked = true;
+        bool infrared = InfraredDustButton.IsChecked == true;
+        InfraredReason.IsVisible = support != InfraredDust.Support.Supported;
+        InfraredReason.Text = ToolTip.GetTip(InfraredDustButton)?.ToString();
+        PureNegMethod.IsEnabled = idle;
+        DetectionSettings.IsVisible = !infrared;
+        DustDetectEntry.IsVisible = !DustConsent.IsVisible;
+        PureNegButtonLogo.IsVisible = !infrared;
+        DustDetectText.Text = infrared ? Loc.T("红外除尘") : !installed ? Loc.T("下载 PURENeg…")
+            : reviewing ? Loc.T("重新检测") : Loc.T("PURENeg 自动检测");
         PreviewNormalTools.IsVisible = !open;
         if (open) CloseContactSheet();
         UpdateOutputToolbar();
-        DevelopExportGroup.IsEnabled = !open;
-        InspectorWorkspace.IsEnabled = !open;
-        InspectorWorkspace.Opacity = open ? 0.55 : 1.0;
+        UpdateInspectorPanels();
+        UpdateProofingDock();
         if (Vm is { } vm)
             vm.DustHistory = !idle ? (false, false) : _dustReviewDraft is { } draft
                 ? (draft.Editor.CanUndo, draft.Editor.CanRedo) : null;
@@ -296,27 +318,50 @@ public partial class MainWindow
                 : "自动保留已关闭。可在检测审核期间导出，或勾选「应用修复后保留训练样本」。"));
         DustDetectionOptions.IsEnabled = idle && PureNegComponent.IsSupported;
         DustClearActions.IsVisible = !reviewing;
-        DustDetectEntry.IsEnabled = idle && !_installingPureNeg && Vm?.HasLongTask != true && Vm?.IsBusy != true && PureNegComponent.IsSupported;
-        DustDetectBtn.IsEnabled = installed;
-        PureNegDownloadButton.IsVisible = !installed;
-        ToolTip.SetTip(DustDetectBtn, !PureNegComponent.IsSupported
+        DustClearActions.IsEnabled = idle;
+        DustDetectEntry.IsEnabled = idle && !_installingPureNeg && Vm?.HasLongTask != true && Vm?.IsBusy != true &&
+            (infrared ? InfraredDustButton.IsEnabled : PureNegComponent.IsSupported);
+        PureNegDownloadIcon.IsVisible = !infrared && !installed;
+        ToolTip.SetTip(DustDetectBtn, infrared ? ToolTip.GetTip(InfraredDustButton) : !PureNegComponent.IsSupported
             ? Loc.T("当前平台没有可用的自动除尘组件。")
             : !installed ? Loc.T("下载 PURE Neg 自动除尘组件和模型。GitHub 不可用时自动尝试 Gitee 国内镜像。")
             : reviewing ? Loc.T("使用 PURE Neg 重新检测灰尘并预览修复效果。")
             : Loc.T("使用 PURE Neg 自动检测灰尘并预览修复效果。"));
         DustViewSelector.IsEnabled = idle;
         DustMaskViewBtn.IsChecked = !IsDustComparing && _dustView == DustView.Mask;
-        DustCompareLabel.Text = Loc.T(IsDustComparing ? "除尘前" : "对比");
+        DustCompareLabel.Text = Loc.T(IsDustComparing ? "除尘前" : "按住对比 (K)");
         DustCompareBtn.Classes.Set("comparing", IsDustComparing);
-        DustApplyBtn.IsVisible = open;
         DustApplyBtn.IsEnabled = idle && !_dustTraining.IsSyncingPreferences;
         DustApplyBtn.Content = reviewing ? Loc.T("应用修复") : Loc.T("完成");
-        DustCancelBtn.IsVisible = open && HasDustReview;
-        DustCancelBtn.Content = idle ? Loc.T("取消") : _exportingDustTraining ? Loc.T("取消导出")
-            : installed ? Loc.T("取消检测") : Loc.T("取消下载");
-        ToolTip.SetTip(DustCancelBtn, _dustReviewDraft is { Detected: false }
+        DustCancelBtn.Content = idle ? Loc.T(reviewing ? "放弃修改" : "取消") : DustCancelLabel(_dustOperationKind);
+        ToolTip.SetTip(DustCancelBtn, !idle || !HasDustReview ? null : _dustReviewDraft is { Detected: false }
             ? Loc.T("放弃修改") : Loc.T("放弃本次检测"));
-        DustReviewStatus.IsVisible = open;
+    }
+
+    internal static string DustCancelLabel(DustOperation kind) => kind switch
+    {
+        DustOperation.InstallPureNeg => Loc.T("取消下载"),
+        DustOperation.ExportTraining => Loc.T("取消导出"),
+        _ => Loc.T("取消检测")
+    };
+
+    private void OnDustMethod(object? sender, RoutedEventArgs e) => OnDismissConsent(sender, e);
+
+    private void OnDismissConsent(object? sender, RoutedEventArgs e)
+    {
+        DustConsent.IsVisible = false;
+        UpdateDustToolbar();
+    }
+
+    private void OnDetectDust(object? sender, RoutedEventArgs e)
+    {
+        if (InfraredDustButton.IsChecked == true) OnInfraredDustClick(sender, e);
+        else if (PureNegComponent.IsInstalled) OnPureNegReviewClick(sender, e);
+        else
+        {
+            DustConsent.IsVisible = true;
+            UpdateDustToolbar();
+        }
     }
 
     private async void OnPureNegAttributionClick(object? sender, RoutedEventArgs e)
@@ -329,17 +374,23 @@ public partial class MainWindow
     {
         if (_installingPureNeg || _dustReviewOperation is not null || PureNegComponent.IsInstalled ||
             !PureNegComponent.IsSupported || Vm is not { HasLongTask: false, IsBusy: false } vm) return;
-        var source = await new PureNegInfoDialog(download: true).ShowDialog<PureNegInfoDialog.DownloadSource?>(this);
-        if (source is null || !vm.TryBeginLongTask(Loc.T("正在下载 PURENeg 除尘"), out var owner)) return;
-        bool preferMirror = source == PureNegInfoDialog.DownloadSource.Gitee;
+        if (!vm.TryBeginLongTask(Loc.T("正在下载 PURENeg 除尘"), out var owner)) return;
+        bool preferMirror = DustMirror.SelectedIndex == 1;
+        DustConsent.IsVisible = false;
+        _dustOperationKind = DustOperation.InstallPureNeg;
+        _dustReviewOperation = owner;
         _installingPureNeg = true;
+        DustReviewStatus.Text = Loc.T("正在下载 PURENeg 除尘");
         UpdateDustToolbar();
         try
         {
             var progress = new Progress<int>(value =>
             {
-                if (_installingPureNeg && !owner.IsCancellationRequested)
-                    vm.ReportLongTask(Loc.F($"正在下载 PURENeg 除尘（{value}%）"));
+                if (ReferenceEquals(_dustReviewOperation, owner) && !owner.IsCancellationRequested)
+                {
+                    DustReviewStatus.Text = Loc.F($"正在下载 PURENeg 除尘（{value}%）");
+                    vm.ReportLongTask(DustReviewStatus.Text);
+                }
             });
             await PureNegComponent.InstallAsync(progress, owner.Token, preferMirror);
             vm.RefreshDustRepair();
@@ -349,6 +400,11 @@ public partial class MainWindow
         catch (Exception ex) { vm.StatusText = Loc.T("PURENeg 除尘下载失败") + " · " + ex.Message; }
         finally
         {
+            if (ReferenceEquals(_dustReviewOperation, owner))
+            {
+                _dustReviewOperation = null;
+                DustReviewStatus.Text = vm.StatusText;
+            }
             _installingPureNeg = false;
             vm.EndLongTask(owner);
             UpdateDustToolbar();
@@ -357,7 +413,8 @@ public partial class MainWindow
 
     private async void OnPureNegReviewClick(object? sender, RoutedEventArgs e)
     {
-        if (_dustReviewOperation is not null || !PureNegComponent.IsSupported || !PureNegComponent.IsInstalled ||
+        if (!PureNegComponent.IsInstalled) return;
+        if (_dustReviewOperation is not null || !PureNegComponent.IsSupported ||
             Vm is not { CurrentFrame: { } frame, HasLongTask: false, IsBusy: false } vm) return;
         string[] categories = new[] {
             DetectDustKind.IsChecked == true ? "dust" : "",
@@ -378,6 +435,7 @@ public partial class MainWindow
         if (_mode != SampleMode.None) ExitMode();
         EnterDustPositiveView();
         using var owner = new CancellationTokenSource();
+        _dustOperationKind = DustOperation.DetectPureNeg;
         _dustReviewOperation = owner;
         CancellationToken ct = owner.Token;
         DirectoryInfo? workspace = null;
@@ -498,9 +556,9 @@ public partial class MainWindow
             int total = draft.Projection.VisibleIds.Count;
             string summary = draft.Detected ? Loc.F($"{total} 处") : Loc.T("除尘");
             if (draft.Editor.IsModified) summary += " · " + Loc.T("已手动调整");
-            DustReviewStatus.Text = summary + " · " + DustOperationHint();
             if (draft.Projection.HasUncoveredVisibleArea)
-                DustReviewStatus.Text += " · " + Loc.T("当前裁切超出上次检测范围，边缘需重新检测");
+                summary = Loc.T("裁切超出上次检测范围，边缘需重检") + " · " + summary;
+            DustReviewStatus.Text = summary + " · " + DustOperationHint();
         }
         else DustReviewStatus.Text = DustOperationHint();
         UpdateDustToolbar();
@@ -539,7 +597,6 @@ public partial class MainWindow
     private void ShowDustComparison()
     {
         EndOverlayGesture();
-        _dustView = DustView.After;
         DustBrushRing.IsVisible = false;
         UpdateDustReviewDisplay();
     }
@@ -676,6 +733,7 @@ public partial class MainWindow
 
     private void OnCancelDustReviewClick(object? sender, RoutedEventArgs e)
     {
+        if (!HasDustReview) { CloseDustToolbar(stashDraft: false); return; }
         if (_dustReviewOperation is not { } operation) { ResetDustReview(stashDraft: false); return; }
         _dustReviewOperation = null;
         operation.Cancel();
@@ -763,7 +821,7 @@ public partial class MainWindow
             if (folders.FirstOrDefault()?.TryGetLocalPath() is not { } parent || _dustReviewOperation is not null) return;
             if (!vm.TryBeginLongTask(Loc.T("正在导出 PURE Neg 训练数据包"), out var owner)) return;
             _dustReviewOperation = owner;
-            _exportingDustTraining = true;
+            _dustOperationKind = DustOperation.ExportTraining;
             UpdateDustToolbar();
             DustReviewStatus.Text = Loc.T("正在导出 PURE Neg 训练数据包");
             string? savedPath = null;
@@ -779,7 +837,6 @@ public partial class MainWindow
             finally
             {
                 if (ReferenceEquals(_dustReviewOperation, owner)) _dustReviewOperation = null;
-                _exportingDustTraining = false;
                 vm.EndLongTask(owner);
                 UpdateDustToolbar();
             }

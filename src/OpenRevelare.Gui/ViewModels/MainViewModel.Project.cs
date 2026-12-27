@@ -50,7 +50,7 @@ public partial class MainViewModel
         (UsesLegacyColorPipeline
             ? Loc.T("从 v1 迁移到 DI v3 会修正 TIFF 和印片 LUT 的 ICC 转换，并让第 2 阶段在目标编码中处理曲线、保留浮点余量。")
             : Loc.T("从 v2 迁移到 DI v3 会改变负片的渲染方式。不迁移时，工程继续保留 v2 的观感。"))
-        + "\n\n" + Loc.T("迁移后，未使用 LUT 或印片调光的负片卷默认采用原生光转数。使用了 LUT 或印片调光的卷自动进入电影 DI。可随时切换，原有设置会保留。两种管线均可导出无 ICC 的 Cineon 对数浮点 TIFF。")
+        + "\n\n" + Loc.T("迁移后，使用 LUT 或印片调光的负片卷进入「电影 DI」，其余负片卷进入「标准」。切换时保留设置。两种方式均可导出不含 ICC 的 Cineon 对数浮点 TIFF。")
         + "\n\n" + Loc.T("画面和导出可能变化。保存后不会自动回退，建议先另存工程副本。");
 
     public string LegacyColorPipelineNotice => !CanMigrateToDiV3 ? "" : UsesLegacyColorPipeline

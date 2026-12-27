@@ -50,11 +50,11 @@ public partial class MainWindow
         TourCount.Text = $"{vm.OnboardingStep} / {vm.TotalOnboardingSteps}";
         (TourTitle.Text, TourBody.Text) = vm.OnboardingStep switch
         {
-            1 => (Loc.T("底片校准"), Loc.T("在底片校准中建立整卷基准。曝光异常时，可选择本帧独立校准。")),
-            2 => (Loc.T("整卷处理管线"), Loc.T("标准调整场景光影，电影 DI 调印片光，相纸放印调曝光和滤色。三套参数分别保存。")),
-            3 => (Loc.T("专属右侧工作台"), Loc.T("右侧工具随管线切换。构图和镜头校正沿用同一套设置。")),
-            4 => (Loc.T("底片列表与滚轮缩放"), Loc.T("滚动画面可缩放。用底片栏、时间线或片夹浏览整卷。")),
-            _ => (Loc.T("成品与专业交接导出"), Loc.T("选择成品图像，或导出场景线性 DNG、Cineon 对数 TIFF 继续调色。")),
+            1 => (Loc.T("底片校准"), Loc.T("先校准整卷。曝光异常的帧可单独校准。")),
+            2 => (Loc.T("冲印方式"), Loc.T("标准调整场景光影，电影 DI 调印片光，相纸放印调曝光和滤色。三套参数分别保存。")),
+            3 => (Loc.T("右侧面板"), Loc.T("工具随冲印方式切换。构图和镜头校正设置通用。")),
+            4 => (Loc.T("浏览与缩放"), Loc.T("用滚轮缩放，用底片栏、时间线或片夹浏览。")),
+            _ => (Loc.T("导出"), Loc.T("导出成片，或导出场景线性 DNG、Cineon 对数 TIFF 继续调色。")),
         };
         TourNext.Content = vm.IsLastOnboardingStep ? Loc.T("完成") : Loc.T("下一步");
         TourNext.Focus();

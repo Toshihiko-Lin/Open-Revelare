@@ -144,12 +144,22 @@ public partial class MainWindow
     }
 
     private bool? _shortWorkspace;
-    private bool _analysisBeforeShort = true;
+    private bool _scopeAutoFolded;
+    private bool _scopeBeforeFold = true;
 
     private void OnCompactFilmRailClick(object? sender, RoutedEventArgs e)
     {
         _compactFilmRail = CompactFilmRailButton.IsChecked == true;
         UpdateWorkspaceLayout();
+    }
+
+    private void UpdateScopeFold()
+    {
+        bool fold = _shortWorkspace == true || (WorkflowInspectorBody.IsVisible && PanelTabs.SelectedItem == InfoPage);
+        if (fold == _scopeAutoFolded) return;
+        if (fold) _scopeBeforeFold = ScopeCollapseBtn.IsChecked == true;
+        _scopeAutoFolded = fold;
+        ScopeCollapseBtn.IsChecked = !fold && _scopeBeforeFold;
     }
 
     private void UpdateWorkspaceLayout()
@@ -158,21 +168,10 @@ public partial class MainWindow
         bool shortWindow = (Bounds.Height > 0 ? Bounds.Height : Height) < 650;
         bool cinema = Vm is { IsDevelopOpen: true, IsCinemaDiWorkflow: true };
         bool darkroom = Vm is { IsDevelopOpen: true, IsDarkroomWorkflow: true };
-        DarkroomCarrierBar.IsVisible = darkroom;
-        DarkroomToolRail.IsVisible = darkroom && (Vm?.HasImage == true || Vm?.IsOnboardingActive == true);
-        PreviewOrientationTools.IsVisible = !darkroom && Vm?.IsFilmCalibrationOpen != true;
+        UpdateProofingDock();
         ConfigureTimeline(cinema, shortWindow, width);
-        if (_shortWorkspace != shortWindow)
-        {
-            if (shortWindow)
-            {
-                _analysisBeforeShort = ScopeCollapseBtn.IsChecked == true;
-                ScopeCollapseBtn.IsChecked = false;
-            }
-            else if (_shortWorkspace == true)
-                ScopeCollapseBtn.IsChecked = _analysisBeforeShort;
-            _shortWorkspace = shortWindow;
-        }
+        _shortWorkspace = shortWindow;
+        UpdateScopeFold();
         int mode = width < 1040 ? 0 : width < 1400 ? 1 : 2;
         NavigationBar.Classes.Set("compactNav", mode == 0);
         bool rail = !cinema && !darkroom && (mode != 0 || _compactFilmRail);
@@ -185,11 +184,11 @@ public partial class MainWindow
         int? previousMode = _workspaceLayout?.Mode;
         _workspaceLayout = (mode, rail, darkroom);
         double inspectorWidth = WorkspaceGrid.ColumnDefinitions[4].ActualWidth;
-        string railColumns = darkroom ? "58,0" : !rail ? "0,0" : mode == 2 ? "144,Auto" : "132,Auto";
+        string railColumns = darkroom || !rail ? "0,0" : mode == 2 ? "144,Auto" : "132,Auto";
         WorkspaceGrid.ColumnDefinitions = new ColumnDefinitions($"{railColumns},*,Auto,{(mode == 2 ? 360 : 348)}");
         WorkspaceGrid.RowDefinitions = new RowDefinitions("*,Auto");
-        WorkspaceGrid.ColumnDefinitions[0].MinWidth = darkroom ? 58 : rail ? 112 : 0;
-        WorkspaceGrid.ColumnDefinitions[0].MaxWidth = darkroom ? 58 : rail ? 220 : 0;
+        WorkspaceGrid.ColumnDefinitions[0].MinWidth = rail ? 112 : 0;
+        WorkspaceGrid.ColumnDefinitions[0].MaxWidth = rail ? 220 : 0;
         WorkspaceGrid.ColumnDefinitions[2].MinWidth = mode == 0 ? 260 : 400;
         WorkspaceGrid.ColumnDefinitions[4].MinWidth = mode == 2 ? 336 : 308;
         WorkspaceGrid.ColumnDefinitions[4].MaxWidth = mode == 2 ? 480 : 390;

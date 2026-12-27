@@ -18,6 +18,10 @@ public partial class MainViewModel
     [ObservableProperty] private int _testStripStepCount = 5;
     [ObservableProperty] private double _testStripStepStops = .25;
     [ObservableProperty] private bool _testStripSameRoiMode;
+    public string HdMin => HdPlotData is { } d ? $"Dmin {d.PaperBaseReflectance.Average(v => -Math.Log10(v)):0.00}" : "";
+    public string HdMax => HdPlotData is { } d ? $"Dmax {d.DMax.Average():0.00}" : "";
+    public string HdMatte => HdPlotData is { } d ? $"Dmatte {d.MatteFloorDensity.Average():0.00}" : "";
+    [NotifyPropertyChangedFor(nameof(HdMin), nameof(HdMax), nameof(HdMatte))]
     [ObservableProperty] private DarkroomHdPlotData? _hdPlotData;
     public bool HasAnyDarkroomFloatingWindow => IsDarkroomWorkflow &&
         (IsRingAroundOpen || IsTestStripOpen || IsGradeStripOpen || IsHdCurveOpen);
@@ -35,17 +39,34 @@ public partial class MainViewModel
         RefreshDarkroomTools();
     }
 
+    // Switch after the new property is set so a detached host stays open during a switch.
+    private void SelectProof(string active)
+    {
+        if (active != nameof(IsRingAroundOpen)) IsRingAroundOpen = false;
+        if (active != nameof(IsTestStripOpen)) IsTestStripOpen = false;
+        if (active != nameof(IsGradeStripOpen)) IsGradeStripOpen = false;
+        if (active != nameof(IsHdCurveOpen)) IsHdCurveOpen = false;
+    }
+
+    private readonly double[] _ringOffsets = new double[3];
+    public string RingOffsets => $"Y {_ringOffsets[0]:+0;-0;0} · M {_ringOffsets[1]:+0;-0;0} · C {_ringOffsets[2]:+0;-0;0}";
+
     partial void OnIsRingAroundOpenChanged(bool value)
     {
-        if (value) BeginRingAroundSession();
+        if (value)
+        {
+            SelectProof(nameof(IsRingAroundOpen));
+            BeginRingAroundSession();
+        }
         else CancelRingAroundSession();
         OnPropertyChanged(nameof(HasAnyDarkroomFloatingWindow));
     }
-    partial void OnIsTestStripOpenChanged(bool value) => WindowChanged();
-    partial void OnIsGradeStripOpenChanged(bool value) => WindowChanged();
-    partial void OnIsHdCurveOpenChanged(bool value) => WindowChanged();
-    private void WindowChanged()
+    partial void OnIsTestStripOpenChanged(bool value) => ProofChanged(value, nameof(IsTestStripOpen));
+    partial void OnIsGradeStripOpenChanged(bool value) => ProofChanged(value, nameof(IsGradeStripOpen));
+    partial void OnIsHdCurveOpenChanged(bool value) => ProofChanged(value, nameof(IsHdCurveOpen));
+    private void ProofChanged(bool open, string name)
     {
+        if (open) SelectProof(name);
         OnPropertyChanged(nameof(HasAnyDarkroomFloatingWindow));
         RefreshDarkroomTools();
     }
@@ -67,12 +88,16 @@ public partial class MainViewModel
         if (_ringAroundOriginalU != null) return;
         CommitUndo();
         _ringAroundOriginalU = [.. ExposureU];
+        Array.Clear(_ringOffsets);
+        OnPropertyChanged(nameof(RingOffsets));
         RefreshDarkroomTools();
     }
     public void StepRingAroundCandidate(int index)
     {
         if (_ringAroundOriginalU == null || (uint)index >= RingAroundTiles.Count) return;
-        if (index == 0) { CommitRingAroundSession(); return; }
+        if (index == 0) return;
+        _ringOffsets[(index - 1) / 2] += index % 2 == 1 ? RingAroundStepCc : -RingAroundStepCc;
+        OnPropertyChanged(nameof(RingOffsets));
         _darkroomSettings.EnlargerLogExposure = [.. RingAroundTiles[index].EnlargerLogExposure];
         NotifyPaper();
         ScheduleRender(markEdit: false);
@@ -163,7 +188,9 @@ public partial class MainViewModel
                 var roi = TestStripSameRoiMode ? _darkroomRoi ?? (.32, .15, .36, .7)
                     : (x + i * w / steps.Count, y, Math.Min(w / steps.Count, 1 - (x + i * w / steps.Count)), h);
                 p.DarkroomSettings.EnlargerLogExposure = FromHead(Head with { ExposureStops = step.ExposureStops });
-                var label = FormattableString.Invariant($"{step.OffsetStops:+0.00;-0.00;0.00} f{Environment.NewLine}{step.TimerSeconds:0.0} s");
+                string offset = step.OffsetStops == 0 ? Loc.T("当前")
+                    : FormattableString.Invariant($"{step.OffsetStops:+0.##;-0.##}").Replace("0.5", "½").Replace("0.25", "¼").Replace("0.75", "¾");
+                var label = FormattableString.Invariant($"{offset}{Environment.NewLine}{step.TimerSeconds:0.0} s");
                 TestStripTiles.Add(new(label, Tile(roi), step.OffsetStops == 0, step));
             }
         }

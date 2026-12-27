@@ -7,7 +7,7 @@ namespace OpenRevelare.Gui.ViewModels;
 public partial class MainViewModel
 {
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(NeedsDeepWbModel), nameof(DeepWbInstallHint))]
+    [NotifyPropertyChangedFor(nameof(NeedsDeepWbModel), nameof(SmartActionHint), nameof(DeepWbInstallHint))]
     private bool _isDeepWbInstalled = DeepWbModel.IsInstalled;
 
     [ObservableProperty]
@@ -20,6 +20,9 @@ public partial class MainViewModel
 
     public bool PreferDeepWbMirror { get; set; }
 
+    public string SmartActionHint => IsDeepWbInstalled
+        ? Loc.T("使用 Deep-WB 分析当前帧。结果可以撤销。")
+        : Loc.T("点击确认下载可选的 Deep-WB 模型，安装后再次点击运行。");
     public bool NeedsDeepWbModel => !IsDeepWbInstalled;
     public string DeepWbInstallHint => IsInstallingDeepWb
         ? Loc.F($"正在下载模型（{DeepWbDownloadPercent}%）…")

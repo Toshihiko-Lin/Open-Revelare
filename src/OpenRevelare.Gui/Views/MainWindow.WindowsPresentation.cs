@@ -695,12 +695,7 @@ public partial class MainWindow
         return Math.Max(1, checked((int)Math.Round(scaled, MidpointRounding.AwayFromZero)));
     }
 
-    private static Color ParseViewerBackground()
-    {
-        string configured = Services.Settings.Current.ViewerBackground;
-        try { return Color.Parse(configured); }
-        catch (FormatException) { return Color.Parse("#5E5E5E"); }
-    }
+    private static Color ParseViewerBackground() => App.ViewerColor(Services.Settings.Current.ViewerBackground);
 
     // Platform limitations and normal pipeline details are available in Help → Diagnostics.
     private void UpdateColorPipelineOnlyStatus()

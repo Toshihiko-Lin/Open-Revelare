@@ -130,6 +130,8 @@ public partial class MainViewModel
     }
     public bool CanEditCalibration => !CalibrationLocked;
     public int CalibrationRevision => _rollCalibration.Revision;
+    // The other rows already show the fallback evidence used by CalibrationHealthSummary.
+    public string CalibrationEvidence => _rollCalibration.HealthSummary ?? string.Empty;
     public string CalibrationHealthSummary => string.IsNullOrEmpty(_rollCalibration.HealthSummary)
         ? string.Join(" · ", new[] { FilmBaseText, HighlightConfidenceText }.Where(x => !string.IsNullOrEmpty(x)))
         : _rollCalibration.HealthSummary;
@@ -150,7 +152,7 @@ public partial class MainViewModel
     private void NotifyCalibrationState()
     {
         foreach (var name in new[] { nameof(CalibrationLocked), nameof(CanEditCalibration), nameof(CalibrationRevision),
-            nameof(CalibrationHealthSummary), nameof(CalibrationStatusSummary), nameof(ActiveCalibrationScope),
+            nameof(CalibrationEvidence), nameof(CalibrationHealthSummary), nameof(CalibrationStatusSummary), nameof(ActiveCalibrationScope),
             nameof(IsCurrentFrameCalibrationOverridden), nameof(OverriddenFrameCount) }) OnPropertyChanged(name);
     }
 

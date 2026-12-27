@@ -16,9 +16,7 @@ namespace OpenRevelare.Gui.Views;
 
 public partial class MainWindow
 {
-    private Border? _dragTool;
-    private Vector _toolOffset;
-    private int _toolDepth;
+    private Window? _proofWindow;
     private bool _contactsOpen;
 
     private void SetupDarkroom()
@@ -29,19 +27,8 @@ public partial class MainWindow
             _timerPulse.Stop();
             TimerWellBorder.Classes.Remove("pulse");
         };
-        foreach (var tool in DarkroomFloatingLayer.Children.OfType<Border>())
-        {
-            tool.AddHandler(PointerPressedEvent, (_, _) => tool.ZIndex = ++_toolDepth, RoutingStrategies.Tunnel);
-            tool.SizeChanged += (_, _) => ClampTool(tool, Canvas.GetLeft(tool), Canvas.GetTop(tool));
-        }
-        DarkroomFloatingLayer.SizeChanged += (_, _) =>
-        {
-            foreach (var tool in DarkroomFloatingLayer.Children.OfType<Border>())
-            {
-                tool.MaxWidth = DarkroomFloatingLayer.Bounds.Width;
-                ClampTool(tool, Canvas.GetLeft(tool), Canvas.GetTop(tool));
-            }
-        };
+        PreviewWorkspace.SizeChanged += (_, _) => SizeProofingDock();
+        ProofingContent.SizeChanged += (_, _) => SizeProofingDock();
         PreviewViewport.SizeChanged += (_, _) =>
         {
             UpdateEasel();
@@ -54,7 +41,9 @@ public partial class MainWindow
     private bool HandleDarkroomKey(KeyEventArgs e)
     {
         if (_contactsOpen && !e.Handled) return HandleContactKey(e);
-        if (e.Handled || Vm is not { HasAnyDarkroomFloatingWindow: true, IsOnboardingActive: false } vm || IsDustComparing) return false;
+        if (e.Handled || Vm is not { HasAnyDarkroomFloatingWindow: true, IsOnboardingActive: false } vm || DustToolbar.IsVisible ||
+            _mode != SampleMode.None || IsTextEditing(e.Source as IInputElement) ||
+            IsTextEditing((e.Source as Visual)?.GetVisualRoot() is Window owner ? owner.FocusManager?.GetFocusedElement() : FocusManager?.GetFocusedElement())) return false;
         if (e.Key == Key.Enter && vm.IsRingAroundOpen) vm.CommitRingAroundSession();
         else if (e.Key == Key.Escape && vm.IsRingAroundOpen) vm.CancelRingAroundSession();
         else if (e.Key == Key.Escape) vm.CloseAllDarkroomFloatingWindows();
@@ -63,7 +52,7 @@ public partial class MainWindow
     }
 
     internal bool RequiresManagedOverlay => _managedCropOverlay || _contactsOpen || EaselPaper.IsVisible ||
-        Vm?.IsOnboardingActive == true || Vm?.HasAnyDarkroomFloatingWindow == true;
+        Vm?.IsOnboardingActive == true;
 
     private void UpdateManagedOverlay()
     {
@@ -73,7 +62,7 @@ public partial class MainWindow
 
     private void UpdateGradeButtons(MainViewModel vm)
     {
-        foreach (var button in GradeButtons.Children.OfType<Button>())
+        foreach (var button in MultigradeScale.Children.OfType<Button>())
             button.Classes.Set("active", ToolValue(button) == vm.DarkroomPaperGrade);
     }
 
@@ -106,34 +95,51 @@ public partial class MainWindow
         EaselPaper.Height = box.Height * _zoom + edge * 2;
     }
 
-    private void ClampTool(Border tool, double x, double y)
+    private void UpdateProofingDock()
     {
-        var bounds = DarkroomFloatingLayer.Bounds;
-        if (bounds.Width <= 0 || bounds.Height <= 0) return;
-        Canvas.SetLeft(tool, Math.Clamp(x, 0, Math.Max(0, bounds.Width - tool.Bounds.Width)));
-        Canvas.SetTop(tool, Math.Clamp(y, 0, Math.Max(0, bounds.Height - tool.Bounds.Height)));
+        bool available = Vm is { IsDarkroomWorkflow: true, IsDevelopOpen: true, HasImage: true }
+            && !_contactsOpen && !DustToolbar.IsVisible;
+        if (!available || Vm?.HasAnyDarkroomFloatingWindow != true) _proofWindow?.Close();
+        ProofingDock.IsVisible = available && _proofWindow == null;
+        DarkroomCarrierBar.IsVisible = !_contactsOpen && Vm is { IsDarkroomWorkflow: true, IsDevelopOpen: true };
+        PreviewToolbar.IsVisible = !_contactsOpen;
+        SizeProofingDock();
     }
-    private void OnToolDragStart(object? sender, PointerPressedEventArgs e)
+
+    private void SizeProofingDock()
     {
-        if (sender is not Grid header || !e.GetCurrentPoint(header).Properties.IsLeftButtonPressed ||
-            e.Source is Visual v && v.GetSelfAndVisualAncestors().OfType<Button>().Any()) return;
-        _dragTool = header.FindAncestorOfType<Border>();
-        if (_dragTool == null) return;
-        _toolOffset = e.GetPosition(DarkroomFloatingLayer) - _dragTool.Bounds.Position;
-        e.Pointer.Capture(header);
-        e.Handled = true;
+        ProofingBody.Height = _proofWindow == null
+            ? Math.Clamp(PreviewWorkspace.Bounds.Height * .4, 0, 210)
+            : Math.Max(0, _proofWindow.ClientSize.Height - 30);
+        var host = ProofingContent.Bounds.Width >= 820 ? WideProofOptions : CompactProofOptions;
+        if (host.Child == ProofOptions) return;
+        if (ProofOptions.Parent is Border old) old.Child = null;
+        host.Child = ProofOptions;
     }
-    private void OnToolDragMove(object? sender, PointerEventArgs e)
+
+    private void OnDetachProof(object? sender, RoutedEventArgs e)
     {
-        if (_dragTool == null || e.Pointer.Captured != sender) return;
-        var point = e.GetPosition(DarkroomFloatingLayer) - _toolOffset;
-        ClampTool(_dragTool, point.X, point.Y);
-    }
-    private void OnToolDragEnd(object? sender, PointerReleasedEventArgs e)
-    {
-        if (_dragTool == null) return;
-        _dragTool = null;
-        e.Pointer.Capture(null);
+        if (_proofWindow != null || Vm is not { HasAnyDarkroomFloatingWindow: true } vm) return;
+        var window = new Window
+        {
+            Title = Loc.T("相纸放印"), Width = 900, Height = 340, MinWidth = 520, MinHeight = 240,
+            DataContext = vm, RequestedThemeVariant = ActualThemeVariant
+        };
+        _proofWindow = window;
+        ProofingDock.Child = null;
+        ProofingDock.IsVisible = DetachProof.IsVisible = false;
+        window.Content = ProofingContent;
+        window.AddHandler(KeyDownEvent, (_, key) => HandleDarkroomKey(key), RoutingStrategies.Tunnel);
+        window.SizeChanged += (_, _) => SizeProofingDock();
+        window.Closed += (_, _) =>
+        {
+            _proofWindow = null;
+            window.Content = null;
+            ProofingDock.Child = ProofingContent;
+            DetachProof.IsVisible = true;
+            UpdateProofingDock();
+        };
+        window.Show(this);
     }
 
     private ContactSheetMetrics _sheet;
@@ -152,19 +158,18 @@ public partial class MainWindow
         _contactsOpen = true;
         DarkroomCarrierButton.IsChecked = true;
         UpdateManagedOverlay();
-        DarkroomToolRail.IsEnabled = false;
-        DarkroomToolRail.Opacity = .5;
+        UpdateProofingDock();
         _contactFocus = vm.CurrentFrame is { } frame ? vm.Frames.IndexOf(frame) : 0;
         LayoutContacts();
-        ContactSheetCard.Transitions = null;
-        ContactSheetCard.Opacity = 0;
+        ContactLightTable.Transitions = null;
+        ContactLightTable.Opacity = 0;
         ContactSheetLayer.IsVisible = true;
         if (!MotionPreferences.IsReducedMotionEnabled())
-            ContactSheetCard.Transitions = new Transitions
+            ContactLightTable.Transitions = new Transitions
             {
                 new DoubleTransition { Property = OpacityProperty, Duration = TimeSpan.FromMilliseconds(120) }
             };
-        ContactSheetCard.Opacity = 1;
+        ContactLightTable.Opacity = 1;
     }
 
     private void OnCloseContactSheet(object? sender, RoutedEventArgs e) => CloseContactSheet();
@@ -174,9 +179,8 @@ public partial class MainWindow
         if (!_contactsOpen) return;
         ContactSheetLayer.IsVisible = false;
         ContactSheetGrid.ItemsSource = null;
-        DarkroomToolRail.IsEnabled = true;
-        DarkroomToolRail.Opacity = 1;
         _contactsOpen = false;
+        UpdateProofingDock();
         _contactModifiers = KeyModifiers.None;
         DarkroomCarrierButton.IsChecked = false;
         DarkroomCarrierButton.Focus();
@@ -192,15 +196,11 @@ public partial class MainWindow
         var metrics = ContactSheetLayout.Compute(bounds.Width, bounds.Height, count);
         int page = ContactSheetLayout.PageForFrame(_contactFocus, metrics.PageSize);
         _sheet = page == 0 ? metrics : ContactSheetLayout.Compute(bounds.Width, bounds.Height, count, page);
-        ContactSheetCard.Width = _sheet.SheetWidth;
-        ContactSheetCard.Height = _sheet.SheetHeight;
         // Each cell contributes half the gutter on all sides, including the outside edges.
         ContactSheetGrid.Width = _sheet.Columns * (_sheet.CellWidth + ContactSheetLayout.CellGap);
         ContactSheetGrid.Height = _sheet.GridHeight + ContactSheetLayout.CellGap;
         if (ContactSheetGrid.ItemsPanelRoot is UniformGrid panel) ConfigureContactPanel(panel);
-        int current = vm.CurrentFrame is { } active ? vm.Frames.IndexOf(active) + 1 : 0;
-        string number = current.ToString("00", CultureInfo.InvariantCulture);
-        ContactSheetHeaderTitle.Text = Loc.F($"整卷 {count} 帧 · 已装片 #{number}");
+        UpdateContactTitle();
         ContactSheetPageText.Text = $"{page + 1} / {_sheet.PageCount}";
         ContactPrevPage.IsEnabled = page > 0;
         ContactNextPage.IsEnabled = page + 1 < _sheet.PageCount;
@@ -208,6 +208,14 @@ public partial class MainWindow
         foreach (var item in frames) item.IsInCarrier = item == vm.CurrentFrame;
         ContactSheetGrid.ItemsSource = frames;
         Dispatcher.UIThread.Post(FocusContact, DispatcherPriority.Loaded);
+    }
+
+    private void UpdateContactTitle()
+    {
+        if (!_contactsOpen || Vm is not { } vm) return;
+        int current = vm.CurrentFrame is { } frame ? vm.Frames.IndexOf(frame) + 1 : 0;
+        string number = current.ToString("00", CultureInfo.InvariantCulture);
+        ContactSheetHeaderTitle.Text = Loc.F($"整卷 {vm.Frames.Count} 帧 · 已装片 #{number}") + " · " + Loc.F($"已选 {vm.SelectedFrameCount} 帧");
     }
 
     private void OnContactPanelLoaded(object? sender, RoutedEventArgs e) => ConfigureContactPanel((UniformGrid)sender!);
@@ -313,8 +321,8 @@ public partial class MainWindow
 
     private void UpdateEnlargerControls(MainViewModel vm)
     {
-        EnlargerStepMinusHalf.IsEnabled = EnlargerStepMinusQuarter.IsEnabled = vm.EnlargerExposureStops > -4;
-        EnlargerStepPlusHalf.IsEnabled = EnlargerStepPlusQuarter.IsEnabled = vm.EnlargerExposureStops < 4;
+        EnlargerStepMinus.IsEnabled = vm.EnlargerExposureStops > -4;
+        EnlargerStepPlus.IsEnabled = vm.EnlargerExposureStops < 4;
         foreach (var radio in ToningButtons.Children.OfType<RadioButton>())
             radio.IsChecked = ToolValue(radio) == vm.DarkroomBwToningIndex;
     }
@@ -327,9 +335,21 @@ public partial class MainWindow
     private void OnStepEnlargerStops(object? sender, RoutedEventArgs e)
     {
         if (Vm is not { } vm || sender is not Button { IsEnabled: true }) return;
-        double before = vm.EnlargerExposureStops;
-        vm.StepEnlargerStops(ToolValue(sender));
-        if (vm.EnlargerExposureStops == before || MotionPreferences.IsReducedMotionEnabled()) return;
+        double step = EnlargerStepHalf.IsChecked == true ? .5 : .25;
+        vm.StepEnlargerStops(sender == EnlargerStepMinus ? -step : step);
+    }
+
+    private void OnResetExposure(object? sender, RoutedEventArgs e)
+    {
+        if (Vm is { } vm) vm.StepEnlargerStops(-vm.EnlargerExposureStops);
+    }
+
+    private double _lastExposure;
+    private void PulseExposure(double value)
+    {
+        if (value == _lastExposure) return;
+        _lastExposure = value;
+        if (MotionPreferences.IsReducedMotionEnabled()) return;
         _timerPulse.Stop();
         TimerWellBorder.Classes.Set("pulse", true);
         _timerPulse.Start();
@@ -341,7 +361,9 @@ public partial class MainWindow
         Loc.T("框选灰条或中性区域以调整滤色。Esc 取消。"), useNegative: false);
     private async void OnAutoDarkroomFilterClick(object? sender, RoutedEventArgs e)
     {
-        if (Vm is { } vm) await vm.AutoDarkroomFilterAiAsync();
+        if (Vm is not { } vm) return;
+        if (!vm.IsDeepWbInstalled) { OnInstallDeepWbClick(sender, e); return; }
+        await vm.AutoDarkroomFilterAiAsync();
     }
     private void OnHeadMode(object? sender, RoutedEventArgs e)
     {
@@ -375,15 +397,9 @@ public partial class MainWindow
         if (tile.Step != null) Vm?.ApplyTestStripStep(tile.Step);
         else Vm?.SelectGradeStripGrade(tile.Grade);
     }
-    private void OnCloseTool(object? sender, RoutedEventArgs e)
+    private void OnStripMode(object? sender, RoutedEventArgs e)
     {
-        if (Vm is not { } vm) return;
-        switch ((sender as Button)?.Tag)
-        {
-            case "RingAround": vm.CancelRingAroundSession(); break;
-            case "TestStrip": vm.IsTestStripOpen = false; break;
-            case "GradeStrip": vm.IsGradeStripOpen = false; break;
-            case "HdCurve": vm.IsHdCurveOpen = false; break;
-        }
+        if (Vm is { } vm) vm.TestStripSameRoiMode = sender is Button { Tag: "same" };
     }
+    private void OnCloseTool(object? sender, RoutedEventArgs e) => Vm?.CloseAllDarkroomFloatingWindows();
 }
