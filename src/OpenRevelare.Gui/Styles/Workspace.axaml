@@ -399,16 +399,16 @@
         <Setter Property="Margin" Value="0" />
     </Style>
     <Style Selector="Border#CalibrationFooter Button, Border#FilmCalibrationPanel Button, Border#FilmCalibrationPanel ToggleButton">
-        <Setter Property="Padding" Value="5,2" />
-        <Setter Property="MinHeight" Value="25" />
-        <Setter Property="FontSize" Value="11" />
+        <Setter Property="Padding" Value="8,0" />
+        <Setter Property="MinHeight" Value="{DynamicResource BtnToolHeight}" />
+        <Setter Property="FontSize" Value="{DynamicResource FontXs}" />
     </Style>
     <Style Selector="Border#FilmCalibrationPanel Button.scopeAction, Border#CalibrationFooter Button.scopeAction">
         <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
     </Style>
     <Style Selector="ToggleButton.scopePill">
-        <Setter Property="MinHeight" Value="26" />
-        <Setter Property="Padding" Value="6,3" />
+        <Setter Property="MinHeight" Value="30" />
+        <Setter Property="Padding" Value="8,0" />
         <Setter Property="FontSize" Value="12" />
         <Setter Property="CornerRadius" Value="4" />
         <Setter Property="Background" Value="{DynamicResource ElevatedBrush}" />
@@ -431,24 +431,30 @@
         <Setter Property="Background" Value="{DynamicResource CalRescueBgBrush}" />
         <Setter Property="BorderBrush" Value="{DynamicResource CalRescueBorderBrush}" />
     </Style>
-    <Style Selector="Border.rescueBanner">
+    <Style Selector="Border#CalibrationScopeBar">
+        <Setter Property="BorderBrush" Value="{DynamicResource BorderSoftBrush}" />
+    </Style>
+    <Style Selector="Border#CalibrationScopeBar.rescueBanner">
         <Setter Property="Background" Value="{DynamicResource CalRescueBgBrush}" />
         <Setter Property="BorderBrush" Value="{DynamicResource CalRescueBorderBrush}" />
-        <Setter Property="BorderThickness" Value="1" />
-        <Setter Property="Padding" Value="6,3" />
-        <Setter Property="CornerRadius" Value="4" />
     </Style>
-    <Style Selector="ScrollViewer#CalibrationScroll Button">
-        <Setter Property="FontSize" Value="11" />
-        <Setter Property="Padding" Value="3,3" />
+    <Style Selector="ScrollViewer#CalibrationScroll Button, ScrollViewer#CalibrationScroll ToggleButton">
+        <Setter Property="FontSize" Value="{DynamicResource FontXs}" />
+        <Setter Property="MinHeight" Value="{DynamicResource BtnToolHeight}" />
+        <Setter Property="Padding" Value="8,0" />
         <Setter Property="HorizontalAlignment" Value="Stretch" />
         <Setter Property="HorizontalContentAlignment" Value="Center" />
     </Style>
-    <Style Selector="ScrollViewer#CalibrationScroll ToggleButton">
-        <Setter Property="FontSize" Value="11" />
-        <Setter Property="Padding" Value="3,3" />
-        <Setter Property="HorizontalAlignment" Value="Stretch" />
-        <Setter Property="HorizontalContentAlignment" Value="Center" />
+    <Style Selector="Border#CalibrationFooter Button, Button#CalibrationAutoButton">
+        <Setter Property="Height" Value="32" />
+    </Style>
+    <Style Selector="Border#CalibrationFooter Button.primary, Button#CalibrationAutoButton.primary">
+        <Setter Property="Height" Value="{DynamicResource BtnPrimaryHeight}" />
+    </Style>
+    <Style Selector="Border#Densitometer TextBlock.readout">
+        <Setter Property="FontSize" Value="18" />
+        <Setter Property="FontWeight" Value="Bold" />
+        <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
     </Style>
     <Style Selector="Border#DiTimelineBar">
         <Setter Property="Height" Value="28" />

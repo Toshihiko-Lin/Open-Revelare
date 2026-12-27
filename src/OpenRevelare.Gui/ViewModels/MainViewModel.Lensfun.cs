@@ -28,6 +28,7 @@ public partial class MainViewModel
 
     private void NotifyLensfunInfo()
     {
+        NotifyLensOwnership();
         OnPropertyChanged(nameof(LensfunAvailable));
         OnPropertyChanged(nameof(LensfunProfileText));
         OnPropertyChanged(nameof(LensfunDetails));
