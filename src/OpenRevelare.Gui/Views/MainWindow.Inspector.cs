@@ -61,6 +61,12 @@ public partial class MainWindow
         }
         StandardCurvesHost.IsVisible = !vm.IsCinemaDiWorkflow && !vm.IsDarkroomWorkflow;
         WorkflowCurves.IsVisible = !vm.IsDarkroomWorkflow;
+        var lensHost = vm.CanChooseRenderWorkflow ? FilmCalibrationLensHost : LegacyCalibrationLensHost;
+        if (lensHost.Child != LensCorrectionExpander)
+        {
+            if (LensCorrectionExpander.Parent is Border oldLensHost) oldLensHost.Child = null;
+            lensHost.Child = LensCorrectionExpander;
+        }
     }
 
     private void OnInspectorTabKeyDown(object? sender, KeyEventArgs e)
