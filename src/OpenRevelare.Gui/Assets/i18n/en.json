@@ -1,4 +1,8 @@
 {
+  "适合": "Fit",
+  "局部放大镜": "Loupe",
+  "对焦镜": "Focus",
+  "按住 Alt 临时检视 · 滚轮调大小 · Shift+滚轮调倍率 · Esc 退出": "Hold Alt to inspect · Wheel to resize · Shift+wheel to magnify · Esc to close",
   "HDR · 保留成片调色与高光细节": "HDR · Includes the final grade and extended highlights",
   "SDR · 保留成片调色与整卷输出色域": "SDR · Includes the final grade and roll output gamut",
   "16-bit 显示参考 DNG · 使用 PhotoLab 时请启用兼容选项。": "16-bit display-referred DNG · Enable compatibility for PhotoLab.",

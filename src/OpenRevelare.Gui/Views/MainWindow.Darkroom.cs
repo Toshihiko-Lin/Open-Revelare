@@ -51,7 +51,7 @@ public partial class MainWindow
         return e.Handled = true;
     }
 
-    internal bool RequiresManagedOverlay => _managedCropOverlay || _contactsOpen || EaselPaper.IsVisible ||
+    internal bool RequiresManagedOverlay => IsLoupeActive || _managedCropOverlay || _contactsOpen || EaselPaper.IsVisible ||
         Vm?.IsOnboardingActive == true;
 
     private void UpdateManagedOverlay()
@@ -112,9 +112,7 @@ public partial class MainWindow
             ? Math.Clamp(PreviewWorkspace.Bounds.Height * .4, 0, 210)
             : Math.Max(0, _proofWindow.ClientSize.Height - 30);
         var host = ProofingContent.Bounds.Width >= 820 ? WideProofOptions : CompactProofOptions;
-        if (host.Child == ProofOptions) return;
-        if (ProofOptions.Parent is Border old) old.Child = null;
-        host.Child = ProofOptions;
+        WorkspaceControlHost.Transfer(ProofOptions, host);
     }
 
     private void OnDetachProof(object? sender, RoutedEventArgs e)
@@ -158,7 +156,7 @@ public partial class MainWindow
         _contactsOpen = true;
         DarkroomCarrierButton.IsChecked = true;
         UpdateManagedOverlay();
-        UpdateProofingDock();
+        UpdateWorkspaceLayout();
         _contactFocus = vm.CurrentFrame is { } frame ? vm.Frames.IndexOf(frame) : 0;
         LayoutContacts();
         ContactLightTable.Transitions = null;
@@ -180,7 +178,7 @@ public partial class MainWindow
         ContactSheetLayer.IsVisible = false;
         ContactSheetGrid.ItemsSource = null;
         _contactsOpen = false;
-        UpdateProofingDock();
+        UpdateWorkspaceLayout();
         _contactModifiers = KeyModifiers.None;
         DarkroomCarrierButton.IsChecked = false;
         DarkroomCarrierButton.Focus();

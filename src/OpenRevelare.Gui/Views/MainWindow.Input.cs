@@ -8,9 +8,9 @@ namespace OpenRevelare.Gui.Views;
 
 public partial class MainWindow
 {
-    internal enum EscapeAction { None, Tour, Flyout, Sample, Edit, Calibration }
-    internal static EscapeAction ResolveEscape(bool tour, bool flyout, bool sample, bool edit, bool calibration) =>
-        tour ? EscapeAction.Tour : flyout ? EscapeAction.Flyout : sample ? EscapeAction.Sample :
+    internal enum EscapeAction { None, Tour, Flyout, Loupe, Sample, Edit, Calibration }
+    internal static EscapeAction ResolveEscape(bool tour, bool flyout, bool sample, bool edit, bool calibration, bool loupe = false) =>
+        tour ? EscapeAction.Tour : flyout ? EscapeAction.Flyout : loupe ? EscapeAction.Loupe : sample ? EscapeAction.Sample :
         edit ? EscapeAction.Edit : calibration ? EscapeAction.Calibration : EscapeAction.None;
 
     internal static bool InsertAfter(Point point, Rect item, bool horizontal) =>

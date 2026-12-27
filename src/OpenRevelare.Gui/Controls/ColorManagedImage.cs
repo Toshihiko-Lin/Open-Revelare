@@ -138,17 +138,19 @@ public class ColorManagedImage : Control
     /// The draw itself. Runs on the render thread, so it may touch neither the control nor the
     /// bitmap's Avalonia wrapper — everything it needs is captured at construction.
     /// </summary>
-    private sealed class Op : ICustomDrawOperation
+    internal sealed class Op : ICustomDrawOperation
     {
         private readonly Rect _dest;
         private readonly Bitmap _bmp;
         private readonly ColorSpaceDef _space;
+        private readonly PixelRect _region;
 
-        public Op(Rect dest, Bitmap bmp, ColorSpaceDef space)
+        public Op(Rect dest, Bitmap bmp, ColorSpaceDef space, PixelRect? region = null)
         {
             _dest = dest;
             _bmp = bmp;
             _space = space;
+            _region = region ?? new PixelRect(bmp.PixelSize);
         }
 
         public Rect Bounds => _dest;
@@ -166,17 +168,17 @@ public class ColorManagedImage : Control
             {
                 // Non-Skia backend: draw untagged, i.e. exactly what happened before this class
                 // existed. Wrong for wide-gamut rolls, but no worse, and it still shows a picture.
-                context.DrawBitmap(_bmp, new Rect(_bmp.Size), _dest);
+                context.DrawBitmap(_bmp, _region.ToRect(1), _dest);
                 return;
             }
 
             using ISkiaSharpApiLease l = lease.Lease();
             SKCanvas canvas = l.SkCanvas;
 
-            using SKImage? img = Snapshot(_bmp, _space);
+            using SKImage? img = Snapshot(_bmp, _space, _region);
             if (img is null)
             {
-                context.DrawBitmap(_bmp, new Rect(_bmp.Size), _dest);
+                context.DrawBitmap(_bmp, _region.ToRect(1), _dest);
                 return;
             }
 
@@ -194,29 +196,23 @@ public class ColorManagedImage : Control
         /// <paramref name="space"/>.
         ///
         /// A copy, because Avalonia owns the original's memory and the render thread must not
-        /// outlive its lock. That is one full-frame copy per paint — acceptable for a preview at
-        /// window size, and the price of a colour space Avalonia will not carry itself.
+        /// outlive its lock. Only the requested region is copied, keeping pointer tracking
+        /// independent of the full preview size.
         /// </summary>
-        private static SKImage? Snapshot(Bitmap bmp, ColorSpaceDef space)
+        private static SKImage? Snapshot(Bitmap bmp, ColorSpaceDef space, PixelRect region)
         {
-            var size = new PixelSize((int)bmp.Size.Width, (int)bmp.Size.Height);
+            var size = region.Size;
             if (size.Width <= 0 || size.Height <= 0) return null;
 
             var info = new SKImageInfo(size.Width, size.Height,
                                        SKColorType.Bgra8888, SKAlphaType.Unpremul,
                                        SkiaColorSpace.For(space));
 
-            var pixels = new SKBitmap();
-            if (!pixels.TryAllocPixels(info))
-            {
-                pixels.Dispose();
-                return null;
-            }
-
-            bmp.CopyPixels(new PixelRect(0, 0, size.Width, size.Height),
-                           pixels.GetPixels(), pixels.ByteCount, pixels.RowBytes);
-
-            // FromBitmap takes ownership of the pixel data, so the SKBitmap is not disposed here.
+            using var pixels = new SKBitmap();
+            if (!pixels.TryAllocPixels(info)) return null;
+            bmp.CopyPixels(region, pixels.GetPixels(), pixels.ByteCount, pixels.RowBytes);
+            // SKImage retains the immutable pixel storage after the bitmap wrapper is released.
+            pixels.SetImmutable();
             return SKImage.FromBitmap(pixels);
         }
     }

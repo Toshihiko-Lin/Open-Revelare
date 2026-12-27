@@ -28,7 +28,7 @@ public partial class MainWindow
         CalibrationFooter.IsVisible = FilmCalibrationPanel.IsVisible && !DustToolbar.IsVisible;
         WorkflowInspectorBody.IsVisible = !vm.IsFilmCalibrationOpen && !IsCropPanelOpen && !dust;
         InspectorSyncFooter.IsVisible = WorkflowInspectorBody.IsVisible && PanelTabs.SelectedItem != InfoPage;
-        UpdateScopeFold();
+        UpdateWorkspaceLayout();
         ApplyScopeHeight();
         DevelopExportGroup.IsEnabled = WorkflowInspectorBody.IsVisible && !DustToolbar.IsVisible;
     }
@@ -54,19 +54,11 @@ public partial class MainWindow
         DiSignalNavigator.IsVisible = main && vm.IsCinemaDiWorkflow;
         UpdateInspectorPanels();
         var host = vm.IsCinemaDiWorkflow ? DiCurvesHost : StandardCurvesHost;
-        if (host.Child != WorkflowCurves)
-        {
-            if (WorkflowCurves.Parent is Border oldHost) oldHost.Child = null;
-            host.Child = WorkflowCurves;
-        }
+        WorkspaceControlHost.Transfer(WorkflowCurves, host);
         StandardCurvesHost.IsVisible = !vm.IsCinemaDiWorkflow && !vm.IsDarkroomWorkflow;
         WorkflowCurves.IsVisible = !vm.IsDarkroomWorkflow;
         var lensHost = vm.CanChooseRenderWorkflow ? FilmCalibrationLensHost : LegacyCalibrationLensHost;
-        if (lensHost.Child != LensCorrectionExpander)
-        {
-            if (LensCorrectionExpander.Parent is Border oldLensHost) oldLensHost.Child = null;
-            lensHost.Child = LensCorrectionExpander;
-        }
+        WorkspaceControlHost.Transfer(LensCorrectionExpander, lensHost);
     }
 
     private void OnInspectorTabKeyDown(object? sender, KeyEventArgs e)
@@ -96,7 +88,6 @@ public partial class MainWindow
         if (!vm.IsDevelopOpen || !vm.IsDarkroomWorkflow) CloseContactSheet();
         UpdateOutputToolbar();
         UpdateDiNodes(vm);
-        UpdateWorkspaceLayout();
         ViewLogBtn.IsVisible = vm.CanChooseRenderWorkflow && (vm.IsCinemaDiWorkflow || vm.IsFilmCalibrationOpen);
         ViewLogBtn.Content = vm.IsFilmCalibrationOpen ? Loc.T("Cineon Log L") : Loc.T("Log 视图 (L)");
         if (!ViewLogBtn.IsVisible && vm.ShowLogView) vm.HideCineonLogView();

@@ -62,6 +62,21 @@ internal static class WorkspacePreview
                         throw new Exception($"{control.Name} outside workspace {width}x{height}: {pos}, {control.Bounds}, client={window.ClientSize}");
                 }
                 Inside(preview); Inside(inspector);
+                void VerifyViewerTools()
+                {
+                    var toolbar = window.FindControl<Border>("PreviewToolbar")!;
+                    double previousRight = 0;
+                    foreach (string name in new[] { "ZoomFitBtn", "Zoom100Btn", "Zoom200Btn", "LoupeToggleBtn" })
+                    {
+                        var button = window.FindControl<ToggleButton>(name)!;
+                        var at = button.TranslatePoint(default, toolbar)!.Value;
+                        if (!button.IsEffectivelyVisible || button.Bounds.Width <= 0 || at.X < previousRight || at.Y < 0 ||
+                            at.X + button.Bounds.Width > toolbar.Bounds.Width || at.Y + button.Bounds.Height > toolbar.Bounds.Height)
+                            throw new Exception($"{name} clipped or overlapping at {width}x{height}: {at}, {button.Bounds}");
+                        previousRight = at.X + button.Bounds.Width;
+                    }
+                }
+                VerifyViewerTools();
                 bool scopesExpanded = window.FindControl<ToggleButton>("ScopeCollapseBtn")!.IsChecked == true;
                 if (height < 650 && scopesExpanded)
                     throw new Exception("Short workspace did not collapse auxiliary analysis");
@@ -83,6 +98,7 @@ internal static class WorkspacePreview
                     Click(toggle); Dispatcher.UIThread.RunJobs();
                     if (!rail.IsVisible) throw new Exception("Film rail cannot be opened");
                     Inside(rail); Inside(preview); Inside(inspector);
+                    VerifyViewerTools();
                     VerifyPaneRails(window, filmRailVisible: true);
                     Click(toggle); Dispatcher.UIThread.RunJobs();
                     if (rail.IsVisible) throw new Exception("Film rail cannot be closed");
@@ -99,7 +115,8 @@ internal static class WorkspacePreview
                 var canvas = CanvasBounds();
                 var summary = window.FindControl<Button>("RenderSummaryButton")!;
                 VerifyScopeHeader(window);
-                if (window.FindControl<Grid>("NavigationBar")!.Bounds.Height != 35 ||
+                var navigation = window.FindControl<Grid>("NavigationBar")!;
+                if (navigation.GetVisualParent()!.Bounds.Height != 42 || navigation.Bounds.Height != 41 ||
                     window.FindControl<Border>("StatusBar")!.Bounds.Height != 28)
                     throw new Exception("Unexpected workspace chrome height");
                 Click(window.FindControl<ToggleButton>("DustToolBtn")!);

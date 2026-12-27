@@ -370,6 +370,10 @@
     <Style Selector="StackPanel#PreviewNormalTools">
         <Setter Property="Spacing" Value="4" />
     </Style>
+    <Style Selector="Grid.compactTools StackPanel.zoomPresets > ToggleButton">
+        <Setter Property="Padding" Value="3,1" />
+        <Setter Property="FontSize" Value="11" />
+    </Style>
     <Style Selector="Grid.compactTools StackPanel#PreviewNormalTools">
         <Setter Property="Spacing" Value="2" />
     </Style>

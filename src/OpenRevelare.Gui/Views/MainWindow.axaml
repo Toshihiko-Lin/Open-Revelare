@@ -761,20 +761,25 @@
                             <!-- Monospace: this number changes on every wheel notch, and a
                                  proportional 1 is narrower than a 9 — set as body text the
                                  whole readout twitches sideways while you zoom. -->
-                            <TextBlock Name="ZoomDetailLabel" Classes="readout" VerticalAlignment="Center" Margin="0,0,6,0"
+                            <TextBlock Name="ZoomDetailLabel" TextTrimming="CharacterEllipsis" MaxWidth="130" Classes="readout" VerticalAlignment="Center" Margin="0,0,6,0"
                                        Text="{Binding ZoomDetailStatusText}" IsVisible="{Binding HasZoomDetailStatus}"
                                        ToolTip.Tip="{i18n:T '放大查看时按需渲染局部原图细节，缩放回适合窗口后自动释放。'}" />
-                            <TextBlock Name="ZoomLabel" Text="100%" Classes="readout"
+                            <TextBlock Name="ZoomLabel" FontSize="11" Text="100%" Classes="readout"
                                        VerticalAlignment="Center"
                                        Margin="0,0,6,0" MinWidth="36" TextAlignment="Right" />
-                            <Button Classes="icon" Click="OnFitClick" IsEnabled="{Binding HasImage}"
-                                    ToolTip.Tip="{i18n:T '适合窗口（F）'}">
-                                <ctl:Icon Data="{StaticResource IcoFit}" />
-                            </Button>
-                            <Button Classes="icon" Click="OnActualSizeClick" IsEnabled="{Binding HasImage}"
-                                    ToolTip.Tip="{i18n:T '实际像素 100%（Ctrl+1）'}">
-                                <ctl:Icon Data="{StaticResource IcoActual}" />
-                            </Button>
+                            <Border Classes="segmentGroove" Padding="0" IsEnabled="{Binding HasImage}">
+                                <StackPanel Orientation="Horizontal" Classes="previewTools zoomPresets">
+                                    <ToggleButton Name="ZoomFitBtn" Content="{i18n:T '适合'}" Click="OnFitClick" IsChecked="True"
+                                                  ToolTip.Tip="{i18n:T '适合窗口（F）'}" />
+                                    <ToggleButton Name="Zoom100Btn" Content="100%" Click="OnActualSizeClick"
+                                                  ToolTip.Tip="{i18n:T '实际像素 100%（Ctrl+1）'}" />
+                                    <ToggleButton Name="Zoom200Btn" Content="200%" Click="OnDoubleSizeClick" ToolTip.Tip="200% (Ctrl+2)" />
+                                </StackPanel>
+                            </Border>
+                            <ToggleButton Name="LoupeToggleBtn" Width="28" Padding="4,1" Click="OnLoupeClick"
+                                          AutomationProperties.Name="{i18n:T '局部放大镜'}">
+                                <ctl:Icon Data="{StaticResource IcoLoupe}" />
+                            </ToggleButton>
                         </StackPanel>
                     </Grid>
                 </Border>
@@ -1060,6 +1065,7 @@
                                          Fill="{x:Static views:PreviewOverlayStyle.DustBrushFillBrush}" />
                             </Canvas>
                         </Grid>
+                        <ctl:PreviewLoupeOverlay Name="PreviewLoupe" IsVisible="False" IsHitTestVisible="False" />
                     </Grid>
                     </Grid>
                 </Border>
@@ -1277,7 +1283,7 @@
                     </Grid>
                 </Border>
                 <Border Grid.Row="1" Padding="12,8" Background="{DynamicResource PanelBrush}">
-                    <StackPanel>
+                    <StackPanel Name="ScopeStack">
                         <Grid ColumnDefinitions="*,Auto,Auto" Height="26">
                             <TabStrip Name="ScopeSwitcher" HorizontalAlignment="Left" Classes="inspectorTabs scopeTabs" SelectedIndex="{Binding AnalysisPlotIndex, Mode=TwoWay}"
                                           IsEnabled="{Binding HasImage}" KeyDown="OnInspectorTabKeyDown"
