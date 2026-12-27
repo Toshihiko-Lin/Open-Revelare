@@ -3018,5 +3018,8 @@
   "3. 核对参考与测量范围": "3. Check references and measurement range",
   "已用输入 ICC 转换的扫描，请勿再次套用同一配置。": "If the scan was already converted with the input ICC profile, do not apply that profile again.",
   "配置有未保存的更改。": "Unsaved changes to the profile.",
-  "{0}×{1} CFA · 可计算 {2}/{3} · 高于无片参考 {4}": "{0}×{1} CFA · Usable {2}/{3} · Above open gate {4}"
+  "{0}×{1} CFA · 可计算 {2}/{3} · 高于无片参考 {4}": "{0}×{1} CFA · Usable {2}/{3} · Above open gate {4}",
+  "紧凑": "Compact",
+  "专注监看": "Grading Focus",
+  "专注监看：收起时间线并精简控制台以放大画面": "Grading Focus: collapse the timeline and simplify the console to enlarge the viewer"
 }

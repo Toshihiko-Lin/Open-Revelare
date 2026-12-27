@@ -23,7 +23,9 @@ public partial class MainWindow
     private (Point Start, Rect Box, double? Angle)? _composition;
     private static readonly Cursor RotateCursor = new(StandardCursorType.Cross);
 
-    private void ConfigureBench(bool active)
+    private bool _benchResized;
+
+    private void ConfigureBench(bool active, double width)
     {
         bool changed = DarkroomWorkspace.IsVisible != active;
         DarkroomWorkspace.IsVisible = DarkroomPrintTools.IsVisible = active;
@@ -31,7 +33,8 @@ public partial class MainWindow
         if (active)
         {
             InspectorWorkspace.IsVisible = InspectorSplitter.IsVisible = false;
-            DarkroomWorkspace.ColumnDefinitions[0].Width = new(Settings.Current.DarkroomBenchWidth);
+            double bench = Settings.Current.DarkroomBenchWidth;
+            DarkroomWorkspace.ColumnDefinitions[0].Width = new(width <= 1040 && !_benchResized && bench == 388 ? 340 : bench);
             NegativeCarrierWindow.Height = Bounds.Height < 820 ? 54 : 66;
             DarkroomCarrierBar.Height = Bounds.Height < 820 ? 98 : 118;
             BenchScroll.MaxHeight = Math.Max(100, Bounds.Height - NegativeCarrierWindow.Height - DarkroomCarrierBar.Height - (Bounds.Height <= 700 ? 258 : 276));
@@ -67,6 +70,12 @@ public partial class MainWindow
 
     private void SetupBench()
     {
+        void RefreshPaperTools()
+        {
+            if (DarkroomWorkspace.IsVisible && Vm is { } vm) SyncBench(vm);
+        }
+        Loc.Changed += RefreshPaperTools;
+        Closed += (_, _) => Loc.Changed -= RefreshPaperTools;
         DarkroomPaperAspectCombo.SelectionChanged += (_, _) =>
         {
             if (Vm is { } vm && DarkroomPaperAspectCombo.SelectedIndex is >= 0 and var index && index != (int)vm.DarkroomPaperAspect)
@@ -94,7 +103,7 @@ public partial class MainWindow
         {
             DarkroomStageHost.Classes.Set("compactTools", DarkroomStageHost.Bounds.Width < 1010);
             SizeProofingDock();
-            if (DarkroomWorkspace.IsVisible && Vm is { } vm) SyncBench(vm);
+            RefreshPaperTools();
         };
         foreach (var button in new[] { CarrierAdvance, CarrierGate })
             button.AddHandler(PointerPressedEvent, (_, e) => _shiftCarrier = e.KeyModifiers.HasFlag(KeyModifiers.Shift), RoutingStrategies.Tunnel);
@@ -140,6 +149,7 @@ public partial class MainWindow
         DarkroomPaperAspectCombo.SelectedIndex = (int)vm.DarkroomPaperAspect;
         DarkroomRotationReadoutBtn.Content = $"{vm.Rotation:+0.0;-0.0;0.0}°";
         DarkroomRotationReadoutBtn.FontWeight = Math.Abs(vm.Rotation) > 1e-6 ? FontWeight.Bold : FontWeight.Normal;
+        UpdatePaperEaselSummary(vm);
         var source = vm.CarrierSource;
         if (!vm.IsDarkroomRotationEditing && (_carrierGeometry != vm.CarrierGeometry || _carrierSource == null ||
             !_carrierSource.TryGetTarget(out var cached) || cached != source))
@@ -158,7 +168,7 @@ public partial class MainWindow
             ? new SolidColorBrush(Color.Parse(ActualThemeVariant == Avalonia.Styling.ThemeVariant.Light ? "#895514" : "#E6AA57"))
             : CarrierNumber.Foreground;
         string reset = Loc.T("裁切") + " " + mag + " · " + Loc.T("复位");
-        ResetOpticalCrop.Content = DarkroomStageHost.Classes.Contains("compactTools") ? mag + " · " + Loc.T("复位") : reset;
+        ResetOpticalCrop.Content = DarkroomStageHost.Bounds.Width < 720 ? Loc.T("复位") : reset;
         ToolTip.SetTip(ResetOpticalCrop, reset);
     }
 

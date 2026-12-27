@@ -137,12 +137,36 @@ public partial class MainWindow
         SizeProofingDock();
     }
 
+    private void UpdatePaperEaselSummary(MainViewModel vm)
+    {
+        string aspect = vm.DarkroomPaperAspect != DarkroomPaperAspect.Original &&
+            DarkroomPaperAspectCombo.SelectedItem is ComboBoxItem { Content: string ratio } ? ratio : Loc.T("原比例");
+        if (vm.DarkroomPaperPortrait && aspect.Split(':') is [var w, var h]) aspect = $"{h}:{w}";
+        string angle = Math.Abs(vm.Rotation) >= .05 ? $" · {DarkroomRotationReadoutBtn.Content}" : "";
+        string border = $"{vm.DarkroomBorderPercent}%";
+        if (angle.Length == 0) border += " " + Loc.T("白边");
+        string blades = vm.ShowEaselBlades ? " · " + Loc.T("尺框") : "";
+        DarkroomPaperEaselSummary.Text = $"{aspect}{angle} · {border}{blades}";
+    }
+
+    private bool? _compactProofing;
+
+    private void OnCompactProofingClick(object? sender, RoutedEventArgs e)
+    {
+        _compactProofing = CompactProofingBtn.IsChecked;
+        SizeProofingDock();
+    }
+
     private void SizeProofingDock()
     {
+        bool compact = _compactProofing ?? (Bounds.Height > 0 ? Bounds.Height : Height) <= 720;
+        CompactProofingBtn.IsVisible = _proofWindow == null;
+        CompactProofingBtn.IsChecked = compact;
+        CompactProofingBtn.Content = compact ? Loc.T("紧凑") : Loc.T("标准");
         ProofingBody.Height = _proofWindow == null
-            ? Math.Clamp((DarkroomWorkspace.IsVisible ? DarkroomStageHost : PreviewWorkspace).Bounds.Height * .4, 0, 210)
+            ? compact ? 144 : 206
             : Math.Max(0, _proofWindow.ClientSize.Height - 30);
-        var host = ProofingContent.Bounds.Width >= 820 ? WideProofOptions : CompactProofOptions;
+        var host = ProofingContent.Bounds.Width >= 900 ? WideProofOptions : CompactProofOptions;
         WorkspaceControlHost.Transfer(ProofOptions, host);
     }
 

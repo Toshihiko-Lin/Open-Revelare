@@ -11,6 +11,16 @@ public partial class MainWindow
     private bool _scopeBeforeCinema, _curvesBeforeCinema;
     private (Border Grip, IPointer Pointer, Point Origin, double Size)? _diDrag;
 
+    private double _cinemaNoticeHeight;
+
+    private void OnCinemaViewportResized(object? sender, SizeChangedEventArgs e)
+    {
+        // Native presenters dock notices above the viewer. Floating notices use no row height.
+        if (PreviewWorkspace.RowDefinitions[1].ActualHeight != _cinemaNoticeHeight) UpdateWorkspaceLayout();
+    }
+
+    private void OnCinemaFocusChanged(object? sender, RoutedEventArgs e) => UpdateWorkspaceLayout();
+
     private void ConfigureCinema(bool active, double width, double height)
     {
         bool switching = GradingConsole.IsVisible != active;
@@ -24,9 +34,11 @@ public partial class MainWindow
         {
             if (active)
             {
+                PreviewViewport.SizeChanged += OnCinemaViewportResized;
                 _scopeBeforeCinema = ScopeCollapseBtn.IsChecked == true;
                 _curvesBeforeCinema = WorkflowCurves.IsExpanded;
             }
+            else PreviewViewport.SizeChanged -= OnCinemaViewportResized;
             ScopeCollapseBtn.IsChecked = active || _scopeBeforeCinema;
             ScopeCollapseBtn.IsVisible = !active;
             WorkspaceControlHost.Transfer(ScopeHeader, active ? CinemaScopes : ScopeStack, active ? 1 : 0);
@@ -42,11 +54,28 @@ public partial class MainWindow
         }
 
         var settings = Settings.Current;
-        bool ribbon = width < 1040 || settings.DiGraphCollapsed;
+        bool focus = active && CinemaFocusViewerBtn.IsChecked == true;
+        bool ribbon = width < 1040 || settings.DiGraphCollapsed || focus;
         bool two = width < 960;
+        double ribbonHeight = active && ribbon ? 46 : 0;
+        double consoleGrip = active && !focus ? 6 : 0;
+        double workspaceHeight = height - ((Border)NavigationBar.Parent!).Height - StatusBar.Height;
+        _cinemaNoticeHeight = PreviewWorkspace.RowDefinitions[1].ActualHeight;
+        double budget = workspaceHeight - PreviewToolbar.Height - ribbonHeight - consoleGrip - _cinemaNoticeHeight;
+        const double collapsedTimeline = 28;
+        double preferredHeight = focus ? Math.Clamp(Math.Floor(budget - collapsedTimeline - height / 2), 170, 190) :
+            width < 1040 && settings.DiConsoleHeight == 256 ? 242 : settings.DiConsoleHeight;
+        const double timelineGrip = 6;
+        double expanded = TimelineHeight(width, settings);
+        double remaining = budget - preferredHeight - timelineGrip;
+        bool fits = remaining - expanded >= 256;
+        if (active && !focus && fits) _compactTimelineExpanded = false;
+        bool canExpand = !focus && budget - timelineGrip >= 240 + 220 + 76;
+        _timelineCollapsed = !canExpand || settings.DiTimelineCollapsed || (!fits && !_compactTimelineExpanded);
         DiGraphSplitter.IsVisible = active && !ribbon;
         DiTimelineSplitter.IsVisible = DiTimelineList.IsVisible = active && !_timelineCollapsed;
-        DiConsoleSplitter.IsVisible = DiLeftSplitter.IsVisible = active;
+        DiConsoleSplitter.IsVisible = active && !focus;
+        DiLeftSplitter.IsVisible = active;
         DiRightSplitter.IsVisible = active && !two;
         if (!DiTimelineList.IsVisible) _lastTimelineFrame = null;
         if (_diDrag is { } drag && !drag.Grip.IsVisible) drag.Pointer.Capture(null);
@@ -54,35 +83,38 @@ public partial class MainWindow
         var cols = CinemaWorkspace.ColumnDefinitions;
         cols[1].Width = new(DiGraphSplitter.IsVisible ? 6 : 0);
         cols[2].Width = new(DiGraphSplitter.IsVisible ? settings.DiGraphWidth : 0);
-        bool shallow = height < 650;
-        rows[0].Height = new(active && ribbon ? shallow ? 40 : 70 : 0);
-        bool inline = shallow && ribbon;
-        Grid.SetColumn(GraphHeader, inline ? 1 : 0);
-        Grid.SetRow(GraphHeader, inline ? 1 : 0);
-        Grid.SetColumnSpan(GraphHeader, inline ? 1 : 2);
-        Grid.SetColumnSpan(GraphNetwork, inline ? 1 : 2);
-        rows[2].Height = new(DiTimelineSplitter.IsVisible ? 6 : 0);
-        rows[4].Height = new(active ? 6 : 0);
+        rows[0].Height = new(ribbonHeight);
+        Grid.SetRow(GraphTitle, ribbon ? 1 : 0);
+        Grid.SetColumn(GraphHeader, ribbon ? 2 : 1);
+        Grid.SetRow(GraphHeader, ribbon ? 1 : 0);
+        Grid.SetColumnSpan(GraphHeader, ribbon ? 1 : 2);
+        Grid.SetColumn(GraphNetwork, ribbon ? 1 : 0);
+        Grid.SetColumnSpan(GraphNetwork, ribbon ? 1 : 3);
+        rows[2].Height = new(DiTimelineSplitter.IsVisible ? timelineGrip : 0);
+        rows[4].Height = new(consoleGrip);
         if (!active)
         {
             rows[3].Height = rows[5].Height = new(0);
             return;
         }
 
-        // Reserve shell, preview toolbar and handles before assigning the two lower rows.
-        double budget = height - 70 - 32 - rows[0].Height.Value - rows[2].Height.Value - 6;
-        double timeline = _timelineCollapsed ? 28 : ClampTimelineDragHeight(TimelineHeight(width, settings), budget - 220);
+        // A manual expansion can borrow space from the console, down to its normal minimum.
+        budget -= rows[2].Height.Value;
+        double timeline = _timelineCollapsed ? collapsedTimeline : ClampTimelineDragHeight(expanded, budget - 220);
         rows[3].Height = new(timeline);
-        double preferredHeight = width < 1040 && settings.DiConsoleHeight == 256 ? 242 : settings.DiConsoleHeight;
         double room = Math.Max(1, budget - timeline - 240);
-        // On very short screens scale only the instruments. The viewer stays at device scale.
-        double scale = shallow ? Math.Min(1, room / 220) : 1;
+        double consoleHeight = Math.Min(preferredHeight, room);
+        // Focus hides the two grade sliders so the faders and step buttons stay at device scale.
+        double scale = Math.Min(1, consoleHeight / (focus ? 170 : 220));
         ConsoleScale.LayoutTransform = scale < 1 ? new Avalonia.Media.ScaleTransform(scale, scale) : null;
-        rows[5].Height = new(Math.Clamp(preferredHeight, 220 * scale, Math.Max(220 * scale, room)));
-        TimelineToggle.IsEnabled = height >= 650;
+        rows[5].Height = new(consoleHeight);
+        TimelineToggle.IsEnabled = canExpand;
         RefreshTimeline();
         SetGraphLayout(ribbon, width);
-        GraphTitle.IsVisible = !inline && (ribbon || settings.DiGraphWidth >= 310);
+        // The old two-row ribbon placed the Log tap above the wire. Keep it inside the single strip.
+        if (ribbon) LogProbe.Margin = new Thickness(-52, 22, 0, 0);
+        FoldGraph.IsVisible = !focus && width >= 1040;
+        GraphTitle.IsVisible = ribbon ? width >= 960 : settings.DiGraphWidth >= 310;
 
         var deck = GradingConsole.ColumnDefinitions;
         double available = width - (two ? 6 : 12) - 340;
@@ -116,9 +148,14 @@ public partial class MainWindow
     private void ResizeCinema(Border grip, double? value)
     {
         var s = Settings.Current;
-        if (grip == DarkroomBenchSplitter) s.DarkroomBenchWidth = value ?? 388;
+        if (grip == DarkroomBenchSplitter)
+        {
+            _benchResized = value.HasValue;
+            s.DarkroomBenchWidth = value ?? 388;
+        }
         else if (grip == DiTimelineSplitter)
         {
+            _compactTimelineExpanded = value.HasValue;
             s.DiTimelineResized = value.HasValue;
             s.DiTimelineHeight = value ?? 108;
         }
