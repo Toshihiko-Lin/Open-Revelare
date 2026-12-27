@@ -30,6 +30,36 @@ public partial class MainViewModel
     private bool HasEmbeddedLensAdjustments() => _embeddedLens is not null || !string.IsNullOrEmpty(_lensCorrectionOrigin)
         || Frames.Any(f => !ReferenceEquals(f, CurrentFrame) && (f.Params.EmbeddedLens is not null || !string.IsNullOrEmpty(f.Params.LensCorrectionOrigin)));
 
+    public string LensSourceLabel => _embeddedLens is not null || !string.IsNullOrEmpty(_lensCorrectionOrigin)
+        ? Loc.T("内嵌校正") : LensfunEnabled && LensfunAvailable ? "Lensfun"
+        : DistortionK1 != 0 || VignetteAmount != 0 ? Loc.T("手动") : Loc.T("未匹配");
+    public string VignetteOwnerLabel => LccEnabled && LccAvailable ? Loc.T("由平场 LCC 接管") : Loc.T("由镜头校正控制");
+    public bool CanToggleLensfun => LensfunAvailable && (LensfunEnabled || !HasEmbeddedLensAdjustments());
+    public bool CanToggleLcc => LccAvailable && (LccEnabled || !(_lensCorrectionHasVignette
+        || Frames.Any(f => !ReferenceEquals(f, CurrentFrame) && f.Params.LensCorrectionHasVignette)));
+    public string LccConflictHint => LccAvailable && !CanToggleLcc
+        ? Loc.T("仍有元数据暗角校正：请先重置整卷滑块，再启用 LCC。") : "";
+    public string LensConflictHint => string.Join(Environment.NewLine, new[]
+    {
+        LccConflictHint,
+        LensfunAvailable && !CanToggleLensfun ? Loc.T("已有内嵌校正时，请先在「更多」中关闭整卷自动校正。") : null,
+    }.Where(hint => !string.IsNullOrEmpty(hint)));
+
+    private void NotifyLensOwnership()
+    {
+        OnPropertyChanged(nameof(LensSourceLabel));
+        OnPropertyChanged(nameof(VignetteOwnerLabel));
+        OnPropertyChanged(nameof(CanToggleLensfun));
+        OnPropertyChanged(nameof(CanToggleLcc));
+        OnPropertyChanged(nameof(LccConflictHint));
+        OnPropertyChanged(nameof(LensConflictHint));
+    }
+
+    partial void OnLensCorrectionStatusTextChanged(string value) => NotifyLensOwnership();
+    partial void OnLccAvailableChanged(bool value) => NotifyLensOwnership();
+    partial void OnDistortionK1Changed(double oldValue, double newValue) => OnPropertyChanged(nameof(LensSourceLabel));
+    partial void OnVignetteAmountChanged(double oldValue, double newValue) => OnPropertyChanged(nameof(LensSourceLabel));
+
     public void DisableAutoLensCorrection(bool wholeRoll)
     {
         if (!_paramsLoaded || CurrentFrame is null || IsBusy || IsReadingLensCorrection) return;
@@ -61,6 +91,7 @@ public partial class MainViewModel
         if (_embeddedLens is null) { _lensCorrectionOrigin = ""; _lensCorrectionHasVignette = false; }
         DistortionK1 = 0; VignetteAmount = 0; VignetteFalloff = 2.5;
         LensCorrectionStatusText = LensOriginText();
+        NotifyLensOwnership();
         MarkEdit(); CommitUndo(); RestartThumbnails(); ScheduleRender();
     }
 

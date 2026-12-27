@@ -10,6 +10,28 @@ public sealed partial class MainViewModel
     // Only publish decoder provenance for the frame that supplied the preview.
     private string? _calibrationInfoFramePath;
 
+    public bool HasAnalyzedCalibration => CalibrationRevision > 0 || CurrentFrame?.HasCalibration == true;
+    public string CalibrationProgress => _frameAutoBatch is not null ? LongTaskStatus : RollAnalysisProgress;
+    public bool IsCalibrationReady => HasAnalyzedCalibration && !NeedsRecalibration && CalibrationProgress.Length == 0;
+
+    public string SmartSlopeLabel => IsDeepWbInstalled ? Loc.T("智能整卷斜率") : Loc.T("下载智能斜率组件");
+    partial void OnIsDeepWbInstalledChanged(bool value) => OnPropertyChanged(nameof(SmartSlopeLabel));
+
+    public string CalibrationBaseSummary
+    {
+        get
+        {
+            var t = TBaseFromDensity(DMinPerChannel);
+            string confidence = _rollBaseCalibration is { } estimate ? $" · {estimate.Confidence:P0}" : "";
+            return $"T_base  {t[0]:F2} / {t[1]:F2} / {t[2]:F2}{confidence}";
+        }
+    }
+
+    partial void OnFilmBaseTextChanged(string value) => OnPropertyChanged(nameof(CalibrationBaseSummary));
+    partial void OnDMinRChanged(double value) => OnPropertyChanged(nameof(CalibrationBaseSummary));
+    partial void OnDMinGChanged(double value) => OnPropertyChanged(nameof(CalibrationBaseSummary));
+    partial void OnDMinBChanged(double value) => OnPropertyChanged(nameof(CalibrationBaseSummary));
+
     public string DeviceCaptureStatus => _captureWorkflow is not null
         ? CaptureCorrectionText
         : Loc.T("此卷未应用设备校准");
@@ -86,6 +108,8 @@ public sealed partial class MainViewModel
 
     private void NotifyCalibrationInfo()
     {
+        OnPropertyChanged(nameof(SmartSlopeLabel));
+        OnPropertyChanged(nameof(CalibrationBaseSummary));
         OnPropertyChanged(nameof(InputCharacterizationText));
         OnPropertyChanged(nameof(DensityCorrectionText));
         OnPropertyChanged(nameof(CaptureCorrectionText));
