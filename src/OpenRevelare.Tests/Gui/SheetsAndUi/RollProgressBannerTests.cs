@@ -68,9 +68,9 @@ public class RollProgressBannerTests
         Assert.False(vm.ShowRollProgressBanner);
     }
     [Theory]
-    [InlineData(800, 420)]
-    [InlineData(320, 284)]
-    [InlineData(180, 144)]
+    [InlineData(800, 360)]
+    [InlineData(320, 288)]
+    [InlineData(180, 148)]
     public void Floating_card_fits_inside_its_content_pane_with_inset(double paneWidth, double expected)
     {
         Assert.Equal(expected, OpenRevelare.Gui.Views.MainWindow.RollProgressCardWidth(paneWidth));

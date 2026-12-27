@@ -104,11 +104,14 @@ public partial class ExportDialog : Window
         _namePreview = namePreview;
         InitializeComponent();
         SceneIntent.IsVisible = CineonIntent.IsVisible = IsDiNegativeHandoff;
+        // ResolveIntent maps linear DiV3 negatives to Cineon, never ACEScg TIFF.
         LegacyIntent.IsVisible = !IsDiNegativeHandoff;
-        if (!IsDiNegativeHandoff) FinishedIntent.Content = Loc.T("成品输出");
         IncludeDiPrintGradeInHandoff.IsEnabled = IsCinemaDi;
-        IncludeDiPrintGradeInHandoff.IsChecked = IsCinemaDi && Settings.Current.Export.IncludeDiPrintGradeInHandoff;
-        DeliveryIntents.SelectionChanged += (_, _) => SyncEnabledState();
+        DeliveryIntents.SelectionChanged += (_, _) =>
+        {
+            OptionsScroll.ScrollToHome();
+            SyncEnabledState();
+        };
         IncludeDiPrintGradeInHandoff.IsCheckedChanged += OnAnyChanged;
         SourceExifSummaryLbl.Text = string.IsNullOrWhiteSpace(sourceExifSummary)
             ? Loc.T("源文件没有可显示的设备信息；导出时按每帧来源处理。") : sourceExifSummary;
@@ -180,8 +183,21 @@ public partial class ExportDialog : Window
 
     private void Load(ExportOptions saved)
     {
-        FmtJpeg.IsChecked = saved.Format == ExportFormat.Jpeg;
-        FmtDng.IsChecked = saved.Format == ExportFormat.Dng;
+        IncludeDiPrintGradeInHandoff.IsChecked = IsCinemaDi && (saved.DeliveryIntent switch
+        {
+            ExportDeliveryIntent.CineonBase => false,
+            ExportDeliveryIntent.CineonGraded => true,
+            _ => saved.IncludeDiPrintGradeInHandoff,
+        });
+        FmtJpeg.IsChecked = saved.Format is ExportFormat.Jpeg or ExportFormat.Dng;
+        DeliveryIntents.SelectedItem = saved.DeliveryIntent switch
+        {
+            ExportDeliveryIntent.SceneLinearDng when IsDiNegativeHandoff => SceneIntent,
+            ExportDeliveryIntent.CineonBase or ExportDeliveryIntent.CineonGraded when IsDiNegativeHandoff => CineonIntent,
+            ExportDeliveryIntent.Finished when saved.ExportLinear => IsDiNegativeHandoff ? CineonIntent : LegacyIntent,
+            ExportDeliveryIntent.Finished when saved.Format == ExportFormat.Dng => ExternalDngIntent,
+            _ => FinishedIntent,
+        };
         FmtHeic.IsChecked = saved.Format == ExportFormat.Heic;
         FmtTiff.IsChecked = saved.Format is not (ExportFormat.Jpeg or ExportFormat.Dng or ExportFormat.Heic);
         CompressBox.SelectedIndex = saved.TiffCompression switch
@@ -353,12 +369,12 @@ public partial class ExportDialog : Window
     internal ExportOptions Collect()
     {
         SaveFilmFrame();
-        bool dng = FmtDng.IsChecked == true;
+        bool dng = DeliveryIntents.SelectedItem == ExternalDngIntent;
         bool exportLinear = LegacyLinear;
         var intent = DeliveryIntents.SelectedItem == SceneIntent ? ExportDeliveryIntent.SceneLinearDng
             : DeliveryIntents.SelectedItem == CineonIntent ? ExportDeliveryIntent.CineonBase : ExportDeliveryIntent.Finished;
-        bool jpeg = FmtJpeg.IsChecked == true;
-        bool heic = FmtHeic.IsChecked == true;
+        bool jpeg = DeliveryIntents.SelectedItem == FinishedIntent && FmtJpeg.IsChecked == true;
+        bool heic = DeliveryIntents.SelectedItem == FinishedIntent && FmtHeic.IsChecked == true;
         ExportIccUiState icc = ResolveIcc(jpeg, exportLinear);
         return ApplyDelivery(new ExportOptions
         {
@@ -427,13 +443,13 @@ public partial class ExportDialog : Window
             || KeepExifChk is null || FilmInfoChk is null || FilmEditorGroup is null
             || FilmCopyrightBox is null || ExifErrorLbl is null || FilmInfoEntry is null) return;
 
-        bool jpeg = FmtJpeg.IsChecked == true;
-        bool heic = FmtHeic.IsChecked == true;
-        bool dng = FmtDng.IsChecked == true;
-        FilmInfoEntry.Content = FilmInfoChk.IsChecked == true
+        bool jpeg = DeliveryIntents.SelectedItem == FinishedIntent && FmtJpeg.IsChecked == true;
+        bool heic = DeliveryIntents.SelectedItem == FinishedIntent && FmtHeic.IsChecked == true;
+        bool dng = DeliveryIntents.SelectedItem == ExternalDngIntent;
+        FilmInfoLabel.Text = FilmInfoChk.IsChecked == true
             && (HasFilmCaptureDetails() || _filmEditor?.Snapshot().Any(f => f != new FilmCaptureMetadata()) == true)
-            ? Loc.T("编辑胶片拍摄信息（已填写） →")
-            : Loc.T("编辑胶片拍摄信息 →");
+            ? Loc.T("编辑胶片拍摄信息（已填写）")
+            : Loc.T("编辑胶片拍摄信息");
         TiffGroup.IsVisible = !jpeg && !dng && !heic;
         PhotoLabDngChk.IsVisible = dng;
         JpegGroup.IsVisible = jpeg || heic;
@@ -443,12 +459,15 @@ public partial class ExportDialog : Window
         bool linear = LegacyLinear;
         bool log = DeliveryIntents.SelectedItem == CineonIntent;
         bool scene = DeliveryIntents.SelectedItem == SceneIntent;
-        FinishedForm.IsVisible = !linear && !log && !scene;
-        HandoffForm.IsVisible = !FinishedForm.IsVisible;
+        FinishedForm.IsVisible = !linear && !log && !scene && !dng;
+        HandoffForm.IsVisible = log;
         IncludeDiPrintGradeInHandoff.IsVisible = log;
-        DeliveryDescription.Text = log ? Loc.T("32 位浮点 Cineon TIFF · 无 ICC · 达芬奇 / Nuke")
-            : scene ? Loc.T("32 位浮点 DNG · E/16，导入后加 4 EV · Lightroom / ACR / Capture One")
-            : HandoffCaption(_pipelineVersion, _isPositiveFilm, _renderWorkflow);
+        (DeliveryTargetAppsLbl.Text, DeliverySignalNotesLbl.Text) =
+            log ? ("DaVinci Resolve / Baselight / Nuke", Loc.T("32-bit 浮点 Cineon Printing Density（95..1023，0.002 D/code，无 ICC），可选基础底片或含印片配光，适合接 Cineon Film Log 与 2383/3513 LUT。"))
+            : scene ? ("Lightroom Classic / Adobe Camera Raw", Loc.T("32-bit 浮点场景线性 DNG，跳过成片调色与高光滚降，按 E/16 与 +4 EV 基准写入，适合无损重定白平衡与拉回高光。"))
+            : dng ? ("Lightroom Classic / Camera Raw / DxO PhotoLab", Loc.T("16-bit 显示参考线性正像 DNG，保留熟悉 RAW 流程的二次微调能力；PhotoLab 请勾选下方兼容项。"))
+            : linear ? (Loc.T("Nuke / DaVinci Resolve（ACES）/ Blender / 归档"), Loc.T("32-bit 浮点场景线性 ACEScg TIFF，保留超白（>1）与宽色域，跳过成片调色与锐化；普通看图软件显示偏暗属正常。"))
+            : (Loc.T("Photoshop / Affinity / 相册与网页"), Loc.T("含全部成片调色与当前输出色域 / SDR·HDR 渲染，适合浏览、分享、印制或常规 16-bit 后期。"));
         JpegFormatDetail.Text = IsHdr ? Loc.T("HDR 增益图 · 兼容 SDR") : Loc.T("分享 · 广泛兼容");
         HeicFormatDetail.Text = IsHdr ? (HeicHdrBox.SelectedIndex == 1 ? Loc.T("Adaptive HDR · 兼容 SDR") : Loc.T("单层 HDR（PQ）· 10-bit")) : Loc.T("10-bit · 高效压缩");
         TiffFormatDetail.Text = linear && IsDiNegativeHandoff ? Loc.T("32-bit float · Cineon 对数")

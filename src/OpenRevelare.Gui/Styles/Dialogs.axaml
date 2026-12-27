@@ -65,14 +65,14 @@
         <Setter Property="Foreground" Value="{DynamicResource WarnBrush}" />
     </Style>
     <Style Selector="CheckBox:checked /template/ Border#NormalRectangle">
-        <Setter Property="Background" Value="{DynamicResource AccentBrush}" />
-        <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+        <Setter Property="Background" Value="{DynamicResource PrimaryBgBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource PrimaryBgBrush}" />
     </Style>
     <Style Selector="CheckBox:checked /template/ Path#CheckGlyph">
         <Setter Property="Fill" Value="{DynamicResource AccentFgBrush}" />
     </Style>
     <Style Selector="RadioButton:checked /template/ Ellipse#CheckOuterEllipse">
-        <Setter Property="Fill" Value="{DynamicResource AccentBrush}" />
+        <Setter Property="Fill" Value="{DynamicResource PrimaryBgBrush}" />
     </Style>
     <Style Selector="RadioButton:checked /template/ Ellipse#CheckGlyph">
         <Setter Property="Fill" Value="{DynamicResource AccentFgBrush}" />

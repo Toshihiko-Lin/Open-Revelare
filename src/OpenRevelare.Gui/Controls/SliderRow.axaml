@@ -30,26 +30,68 @@
             <Setter Property="Background" Value="{DynamicResource GrooveBrush}" />
             <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
         </Style>
+        <Style Selector="Ellipse#ModifiedDot">
+            <Setter Property="Opacity" Value="0" />
+            <Setter Property="Transitions">
+                <Transitions>
+                    <DoubleTransition Property="Opacity" Duration="0:0:0.12" Easing="CubicEaseOut" />
+                </Transitions>
+            </Setter>
+        </Style>
+        <Style Selector="ctl|SliderRow:modified Ellipse#ModifiedDot">
+            <Setter Property="Opacity" Value="1" />
+        </Style>
+        <Style Selector="TextBlock#LabelText">
+            <Setter Property="Foreground" Value="{DynamicResource TextDimBrush}" />
+            <Setter Property="Transitions">
+                <Transitions>
+                    <BrushTransition Property="Foreground" Duration="0:0:0.12" Easing="CubicEaseOut" />
+                </Transitions>
+            </Setter>
+        </Style>
+        <Style Selector="NumericUpDown#Spin">
+            <Setter Property="Transitions">
+                <Transitions>
+                    <BrushTransition Property="Background" Duration="0:0:0.12" Easing="CubicEaseOut" />
+                    <BrushTransition Property="BorderBrush" Duration="0:0:0.12" Easing="CubicEaseOut" />
+                </Transitions>
+            </Setter>
+        </Style>
+        <Style Selector="Canvas#TickBand Border">
+            <Setter Property="Background" Value="{DynamicResource TextMuteBrush}" />
+        </Style>
+        <Style Selector="ctl|SliderRow:resetPulse Border#ZeroTick">
+            <Setter Property="Background" Value="{DynamicResource AccentBrush}" />
+        </Style>
+        <Style Selector="ctl|SliderRow:resetPulse NumericUpDown#Spin">
+            <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+        </Style>
     </UserControl.Styles>
     <!-- 标签（双击重置）| 滑条 | 数字框 —— 复刻 Python _make_row 布局 -->
     <!-- Auto, not a fixed width: 「曝光」 is two glyphs and "Exposure" is eight, so a width
          that fits the Chinese label clips the English one. The MinWidth is the panel's shared
          LabelColumn, which is what lines this row's slider up with every other control in the
          panel — the pickers and the crop preset break at the same x. -->
-    <Grid ColumnDefinitions="Auto,*,56" Margin="0,3">
-        <TextBlock Name="LabelText"
-                   Grid.Column="0"
+    <Grid Margin="0,3">
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="Auto" SharedSizeGroup="SliderLabel" />
+            <ColumnDefinition Width="*" />
+            <ColumnDefinition Width="56" />
+        </Grid.ColumnDefinitions>
+        <Grid ColumnDefinitions="8,Auto" MinWidth="{DynamicResource LabelColumn}">
+            <Ellipse Name="ModifiedDot" Width="4" Height="4" Fill="{DynamicResource AccentBrush}"
+                     HorizontalAlignment="Left" VerticalAlignment="Center" IsHitTestVisible="False" />
+            <TextBlock Name="LabelText" Grid.Column="1"
                    Text="{Binding Label, ElementName=Root}"
-                   MinWidth="{DynamicResource LabelColumn}"
                    VerticalAlignment="Center" FontSize="{DynamicResource FontSm}"
-                   Foreground="{DynamicResource TextDimBrush}"
                    ToolTip.Tip="{i18n:T '双击重置'}"
                    DoubleTapped="OnLabelDoubleTapped" />
+        </Grid>
         <!-- The slider sits on top of two passive marks the row positions itself (see
              UpdateMarks): a fill that grows from the zero point rather than the left edge,
              for bipolar rows on a plain track, and a hairline tick at the zero point. Both
              ignore the pointer so the slider underneath keeps the whole strip as hit area. -->
-        <Grid Grid.Column="1" Margin="6,0" VerticalAlignment="Center">
+        <Grid Grid.Column="1" Margin="6,0" VerticalAlignment="Center" RowDefinitions="Auto,Auto">
             <Border Name="CenterFill" IsHitTestVisible="False" IsVisible="False"
                     HorizontalAlignment="Left" VerticalAlignment="Center"
                     Height="2" CornerRadius="1"
@@ -62,6 +104,7 @@
                     Maximum="{Binding Maximum, ElementName=Root}"
                     Value="{Binding Value, ElementName=Root, Mode=TwoWay}"
                     VerticalAlignment="Center" />
+            <Canvas Name="TickBand" Grid.Row="1" Height="8" IsHitTestVisible="False" IsVisible="False" VerticalAlignment="Bottom" />
         </Grid>
         <NumericUpDown Name="Spin"
                        Grid.Column="2"

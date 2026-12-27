@@ -2480,6 +2480,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         _curveG = new List<(double, double)>(g);
         _curveB = new List<(double, double)>(b);
         _curvePreserveHue = preserveHue;
+        OnPropertyChanged(nameof(HasDiCurveEdits));
         ScheduleRender();
     }
 
@@ -5740,6 +5741,10 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         _roll.Location = Notes.Location;
         _roll.Format = Notes.Format;
         _roll.FrameCount = Frames.Count;
+        _roll.RenderWorkflow = CanChooseRenderWorkflow ? RenderWorkflow.ToString() : null;
+        _roll.CalibrationLocked = CanChooseRenderWorkflow ? CalibrationLocked : null;
+        _roll.HasCalibration = Frames.Count > 0 && Frames.All(frame => frame.HasCalibration);
+        _roll.OverriddenFrameCount = CanChooseRenderWorkflow ? OverriddenFrameCount : null;
         _roll.ModifiedAt = DateTime.Now;
     }
 

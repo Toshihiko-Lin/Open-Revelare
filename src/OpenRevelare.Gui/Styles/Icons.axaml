@@ -76,6 +76,19 @@
     <StreamGeometry x:Key="IcoExport">M8 2.5V10M5.2 7.3L8 10.1L10.8 7.3M2.5 11V12.5A1 1 0 0 0 3.5 13.5H12.5A1 1 0 0 0 13.5 12.5V11</StreamGeometry>
 
     <!-- ── Structural ──────────────────────────────────────────────────────── -->
+    <StreamGeometry x:Key="IcoLock">M3.5 7H12.5V13.5H3.5ZM5.5 7V5A2.5 2.5 0 0 1 10.5 5V7M8 10V11</StreamGeometry>
+    <StreamGeometry x:Key="IcoUnlock">M3.5 7H12.5V13.5H3.5ZM5.5 7V5A2.5 2.5 0 0 1 10.5 5M8 10V11</StreamGeometry>
+    <StreamGeometry x:Key="IcoFrameOverride">M8 3.5H2.5V12.5H13.5V8M10.5 4A1.5 1.5 0 1 0 13.5 4A1.5 1.5 0 1 0 10.5 4Z</StreamGeometry>
+    <StreamGeometry x:Key="IcoChevronRight">M6 3.5L10.5 8L6 12.5</StreamGeometry>
+    <StreamGeometry x:Key="IcoChevronDown">M3.5 6L8 10.5L12.5 6</StreamGeometry>
+    <StreamGeometry x:Key="IcoChevronUp">M3.5 10L8 5.5L12.5 10</StreamGeometry>
+    <StreamGeometry x:Key="IcoRingAround">M2.5 8A5.5 5.5 0 1 0 13.5 8A5.5 5.5 0 1 0 2.5 8ZM6 8A2 2 0 1 0 10 8A2 2 0 1 0 6 8Z</StreamGeometry>
+    <StreamGeometry x:Key="IcoTestStrip">M2.5 3H13.5V13H2.5ZM6 3V13M10 3V13M3 6H6M6 8H10M10 10H13</StreamGeometry>
+    <StreamGeometry x:Key="IcoGradeStrip">M2.5 13H13.5M4 10V9M8 10V6M12 10V3</StreamGeometry>
+    <StreamGeometry x:Key="IcoHdCurve">M2.5 2.5V13.5H13.5M5 10.5C10 10.5 7 4 13 4</StreamGeometry>
+    <StreamGeometry x:Key="IcoEasel">M2.5 3H13.5V13H2.5ZM5 5.5H11V10.5H5Z</StreamGeometry>
+    <StreamGeometry x:Key="IcoContactSheet">M2.5 3.5H13.5V12.5H2.5ZM6.2 3.5V12.5M9.8 3.5V12.5M2.5 8H13.5</StreamGeometry>
+    <StreamGeometry x:Key="IcoTimeline">M2.5 5H13.5V11H2.5ZM6 5V11M10 5V11M8 2.5V5</StreamGeometry>
     <StreamGeometry x:Key="IcoChevron">M6 3.5L10.5 8L6 12.5</StreamGeometry>
     <StreamGeometry x:Key="IcoChevronLeft">M10 3.5L5.5 8L10 12.5</StreamGeometry>
     <StreamGeometry x:Key="IcoClose">M4.5 4.5L11.5 11.5M11.5 4.5L4.5 11.5</StreamGeometry>
@@ -87,11 +100,12 @@
         <Setter Property="IsHitTestVisible" Value="False" />
         <Setter Property="Template">
             <ControlTemplate>
-                <Path Data="{TemplateBinding Data}"
-                      Stroke="{TemplateBinding Foreground}"
-                      StrokeThickness="{TemplateBinding StrokeThickness}"
-                      StrokeLineCap="Round" StrokeJoin="Round"
-                      Stretch="None" />
+                <Viewbox Stretch="Uniform">
+                    <Path Width="16" Height="16" Data="{TemplateBinding Data}"
+                          Stroke="{TemplateBinding Foreground}"
+                          StrokeThickness="{TemplateBinding StrokeThickness}"
+                          StrokeLineCap="Round" StrokeJoin="Round" Stretch="None" />
+                </Viewbox>
             </ControlTemplate>
         </Setter>
     </ControlTheme>

@@ -70,7 +70,7 @@ public sealed class LocalizationParityTests
                 keys.Add(Regex.Unescape(format));
             }
         }
-        Assert.Contains("底片建档", keys);
+        Assert.Contains("底片校准", keys);
         Assert.Contains("Cineon · <0 {0:F2}% · >1023 {1:F2}%", keys);
         var missing = keys.Where(k => !zh.ContainsKey(k) || !en.ContainsKey(k)).Order().ToList();
         Assert.True(missing.Count == 0, string.Join(Environment.NewLine, missing));

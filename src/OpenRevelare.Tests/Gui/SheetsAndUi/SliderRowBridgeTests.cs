@@ -1,3 +1,4 @@
+using Avalonia.Controls;
 using Avalonia.Input;
 using OpenRevelare.Gui.Controls;
 using Xunit;
@@ -23,6 +24,39 @@ namespace OpenRevelare.Tests;
 /// </summary>
 public class SliderRowBridgeTests
 {
+    [Fact]
+    public void Tick_band_is_optional_and_clamped_without_an_application()
+    {
+        var row = new SliderRow();
+        var band = row.FindControl<Canvas>("TickBand")!;
+        Assert.False(row.ShowTickBand);
+        Assert.False(band.IsVisible);
+        Assert.Equal(4, row.MajorTickInterval);
+        row.TickCount = 40;
+        Assert.Equal(25, row.TickCount);
+        row.ShowTickBand = true;
+        Assert.True(band.IsVisible);
+        row.TickCount = -1;
+        Assert.Equal(0, row.TickCount);
+        Assert.False(band.IsVisible);
+        row.TickPositions = [0, .1, .5, 1];
+        Assert.True(band.IsVisible);
+        row.TickPositions = null;
+        Assert.False(band.IsVisible);
+    }
+
+    [Fact]
+    public void Repeated_reset_without_an_application_skips_the_pulse()
+    {
+        var row = new SliderRow { DefaultValue = .25, Value = .75 };
+        row.ResetToDefault();
+        row.ResetToDefault();
+        Assert.Equal(.25, row.Value);
+        Assert.Equal(.25m, row.SpinValue);
+        Assert.DoesNotContain(":modified", row.Classes);
+        Assert.DoesNotContain(":resetPulse", row.Classes);
+    }
+
     private static SliderRow Row(double value) =>
         new() { Minimum = -1, Maximum = 1, Value = value };
 

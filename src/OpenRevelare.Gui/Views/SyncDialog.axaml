@@ -4,7 +4,7 @@
         xmlns:m="using:OpenRevelare.Gui.Models"
         x:Class="OpenRevelare.Gui.Views.SyncDialog"
         x:DataType="m:SyncOptions"
-        Width="460" Height="440" MinWidth="360" MinHeight="300"
+        Width="420" SizeToContent="Height" MaxHeight="560" MinWidth="360"
         WindowStartupLocation="CenterOwner"
         Title="{i18n:T '选择色彩同步项'}">
     <DockPanel Margin="20">
@@ -21,8 +21,9 @@
                 <CheckBox Content="{i18n:T '片基与两端点（含色偏）'}" IsChecked="{Binding CalFilmBase}" />
                 <CheckBox Content="{i18n:T '色度通道缩放'}" IsChecked="{Binding CalChroma}" />
                 <CheckBox Content="{i18n:T '镜头畸变 / 暗角 / LCC'}" IsChecked="{Binding CalLens}" />
+                <Border Height="1" Margin="0,6" Background="{DynamicResource BorderSoftBrush}" />
+                <TextBlock Text="{i18n:T '当前管线'}" FontWeight="SemiBold" />
                 <StackPanel Name="ModernOptions" Spacing="3" Margin="0,8,0,0">
-                    <TextBlock Text="{i18n:T '现代调整'}" FontWeight="SemiBold" />
                     <CheckBox Content="{i18n:T '白平衡'}" IsChecked="{Binding SceneWb}" />
                     <CheckBox Content="{i18n:T '曝光'}" IsChecked="{Binding SceneExposure}" />
                 </StackPanel>
@@ -31,10 +32,11 @@
                     <CheckBox Content="{i18n:T '放大机曝光与滤色'}" IsChecked="{Binding DarkroomEnlarger}" />
                 </StackPanel>
                 <StackPanel Name="DiOptions" Spacing="3" Margin="0,8,0,0">
-                    <TextBlock Text="{i18n:T '电影 DI'}" FontWeight="SemiBold" />
                     <CheckBox Content="{i18n:T '印片配光'}" IsChecked="{Binding DiPrintGrade}" />
                     <CheckBox Content="{i18n:T '印片胶片 LUT'}" IsChecked="{Binding DiPrintLut}" />
                 </StackPanel>
+                <Border Height="1" Margin="0,6" Background="{DynamicResource BorderSoftBrush}" />
+                <TextBlock Text="{i18n:T '通用影调与曲线'}" FontWeight="SemiBold" />
                 <CheckBox Content="{i18n:T '影调与饱和度'}" IsChecked="{Binding SceneTone}" />
                 <CheckBox Content="{i18n:T '色调曲线'}" IsChecked="{Binding SceneCurves}" />
             </StackPanel>

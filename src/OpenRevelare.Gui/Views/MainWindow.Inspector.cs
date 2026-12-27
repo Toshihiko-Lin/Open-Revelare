@@ -32,7 +32,14 @@ public partial class MainWindow
         GeometrySyncFooter.IsVisible = geometry;
         SyncOptionsFlyoutBtn.IsVisible = calibration || main;
         InspectorSyncFooter.IsVisible = !vm.IsFilmCalibrationOpen && (calibration || main || geometry);
-        WorkflowCurves.IsVisible = !vm.IsCinemaDiWorkflow || DeliveryNode.IsExpanded;
+        var host = vm.IsCinemaDiWorkflow ? DiCurvesHost : StandardCurvesHost;
+        if (host.Child != WorkflowCurves)
+        {
+            if (WorkflowCurves.Parent is Border oldHost) oldHost.Child = null;
+            host.Child = WorkflowCurves;
+        }
+        StandardCurvesHost.IsVisible = !vm.IsCinemaDiWorkflow;
+        WorkflowCurves.IsVisible = true;
     }
 
     private void OnInspectorTabKeyDown(object? sender, KeyEventArgs e)
@@ -59,6 +66,9 @@ public partial class MainWindow
         if (vm.IsFilmCalibrationOpen && vm.CalibrationLocked && _mode != SampleMode.None) ExitMode();
         if (!vm.CanChooseRenderWorkflow && vm.IsFilmCalibrationOpen) vm.ExitFilmCalibration();
         SyncInspector();
+        if (!vm.IsDevelopOpen || !vm.IsDarkroomWorkflow) CloseContactSheet();
+        UpdateOutputToolbar();
+        UpdateDiNodes(vm);
         UpdateWorkspaceLayout();
         ViewLogBtn.IsVisible = vm.CanChooseRenderWorkflow && (vm.IsCinemaDiWorkflow || vm.IsFilmCalibrationOpen);
         ViewLogBtn.Content = vm.IsFilmCalibrationOpen ? Loc.T("Cineon Log L") : Loc.T("Log 视图 (L)");
@@ -68,14 +78,29 @@ public partial class MainWindow
         bool ready = vm.CalibrationRevision > 0 || vm.CurrentFrame?.HasCalibration == true;
         BaselineScope.IsChecked = !rescue;
         RescueScope.IsChecked = rescue;
-        CalibrationLock.Content = vm.CalibrationLocked ? Loc.T("🔒 已锁定") : Loc.T("🔓 锁定");
-        CalMark.Text = rescue ? "⚡" : vm.CalibrationLocked ? "🔒" : ready ? "✓" : "";
-        CalDot.Text = StripDot.Text = rescue || ready || vm.CalibrationLocked ? "●" : "○";
-        string brush = rescue ? "CalRescueBrush" : ready || vm.CalibrationLocked ? "CalReadyBrush" : "TextMuteBrush";
+        CalibrationLockIcon.Data = WorkbenchIcon(vm.CalibrationLocked ? "IcoLock" : "IcoUnlock");
+        string lockText = vm.CalibrationLocked ? Loc.T("已锁定") : Loc.T("锁定基准");
+        CalibrationLockText.Text = lockText;
+        Avalonia.Automation.AutomationProperties.SetName(CalibrationLock, lockText);
+        ToolTip.SetTip(CalibrationLock, lockText);
+
+        bool marked = rescue || ready || vm.CalibrationLocked;
+        CalMarkIcon.IsVisible = marked;
+        CalMarkIcon.Data = marked ? WorkbenchIcon(rescue ? "IcoFrameOverride" : vm.CalibrationLocked ? "IcoLock" : "IcoCheck") : null;
+        string brush = rescue ? "CalRescueBrush" : marked ? "CalReadyBrush" : "TextMuteBrush";
         if (this.TryFindResource(brush, ActualThemeVariant, out var resource) && resource is IBrush color)
-            CalDot.Foreground = StripDot.Foreground = color;
-        CalibrationStripText.Text = rescue ? Loc.T("底片建档 · ⚡ 本帧独立抢救") : vm.CalibrationLocked
-            ? Loc.T("底片建档 · 已锁定") : ready ? Loc.T("底片建档 · 整卷基准") : Loc.T("底片建档 · 尚未校准");
+        {
+            CalMarkIcon.Foreground = color;
+            CalDot.Fill = marked ? color : Brushes.Transparent;
+            CalDot.Stroke = marked ? null : color;
+            CalDot.StrokeThickness = marked ? 0 : 1;
+        }
+        CalibrationScopeFooterText.Text = rescue ? Loc.T("当前范围：仅本帧") : Loc.T("当前范围：整卷基准");
+        ScopeSignalStageBadge.Text = vm.ObservationMode == PreviewObservationMode.Negative ? Loc.T("负片") :
+            vm.ShowLogView ? Loc.T("Cineon Log") :
+            vm.IsCalibrationDiagnosticNeutralPreview ? Loc.T("中性正像") :
+            vm.IsDarkroomWorkflow ? Loc.T("反射 SDR") :
+            vm.IsCinemaDiWorkflow ? Loc.T("DI 成片") : Loc.T("成片正像");
     }
 
     private void OnCalibrationEntry(object? sender, RoutedEventArgs e)
@@ -98,6 +123,7 @@ public partial class MainWindow
         if (Vm is { } vm && sender is Button button && Enum.TryParse<RenderWorkflowMode>(button.Tag?.ToString(), out var workflow))
         {
             if (_mode != SampleMode.None) ExitMode();
+            if (vm.IsFilmCalibrationOpen) vm.ExitFilmCalibration(false);
             vm.RenderWorkflow = workflow;
         }
     }
@@ -110,6 +136,9 @@ public partial class MainWindow
     }
 
     private void OnLogView(object? sender, RoutedEventArgs e) => Vm?.ToggleLogView();
+    private Avalonia.Media.Geometry? WorkbenchIcon(string key) =>
+        this.TryFindResource(key, ActualThemeVariant, out var value) ? value as Avalonia.Media.Geometry : null;
+
     private void OnCalibrationLock(object? sender, RoutedEventArgs e) => Vm?.ToggleCalibrationLock();
     private void OnRestoreBaseline(object? sender, RoutedEventArgs e) { Vm?.RestoreCurrentFrameToRollBaseline(); UpdateWorkbench(); }
     private void OnRescue(object? sender, RoutedEventArgs e) { Vm?.EnableFrameCalibrationOverride(); UpdateWorkbench(); }
@@ -131,10 +160,37 @@ public partial class MainWindow
         });
     }
 
-    private bool _halfPoint;
+    private void UpdateDiNodes(MainViewModel vm)
+    {
+        if (!vm.IsCinemaDiWorkflow) return;
+        DiModified01.IsVisible = vm.PrintExposureEv != 0 || vm.PrintContrast != 0 ||
+            vm.PrinterLightR != 0 || vm.PrinterLightG != 0 || vm.PrinterLightB != 0;
+        DiModified02.IsVisible = vm.HasPrintLut;
+        DiModified03.IsVisible = vm.Black != 0 || vm.Shadows != 0 || vm.Highlights != 0 ||
+            vm.White != 0 || vm.Saturation != 0 || vm.HasDiCurveEdits;
+        SetLimits(DiRMinus, DiRPlus, vm.PrinterLightR);
+        SetLimits(DiGMinus, DiGPlus, vm.PrinterLightG);
+        SetLimits(DiBMinus, DiBPlus, vm.PrinterLightB);
+
+        static void SetLimits(Button minus, Button plus, double value)
+        {
+            minus.IsEnabled = value > -24 + 1e-6;
+            plus.IsEnabled = value < 24 - 1e-6;
+        }
+    }
+
+    private bool _printerShift;
+    private void OnPrinterStepModeChanged(object? sender, RoutedEventArgs e)
+    {
+        double step = DiStepHalf.IsChecked == true ? .5 : 1;
+        DiLightR.HoverKeyStep = DiLightG.HoverKeyStep = DiLightB.HoverKeyStep = step;
+    }
+
     private void OnPrinterStep(object? sender, RoutedEventArgs e)
     {
+        bool half = (DiStepHalf.IsChecked == true) != _printerShift;
+        _printerShift = false;
         if (sender is Button button && int.TryParse(button.Tag?.ToString(), out int step))
-            Vm?.StepPrinterLight(Math.Abs(step) - 1, Math.Sign(step) * (_halfPoint ? .5 : 1));
+            Vm?.StepPrinterLight(Math.Abs(step) - 1, Math.Sign(step) * (half ? .5 : 1));
     }
 }

@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Collections.Specialized;
 using System.Runtime.InteropServices;
 using Avalonia;
+using Avalonia.Animation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
@@ -45,15 +46,31 @@ public partial class MainWindow : Window
             double cardWidth = RollProgressCardWidth(visibleWidth);
             RollProgressCard.Width = cardWidth;
             RollProgressHost.Width = cardWidth;
-            Canvas.SetLeft(RollProgressHost, origin.X + (visibleWidth - cardWidth) / 2);
-            Canvas.SetTop(RollProgressHost, origin.Y + 18);
-            RollProgressHost.IsVisible = IsVisible && target.IsVisible && visibleWidth > 36
-                && Vm?.ShowRollProgressBanner == true;
+            bool visible = IsVisible && target.IsVisible && visibleWidth > 36 && Vm?.ShowRollProgressBanner == true;
+            bool entering = visible && !RollProgressHost.IsVisible;
+            RollProgressHost.IsVisible = visible;
+            if (!visible) return;
+
+            RollProgressHost.Measure(new Size(cardWidth, double.PositiveInfinity));
+            double cardHeight = RollProgressHost.DesiredSize.Height;
+            Canvas.SetLeft(RollProgressHost, origin.X + Math.Max(16, visibleWidth - cardWidth - 16));
+            Canvas.SetTop(RollProgressHost, origin.Y + Math.Max(16, target.Bounds.Height - cardHeight - 16));
+            RollProgressHost.EnsureAboveNativePreview();
+            if (entering && !MotionPreferences.IsReducedMotionEnabled())
+            {
+                RollProgressCard.Transitions = null;
+                RollProgressCard.Opacity = 0;
+                RollProgressCard.Transitions = new Transitions
+                {
+                    new DoubleTransition { Property = OpacityProperty, Duration = TimeSpan.FromMilliseconds(140) }
+                };
+                RollProgressCard.Opacity = 1;
+            }
         }, DispatcherPriority.Background);
     }
 
     internal static double RollProgressCardWidth(double paneWidth)
-        => Math.Min(420, Math.Max(1, paneWidth - 36));
+        => Math.Min(360, Math.Max(1, paneWidth - 32));
 
     private void OnCancelLongTaskClick(object? sender, RoutedEventArgs e) => Vm?.CancelLongTask();
 
@@ -175,12 +192,14 @@ public partial class MainWindow : Window
         };
         UpdateWorkspaceLayout();
         PreviewViewport.SizeChanged += (_, _) => UpdateRollProgressPlacement();
+        RollProgressHost.SizeChanged += (_, _) => UpdateRollProgressPlacement();
         RollProgressOverlay.SizeChanged += (_, _) => UpdateRollProgressPlacement();
         WorkspaceScroll.ScrollChanged += (_, _) => UpdateRollProgressPlacement();
         Library.SizeChanged += (_, _) => UpdateRollProgressPlacement();
         Opened += (_, _) => UpdateRollProgressPlacement();
         Library.OpenRequested += OnLibraryOpenRequested;
         Library.NewRollRequested += ImportNewRollAsync;
+        Library.OpenProjectRequested += OnOpenProjectClick;
         Curves.CurvesChanged += (_, _) => PushCurves();
         Curves.PreserveHueChanged += (_, _) => PushCurves();
         // "More below" hints for the right-hand panel: the fixed block under the tabs takes
@@ -188,12 +207,9 @@ public partial class MainWindow : Window
         // hidden past the fold without any obvious sign.
         // One scroller for the whole panel now, so one thing to watch.
         WireMoreBelowHint(PanelScroll, TabsMoreHint);
-        DeliveryNode.PropertyChanged += (_, args) =>
-        {
-            if (args.Property == Expander.IsExpandedProperty) SyncInspector();
-        };
         ActualThemeVariantChanged += (_, _) => UpdateWorkbench();
         Loc.Changed += UpdateWorkbench;
+        Loc.Changed += UpdateNoticeStrip;
         PanelTabs.SelectionChanged += (_, e) =>
         {
             if (e.Source != PanelTabs) return;
@@ -206,8 +222,10 @@ public partial class MainWindow : Window
         AddHandler(SliderRow.InteractionEndedEvent, OnSliderInteractionEnded);
         Curves.InteractionStarted += (_, _) => Vm?.BeginInteractive();
         Curves.InteractionEnded += (_, _) => Vm?.EndInteractive();
+        MoreNoticesButton.Flyout = new Flyout { Content = _overflowNotices, Placement = PlacementMode.BottomEdgeAlignedRight };
         DataContextChanged += (_, _) =>
         {
+            UpdateNoticeStrip();
             UpdateWorkspaceLayout();
             if (DataContext is MainViewModel vm)
             {
@@ -273,6 +291,10 @@ public partial class MainWindow : Window
                     if (args.PropertyName is nameof(MainViewModel.ShowEaselBorder) or nameof(MainViewModel.IsDarkroomWorkflow)
                         or nameof(MainViewModel.ActiveWorkbenchView) or nameof(MainViewModel.HasImage) or nameof(MainViewModel.CurrentOutputSpace)
                         or nameof(MainViewModel.DarkroomPaperBaseDisplayRgb) or nameof(MainViewModel.PreviewImage)) UpdateEasel();
+                    if (args.PropertyName == nameof(MainViewModel.ActiveDarkroomPaperName)) UpdateOutputToolbar();
+                    if (args.PropertyName is nameof(MainViewModel.EnlargerExposureStops) or nameof(MainViewModel.DarkroomBwToningIndex))
+                        UpdateEnlargerControls(vm);
+                    if (args.PropertyName == nameof(MainViewModel.CurrentFrame) && _contactsOpen) LayoutContacts();
                     if (args.PropertyName == nameof(MainViewModel.DarkroomPaperGrade))
                         UpdateGradeButtons(vm);
                     if (DustToolbar.IsVisible && args.PropertyName == nameof(MainViewModel.DustSpotCount))
@@ -282,9 +304,16 @@ public partial class MainWindow : Window
                     if (args.PropertyName == nameof(MainViewModel.ActiveWorkbenchView) && _mode != SampleMode.None) ExitMode();
                     if (args.PropertyName is nameof(MainViewModel.HasImage) or nameof(MainViewModel.ActiveWorkbenchView)
                         or nameof(MainViewModel.CanChooseRenderWorkflow) or nameof(MainViewModel.IsCinemaDiWorkflow)
+                        or nameof(MainViewModel.RenderWorkflow) or nameof(MainViewModel.IsFilmCalibrationOpen)
                         or nameof(MainViewModel.ObservationMode) or nameof(MainViewModel.CalibrationLocked)
                         or nameof(MainViewModel.IsCurrentFrameCalibrationOverridden) or nameof(MainViewModel.CurrentFrame))
                         UpdateWorkbench();
+                    if (args.PropertyName is nameof(MainViewModel.PrintExposureEv) or nameof(MainViewModel.PrintContrast)
+                        or nameof(MainViewModel.PrinterLightR) or nameof(MainViewModel.PrinterLightG) or nameof(MainViewModel.PrinterLightB)
+                        or nameof(MainViewModel.HasPrintLut) or nameof(MainViewModel.PrintLutIndex) or nameof(MainViewModel.Black)
+                        or nameof(MainViewModel.Shadows) or nameof(MainViewModel.Highlights) or nameof(MainViewModel.White)
+                        or nameof(MainViewModel.Saturation) or nameof(MainViewModel.HasDiCurveEdits))
+                        UpdateDiNodes(vm);
                     if (args.PropertyName is nameof(MainViewModel.PrintLutIndex) or nameof(MainViewModel.CurrentFramePosition))
                         RefreshTimeline();
                     if (args.PropertyName is nameof(MainViewModel.IsOnboardingActive) or nameof(MainViewModel.OnboardingStep))
@@ -297,6 +326,9 @@ public partial class MainWindow : Window
                              nameof(MainViewModel.ShowClipping) or
                              nameof(MainViewModel.ShowSprocketMask))
                         UpdatePatchLayout();
+                    if (args.PropertyName is nameof(MainViewModel.HasProjectDependencyWarning)
+                        or nameof(MainViewModel.ShowTiffInputNotice) or nameof(MainViewModel.ShowLegacyColorPipelineNotice))
+                        UpdateNoticeStrip();
                     if (args.PropertyName is nameof(MainViewModel.IsLibraryMode) or nameof(MainViewModel.ShowRollProgressBanner))
                         UpdateRollProgressPlacement();
                     if (args.PropertyName == nameof(MainViewModel.IsLibraryMode) ||
@@ -328,10 +360,12 @@ public partial class MainWindow : Window
                 UpdateWorkbench();
                 UpdateEasel();
                 UpdateGradeButtons(vm);
+                UpdateEnlargerControls(vm);
                 RenumberTimeline();
                 vm.Frames.CollectionChanged += (_, args) =>
                 {
                     RenumberTimeline();
+                    if (_contactsOpen) LayoutContacts();
                     if (_stashedDustDrafts.Count == 0 ||
                         (args.OldItems is null && args.Action != NotifyCollectionChangedAction.Reset))
                         return;
@@ -345,12 +379,13 @@ public partial class MainWindow : Window
                 vm.FrameParamsLoaded += p =>
                 {
                     Curves.SetAll(p.CurvePointsM, p.CurvePointsR, p.CurvePointsG, p.CurvePointsB, p.CurvePreserveHue);
+                    UpdateDiNodes(vm);
                     // The crop frame belongs to the picture it was placed on. Carrying it to the
                     // next frame leaves a box sitting over a composition nobody chose it for, and
                     // the arriving frame's own crop stays suppressed while it does.
                     if (_mode == SampleMode.Crop) ExitMode();
                     SyncCropPreset(vm);
-                    ResetZoom();   // a new frame → back to fit
+                    ResetZoom();   // a new frame to back to fit
                 };
                 vm.RollImported += OnRollImported;
                 // macOS 顶端菜单栏（P4）。挂在这里而不是构造函数里：菜单项的 IsEnabled 直接
@@ -410,15 +445,20 @@ public partial class MainWindow : Window
             strip.AddHandler(PointerReleasedEvent, OnFilmStripPointerReleased, RoutingStrategies.Tunnel);
             strip.PointerCaptureLost += (_, _) => EndFrameDrag(commit: false);
         }
-        DiTimelineSplitter.AddHandler(PointerPressedEvent, (_, _) => _resizingTimeline = true, RoutingStrategies.Tunnel);
-        DiTimelineSplitter.AddHandler(PointerReleasedEvent, (_, _) => FinishTimelineResize(), RoutingStrategies.Bubble, true);
-        DiTimelineSplitter.PointerCaptureLost += (_, _) => FinishTimelineResize();
         DiTimelineContainer.SizeChanged += (_, args) =>
         {
-            if (Vm is { } vm && args.NewSize.Height >= 80) vm.TimelineStageSize = args.NewSize.Height - 52;
+            if (Vm is not { } vm || args.NewSize.Height < 80) return;
+            // Reserve the bar, caption, item padding and selection border even when unselected.
+            double available = Math.Floor(args.NewSize.Height - 28 - 18 - 6);
+            vm.TimelineStageWidth = Math.Max(80, Math.Floor(available * 16 / 9));
+            vm.TimelineStageSize = available;
         };
         AddHandler(PointerWheelChangedEvent, RouteWorkspaceWheel, RoutingStrategies.Tunnel);
-        AddHandler(PointerPressedEvent, (_, args) => _halfPoint = args.KeyModifiers.HasFlag(KeyModifiers.Shift), RoutingStrategies.Tunnel);
+        foreach (var stepper in new[] { DiRMinus, DiRPlus, DiGMinus, DiGPlus, DiBMinus, DiBPlus })
+        {
+            stepper.AddHandler(PointerPressedEvent, (_, args) => _printerShift = args.KeyModifiers.HasFlag(KeyModifiers.Shift), RoutingStrategies.Tunnel);
+            stepper.AddHandler(KeyDownEvent, (_, args) => _printerShift = args.KeyModifiers.HasFlag(KeyModifiers.Shift), RoutingStrategies.Tunnel);
+        }
         AddHandler(KeyDownEvent, OnTourKey, RoutingStrategies.Tunnel);
         OnboardingOverlay.SizeChanged += (_, _) => PositionTour();
         TourPopover.SizeChanged += (_, _) => PositionTour();
@@ -472,7 +512,7 @@ public partial class MainWindow : Window
         Vm?.SetCurves(Curves.GetChannel(0), Curves.GetChannel(1),
                       Curves.GetChannel(2), Curves.GetChannel(3), Curves.PreserveHue);
 
-    // ── ROI sampling / crop (checkable toggle → drag a rubber-band on the preview) ─
+    // ── ROI sampling / crop (checkable toggle to drag a rubber-band on the preview) ─
     // Mirrors Python's role="sampling" checkable buttons: clicking a tool arms a
     // persistent sampling mode (the button stays lit) until you draw a rect or press
     // Esc. The tools are mutually exclusive — arming one disarms the others.
@@ -676,8 +716,8 @@ public partial class MainWindow : Window
         double ClampAxis(double p, double off, double len, double view)
         {
             double scaled = len * _zoom;
-            if (scaled <= view) return (view - scaled) / 2 - off * _zoom;      // fits → centre
-            return Math.Clamp(p, view - (off + len) * _zoom, -off * _zoom);    // overflows → no gaps
+            if (scaled <= view) return (view - scaled) / 2 - off * _zoom;      // fits to centre
+            return Math.Clamp(p, view - (off + len) * _zoom, -off * _zoom);    // overflows to no gaps
         }
     }
 
@@ -723,7 +763,7 @@ public partial class MainWindow : Window
     }
 
     // ── Crop frame: coordinate helpers ──────────────────────────────────────────
-    /// <summary>Overlay point → normalised image coords (undoing the Uniform letterbox).</summary>
+    /// <summary>Overlay point to normalised image coords (undoing the Uniform letterbox).</summary>
     private Point? NormFromOverlay(Point p)
     {
         if (LetterboxRect() is not { } b || b.Width <= 0 || b.Height <= 0) return null;
@@ -886,7 +926,7 @@ public partial class MainWindow : Window
         if (!OperatingSystem.IsWindows() || !WindowsPreview.IsPresenterAvailable) return;
         _restoreNativeAfterCropPresentation = false;
         _managedCropOverlay = true;
-        WindowsPreview.SetManagedOverlayActive(true);
+        UpdateManagedOverlay();
     }
 
     private void EndManagedCropOverlay()
@@ -924,14 +964,14 @@ public partial class MainWindow : Window
     // ── Sharp patch (local full-resolution zoom) ────────────────────────────────
     //
     // Past this much zoom the preview's own pixels are visibly the limit, so ask the VM to
-    // re-render the visible slice from the original resolution. 1.5× matches the source's
+    // re-render the visible slice from the original resolution. 1.5x matches the source's
     // _HIRES_THRESHOLD. The VM declines requests that would cost too much, so this threshold
     // only has to be "worth looking at", not "cheap".
     private const double SharpPatchThreshold = 1.5;
     private const double SharpPatchMargin = 0.10;   // pan buffer, as in visible_roi_norm
 
     /// <summary>The image region currently visible, normalised, expanded by a pan margin.
-    /// Screen → ZoomGrid is (s - pan)/zoom; ZoomGrid → normalised divides out the letterbox.</summary>
+    /// Screen to ZoomGrid is (s - pan)/zoom; ZoomGrid to normalised divides out the letterbox.</summary>
     private RegionRender.Roi? VisibleRoiNorm(double margin = SharpPatchMargin)
     {
         if (LetterboxRect() is not { } box || box.Width <= 0 || box.Height <= 0) return null;
@@ -1139,7 +1179,7 @@ public partial class MainWindow : Window
         DarkroomGreyBtn.IsChecked = DiNeutralBtn.IsChecked = NeutralBtn.IsChecked = _mode == SampleMode.DisplayNeutral;
         BlackBtn.IsChecked = _mode == SampleMode.Black;
         WhiteBtn.IsChecked = _mode == SampleMode.White;
-        QuickCropBtn.IsChecked = CropBtn.IsChecked = _mode == SampleMode.Crop;
+        CalibrationCropBtn.IsChecked = QuickCropBtn.IsChecked = CropBtn.IsChecked = _mode == SampleMode.Crop;
         DustAddBtn.IsChecked = _mode == SampleMode.DustAdd;
         DustEraseBtn.IsChecked = _mode == SampleMode.DustErase;
         StraightenHBtn.IsChecked = _mode == SampleMode.StraightenH;
@@ -1251,17 +1291,37 @@ public partial class MainWindow : Window
         vm.ClearAllDust();
     }
 
+    private readonly StackPanel _overflowNotices = new() { Width = 500, Spacing = 8 };
+
+    private void UpdateNoticeStrip()
+    {
+        // Move the actual controls so both locations share the same actions and dismissal state.
+        _overflowNotices.DataContext = Vm;
+        int count = 0;
+        void Place(Control notice, bool active)
+        {
+            if (active) count++;
+            Panel destination = active && count > 1 ? _overflowNotices : NoticeSlot;
+            if (notice.Parent != destination)
+            {
+                (notice.Parent as Panel)?.Children.Remove(notice);
+                if (destination == _overflowNotices) destination.Children.Insert(count - 2, notice);
+                else destination.Children.Add(notice);
+            }
+            notice.IsVisible = active;
+        }
+        Place(DependencyNotice, Vm?.HasProjectDependencyWarning == true);
+        Place(CropNotice, Banner.IsVisible);
+        Place(TiffNotice, Vm?.ShowTiffInputNotice == true);
+        Place(LegacyNotice, Vm?.ShowLegacyColorPipelineNotice == true);
+        NoticeStrip.IsVisible = count > 0;
+        MoreNoticesButton.IsVisible = count > 1;
+        if (count > 1) MoreNoticesText.Text = Loc.F($"另有 {count - 1} 条提示");
+        else MoreNoticesButton.Flyout?.Hide();
+    }
+
     /// <summary>
-    /// Show the banner for the mode being armed, honouring a dismissal.
-    ///
-    /// Dismissing closes the banner OUTRIGHT, crop mode included — 应用/取消 go with it. The hint
-    /// it replaces already states the keyboard equivalents (回车应用，Esc 取消), so nothing becomes
-    /// unreachable; what the user wanted was the picture, and a crop frame on a tall negative
-    /// reaches up under a bar that used to linger there with no way to get rid of it.
-    ///
-    /// The dismissal lasts only as long as the mode: <see cref="EnterMode"/> clears it, so arming
-    /// the tool again brings the hint back rather than dropping the user into a bare picture with
-    /// no statement of what the keys do.
+    /// Dismiss only the hint during a crop transaction. Re-entering the mode restores help.
     /// </summary>
     private void ApplyBannerVisibility(bool crop)
     {
@@ -1273,8 +1333,9 @@ public partial class MainWindow : Window
         CropApplyBtn.IsVisible = crop;
         CropCancelBtn.IsVisible = crop;
         // Unchanged rule: the banner itself is hit-testable only for crop, so the strip never eats
-        // a sampling drag. The × is a sibling, not a child, so it stays clickable regardless.
+        // a sampling drag. The x is a sibling, not a child, so it stays clickable regardless.
         Banner.IsHitTestVisible = crop;
+        UpdateNoticeStrip();
     }
 
     /// <summary>Dismiss the "整卷分析进行中" notice. The analysis itself keeps running — this only
@@ -1337,6 +1398,7 @@ public partial class MainWindow : Window
         DustBrushRing.IsVisible = false;
         QueueDustPresentation();
         Banner.IsVisible = false;
+        UpdateNoticeStrip();
         BannerCloseBtn.IsVisible = false;   // sibling of the banner, so it needs hiding too
         UpdateModeButtons();
         if (_negativeShown) { Vm?.ShowPositiveView(); _negativeShown = false; }
@@ -1392,6 +1454,7 @@ public partial class MainWindow : Window
         TearDownNativeMenu();
         Loc.Changed -= SyncAutoCalibrationModeUi;
         Loc.Changed -= UpdateWorkbench;
+        Loc.Changed -= UpdateNoticeStrip;
         base.OnClosing(e);
     }
 
@@ -1860,7 +1923,7 @@ public partial class MainWindow : Window
             item.IsChecked = tag == language;
     }
 
-    // ── Photo backdrop (预览区右键 / 视图 → 背景色) ──────────────────────────────
+    // ── Photo backdrop (预览区右键 / 视图 to 背景色) ──────────────────────────────
     private void OnViewerBgClick(object? sender, RoutedEventArgs e)
     {
         if (sender is not MenuItem { Tag: string hex }) return;
@@ -2182,7 +2245,7 @@ public partial class MainWindow : Window
     {
         if (_mode == SampleMode.Crop) ExitMode();
         Vm?.ClearCrop();
-        // Reset the preset too. Leaving it showing "6×6" with no crop applied means the next
+        // Reset the preset too. Leaving it showing "6x6" with no crop applied means the next
         // free-hand drag is still locked to 1:1 for a ratio the user can no longer see.
         // Index 0 is 自由, whose handler only clears _cropAspect — it applies no crop.
         CropPresetCombo.SelectedIndex = 0;
@@ -3172,7 +3235,7 @@ public partial class MainWindow : Window
     {
         if (DustToolbar.IsVisible || Vm is null) return;
 
-        // Build → show → only then ask where to save. Building costs a pass over the whole roll,
+        // Build to show to only then ask where to save. Building costs a pass over the whole roll,
         // so the filename prompt has no business coming first.
         if (await Vm.BuildContactThumbsAsync() is not { } thumbs) return;
         var dlg = new ContactSheetDialog(thumbs.Sdr, Vm.Notes, hdrAvailable: thumbs.HasExtended);

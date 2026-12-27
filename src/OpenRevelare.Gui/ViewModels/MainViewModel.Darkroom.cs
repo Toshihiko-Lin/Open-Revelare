@@ -20,7 +20,7 @@ public partial class MainViewModel
         ? DarkroomPaperCatalog.MonochromePapers : DarkroomPaperCatalog.AllPapers;
     public string ActiveDarkroomPaperName => ActivePaper.Info.DisplayName;
     public string ApplyPaperLabel => HasFrameSelection ? Loc.T("应用到所选帧") : Loc.T("应用到整卷");
-    public string DarkroomCarrierText => Loc.F($"片夹 #{CurrentFramePosition} · {CurrentFrame?.FileName} ▾");
+    public string DarkroomCarrierText => Loc.F($"片夹 #{CurrentFramePosition} · {CurrentFrame?.FileName}");
     public string DarkroomPaperStock
     {
         get => ActivePaper.Id;

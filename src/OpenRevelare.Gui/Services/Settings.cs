@@ -21,6 +21,8 @@ public static class Settings
             get => _diTimelineHeight;
             set => _diTimelineHeight = double.IsFinite(value) ? Math.Clamp(value, 80, 160) : 108;
         }
+        // Older settings always serialized 108, even before the splitter was used.
+        public bool DiTimelineResized { get; set; }
         public bool DiTimelineCollapsed { get; set; }
         [JsonConverter(typeof(JsonStringEnumConverter))]
         public RawDecode.RawBackend DecodeBackend { get; set; } = RawDecode.RawBackend.Auto;

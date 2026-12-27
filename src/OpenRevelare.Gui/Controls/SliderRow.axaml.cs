@@ -96,6 +96,24 @@ public partial class SliderRow : UserControl
         remove => RemoveHandler(InteractionEndedEvent, value);
     }
 
+    public static readonly StyledProperty<bool> ShowTickBandProperty =
+        AvaloniaProperty.Register<SliderRow, bool>(nameof(ShowTickBand));
+    public bool ShowTickBand { get => GetValue(ShowTickBandProperty); set => SetValue(ShowTickBandProperty, value); }
+
+    public static readonly StyledProperty<int> TickCountProperty =
+        AvaloniaProperty.Register<SliderRow, int>(nameof(TickCount), coerce: (_, count) => Math.Clamp(count, 0, 25));
+    public int TickCount { get => GetValue(TickCountProperty); set => SetValue(TickCountProperty, value); }
+
+    public static readonly StyledProperty<int> MajorTickIntervalProperty =
+        AvaloniaProperty.Register<SliderRow, int>(nameof(MajorTickInterval), 4, coerce: (_, interval) => Math.Max(1, interval));
+    public int MajorTickInterval { get => GetValue(MajorTickIntervalProperty); set => SetValue(MajorTickIntervalProperty, value); }
+
+    public static readonly StyledProperty<IReadOnlyList<double>?> TickPositionsProperty =
+        AvaloniaProperty.Register<SliderRow, IReadOnlyList<double>?>(nameof(TickPositions));
+    public IReadOnlyList<double>? TickPositions { get => GetValue(TickPositionsProperty); set => SetValue(TickPositionsProperty, value); }
+
+    private IDisposable? _resetPulse;
+    private Canvas? _tickBand;
     private bool _syncing;
     private bool _grabbed;
     private Slider? _sld;
@@ -112,7 +130,8 @@ public partial class SliderRow : UserControl
         _sld = sld;
         _centerFill = this.FindControl<Border>("CenterFill");
         _zeroTick = this.FindControl<Border>("ZeroTick");
-        sld.SizeChanged += (_, _) => UpdateMarks();
+        _tickBand = this.FindControl<Canvas>("TickBand");
+        sld.SizeChanged += (_, _) => UpdateMarks(refreshTicks: true);
         // TUNNEL, and handled events too: Avalonia's Slider hands the drag to a Thumb which
         // captures the pointer and marks the events handled, so a plain bubbling subscription on
         // this row would see neither the grab nor the release.
@@ -198,7 +217,10 @@ public partial class SliderRow : UserControl
             _syncing = false;
         }
 
-        if (change.Property == ValueProperty || change.Property == DefaultValueProperty)
+        if (change.Property == ShowTickBandProperty || change.Property == TickCountProperty ||
+            change.Property == MajorTickIntervalProperty || change.Property == TickPositionsProperty)
+            UpdateMarks(refreshTicks: true);
+        else if (change.Property == ValueProperty || change.Property == DefaultValueProperty)
         {
             PseudoClasses.Set(":modified", Math.Abs(Value - DefaultValue) > 1e-9);
             UpdateMarks();
@@ -227,9 +249,10 @@ public partial class SliderRow : UserControl
     /// mirrors the Slider template: the thumb is <c>ThumbSize</c> wide and the value spans the
     /// track minus the thumb, so the position of value <c>v</c> is the thumb's centre at <c>v</c>.
     /// </summary>
-    private void UpdateMarks()
+    private void UpdateMarks(bool refreshTicks = false)
     {
         if (_sld is not { } sld || _centerFill is not { } fill || _zeroTick is not { } tick) return;
+        if (refreshTicks && _tickBand is { } band) UpdateTicks(band, sld.Bounds.Width);
         bool bipolar = Bipolar;
         bool gradient = TrackBrush is not null;
         sld.Classes.Set("bipolar", bipolar);
@@ -245,13 +268,47 @@ public partial class SliderRow : UserControl
         double usable = w - ThumbSize;
         double X(double v) => ThumbSize / 2 + Math.Clamp((v - Minimum) / range, 0, 1) * usable;
         double x0 = X(DefaultValue), x1 = X(Value);
-        tick.Margin = new Thickness(Math.Round(x0) - 0.5, 0, 0, 0);
+        tick.Margin = new Thickness(x0 - 0.5, 0, 0, 0);
         fill.Margin = new Thickness(Math.Min(x0, x1), 0, 0, 0);
         fill.Width = Math.Abs(x1 - x0);
     }
 
-    /// <summary>Thumb diameter in the app's Slider theme (App.axaml); the marks assume it.</summary>
-    private const double ThumbSize = 10;
+    /// <summary>Thumb width in the app's Slider theme (App.axaml); the marks assume it.</summary>
+    private const double ThumbSize = 16;
 
-    private void OnLabelDoubleTapped(object? sender, TappedEventArgs e) => Value = DefaultValue;
+    private void UpdateTicks(Canvas band, double width)
+    {
+        band.Children.Clear();
+        int count = TickPositions?.Count ?? TickCount;
+        band.IsVisible = ShowTickBand && count > 0;
+        if (!band.IsVisible || width <= ThumbSize) return;
+
+        for (int i = 0; i < count; i++)
+        {
+            double position = TickPositions?[i] ?? (double)i / Math.Max(1, count - 1);
+            if (!double.IsFinite(position)) continue;
+            int offset = i % MajorTickInterval;
+            double height = offset == 0 ? 6 : offset * 2 == MajorTickInterval ? 4 : 2;
+            var mark = new Border { Width = 1, Height = height };
+            Canvas.SetLeft(mark, ThumbSize / 2 + Math.Clamp(position, 0, 1) * (width - ThumbSize) - .5);
+            band.Children.Add(mark);
+        }
+    }
+
+    private void OnLabelDoubleTapped(object? sender, TappedEventArgs e) => ResetToDefault();
+
+    internal void ResetToDefault()
+    {
+        SetCurrentValue(ValueProperty, DefaultValue);
+        _resetPulse?.Dispose();
+        _resetPulse = null;
+        bool animate = Avalonia.Application.Current is not null && !MotionPreferences.IsReducedMotionEnabled();
+        PseudoClasses.Set(":resetPulse", animate);
+        if (!animate) return;
+        _resetPulse = Avalonia.Threading.DispatcherTimer.RunOnce(() =>
+        {
+            PseudoClasses.Set(":resetPulse", false);
+            _resetPulse = null;
+        }, TimeSpan.FromMilliseconds(170));
+    }
 }

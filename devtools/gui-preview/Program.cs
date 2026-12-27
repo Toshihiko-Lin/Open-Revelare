@@ -23,7 +23,8 @@ internal static class Program
     [STAThread]
     public static void Main(string[] args)
     {
-        string output = Path.GetFullPath(args.FirstOrDefault() ?? "docs/gui-audit/renders");
+        string output = Path.GetFullPath(args.FirstOrDefault(arg => !arg.StartsWith("--", StringComparison.Ordinal))
+            ?? (args.Contains("--v2-audit") ? "docs/gui-audit/renders-v2" : "docs/gui-audit/renders"));
         Directory.CreateDirectory(output);
         string isolated = Path.Combine(Path.GetTempPath(), "OpenRevelare-gui-preview", Guid.NewGuid().ToString("N"));
         Environment.SetEnvironmentVariable("OPENREVELARE_CONFIG_DIR", Path.Combine(isolated, "config"));
@@ -34,6 +35,11 @@ internal static class Program
         if (args.Contains("--batch-results"))
         {
             BatchResultPreview.Run(output);
+            return;
+        }
+        if (args.Contains("--v2-audit"))
+        {
+            V2AuditPreview.Run(output);
             return;
         }
         if (args.Contains("--workspace"))
@@ -79,9 +85,9 @@ internal static class Program
                     if (strip.SelectedIndex != 0 || pages.SelectedIndex != 0)
                         throw new Exception("Inspector arrow-key navigation did not return to calibration");
                     var histogram = window.GetVisualDescendants().OfType<OpenRevelare.Gui.Controls.HistogramView>().Single();
-                    var sidebar = window.GetVisualDescendants().OfType<Grid>().Single(g => g.Name == "InspectorWorkspace");
-                    if (histogram.Background.ToString() != sidebar.Background?.ToString())
-                        throw new Exception($"Histogram/background mismatch: {histogram.Background} / {sidebar.Background}");
+                    if (!window.TryFindResource("ScopeBgBrush", window.ActualThemeVariant, out var scopeBrush)
+                        || histogram.Background.ToString() != scopeBrush?.ToString())
+                        throw new Exception($"Histogram/background mismatch: {histogram.Background} / {scopeBrush}");
                     Console.WriteLine($"inspector-{theme}: arrow navigation, content binding and histogram surface passed");
                 }
                 Avalonia.Headless.AvaloniaHeadlessPlatform.ForceRenderTimerTick();
@@ -114,6 +120,9 @@ internal static class Program
                 new ProjectDependencies.Entry("D:/Calibration/flat.tif", false, new[] { ProjectDependencies.Kind.Lcc }, true, Array.Empty<int>(), ProjectDependencies.Availability.Missing, null),
             }));
             using var vm = new MainViewModel();
+            // Exercise the two-tab calibration/finishing keyboard contract on a legacy roll.
+            typeof(MainViewModel).GetMethod("SetColorPipelineVersion", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .Invoke(vm, [ColorPipelineVersion.ManagedV2]);
             typeof(MainViewModel).GetField("_reordering", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(vm, true);
             for (int i = 1; i <= 6; i++) vm.Frames.Add(new RollFrame($"示例底片_{i:000}.tif"));
             vm.CurrentFrame = vm.Frames[2];

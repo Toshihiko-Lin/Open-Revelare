@@ -12,7 +12,7 @@ using OpenRevelare.Gui.Services;
 
 namespace OpenRevelare.Gui.Views;
 
-/// <summary>偏好设置 — port of Python's 设置 → 偏好设置. Persists via <see cref="Settings"/>.
+/// <summary>偏好设置 — port of Python's 设置 / 偏好设置. Persists via <see cref="Settings"/>.
 ///
 /// Only preferences with a working C# backend are exposed (RAW backend / FBDD / decode
 /// concurrency / disk cache / theme / language). A setting that persists but drives nothing
@@ -91,8 +91,8 @@ public sealed class PreferencesDialog : Window
         _clearDustTrainingAsync = clearDustTrainingAsync;
         Classes.Add("dialog");
         this.Bind(BackgroundProperty, new DynamicResourceExtension("PanelBrush"));
-        Width = 760; MinWidth = 640; MinHeight = 480;
-        Height = 680;
+        Width = 720; MinWidth = 560; MinHeight = 440;
+        Height = 560;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         // Title-bar close, Escape and Cancel all discard the same preview (D08).
         _storageTimer.Tick += (_, _) => _refreshStorage?.Invoke();
@@ -389,7 +389,7 @@ public sealed class PreferencesDialog : Window
             Build(Snapshot());
         };
 
-        var contentGrid = new Grid { ColumnDefinitions = new ColumnDefinitions("148,1,*") };
+        var contentGrid = new Grid { ColumnDefinitions = new ColumnDefinitions("164,1,*") };
         contentGrid.Children.Add(_category);
         var divider = new Border { Background = App.Current?.FindResource("BorderSoftBrush") as IBrush };
         Grid.SetColumn(divider, 1);
@@ -443,7 +443,9 @@ public sealed class PreferencesDialog : Window
         var panel = new StackPanel { Spacing = 8 };
         panel.Children.Add(new TextBlock { Text = title, Classes = { "sectionHead" } });
         foreach (Control item in content) panel.Children.Add(item);
-        return new Border { Child = panel, Classes = { "preferenceCard" } };
+        var section = new Border { Child = panel, BorderThickness = new Thickness(0, 0, 0, 1), Padding = new Thickness(0, 0, 0, 12) };
+        section.Bind(Border.BorderBrushProperty, new DynamicResourceExtension("BorderSoftBrush"));
+        return section;
     }
 
     private StorageSelection CaptureStorageSelection() =>

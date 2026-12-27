@@ -94,15 +94,7 @@
             </ControlTemplate>
         </Setter>
     </Style>
-    <Style Selector="Border#WorkspaceSwitcher">
-        <Setter Property="Background" Value="{DynamicResource GrooveBrush}" />
-        <Setter Property="BorderBrush" Value="{DynamicResource BorderSoftBrush}" />
-        <Setter Property="BorderThickness" Value="1" />
-        <Setter Property="CornerRadius" Value="5" />
-        <Setter Property="Padding" Value="2,0" />
-        <Setter Property="Height" Value="26" />
-    </Style>
-    <Style Selector="Button.workspaceTab">
+    <Style Selector="Button.navNode">
         <Setter Property="Background" Value="Transparent" />
         <Setter Property="BorderBrush" Value="Transparent" />
         <Setter Property="BorderThickness" Value="1" />
@@ -114,16 +106,31 @@
         <Setter Property="CornerRadius" Value="{DynamicResource RadiusSm}" />
         <Setter Property="FontSize" Value="{DynamicResource FontXs}" />
     </Style>
-    <Style Selector="Button.workspaceTab TextBlock">
+    <Style Selector="Grid.compactNav Button.navNode">
+        <Setter Property="MinWidth" Value="0" />
+        <Setter Property="Padding" Value="4,0" />
+        <Setter Property="FontSize" Value="11" />
+    </Style>
+    <Style Selector="Grid.compactNav TextBlock.exportCaption">
+        <Setter Property="IsVisible" Value="False" />
+    </Style>
+    <Style Selector="Grid.compactNav Menu#WindowMenu > MenuItem">
+        <Setter Property="Padding" Value="5,3" />
+    </Style>
+    <Style Selector="Grid.compactTools ToggleButton.signalLabel">
+        <Setter Property="FontSize" Value="11" />
+        <Setter Property="Padding" Value="3,1" />
+    </Style>
+    <Style Selector="Button.navNode TextBlock">
         <Setter Property="TextWrapping" Value="NoWrap" />
     </Style>
-    <Style Selector="Button.workspaceTab.active">
+    <Style Selector="Button.navNode.active">
         <Setter Property="Background" Value="{DynamicResource ElevatedBrush}" />
         <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush2}" />
         <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
         <Setter Property="FontWeight" Value="SemiBold" />
     </Style>
-    <Style Selector="Button.workspaceTab:pointerover /template/ ContentPresenter#PART_ContentPresenter,
+    <Style Selector="Button.navNode:pointerover /template/ ContentPresenter#PART_ContentPresenter,
                      Button.renderSummary:pointerover /template/ ContentPresenter#PART_ContentPresenter,
                      Button.quiet:pointerover /template/ ContentPresenter#PART_ContentPresenter,
                      ToggleButton.quiet:pointerover /template/ ContentPresenter#PART_ContentPresenter">
@@ -131,11 +138,11 @@
         <Setter Property="BorderBrush" Value="Transparent" />
         <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
     </Style>
-    <Style Selector="Button.workspaceTab.active:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Style Selector="Button.navNode.active:pointerover /template/ ContentPresenter#PART_ContentPresenter">
         <Setter Property="Background" Value="{DynamicResource ControlHoverBrush}" />
         <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush2}" />
     </Style>
-    <Style Selector="Button.workspaceTab:focus-visible /template/ ContentPresenter#PART_ContentPresenter">
+    <Style Selector="Button.navNode:focus-visible /template/ ContentPresenter#PART_ContentPresenter">
         <Setter Property="BorderBrush" Value="{DynamicResource FocusBrush}" />
     </Style>
     <Style Selector="Button.quiet, ToggleButton.quiet">
@@ -206,9 +213,9 @@
         <Setter Property="Padding" Value="12,8,12,4" />
         <Setter Property="MinHeight" Value="30" />
     </Style>
-    <Style Selector="Expander.inspectorSection /template/ ToggleButton#PART_toggle /template/ TextBlock#SectionCaption">
+    <Style Selector="Expander.inspectorSection /template/ ToggleButton#PART_toggle /template/ ContentPresenter#SectionCaption">
         <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
-        <Setter Property="LetterSpacing" Value="0" />
+        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
     </Style>
     <Style Selector="Expander.inspectorSection /template/ ToggleButton#PART_toggle /template/ Viewbox#ChevBox">
         <Setter Property="Width" Value="12" />
@@ -259,24 +266,6 @@
         <Setter Property="Background" Value="{DynamicResource Panel2Brush}" />
         <Setter Property="CornerRadius" Value="{DynamicResource RadiusMd}" />
         <Setter Property="Padding" Value="10,8" />
-    </Style>
-    <Style Selector="TabItem.calibrationTab:selected">
-        <Setter Property="Background" Value="{DynamicResource CalibrationTintBrush}" />
-    </Style>
-    <Style Selector="TabItem.finishingTab:selected">
-        <Setter Property="Background" Value="{DynamicResource FinishingTintBrush}" />
-    </Style>
-    <Style Selector="TabItem.calibrationTab:selected TextBlock">
-        <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
-    </Style>
-    <Style Selector="TabItem.finishingTab:selected TextBlock">
-        <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
-    </Style>
-    <Style Selector="TabItem.calibrationTab:selected /template/ Border#PART_SelectedPipe">
-        <Setter Property="Background" Value="{DynamicResource CalibrationAccentBrush}" />
-    </Style>
-    <Style Selector="TabItem.finishingTab:selected /template/ Border#PART_SelectedPipe">
-        <Setter Property="Background" Value="{DynamicResource FinishingAccentBrush}" />
     </Style>
     <Style Selector="TabStrip.inspectorTabs">
         <Setter Property="Background" Value="Transparent" />
@@ -382,32 +371,20 @@
     <Style Selector="Grid.compactTools Button#DustCompareBtn">
         <Setter Property="MinWidth" Value="30" />
     </Style>
-    <Style Selector="Grid.compactTools ToggleButton.viewMode">
+    <Style Selector="Grid.compactTools ToggleButton.viewMode:not(.signalLabel)">
         <Setter Property="Width" Value="30" />
         <Setter Property="Padding" Value="0" />
     </Style>
     <Style Selector="Grid.compactTools ToggleButton.viewMode ctl|Icon">
         <Setter Property="Margin" Value="0" />
     </Style>
-    <Style Selector="Button.calEntryBtn">
-        <Setter Property="MinHeight" Value="26" />
-        <Setter Property="Padding" Value="6,3" />
-        <Setter Property="FontSize" Value="12" />
-        <Setter Property="CornerRadius" Value="4" />
-        <Setter Property="Background" Value="{DynamicResource ElevatedBrush}" />
-        <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush2}" />
-        <Setter Property="BorderThickness" Value="1" />
-        <Setter Property="HorizontalContentAlignment" Value="Center" />
+    <Style Selector="Border#CalibrationFooter Button, Border#FilmCalibrationPanel Button, Border#FilmCalibrationPanel ToggleButton">
+        <Setter Property="Padding" Value="5,2" />
+        <Setter Property="MinHeight" Value="25" />
+        <Setter Property="FontSize" Value="11" />
     </Style>
-    <Style Selector="Button.pipelinePickerBtn">
-        <Setter Property="MinHeight" Value="26" />
-        <Setter Property="Padding" Value="6,3" />
-        <Setter Property="FontSize" Value="12" />
-        <Setter Property="CornerRadius" Value="4" />
-        <Setter Property="Background" Value="{DynamicResource ElevatedBrush}" />
-        <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush2}" />
-        <Setter Property="BorderThickness" Value="1" />
-        <Setter Property="HorizontalContentAlignment" Value="Center" />
+    <Style Selector="Border#FilmCalibrationPanel Button.scopeAction, Border#CalibrationFooter Button.scopeAction">
+        <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
     </Style>
     <Style Selector="ToggleButton.scopePill">
         <Setter Property="MinHeight" Value="26" />
@@ -427,10 +404,10 @@
         <Setter Property="Background" Value="{DynamicResource AccentSoftBrush}" />
         <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
     </Style>
-    <Style Selector="Button.calLocked">
+    <Style Selector="Button.calLocked.active">
         <Setter Property="BorderBrush" Value="{DynamicResource CalReadyBrush}" />
     </Style>
-    <Style Selector="Button.calRescue">
+    <Style Selector="Button.calRescue.active">
         <Setter Property="Background" Value="{DynamicResource CalRescueBgBrush}" />
         <Setter Property="BorderBrush" Value="{DynamicResource CalRescueBorderBrush}" />
         <Setter Property="BorderThickness" Value="1" />
@@ -444,66 +421,47 @@
         <Setter Property="Padding" Value="6,3" />
         <Setter Property="CornerRadius" Value="4" />
     </Style>
-    <Style Selector="Border.diNodeCard">
-        <Setter Property="Background" Value="{DynamicResource Panel2Brush}" />
-        <Setter Property="BorderBrush" Value="{DynamicResource SurfaceBorderBrush}" />
-        <Setter Property="BorderThickness" Value="1" />
-        <Setter Property="CornerRadius" Value="5" />
-        <Setter Property="ClipToBounds" Value="True" />
+    <Style Selector="Expander.diNode /template/ ToggleButton#PART_toggle /template/ Border#SectionFace">
+        <Setter Property="Padding" Value="12,0" />
+        <Setter Property="MinHeight" Value="28" />
+        <Setter Property="Height" Value="28" />
     </Style>
-    <Style Selector="Border.calGroup">
-        <Setter Property="Background" Value="{DynamicResource Panel2Brush}" />
-        <Setter Property="BorderBrush" Value="{DynamicResource SurfaceBorderBrush}" />
-        <Setter Property="BorderThickness" Value="1" />
-        <Setter Property="CornerRadius" Value="5" />
-        <Setter Property="ClipToBounds" Value="True" />
+    <Style Selector="Border#DiCurvesHost Expander.inspectorSection /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Margin" Value="0,2,0,0" />
     </Style>
-    <Style Selector="Border.diNodeHeader">
-        <Setter Property="Background" Value="{DynamicResource GroupHeadBgBrush}" />
-        <Setter Property="Padding" Value="8,5" />
-        <Setter Property="BorderBrush" Value="{DynamicResource BorderSoftBrush}" />
-        <Setter Property="BorderThickness" Value="0,0,0,1" />
-    </Style>
-    <Style Selector="Border.calGroupHeader">
-        <Setter Property="Background" Value="{DynamicResource GroupHeadBgBrush}" />
-        <Setter Property="Padding" Value="8,5" />
-        <Setter Property="BorderBrush" Value="{DynamicResource BorderSoftBrush}" />
-        <Setter Property="BorderThickness" Value="0,0,0,1" />
+    <Style Selector="Border#DiCurvesHost Expander.inspectorSection /template/ ToggleButton#PART_toggle /template/ Border#SectionFace">
+        <Setter Property="Padding" Value="0,2" />
+        <Setter Property="MinHeight" Value="24" />
     </Style>
     <Style Selector="Border.diNodeBadge">
-        <Setter Property="Padding" Value="4,1" />
+        <Setter Property="Width" Value="20" />
+        <Setter Property="Height" Value="20" />
+        <Setter Property="HorizontalAlignment" Value="Left" />
         <Setter Property="CornerRadius" Value="3" />
         <Setter Property="Background" Value="{DynamicResource NodeBadgeBgBrush}" />
     </Style>
-    <Style Selector="Border.diNodeConnector">
-        <Setter Property="Width" Value="1" />
-        <Setter Property="Height" Value="9" />
-        <Setter Property="Margin" Value="20,0,0,0" />
-        <Setter Property="HorizontalAlignment" Value="Left" />
-        <Setter Property="Background" Value="{DynamicResource NodeConnectorBrush}" />
-    </Style>
-    <Style Selector="Button.ptStepper">
+    <Style Selector="Expander.diNode Button.ptStepper.detent">
         <Setter Property="Width" Value="22" />
-        <Setter Property="Height" Value="22" />
-        <Setter Property="MinHeight" Value="22" />
         <Setter Property="MinWidth" Value="22" />
+        <Setter Property="Height" Value="24" />
+        <Setter Property="MinHeight" Value="24" />
         <Setter Property="Padding" Value="0" />
-        <Setter Property="Margin" Value="2,0,0,0" />
+        <Setter Property="HorizontalAlignment" Value="Right" />
         <Setter Property="HorizontalContentAlignment" Value="Center" />
     </Style>
-    <Style Selector="Border.calGroup Button">
+    <Style Selector="ScrollViewer#CalibrationScroll Button">
         <Setter Property="FontSize" Value="11" />
         <Setter Property="Padding" Value="3,3" />
         <Setter Property="HorizontalAlignment" Value="Stretch" />
         <Setter Property="HorizontalContentAlignment" Value="Center" />
     </Style>
-    <Style Selector="Border.calGroup ToggleButton">
+    <Style Selector="ScrollViewer#CalibrationScroll ToggleButton">
         <Setter Property="FontSize" Value="11" />
         <Setter Property="Padding" Value="3,3" />
         <Setter Property="HorizontalAlignment" Value="Stretch" />
         <Setter Property="HorizontalContentAlignment" Value="Center" />
     </Style>
-    <Style Selector="Border.diNodeCard Button">
+    <Style Selector="Expander.diNode Button:not(.ptStepper)">
         <Setter Property="FontSize" Value="11" />
         <Setter Property="Padding" Value="3,3" />
         <Setter Property="HorizontalAlignment" Value="Stretch" />
@@ -521,6 +479,8 @@
         <Setter Property="BorderThickness" Value="0" />
     </Style>
     <Style Selector="ListBox.diTimeline ListBoxItem">
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="BorderBrush" Value="Transparent" />
         <Setter Property="Padding" Value="2" />
         <Setter Property="Margin" Value="1,0" />
         <Setter Property="MinHeight" Value="0" />
@@ -533,7 +493,21 @@
         <Setter Property="BorderThickness" Value="1" />
         <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
     </Style>
+    <Style Selector="ListBox.diTimeline ListBoxItem:focus-visible">
+        <Setter Property="BorderBrush" Value="{DynamicResource FocusBrush}" />
+    </Style>
+    <Style Selector="ListBox.diTimeline CheckBox">
+        <Setter Property="Opacity" Value="0" />
+        <Setter Property="Transitions">
+            <Transitions><DoubleTransition Property="Opacity" Duration="0:0:0.12" /></Transitions>
+        </Setter>
+    </Style>
+    <Style Selector="ListBox.diTimeline ListBoxItem:pointerover CheckBox, ListBox.diTimeline ListBoxItem:focus-within CheckBox, ListBox.diTimeline CheckBox:checked">
+        <Setter Property="Opacity" Value="1" />
+    </Style>
     <Style Selector="Border.diFrameSlot">
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="BorderBrush" Value="{DynamicResource BorderSoftBrush}" />
         <Setter Property="Background" Value="{DynamicResource BgBrush}" />
         <Setter Property="ClipToBounds" Value="True" />
         <Setter Property="CornerRadius" Value="3" />
@@ -549,5 +523,183 @@
         <Setter Property="BorderBrush" Value="#4A8FD9" />
         <Setter Property="BorderThickness" Value="2" />
         <Setter Property="CornerRadius" Value="5" />
+    </Style>
+    <Style Selector="ctl|DarkroomHdCurveView">
+        <Setter Property="AxisBrush" Value="{DynamicResource HdAxisBrush}" />
+        <Setter Property="GridBrush" Value="{DynamicResource HdGridBrush}" />
+        <Setter Property="TextBrush" Value="{DynamicResource TextDimBrush}" />
+        <Setter Property="CurveLumaBrush" Value="{DynamicResource HdCurveLumaBrush}" />
+        <Setter Property="CurveRBrush" Value="{DynamicResource CurveRBrush}" />
+        <Setter Property="CurveGBrush" Value="{DynamicResource CurveGBrush}" />
+        <Setter Property="CurveBBrush" Value="{DynamicResource CurveBBrush}" />
+    </Style>
+    <Style Selector="Button.detent">
+        <Setter Property="MinWidth" Value="28" />
+        <Setter Property="MinHeight" Value="28" />
+        <Setter Property="Padding" Value="4" />
+        <Setter Property="CornerRadius" Value="3" />
+        <Setter Property="Background" Value="{DynamicResource ControlBgBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource ControlOutlineBrush}" />
+    </Style>
+    <Style Selector="Button.detent:pressed /template/ ContentPresenter#PART_ContentPresenter, Button.icon:pressed /template/ ContentPresenter#PART_ContentPresenter, Button.ptStepper:pressed /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="RenderTransform" Value="scale(0.95)" />
+    </Style>
+    <Style Selector="RadioButton.segment">
+        <Setter Property="MinHeight" Value="26" />
+        <Setter Property="CornerRadius" Value="3" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="BorderBrush" Value="Transparent" />
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="Foreground" Value="{DynamicResource TextDimBrush}" />
+        <Setter Property="Padding" Value="8,2" />
+        <Setter Property="Transitions">
+            <Transitions>
+                <BrushTransition Property="Background" Duration="0:0:0.13" Easing="CubicEaseOut" />
+                <BrushTransition Property="BorderBrush" Duration="0:0:0.13" Easing="CubicEaseOut" />
+                <BrushTransition Property="Foreground" Duration="0:0:0.13" Easing="CubicEaseOut" />
+            </Transitions>
+        </Setter>
+        <Setter Property="Template">
+            <ControlTemplate>
+                <ContentPresenter Name="PART_ContentPresenter" Content="{TemplateBinding Content}"
+                                  ContentTemplate="{TemplateBinding ContentTemplate}" Padding="{TemplateBinding Padding}"
+                                  HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
+                                  CornerRadius="{TemplateBinding CornerRadius}" Background="{TemplateBinding Background}"
+                                  BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}"
+                                  Foreground="{TemplateBinding Foreground}" />
+            </ControlTemplate>
+        </Setter>
+    </Style>
+    <Style Selector="RadioButton.segment:pointerover">
+        <Setter Property="Background" Value="{DynamicResource ControlHoverBrush}" />
+    </Style>
+    <Style Selector="RadioButton.segment:checked">
+        <Setter Property="Background" Value="{DynamicResource ElevatedBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush2}" />
+        <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+    <Style Selector="RadioButton.segment:focus-visible">
+        <Setter Property="BorderBrush" Value="{DynamicResource FocusRingBrush}" />
+    </Style>
+    <Style Selector="Border.timerWell">
+        <Setter Property="Height" Value="52" />
+        <Setter Property="CornerRadius" Value="4" />
+        <Setter Property="Background" Value="{DynamicResource TimerWellBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush2}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="Transitions">
+            <Transitions>
+                <BrushTransition Property="BorderBrush" Duration="0:0:0.14" Easing="CubicEaseOut" />
+            </Transitions>
+        </Setter>
+    </Style>
+    <Style Selector="Border.timerWell.pulse">
+        <Setter Property="BorderBrush" Value="{DynamicResource TimerInkBrush}" />
+    </Style>
+    <Style Selector="Button.mgfbGrade">
+        <Setter Property="Height" Value="28" />
+        <Setter Property="MinHeight" Value="28" />
+        <Setter Property="Padding" Value="0" />
+        <Setter Property="CornerRadius" Value="3" />
+        <Setter Property="Background" Value="{DynamicResource ControlBgBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush2}" />
+    </Style>
+    <Style Selector="Button.mgfbGrade:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="{DynamicResource ControlHoverBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush2}" />
+    </Style>
+    <Style Selector="Button.mgfbGrade.active /template/ ContentPresenter#PART_ContentPresenter, Button.mgfbGrade:checked /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+        <Setter Property="Background" Value="{DynamicResource AccentSoftBrush}" />
+        <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+    <Style Selector="Button.mgfbGrade:focus-visible /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="BorderBrush" Value="{DynamicResource FocusRingBrush}" />
+    </Style>
+    <Style Selector="ToggleButton.darkroomToolTile, ToggleButton.carrierCapsule">
+        <Setter Property="Padding" Value="0" />
+        <Setter Property="HorizontalContentAlignment" Value="Center" />
+        <Setter Property="VerticalContentAlignment" Value="Center" />
+        <Setter Property="Background" Value="{DynamicResource ControlBgBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource ControlOutlineBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="4" />
+        <Setter Property="Foreground" Value="{DynamicResource TextDimBrush}" />
+    </Style>
+    <Style Selector="ToggleButton.carrierCapsule">
+        <Setter Property="Padding" Value="6,0" />
+        <Setter Property="FontSize" Value="11" />
+        <Setter Property="CornerRadius" Value="12" />
+    </Style>
+    <Style Selector="ToggleButton.darkroomToolTile:checked /template/ ContentPresenter#PART_ContentPresenter, ToggleButton.carrierCapsule:checked /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="{DynamicResource AccentSoftBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+        <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
+    </Style>
+    <Style Selector="Border#DarkroomCarrierBar Button.icon">
+        <Setter Property="MinWidth" Value="26" />
+        <Setter Property="Padding" Value="0" />
+    </Style>
+    <Style Selector="Border.contactSheetCard">
+        <Setter Property="Background" Value="{DynamicResource PanelBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="6" />
+        <Setter Property="BorderBrush" Value="{DynamicResource BorderSoftBrush}" />
+    </Style>
+    <Style Selector="Button.contactTile, Button.mgfbGrade">
+        <Setter Property="HorizontalAlignment" Value="Stretch" />
+        <Setter Property="VerticalAlignment" Value="Stretch" />
+        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+        <Setter Property="VerticalContentAlignment" Value="Stretch" />
+        <Setter Property="MinWidth" Value="0" />
+        <Setter Property="Padding" Value="0" />
+    </Style>
+    <Style Selector="Button.contactTile">
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="Background" Value="Transparent" />
+    </Style>
+    <Style Selector="Border.contactMat">
+        <Setter Property="Background" Value="{DynamicResource AppBackgroundBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource BorderSoftBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+    </Style>
+    <Style Selector="Border.contactMat.loadedFrame">
+        <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+        <Setter Property="BorderThickness" Value="2" />
+    </Style>
+    <Style Selector="Button.contactTile:focus-visible Border.contactMat">
+        <Setter Property="BorderBrush" Value="{DynamicResource FocusBrush}" />
+        <Setter Property="BorderThickness" Value="2" />
+    </Style>
+    <Style Selector="Button.contactTile CheckBox">
+        <Setter Property="Opacity" Value="0" />
+        <Setter Property="Template">
+            <ControlTemplate>
+                <Border Background="Transparent">
+                    <Border Width="16" Height="16" CornerRadius="3" BorderThickness="1" BorderBrush="{DynamicResource ControlOutlineBrush}" Background="{DynamicResource ControlBgBrush}">
+                        <ctl:Icon Data="{StaticResource IcoCheck}" Width="12" Height="12" Foreground="{DynamicResource AccentBrush}" IsVisible="{TemplateBinding IsChecked}" />
+                    </Border>
+                </Border>
+            </ControlTemplate>
+        </Setter>
+    </Style>
+    <Style Selector="Button.contactTile:pointerover CheckBox, Button.contactTile:focus CheckBox, Button.contactTile CheckBox:checked">
+        <Setter Property="Opacity" Value="1" />
+    </Style>
+    <Style Selector="Border.segmentGroove">
+        <Setter Property="Background" Value="{DynamicResource Panel2Brush}" />
+        <Setter Property="Padding" Value="2" />
+        <Setter Property="CornerRadius" Value="4" />
+        <Setter Property="BorderBrush" Value="{DynamicResource BorderSoftBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+    </Style>
+    <Style Selector="Border.segmentGroove RadioButton.segment">
+        <Setter Property="HorizontalAlignment" Value="Stretch" />
+    </Style>
+    <Style Selector="Border.darkTool Button.proof">
+        <Setter Property="MinWidth" Value="0" />
+        <Setter Property="VerticalContentAlignment" Value="Stretch" />
     </Style>
 </Styles>

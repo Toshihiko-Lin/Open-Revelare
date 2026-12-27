@@ -43,6 +43,8 @@ public partial class LibraryView : UserControl
 
     /// <summary>The user chose to import the first roll from the empty library.</summary>
     public event Func<Task>? NewRollRequested;
+    public event EventHandler<RoutedEventArgs>? OpenProjectRequested;
+    private void OnOpenProject(object? sender, RoutedEventArgs e) => OpenProjectRequested?.Invoke(this, e);
 
     private LibraryViewModel? Vm => DataContext as LibraryViewModel;
 
@@ -101,7 +103,7 @@ public partial class LibraryView : UserControl
         if (card.Missing)
         {
             await new InfoDialog(Loc.T("卷不可用"),
-                    Loc.F($"找不到工程文件：\n{roll.ProjectPath}\n\n如果只是移动了位置，可以用「文件 → 打开工程…」重新指向它。"))
+                    Loc.F($"找不到工程文件：\n{roll.ProjectPath}\n\n如果只是移动了位置，可以用「文件 / 打开工程…」重新指向它。"))
                 .ShowDialog(Root());
             return;
         }
@@ -136,7 +138,7 @@ public partial class LibraryView : UserControl
     /// Save this roll's stored cover sheet somewhere. Deliberately a COPY of the cover rather than
     /// a fresh render: the cover is already the full 2048-px sheet with its info bar, and
     /// re-rendering from the wall would mean decoding the entire roll for a menu click. Use
-    /// 文件 → 导出印样 with the roll open when a from-scratch export is wanted.
+    /// 文件 / 导出印样 with the roll open when a from-scratch export is wanted.
     /// </summary>
     private async void OnExportSheetClick(object? sender, RoutedEventArgs e)
     {

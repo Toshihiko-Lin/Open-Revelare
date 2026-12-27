@@ -19,6 +19,10 @@
 4. [验收与覆盖清单](04-validation.md)：可复用的任务脚本、边界场景、静态审计的限制。
 5. [控件逐项索引](control-inventory.md)：每个 XAML 控件声明的源位置、标签、事件、绑定、数值范围和祖先可见／可用条件。
 6. [机器可读清单](inventory.json)：便于后续检索、与重构版本比较和追溯源码。
+7. [OpenRevelare 2.0 第二轮 UI/UX 联合诊断与优化计划](09-v2-round2-uiux-plan.md)：基于 D-040 三管线（标准 / 电影 DI / 相纸放印）与独立底片校准的二轮审美、操作顺序、无色偏 Token、微动效与四阶段实施基线。
+8. [OpenRevelare 2.0 三模式分项 UI/UX 重设计蓝图（一核三境）](10-v2-three-mode-blueprints.md)：总 UI 共生契约，以及标准、电影 DI、克制轻拟物相纸放印（含左侧 `58 DIP` 专属光放校样条与整页观片台）的分项布局数学、控件规范与验收清单。
+9. [OpenRevelare 2.0 外围界面、弹窗与通知反馈体系规范](11-v2-supporting-surfaces-and-feedback.md)：图库卷墙、导入、分割、印样、导出交接说明、偏好、2.0 引导与全站 5 级通知/告警/进度/阻断弹窗的位置与 Windows HWND 避让协议。
+10. [OpenRevelare 2.0 Round-2 UI/UX 构建交接单](12-v2-round2-implementation-handoff.md)：新窗口直接启动 Phase 1 → 4 实施的完整交接入口、已锁定决策、工程红线、Codex 派发纪律与验收命令清单。
 
 ## 如何使用这套框架
 

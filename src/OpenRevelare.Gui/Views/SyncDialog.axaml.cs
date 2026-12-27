@@ -1,6 +1,5 @@
 using Avalonia.Controls;
 using Avalonia.Interactivity;
-using Avalonia.Markup.Xaml;
 using OpenRevelare.Gui.Models;
 
 namespace OpenRevelare.Gui.Views;
@@ -17,8 +16,6 @@ public partial class SyncDialog : Window
         ModernOptions.IsVisible = !hasDiPreLutControls && !darkroom;
         DarkroomOptions.IsVisible = darkroom;
     }
-
-    private void InitializeComponent() => AvaloniaXamlLoader.Load(this);
 
     private void OnCloseClick(object? sender, RoutedEventArgs e) => Close();
 }

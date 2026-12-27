@@ -1,5 +1,8 @@
 using System.Reflection;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
 using Avalonia.Interactivity;
@@ -305,6 +308,25 @@ public sealed class DarkroomWorkbenchTests
 public sealed class DarkroomWorkbenchControlTests
 {
     [AvaloniaFact]
+    public void Ring_candidates_fit_the_padded_window_and_shrink_with_it()
+    {
+        var panel = new RingAroundPanel();
+        for (int i = 0; i < 7; i++) panel.Children.Add(new Button());
+        foreach (double width in new[] { 368d, 366d, 288d })
+        {
+            panel.Measure(new Avalonia.Size(width, double.PositiveInfinity));
+            Assert.Equal(width, panel.DesiredSize.Width);
+            panel.Arrange(new Avalonia.Rect(panel.DesiredSize));
+            Assert.All(panel.Children, child =>
+            {
+                Assert.InRange(child.Bounds.Left, 0, width);
+                Assert.InRange(child.Bounds.Right, child.Bounds.Left, width);
+                Assert.InRange(child.Bounds.Bottom, child.Bounds.Top, panel.Bounds.Height);
+            });
+        }
+    }
+
+    [AvaloniaFact]
     public void Real_window_uses_carrier_manages_tools_and_routes_keys()
     {
         // Give the synchronous headless window an already decoded negative. The async VM
@@ -330,6 +352,75 @@ public sealed class DarkroomWorkbenchControlTests
         Assert.True(vm.IsDarkroomWorkflow);
         Assert.False(Get<Border>("FilmRail").IsVisible || Get<Border>("DiTimelineContainer").IsVisible);
         Assert.True(Get<Border>("DarkroomCarrierBar").IsVisible && Get<StackPanel>("DarkroomInspectorPanel").IsVisible);
+        window.Width = 1000;
+        window.Height = 700;
+        window.Show();
+        window.UpdateLayout();
+        var rail = Get<Border>("DarkroomToolRail");
+        var sheet = Get<Grid>("ContactSheetLayer");
+        var carrier = Get<ToggleButton>("DarkroomCarrierButton");
+        var summary = Get<StackPanel>("DarkroomOutputSummary");
+        var render = Get<Button>("RenderSummaryButton");
+        Assert.True(rail.IsVisible);
+        Assert.Equal(58, rail.Bounds.Width);
+        Assert.Equal(26, Get<Button>("DarkroomPrevBtn").Bounds.Width);
+        Assert.Equal(36, Get<Border>("PreviewToolbar").Bounds.Height);
+        Assert.True(summary.IsVisible);
+        Assert.False(render.IsVisible);
+        Assert.Contains("SDR", Get<TextBlock>("DarkroomOutputSummaryText").Text);
+        var dust = Get<ToggleButton>("DustToolBtn");
+        void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Assert.Equal(52, Get<Border>("TimerWellBorder").Bounds.Height);
+        var plus = Get<Button>("EnlargerStepPlusQuarter");
+        Click(plus);
+        Assert.Equal(.25, vm.EnlargerExposureStops, 6);
+        vm.EnlargerExposureStops = 4;
+        Assert.False(plus.IsEnabled || Get<Button>("EnlargerStepPlusHalf").IsEnabled);
+        vm.EnlargerExposureStops = -4;
+        Assert.False(Get<Button>("EnlargerStepMinusHalf").IsEnabled || Get<Button>("EnlargerStepMinusQuarter").IsEnabled);
+        vm.EnlargerExposureStops = 0;
+        dust.IsChecked = true;
+        Click(dust);
+        Assert.True(Get<TextBlock>("DustReviewStatus").IsVisible);
+        Assert.False(summary.IsVisible || render.IsVisible);
+        dust.IsChecked = false;
+        Click(dust);
+        Assert.True(summary.IsVisible);
+        for (int i = 1; i < 37; i++) vm.Frames.Add(new RollFrame(PhaseBRoll.Source()));
+        Click(carrier);
+        window.UpdateLayout();
+        Dispatcher.UIThread.RunJobs();
+        Assert.True(sheet.IsVisible && window.RequiresManagedOverlay);
+        Assert.False(rail.IsEnabled);
+        Assert.Equal(.5, rail.Opacity);
+        var grid = Get<ItemsControl>("ContactSheetGrid");
+        var viewport = Get<Border>("PreviewViewport").Bounds;
+        var metrics = ContactSheetLayout.Compute(viewport.Width, viewport.Height, vm.Frames.Count);
+        Assert.Equal(metrics.PageSize, grid.ItemCount);
+        var tiles = grid.GetVisualDescendants().OfType<Button>().Where(b => b.Classes.Contains("contactTile")).ToArray();
+        Assert.Equal(metrics.PageSize, tiles.Length);
+        Assert.All(tiles, tile =>
+        {
+            Assert.Equal(metrics.CellWidth, tile.Bounds.Width);
+            Assert.Equal(metrics.CellHeight, tile.Bounds.Height);
+        });
+        Assert.True(tiles[0].IsFocused);
+        Press(Key.Space);
+        Press(Key.PageDown);
+        Press(Key.Space);
+        Assert.True(frame.IsSelected && vm.Frames[metrics.PageSize].IsSelected);
+        Press(Key.Left);
+        Assert.Equal("1 / 4", Get<TextBlock>("ContactSheetPageText").Text);
+        Press(Key.Right);
+        Assert.Equal("2 / 4", Get<TextBlock>("ContactSheetPageText").Text);
+        vm.Frames.RemoveAt(36);
+        Assert.Equal("2 / 3", Get<TextBlock>("ContactSheetPageText").Text);
+        Press(Key.Escape);
+        Assert.Same(frame, vm.CurrentFrame);
+        Assert.Equal(2, vm.SelectedFrameCount);
+        Assert.False(sheet.IsVisible || window.RequiresManagedOverlay);
+        Assert.True(rail.IsEnabled);
+        Assert.Equal(0, grid.ItemCount);
         vm.IsHdCurveOpen = true;
         var dialog = new ExportDialog(false, vm.CurrentOutputSpace, 2.3, pipelineVersion: ColorPipelineVersion.DiV3,
             renderWorkflow: RenderWorkflowMode.Darkroom);
@@ -345,6 +436,11 @@ public sealed class DarkroomWorkbenchControlTests
         vm.BeginRingAroundSession();
         vm.StepRingAroundCandidate(1);
         Assert.True(Get<Border>("RingAroundWindow").IsVisible);
+        Click(carrier);
+        Press(Key.Escape);
+        Assert.False(sheet.IsVisible);
+        Assert.True(vm.IsRingAroundOpen && vm.IsHdCurveOpen && window.RequiresManagedOverlay);
+        Assert.True(Get<Border>("EaselPaper").IsVisible);
         void Press(Key key) => window.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = key });
         Press(Key.Escape);
         Assert.False(vm.IsRingAroundOpen);
@@ -356,7 +452,10 @@ public sealed class DarkroomWorkbenchControlTests
         Press(Key.Enter);
         Assert.False(vm.IsRingAroundOpen);
         Assert.Equal(chosen, vm.RenderParamsForTest().DarkroomSettings.EnlargerLogExposure);
+        Click(carrier);
         vm.RenderWorkflow = RenderWorkflowMode.Modern;
+        Assert.False(sheet.IsVisible || rail.IsVisible || summary.IsVisible || window.RequiresManagedOverlay);
+        Assert.True(render.IsVisible);
         Assert.False(vm.HasAnyDarkroomFloatingWindow);
         Assert.False(Get<Border>("EaselPaper").IsVisible);
         window.Close();

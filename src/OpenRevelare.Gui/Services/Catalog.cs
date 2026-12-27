@@ -32,6 +32,10 @@ public static class Catalog
         public string Title { get; set; } = "";
 
         public string RollNumber { get; set; } = "";
+        public string? RenderWorkflow { get; set; }
+        public bool? CalibrationLocked { get; set; }
+        public bool? HasCalibration { get; set; }
+        public int? OverriddenFrameCount { get; set; }
         public string FilmStock { get; set; } = "";
         public string CameraBody { get; set; } = "";
         public string DevDate { get; set; } = "";

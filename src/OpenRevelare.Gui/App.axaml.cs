@@ -1,3 +1,5 @@
+using System.Runtime.InteropServices;
+using Avalonia.Controls;
 using Avalonia;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
@@ -14,6 +16,8 @@ public partial class App : Avalonia.Application
     {
         AvaloniaXamlLoader.Load(this);
         Services.WindowLayout.Register();
+        Window.WindowOpenedEvent.AddClassHandler<Window>((window, _) =>
+            window.Classes.Set("reducedMotion", MotionPreferences.IsReducedMotionEnabled()));
     }
 
     /// <summary>Apply the persisted light/dark theme preference to the whole app.</summary>
@@ -122,4 +126,20 @@ public partial class App : Avalonia.Application
         public DirectoryInfo CreateWorkspace(string prefix)
             => Services.AppTempStorage.Default.CreateWorkspace(prefix);
     }
+}
+
+public static class MotionPreferences
+{
+    private const uint SpiGetClientAreaAnimation = 0x1042;
+
+    public static bool IsReducedMotionEnabled()
+    {
+        if (Environment.GetEnvironmentVariable("OPENREVELARE_REDUCED_MOTION") == "1") return true;
+        bool animationsEnabled = true;
+        return OperatingSystem.IsWindows() &&
+               SystemParametersInfo(SpiGetClientAreaAnimation, 0, ref animationsEnabled, 0) && !animationsEnabled;
+    }
+
+    [DllImport("user32.dll", EntryPoint = "SystemParametersInfoW")]
+    private static extern bool SystemParametersInfo(uint action, uint param, ref bool value, uint flags);
 }

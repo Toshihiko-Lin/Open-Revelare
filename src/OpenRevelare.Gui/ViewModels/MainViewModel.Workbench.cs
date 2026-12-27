@@ -8,6 +8,8 @@ namespace OpenRevelare.Gui.ViewModels;
 public partial class MainViewModel
 {
     [ObservableProperty] private double _timelineStageSize = 56;
+    [ObservableProperty] private double _timelineStageWidth = 96;
+    internal bool HasDiCurveEdits => _curveM.Count + _curveR.Count + _curveG.Count + _curveB.Count > 0 || !_curvePreserveHue;
     public FilmstripSelectionModel FilmstripSelection { get; }
     [ObservableProperty] private InspectorSection _activeInspectorSection;
     private WorkbenchView _activeWorkbenchView = WorkbenchView.Library;

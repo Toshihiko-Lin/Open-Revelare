@@ -31,11 +31,33 @@ public sealed partial class RollCard : ObservableObject
     partial void OnCoverChanged(Bitmap? value) => OnPropertyChanged(nameof(HasNoCover));
 
     public string Title => Roll.Title;
-    public string Subtitle => Roll.Subtitle;
+    public string Subtitle => string.Join(" · ", new[] { Roll.FilmStock,
+        Roll.FrameCount > 0 ? Loc.F($"{Roll.FrameCount} 帧") : null }.Where(x => !string.IsNullOrWhiteSpace(x)));
     public bool Missing => Roll.Missing;
+    public bool HasOverrides => Roll.OverriddenFrameCount > 0;
+    public bool Ready => Roll.CalibrationLocked == true || Roll.HasCalibration == true;
 
-    public string Detail => Missing ? Loc.T("文件缺失")
-        : Loc.F($"{Roll.FrameCount} 帧 · {Roll.ModifiedAt:yyyy-MM-dd HH:mm}");
+    public string Detail
+    {
+        get
+        {
+            if (Missing) return Loc.T("工程文件不可用 · 需重新定位");
+            string workflow = Roll.RenderWorkflow switch
+            {
+                nameof(RenderWorkflowMode.Modern) or nameof(RenderWorkflowMode.Native) => Loc.T("标准"),
+                nameof(RenderWorkflowMode.CinemaDi) => Loc.T("电影 DI"),
+                nameof(RenderWorkflowMode.Darkroom) => Loc.T("相纸放印"),
+                _ => "",
+            };
+            var parts = new List<string>();
+            if (workflow.Length > 0) parts.Add(workflow);
+            if (Roll.CalibrationLocked == true) parts.Add(Loc.T("已锁定基准"));
+            else if (Roll.HasCalibration == true) parts.Add(Loc.T("已校准"));
+            if (HasOverrides) parts.Add(Loc.F($"{Roll.OverriddenFrameCount} 帧独立校准"));
+            if (parts.Count == 0 && Roll.ModifiedAt != default) parts.Add(Roll.ModifiedAt.ToString("yyyy-MM-dd"));
+            return string.Join(" · ", parts);
+        }
+    }
 
     /// <summary>Re-read the title/detail after a rename or a save.</summary>
     public void RefreshText()
@@ -44,6 +66,8 @@ public sealed partial class RollCard : ObservableObject
         OnPropertyChanged(nameof(Subtitle));
         OnPropertyChanged(nameof(Detail));
         OnPropertyChanged(nameof(Missing));
+        OnPropertyChanged(nameof(Ready));
+        OnPropertyChanged(nameof(HasOverrides));
     }
 }
 

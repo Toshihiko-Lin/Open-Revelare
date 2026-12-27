@@ -579,7 +579,7 @@ public partial class MainViewModel
 
     /// <summary>The toggle's hover text: what the control is, then where the roll stands on this display.</summary>
     public string HdrToggleTooltip => IsDarkroomWorkflow
-        ? Loc.T("反射相纸为 SDR 动态范围，切回现代或电影 DI 后自动恢复原 HDR 设置。") :
+        ? Loc.T("反射相纸为 SDR 动态范围，切回标准或电影 DI 后自动恢复原 HDR 设置。") :
         Loc.T("关：印相渲染，高光收进纸白，一直以来的行为；不确定就关。开：纸白之上的宽容度铺到直方图下方【HDR 上限】所设的档数，导出随之。预览在本机余量内自动软校样。")
         + "\n" + Loc.T("开启时【输出空间】不参与：扩展渲染不裁到任何色域（D-024）。【胶片风格】照常参与：印片取其颜色，影调由解析肩部打开、拐点以下与印片逐位相同（D-034）；声明为 Rec2020 PQ 输出的 LUT 则是 HDR 渲染本身（D-033）。")
         + "\n" + HdrLimitHint;
@@ -1365,7 +1365,7 @@ public partial class MainViewModel
         // outside sRGB is compressed on the way to the screen no matter how good the panel is.
         // The exported file is unaffected — it carries the real profile — and saying so is the
         // difference between a known limit and the user mistrusting their own monitor.
-        "DisplayP3" => Loc.T("现代屏幕（Apple 设备、多数新款显示器）的宽色域，编码曲线与 sRGB 相同。预览窗口受限于 sRGB，超出 sRGB 的颜色看不到，但导出文件是完整的。"),
+        "DisplayP3" => Loc.T("新款屏幕（Apple 设备、多数新款显示器）的宽色域，编码曲线与 sRGB 相同。预览窗口受限于 sRGB，超出 sRGB 的颜色看不到，但导出文件是完整的。"),
         "AdobeRGB" => Loc.T("色域比 sRGB 宽，青绿方向尤其明显，适合送印刷或继续修图。预览窗口受限于 sRGB，超出 sRGB 的颜色看不到，但导出文件是完整的；在不做色彩管理的软件里打开会偏淡。"),
         // Spaces still resolvable from older projects, so they need a label even though the picker
         // no longer offers them.

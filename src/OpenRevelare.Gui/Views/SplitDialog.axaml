@@ -84,7 +84,7 @@
 
             <ScrollViewer Grid.Column="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                 <StackPanel Spacing="10">
-                    <Border Classes="preferenceCard" Padding="12" Margin="0">
+                    <Border BorderThickness="0,0,0,1" BorderBrush="{DynamicResource BorderSoftBrush}" Padding="0,0,0,12">
                         <StackPanel Spacing="8">
                             <TextBlock Classes="sectionHead" Text="{i18n:T '识别与画格'}" />
                             <Grid ColumnDefinitions="66,*">
@@ -117,7 +117,7 @@
                         </StackPanel>
                     </Border>
 
-                    <Border Name="OrientationRow" Classes="preferenceCard" Padding="12" Margin="0">
+                    <Border Name="OrientationRow" BorderThickness="0,0,0,1" BorderBrush="{DynamicResource BorderSoftBrush}" Padding="0,0,0,12">
                         <StackPanel Spacing="8">
                             <Grid ColumnDefinitions="*,Auto">
                                 <TextBlock Classes="sectionHead" Text="{i18n:T '几何与朝向'}" />
@@ -152,7 +152,7 @@
                         </StackPanel>
                     </Border>
 
-                    <Border Classes="preferenceCard" Padding="12" Margin="0">
+                    <Border BorderThickness="0,0,0,1" BorderBrush="{DynamicResource BorderSoftBrush}" Padding="0,0,0,12">
                         <StackPanel Spacing="8">
                             <TextBlock Classes="sectionHead" Text="{i18n:T '余量与导出'}" />
                             <Grid ColumnDefinitions="Auto,*,Auto">

@@ -173,6 +173,7 @@ public partial class ImportDialog : Window
         string issue = !AddToCurrent && UsesRgbLight && !_calValid
             ? _calChecking ? Loc.T("正在查找 RGB 校正图…") : Loc.T("请选择包含 RGB 校正图的文件夹。")
             : "";
+        if (LightSourceChoice.SelectedIndex != 0 || issue.Length > 0) AdvancedOpticsExpander.IsExpanded = true;
         OkBtn.IsEnabled = Files.Count > 0 && issue.Length == 0;
         ReadyHint.Text = issue;
         ReadyHint.IsVisible = issue.Length > 0;

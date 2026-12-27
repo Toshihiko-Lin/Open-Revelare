@@ -32,7 +32,7 @@ internal static class WorkspacePreview
             Loc.Apply(language);
             App.Current!.RequestedThemeVariant = dark ? ThemeVariant.Dark : ThemeVariant.Light;
             using var vm = new MainViewModel();
-            var frame = new RollFrame("sample.tif") { Params = new FrameParams { ExposureEv = 0.3, CropRect = (0.1, 0.1, 0.8, 0.8), SplitCell = (0, 0, 0.5, 1) } };
+            var frame = new RollFrame(Path.GetFullPath("devtools/stageshow/src/frame.jpg")) { Params = new FrameParams { ExposureEv = 0.3, CropRect = (0.1, 0.1, 0.8, 0.8), SplitCell = (0, 0, 0.5, 1) } };
             vm.Frames.Add(frame);
             vm.GetType().GetField("_currentFrame", flags)!.SetValue(vm, frame);
             vm.GetType().GetField("_paramsLoaded", flags)!.SetValue(vm, true);
@@ -66,7 +66,7 @@ internal static class WorkspacePreview
                     throw new Exception("Short workspace did not collapse auxiliary analysis");
                 var bezel = window.FindControl<Border>("ScopeBezel")!;
                 double scopeHeight = ScopeSizing.Clamp(ScopeSizing.DefaultHeight, inspector.Bounds.Height);
-                if (bezel.IsVisible != scopesExpanded || (scopesExpanded && bezel.Child!.Bounds.Height != scopeHeight))
+                if (bezel.IsVisible != scopesExpanded || (scopesExpanded && window.FindControl<Grid>("ScopePlotHost")!.Bounds.Height != scopeHeight))
                     throw new Exception($"Scope bezel did not preserve the {scopeHeight}px viewport or follow the collapse toggle");
                 if (window.FindControl<ScrollViewer>("PanelScroll")!.Bounds.Height < 90)
                     throw new Exception("Parameter scroll area is too small");
@@ -76,7 +76,7 @@ internal static class WorkspacePreview
                 pages.SelectedIndex = 1; Dispatcher.UIThread.RunJobs();
                 Inside(window.FindControl<Button>("SceneSyncFooter")!);
                 VerifyPaneRails(window, rail.IsVisible);
-                if (width == 800)
+                if (width < 1040)
                 {
                     if (rail.IsVisible || !toggle.IsVisible) throw new Exception($"Narrow workspace did not collapse film rail: window={window.Bounds}, rail={rail.IsVisible}, toggle={toggle.IsVisible}");
                     Click(toggle); Dispatcher.UIThread.RunJobs();
@@ -100,7 +100,7 @@ internal static class WorkspacePreview
                 var summary = window.FindControl<Button>("RenderSummaryButton")!;
                 VerifyOrientationTools(window);
                 VerifyScopeHeader(window);
-                if (window.FindControl<Border>("WorkspaceSwitcher")!.Bounds.Height != 26 ||
+                if (window.FindControl<Grid>("NavigationBar")!.Bounds.Height != 35 ||
                     window.FindControl<Border>("StatusBar")!.Bounds.Height != 26)
                     throw new Exception("Unexpected workspace chrome height");
                 Click(window.FindControl<ToggleButton>("DustToolBtn")!);
@@ -153,6 +153,8 @@ internal static class WorkspacePreview
             Dispatcher.UIThread.RunJobs();
             VerifyInspectorSpine(window, output, language, dark);
             VerifySliderReadout(window);
+            // The split auto-calibration control only exists on the legacy tab.
+            vm.GetType().GetMethod("SetColorPipelineVersion", flags)!.Invoke(vm, [ColorPipelineVersion.ManagedV2]);
             VerifyAutoCalibration(window, vm, language, Click);
             VerifyPureNegBranding(window, Click);
             VerifySyncLabels(window, vm);
@@ -182,8 +184,8 @@ internal static class WorkspacePreview
             foreach (var name in filmRailVisible ? new[] { previewName, inspectorName, filmName } : [previewName, inspectorName])
             {
                 var bar = window.FindControl<Border>(name)!;
-                if (bar.Bounds.Height != 34 || bar.TranslatePoint(default, window)!.Value.Y != top)
-                    throw new Exception($"{name} did not align with the 34px {previewName} rail");
+                if (bar.Bounds.Height != (previewName == "PreviewToolbar" ? 36 : 34) || bar.TranslatePoint(default, window)!.Value.Y != top)
+                    throw new Exception($"{name} did not align with the {previewName} rail");
             }
         }
     }
@@ -217,10 +219,12 @@ internal static class WorkspacePreview
     {
         var tone = window.FindControl<Expander>("FinishingToneSection")!;
         tone.IsExpanded = true;
+        var colour = window.FindControl<Expander>("FinishingColourSection")!;
+        colour.IsExpanded = true;
         window.UpdateLayout();
         Dispatcher.UIThread.RunJobs();
 
-        string[] labels = ["曝光", "反差", "饱和度", "色温（标签）", "色调", "黑场", "阴影", "高光", "白场"];
+        string[] labels = ["曝光", "反差", "饱和度", "色温", "色调", "黑场", "阴影", "高光", "白场"];
         var scroll = window.FindControl<ScrollViewer>("PanelScroll")!;
         var rows = scroll.GetVisualDescendants().OfType<SliderRow>().Where(row => row.IsEffectivelyVisible).ToArray();
         var aligned = labels.Select(label => rows.Single(row => row.Label == Loc.T(label))).ToArray();
@@ -235,7 +239,7 @@ internal static class WorkspacePreview
         using var bitmap = new RenderTargetBitmap(new PixelSize((int)window.ClientSize.Width, (int)window.ClientSize.Height));
         bitmap.Render(window);
         bitmap.Save(Path.Combine(output, $"workspace-{language}-{(dark ? "dark" : "light")}-inspector.png"));
-        tone.IsExpanded = false;
+        colour.IsExpanded = false;
         window.UpdateLayout();
         Dispatcher.UIThread.RunJobs();
 
@@ -251,13 +255,13 @@ internal static class WorkspacePreview
     {
         Check("CalibrationSyncFooter", Loc.T("应用底片校准"));
         Check("SceneSyncFooter", Loc.T("应用成片调整"));
-        Check("GeometrySyncFooter", Loc.T("同步构图 ▾"));
+        Check("GeometrySyncFooter", Loc.T("同步构图"));
 
         var other = new RollFrame("other.tif");
         vm.Frames.Add(other);
         if (vm.ContextTargetCount != 1 || vm.CalibrationApplyLabel != Loc.F($"应用底片校准到 {1} 帧") ||
             vm.SceneApplyLabel != Loc.F($"应用成片调整到 {1} 帧") ||
-            vm.CompositionSyncButtonLabel != Loc.F($"同步构图到 {Loc.F($"其余 {1} 帧")} ▾"))
+            vm.CompositionSyncButtonLabel != Loc.F($"同步构图到 {Loc.F($"其余 {1} 帧")}"))
             throw new Exception("Available sync actions lost their target counts");
         vm.Frames.Remove(other);
 
@@ -277,8 +281,10 @@ internal static class WorkspacePreview
         var spin = row.FindControl<NumericUpDown>("Spin")!;
         var thumb = row.GetVisualDescendants().OfType<Thumb>().Single();
         var face = spin.GetVisualDescendants().OfType<Border>().Single(border => border.TemplatedParent is ButtonSpinner);
+        // Compare the final state independently of the headless animation clock.
+        spin.Transitions = null;
         var editorFace = spin.GetVisualDescendants().OfType<Border>().Single(border => border.Name == "PART_BorderElement");
-        if (thumb.Bounds.Size != new Size(12, 12) || spin.Bounds.Size != new Size(56, 22))
+        if (thumb.Bounds.Size != new Size(16, 24) || spin.Bounds.Size != new Size(56, 22))
             throw new Exception($"Unexpected precision slider or readout dimensions: thumb={thumb.Bounds.Size}, readout={spin.Bounds.Size}");
 
         window.MouseMove(new Point(1, 1));
@@ -369,6 +375,13 @@ internal static class WorkspacePreview
         vm.StatusText = "";
         SelectMode(0);
         click(primary);
+        // The real fixture can finish decoding asynchronously after the click returns.
+        var deadline = System.Diagnostics.Stopwatch.StartNew();
+        while (vm.RollAnalysisProgress.Length != 0 && deadline.Elapsed < TimeSpan.FromSeconds(5))
+        {
+            Dispatcher.UIThread.RunJobs();
+            Thread.Sleep(10);
+        }
         if (vm.RollAnalysisProgress.Length != 0)
             throw new Exception("Primary calibration button did not execute the selected shared-roll mode");
 
@@ -390,6 +403,7 @@ internal static class WorkspacePreview
             WorkingAdmission.LegacyUncharacterizedPassthrough, new SourceDescriptor("preview", "preview", encoding, "preview"));
         var previewWorking = typeof(MainViewModel).GetField("_previewWorking", BindingFlags.NonPublic | BindingFlags.Instance)!;
         previewWorking.SetValue(vm, working);
+        vm.StatusText = "";
         vm.RollAnalysisProgress = progress;
         try
         {

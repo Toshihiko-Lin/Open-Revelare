@@ -246,6 +246,16 @@ public partial class MainWindow
         UpdateDustToolbar();
     }
 
+    private void UpdateOutputToolbar()
+    {
+        bool dust = DustToolbar.IsVisible;
+        bool print = Vm is { IsDarkroomWorkflow: true, IsDevelopOpen: true };
+        RenderSummaryButton.IsVisible = !dust && !print;
+        DarkroomOutputSummary.IsVisible = !dust && print;
+        if (print && Vm is { } vm)
+            DarkroomOutputSummaryText.Text = Loc.F($"相纸放印 · 反射式 SDR · {vm.ActiveDarkroomPaperName}");
+    }
+
     private void UpdateDustToolbar()
     {
         bool reviewing = _dustReviewDraft is not null;
@@ -264,7 +274,8 @@ public partial class MainWindow
             _ => Loc.T("红外除尘需要 VueScan RGBI DNG 或带独立红外页的 TIFF 文件。"),
         });
         PreviewNormalTools.IsVisible = !open;
-        RenderSummaryButton.IsVisible = !open;
+        if (open) CloseContactSheet();
+        UpdateOutputToolbar();
         DevelopExportGroup.IsEnabled = !open;
         InspectorWorkspace.IsEnabled = !open;
         InspectorWorkspace.Opacity = open ? 0.55 : 1.0;

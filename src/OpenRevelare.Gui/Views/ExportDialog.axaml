@@ -1,8 +1,8 @@
 <Window Classes="dialog" xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        xmlns:i18n="using:OpenRevelare.Gui.Markup"
+        xmlns:ctl="using:OpenRevelare.Gui.Controls" xmlns:i18n="using:OpenRevelare.Gui.Markup"
         x:Class="OpenRevelare.Gui.Views.ExportDialog"
-        Width="780" MinWidth="660" MinHeight="360" SizeToContent="Height" MaxHeight="780"
+        Width="800" MinWidth="660" MinHeight="360" SizeToContent="Height" MaxHeight="780"
         WindowStartupLocation="CenterOwner"
         Background="{DynamicResource PanelBrush}"
         Title="{i18n:T '导出选项'}">
@@ -83,9 +83,9 @@
                                     <StackPanel Name="FilmFrameNavigator" Spacing="6" IsVisible="False">
                                         <Image Name="FilmFramePreview" Height="110" Stretch="Uniform" />
                                         <Grid ColumnDefinitions="Auto,*,Auto">
-                                            <Button Name="PreviousFilmFrameBtn" Content="←" Click="OnPreviousFilmFrame" ToolTip.Tip="{i18n:T '上一张'}" />
+                                            <Button Name="PreviousFilmFrameBtn" Click="OnPreviousFilmFrame" ToolTip.Tip="{i18n:T '上一张'}"><ctl:Icon Data="{StaticResource IcoChevronLeft}" /></Button>
                                             <TextBlock Name="FilmFrameLabel" Grid.Column="1" VerticalAlignment="Center" HorizontalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="8,0" />
-                                            <Button Name="NextFilmFrameBtn" Grid.Column="2" Content="→" Click="OnNextFilmFrame" ToolTip.Tip="{i18n:T '下一张'}" />
+                                            <Button Name="NextFilmFrameBtn" Grid.Column="2" Click="OnNextFilmFrame" ToolTip.Tip="{i18n:T '下一张'}"><ctl:Icon Data="{StaticResource IcoChevronRight}" /></Button>
                                         </Grid>
                                         <Grid Name="FilmDeviceSyncRow" ColumnDefinitions="*,12,*">
                                             <CheckBox Name="CameraSyncChk" Content="{i18n:T '机身同步整卷'}" IsChecked="True" IsCheckedChanged="OnDeviceSyncChanged" />
@@ -198,7 +198,7 @@
                 <Grid ColumnDefinitions="86,*">
                     <TextBlock Grid.Column="0" Classes="fieldLabel" Text="{i18n:T '将写出'}"
                                VerticalAlignment="Top" Margin="0,1,0,0" />
-                    <TextBlock Grid.Column="1" Name="SummaryLbl" TextWrapping="Wrap"
+                    <TextBlock Grid.Column="1" Name="SummaryLbl" Classes="readout" TextWrapping="Wrap"
                                FontSize="{DynamicResource FontXs}" />
                 </Grid>
             </Border>
@@ -210,9 +210,13 @@
             </StackPanel>
         </StackPanel>
 
-        <Border DockPanel.Dock="Left" Width="190" Background="{DynamicResource Panel2Brush}" BorderBrush="{DynamicResource PaneDividerBrush}" BorderThickness="0,0,1,0" Margin="0,0,12,0">
+        <Border DockPanel.Dock="Left" Width="184" Background="{DynamicResource Panel2Brush}" BorderBrush="{DynamicResource PaneDividerBrush}" BorderThickness="0,0,1,0" Margin="0,0,12,0">
             <ListBox Name="DeliveryIntents" Classes="exportIntentNav" SelectedIndex="0">
+                <ListBox.ItemsPanel>
+                    <ItemsPanelTemplate><StackPanel /></ItemsPanelTemplate>
+                </ListBox.ItemsPanel>
                 <ListBoxItem Name="FinishedIntent" Content="{i18n:T '成品图像'}" />
+                <ListBoxItem Name="ExternalDngIntent" Content="{i18n:T '外部调色 DNG'}" />
                 <ListBoxItem Name="SceneIntent" Content="{i18n:T '场景线性 DNG'}" />
                 <ListBoxItem Name="CineonIntent" Content="{i18n:T 'Cineon 对数 TIFF'}" />
                 <ListBoxItem Name="LegacyIntent" Content="{i18n:T '场景线性 TIFF'}" />
@@ -220,14 +224,22 @@
         </Border>
         <ScrollViewer Name="OptionsScroll" HorizontalScrollBarVisibility="Disabled">
             <StackPanel Spacing="10" Margin="0,0,6,0">
+                <Border Name="DeliveryHandoffCard" Background="{DynamicResource Panel2Brush}"
+                        BorderBrush="{DynamicResource BorderSoftBrush}" BorderThickness="1" CornerRadius="4" Padding="10,8">
+                    <StackPanel Spacing="4">
+                        <TextBlock Name="DeliveryTargetAppsLbl" FontSize="12" FontWeight="SemiBold" TextWrapping="Wrap" />
+                        <TextBlock Name="DeliverySignalNotesLbl" FontSize="11" Foreground="{DynamicResource TextDimBrush}" TextWrapping="Wrap" />
+                    </StackPanel>
+                </Border>
+                <CheckBox Name="PhotoLabDngChk"
+                                  Content="{i18n:T 'PhotoLab 兼容'}" IsCheckedChanged="OnAnyChanged" />
                 <StackPanel Name="HandoffForm" Spacing="6" IsVisible="False">
-                    <TextBlock Name="DeliveryDescription" TextWrapping="Wrap" />
                     <CheckBox Name="IncludeDiPrintGradeInHandoff" Content="{i18n:T '包含印片配光'}" />
                 </StackPanel>
                 <Border Name="FinishedForm" Classes="section">
                     <StackPanel Spacing="6">
                         <TextBlock Classes="sectionHead" Text="{i18n:T '格式'}" />
-                        <Grid ColumnDefinitions="*,8,*" RowDefinitions="Auto,8,Auto"
+                        <Grid ColumnDefinitions="*,8,*,8,*"
                               Margin="0,2,0,4">
                             <RadioButton Grid.Row="0" Grid.Column="0" Name="FmtJpeg" Classes="exportFormat"
                                          AutomationProperties.Name="JPEG"
@@ -245,7 +257,7 @@
                                     <TextBlock Classes="formatDetail" Name="HeicFormatDetail" />
                                 </StackPanel>
                             </RadioButton>
-                            <RadioButton Grid.Row="2" Grid.Column="0" Name="FmtTiff" Classes="exportFormat"
+                            <RadioButton Grid.Column="4" Name="FmtTiff" Classes="exportFormat"
                                          AutomationProperties.Name="TIFF"
                                          GroupName="fmt" IsCheckedChanged="OnFormatChanged">
                                 <StackPanel Spacing="4">
@@ -253,19 +265,11 @@
                                     <TextBlock Classes="formatDetail" Name="TiffFormatDetail" />
                                 </StackPanel>
                             </RadioButton>
-                            <RadioButton Grid.Row="2" Grid.Column="2" Name="FmtDng" Classes="exportFormat"
-                                         AutomationProperties.Name="{i18n:T '线性 DNG'}"
-                                         GroupName="fmt" IsCheckedChanged="OnFormatChanged">
-                                <StackPanel Spacing="4">
-                                    <TextBlock Classes="formatTitle" Text="{i18n:T '线性 DNG'}" />
-                                    <TextBlock Classes="formatDetail" Text="{i18n:T '16-bit · 外部调色'}" />
-                                </StackPanel>
-                            </RadioButton>
+
                         </Grid>
                         <TextBlock Classes="groupHint" Name="FormatHint" TextWrapping="Wrap" Margin="0,0,0,6" />
 
-                        <CheckBox Name="PhotoLabDngChk" Margin="86,0,0,0"
-                                  Content="{i18n:T 'PhotoLab 兼容'}" IsCheckedChanged="OnAnyChanged" />
+
 
                         <StackPanel Name="TiffGroup" Spacing="6">
                             <Grid ColumnDefinitions="86,*">
@@ -403,7 +407,11 @@
                         <TextBlock Classes="sectionHead" Text="EXIF"/>
                         <CheckBox Name="KeepExifChk" Content="{i18n:T '保留源文件 EXIF／数字化来源'}" IsCheckedChanged="OnAnyChanged" ToolTip.Tip="{i18n:T '未填写胶片信息时沿用源 EXIF；填写后，源翻拍／扫描信息单独保存在 XMP 中。'}"/>
                         <Button Name="FilmInfoEntry" HorizontalAlignment="Left"
-                                Content="{i18n:T '编辑胶片拍摄信息 →'}" Click="OnOpenFilmInfoClick" />
+                                Click="OnOpenFilmInfoClick">
+                            <StackPanel Orientation="Horizontal" Spacing="6">
+                                <TextBlock Name="FilmInfoLabel" /><ctl:Icon Data="{StaticResource IcoChevronRight}" />
+                            </StackPanel>
+                        </Button>
                     </StackPanel>
                 </Border>
 

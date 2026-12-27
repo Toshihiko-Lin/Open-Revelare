@@ -1,4 +1,4 @@
-<Window xmlns="https://github.com/avaloniaui"
+<Window Classes="dialog" xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:i18n="using:OpenRevelare.Gui.Markup"
         xmlns:m="using:OpenRevelare.Gui.Models"
@@ -28,14 +28,14 @@
         <Border DockPanel.Dock="Right" Width="300" Margin="12,0,0,0" Padding="12,4,0,0"
                 BorderBrush="{DynamicResource BorderSoftBrush}" BorderThickness="1,0,0,0">
             <ScrollViewer HorizontalScrollBarVisibility="Disabled">
-                <StackPanel Spacing="3">
+                <StackPanel Spacing="3" Grid.IsSharedSizeScope="True">
                     <TextBlock Text="{i18n:T '印样样式'}" FontWeight="SemiBold" FontSize="12" Margin="0,0,0,4" />
-                    <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,0,0,10">
-                        <RadioButton Name="StyleLight" GroupName="SheetStyle" Content="{i18n:T '浅色'}"
+                    <Border Classes="segmentGroove" HorizontalAlignment="Left" Margin="0,0,0,10"><StackPanel Orientation="Horizontal">
+                        <RadioButton Classes="segment" Name="StyleLight" GroupName="SheetStyle" Content="{i18n:T '浅色'}"
                                      IsCheckedChanged="OnStyleChanged" />
-                        <RadioButton Name="StyleDark" GroupName="SheetStyle" Content="{i18n:T '深色'}"
+                        <RadioButton Classes="segment" Name="StyleDark" GroupName="SheetStyle" Content="{i18n:T '深色'}"
                                      IsCheckedChanged="OnStyleChanged" />
-                    </StackPanel>
+                    </StackPanel></Border>
 
                     <!-- The proportion of the WHOLE page, margins and strip included — not of the
                          thumbnail grid. The column count is solved backwards from it. -->
@@ -49,12 +49,12 @@
                         <ComboBoxItem Content="3:2" />
                     </ComboBox>
                     <!-- Disabled on 1:1: the same page either way round. -->
-                    <StackPanel Name="OrientPanel" Orientation="Horizontal" Spacing="6" Margin="0,0,0,10">
-                        <RadioButton Name="OrientWide" GroupName="SheetOrient" Content="{i18n:T '横'}"
+                    <Border Classes="segmentGroove" HorizontalAlignment="Left" Margin="0,0,0,10"><StackPanel Name="OrientPanel" Orientation="Horizontal">
+                        <RadioButton Classes="segment" Name="OrientWide" GroupName="SheetOrient" Content="{i18n:T '横'}"
                                      IsCheckedChanged="OnOrientChanged" />
-                        <RadioButton Name="OrientTall" GroupName="SheetOrient" Content="{i18n:T '竖'}"
+                        <RadioButton Classes="segment" Name="OrientTall" GroupName="SheetOrient" Content="{i18n:T '竖'}"
                                      IsCheckedChanged="OnOrientChanged" />
-                    </StackPanel>
+                    </StackPanel></Border>
 
                     <TextBlock Text="{i18n:T '导出尺寸'}" FontWeight="SemiBold" FontSize="12" Margin="0,0,0,2" />
                     <ComboBox Name="SizeBox" HorizontalAlignment="Stretch" Margin="0,2,0,6"
@@ -77,7 +77,11 @@
 
                     <TextBlock Text="{i18n:T '卷信息'}" FontWeight="SemiBold" FontSize="12" Margin="0,0,0,2" />
                     <TextBlock Classes="groupHint" Text="{i18n:T '文字标志独立放置；右侧实验室记录仅排入已填写的卷信息。'}" />
-                    <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto">
+                    <Grid RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" SharedSizeGroup="LabelColumn" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
                         <TextBlock Grid.Row="0" Grid.Column="0" Classes="fieldLabel" Text="{i18n:T '相机'}" Margin="0,3,10,3" />
                         <TextBox Grid.Row="0" Grid.Column="1" Text="{Binding CameraBody}" Margin="0,3" />
                         <TextBlock Grid.Row="1" Grid.Column="0" Classes="fieldLabel" Text="{i18n:T '胶卷'}" Margin="0,3,10,3" />
