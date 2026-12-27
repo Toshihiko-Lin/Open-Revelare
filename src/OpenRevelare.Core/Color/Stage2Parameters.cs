@@ -1,3 +1,5 @@
+using System.Numerics;
+
 namespace OpenRevelare.Core;
 
 /// <summary>
@@ -89,9 +91,16 @@ internal readonly struct Stage2OpPlan
     internal float SaturationFactor { get; }
 
     internal bool HasDisplayReferredAdjustments =>
-        DoLevels || DoContrast || DoHighlightsShadows || DoCurves || DoSaturation || Vibrance != 0;
+        DoLevels || DoContrast || DoHighlightsShadows || DoCurves || DoColorBalance || DoSaturation || Vibrance != 0;
 
     internal bool HasAnyOp => LightScaling.HasAny || HasDisplayReferredAdjustments;
+
+    internal bool DoColorBalance { get; }
+    internal Vector2 BalanceShadows { get; }
+    internal Vector2 BalanceMidtones { get; }
+    internal Vector2 BalanceHighlights { get; }
+    internal static bool UsesColorBalance(FrameParams cal) =>
+        !cal.Monochrome && cal.RenderWorkflow == RenderWorkflowMode.Modern && cal.HasColorBalance;
 
     internal float Vibrance { get; }
     internal float SoftContrastAmount { get; }
@@ -103,6 +112,14 @@ internal readonly struct Stage2OpPlan
         var display = EffectiveFrameParameters.Display(cal, version);
         var finish = display.Finish;
         Vibrance = (float)display.Vibrance;
+        DoColorBalance = UsesColorBalance(cal);
+        if (DoColorBalance)
+        {
+            static Vector2 Shift(double[] pair) => new(.14f * (float)pair[0], .14f * (float)pair[1]);
+            BalanceShadows = Shift(cal.ColorBalanceShadows);
+            BalanceMidtones = Shift(cal.ColorBalanceMidtones);
+            BalanceHighlights = Shift(cal.ColorBalanceHighlights);
+        }
         SoftContrastAmount = Math.Clamp((float)display.Contrast * .9f, -.95f, .95f);
 
         // Levels' own degenerate guard (black >= white) folds into the enable flag.

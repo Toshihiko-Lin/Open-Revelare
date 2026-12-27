@@ -116,6 +116,7 @@ public static class StripReconciler
     {
         p.WbGains = [1, 1, 1];
         p.ExposureEv = p.Contrast = p.Vibrance = p.PrintContrast = 0;
+        p.ModernSettings.ResetColorBalance();
         p.ActiveFinish.Reset();
     }
 }

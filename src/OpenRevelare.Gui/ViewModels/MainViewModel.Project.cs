@@ -1176,6 +1176,7 @@ public partial class MainViewModel
         _loadedWbGains = (double[])p.WbGains.Clone();
         _displayReferredStage2 = p.DisplayReferredStage2;
         Vibrance = p.Vibrance;
+        NotifyBalance();
         LoadDiPrintGrade(p.PrintExposureEv, p.PrinterLights, p.PrintContrast);
         ExposureEv = p.ExposureEv;
         var finish = CanChooseRenderWorkflow ? p.ActiveFinish : p.ModernSettings.Finish;

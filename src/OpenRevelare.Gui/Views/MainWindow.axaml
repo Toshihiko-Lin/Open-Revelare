@@ -1156,6 +1156,13 @@
                                         <TextBlock Text="(N)" IsVisible="{Binding #DarkroomWorkspace.IsVisible}" VerticalAlignment="Center" />
                                         </StackPanel>
                                     </ToggleButton>
+                                    <ToggleButton Name="CompareBeforeBtn" Classes="viewMode" Click="OnCompareBeforeClick" IsVisible="False"
+                                                  AutomationProperties.Name="{i18n:T '对比'}" ToolTip.Tip="{Binding CompareBeforeHint}">
+                                        <StackPanel Orientation="Horizontal" Spacing="4">
+                                            <ctl:Icon Data="{StaticResource IcoCompare}" />
+                                            <TextBlock Classes="toolCaption" Text="{i18n:T '对比'}" VerticalAlignment="Center" />
+                                        </StackPanel>
+                                    </ToggleButton>
                                     <ToggleButton IsVisible="{Binding !IsFilmCalibrationOpen}" Name="QuickCropBtn" Classes="viewMode" Click="OnCropClick" IsEnabled="{Binding HasImage}"
                                                   AutomationProperties.Name="{i18n:T '裁切'}" ToolTip.Tip="{i18n:T '裁切（拖框）'}">
                                         <StackPanel Orientation="Horizontal" Spacing="4">
@@ -2635,6 +2642,12 @@
                             </Border.Styles>
                             <StackPanel Spacing="0" Margin="0,0,0,12">
                                 <StackPanel Name="DevelopInspector" IsVisible="{Binding ShowStandardFinish}" Grid.IsSharedSizeScope="True">
+                                    <Border Name="StandardContextStrip" Height="25" Padding="10,0" IsVisible="{Binding HasImage}"
+                                            Background="{DynamicResource Panel2Brush}" BorderBrush="{DynamicResource BorderSoftBrush}" BorderThickness="0,0,0,1"
+                                            ToolTip.Tip="{Binding StandardContextSummary}">
+                                        <TextBlock Text="{Binding StandardContextSummary}" TextTrimming="CharacterEllipsis" MaxLines="1"
+                                                   FontFamily="JetBrains Mono, Consolas, monospace" FontSize="11" Foreground="{DynamicResource TextMuteBrush}" VerticalAlignment="Center" />
+                                    </Border>
                                     <Expander Name="FinishingToneSection" Classes="inspectorSection" IsExpanded="True">
                                         <Expander.Header>
                                             <Grid ColumnDefinitions="*,Auto">
@@ -2697,6 +2710,46 @@
                                         <StackPanel>
                                             <ctl:SliderRow IsVisible="{Binding IsModernWorkflow}" Label="{i18n:T '自然饱和度'}" Minimum="-1" Maximum="1" Decimals="2" Increment="0.01" Bipolar="True" Value="{Binding Vibrance}" />
                                             <ctl:SliderRow Label="{i18n:T '饱和度'}" Minimum="-1" Maximum="1" Decimals="2" Increment="0.01" DefaultValue="0" Value="{Binding Saturation}" Bipolar="True" TrackBrush="{DynamicResource TrackSatBrush}" />
+                                        </StackPanel>
+                                    </Expander>
+                                    <Expander Name="ColorBalanceSection" Classes="inspectorSection" IsExpanded="False" IsVisible="{Binding IsColourRoll}">
+                                        <Expander.Header>
+                                            <Grid ColumnDefinitions="*,Auto">
+                                                <TextBlock VerticalAlignment="Center" Text="{i18n:T '色彩平衡'}" />
+                                                <Button Name="ResetBalanceBtn" Grid.Column="1" Classes="ghost" Padding="4,0" Height="24" MinHeight="24"
+                                                        IsVisible="{Binding HasColorBalance}" Content="{i18n:T '归零'}" Click="OnResetBalance" />
+                                            </Grid>
+                                        </Expander.Header>
+                                        <StackPanel>
+                                            <Border Classes="segmentGroove" Margin="0,2,0,4">
+                                                <UniformGrid Rows="1" Columns="3">
+                                                    <RadioButton Name="BalanceShadowsBtn" Classes="segment" GroupName="BalanceZone" Padding="3,1"
+                                                                 IsChecked="{Binding BalanceShadowsSelected, Mode=TwoWay}" AutomationProperties.Name="{i18n:T '阴影'}">
+                                                        <Grid ColumnDefinitions="8,Auto,8">
+                                                            <Ellipse Width="4" Height="4" Fill="{DynamicResource AccentBrush}" IsVisible="{Binding HasShadowsBalance}" />
+                                                            <TextBlock Grid.Column="1" FontSize="12" Text="{i18n:T '阴影'}" />
+                                                        </Grid>
+                                                    </RadioButton>
+                                                    <RadioButton Name="BalanceMidtonesBtn" Classes="segment" GroupName="BalanceZone" Padding="3,1"
+                                                                 IsChecked="{Binding BalanceMidtonesSelected, Mode=TwoWay}" AutomationProperties.Name="{i18n:T '中间调'}">
+                                                        <Grid ColumnDefinitions="8,Auto,8">
+                                                            <Ellipse Width="4" Height="4" Fill="{DynamicResource AccentBrush}" IsVisible="{Binding HasMidtonesBalance}" />
+                                                            <TextBlock Grid.Column="1" FontSize="12" Text="{i18n:T '中间调'}" />
+                                                        </Grid>
+                                                    </RadioButton>
+                                                    <RadioButton Name="BalanceHighlightsBtn" Classes="segment" GroupName="BalanceZone" Padding="3,1"
+                                                                 IsChecked="{Binding BalanceHighlightsSelected, Mode=TwoWay}" AutomationProperties.Name="{i18n:T '高光'}">
+                                                        <Grid ColumnDefinitions="8,Auto,8">
+                                                            <Ellipse Width="4" Height="4" Fill="{DynamicResource AccentBrush}" IsVisible="{Binding HasHighlightsBalance}" />
+                                                            <TextBlock Grid.Column="1" FontSize="12" Text="{i18n:T '高光'}" />
+                                                        </Grid>
+                                                    </RadioButton>
+                                                </UniformGrid>
+                                            </Border>
+                                            <ctl:SliderRow Name="BalanceWarmthRow" Label="{i18n:T '冷暖'}" Minimum="-100" Maximum="100" Decimals="0" Increment="1" HoverKeyStep="1" DefaultValue="0" Bipolar="True" TrackBrush="{DynamicResource TrackTempBrush}" Value="{Binding BalanceWarmth}" />
+                                            <ctl:SliderRow Name="BalanceTintRow" Label="{i18n:T '品绿'}" Minimum="-100" Maximum="100" Decimals="0" Increment="1" HoverKeyStep="1" DefaultValue="0" Bipolar="True" TrackBrush="{DynamicResource TrackTintBrush}" Value="{Binding BalanceTint}" />
+                                            <Button Name="ResetActiveBalanceBtn" Classes="ghost" HorizontalAlignment="Right" Padding="4,0" Height="24" MinHeight="24"
+                                                    FontSize="11" IsEnabled="{Binding HasActiveBalance}" Content="{i18n:T '当前区域归零'}" Click="OnResetBalance" />
                                         </StackPanel>
                                     </Expander>
                                 </StackPanel>

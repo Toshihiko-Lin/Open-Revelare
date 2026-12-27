@@ -2690,6 +2690,9 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         {
             WbGains = _loadedWbGains is { } gains ? [.. gains] : WbMath.TempTintToGains(Temp, Tint),
             ExposureEv = ExposureEv, Contrast = Contrast, Vibrance = Vibrance,
+            ColorBalanceShadows = [.. _modernSettings.ColorBalanceShadows],
+            ColorBalanceMidtones = [.. _modernSettings.ColorBalanceMidtones],
+            ColorBalanceHighlights = [.. _modernSettings.ColorBalanceHighlights],
             Finish = LiveFinish(),
         },
         CinemaDiSettings = IsModernWorkflow || IsDarkroomWorkflow ? _cinemaDiSettings.Clone() : new CinemaDiModeSettings
@@ -5547,6 +5550,8 @@ public partial class MainViewModel : ViewModelBase, IDisposable
             if (HasDiPreLutControls) LoadDiPrintGrade(0, [0, 0, 0], 0);
             _loadedWbGains = null;
             Temp = 0; Tint = 0; ExposureEv = 0;
+            _modernSettings.ResetColorBalance();
+            NotifyBalance();
             Black = 0; White = 0; Contrast = 0; Highlights = 0; Shadows = 0; Saturation = 0;
             _curveM = new(); _curveR = new(); _curveG = new(); _curveB = new();
             _curvePreserveHue = true; _curveHasEndpoints = false;
@@ -5582,6 +5587,13 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     internal MainViewModel(Func<long?>? previewAvailableBytes)
     {
         PropertyChanged += TrackDiSignal;
+        PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName is nameof(ArchivalSummary) or nameof(CurrentOutputSpace) or nameof(CurrentFrame)
+                or nameof(FilmTypeIndex) or nameof(CalibrationRevision) or nameof(NeedsRecalibration)
+                or nameof(SlideFilmBaseStatus) or nameof(IsCurrentFrameCalibrationOverridden))
+                OnPropertyChanged(nameof(StandardContextSummary));
+        };
         FilmstripSelection = new(Frames, frame => CurrentFrame = frame);
         _previewAvailableBytes = previewAvailableBytes ?? (() =>
             SystemMemory.TryGetAvailableBytes(out long free) ? free : null);
@@ -5668,6 +5680,8 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     /// </summary>
     private void RetranslateText()
     {
+        OnPropertyChanged(nameof(StandardContextSummary));
+        OnPropertyChanged(nameof(CompareBeforeHint));
         NotifyZoomDetailStatusChanged();
         OnPropertyChanged(nameof(AutoCropOutputHint));
         OnPropertyChanged(nameof(AutoCropSplitHintText));

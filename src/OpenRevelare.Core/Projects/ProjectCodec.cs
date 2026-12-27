@@ -364,11 +364,24 @@ internal static class ProjectCodec
             p.ModernSettings.Validate();
             p.CinemaDiSettings.Validate();
             p.DarkroomSettings.Validate();
-            o["modern"] = JsonSerializer.SerializeToNode(p.ModernSettings, WorkflowJson);
+            var modern = JsonSerializer.SerializeToNode(p.ModernSettings, WorkflowJson)!.AsObject();
+            if (!ModernModeSettings.HasShift(p.ColorBalanceShadows)) modern.Remove("color_balance_shadows");
+            if (!ModernModeSettings.HasShift(p.ColorBalanceMidtones)) modern.Remove("color_balance_midtones");
+            if (!ModernModeSettings.HasShift(p.ColorBalanceHighlights)) modern.Remove("color_balance_highlights");
+            o["modern"] = modern;
             o["cinema_di"] = JsonSerializer.SerializeToNode(p.CinemaDiSettings, WorkflowJson);
             o["darkroom"] = JsonSerializer.SerializeToNode(p.DarkroomSettings, WorkflowJson);
             if (p.PrintContrast != 0) o["print_contrast"] = p.PrintContrast;
             if (p.Vibrance != 0) o["vibrance"] = p.Vibrance;
+        }
+        else
+        {
+            // Slides and older pipelines have no nested workflow settings.
+            p.ModernSettings.ValidateColorBalance();
+            if (p.HasColorBalance) o["color_balance"] = new JsonArray(
+                new JsonArray(p.ColorBalanceShadows[0], p.ColorBalanceShadows[1]),
+                new JsonArray(p.ColorBalanceMidtones[0], p.ColorBalanceMidtones[1]),
+                new JsonArray(p.ColorBalanceHighlights[0], p.ColorBalanceHighlights[1]));
         }
         if (p.PrintExposureEv != 0 || p.PrinterLights.Any(point => point != 0))
         {
@@ -534,6 +547,13 @@ internal static class ProjectCodec
             p.CinemaDiSettings.Validate();
             p.DarkroomSettings.Validate();
             p.CalibrationOverride?.Validate();
+        }
+        else if (d["color_balance"] is { } balance)
+        {
+            if (balance.Deserialize<double[][]>() is not [var shadows, var midtones, var highlights])
+                throw new JsonException("Expected three color balance zones.");
+            (p.ColorBalanceShadows, p.ColorBalanceMidtones, p.ColorBalanceHighlights) = (shadows, midtones, highlights);
+            p.ModernSettings.ValidateColorBalance();
         }
         if (d.ContainsKey("is_split_frame"))
             p.IsSplitFrame = Bool(d, "is_split_frame", false);

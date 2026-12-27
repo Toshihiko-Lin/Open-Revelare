@@ -85,7 +85,7 @@ public sealed partial class RollFrame : ObservableObject
 
     public bool HasSceneEdits =>
         Params.WbGains.Any(v => Math.Abs(v - 1.0) > 1e-6)
-        || Math.Abs(Params.PrintContrast) > 1e-6 || Math.Abs(Params.Vibrance) > 1e-6
+        || Math.Abs(Params.PrintContrast) > 1e-6 || Math.Abs(Params.Vibrance) > 1e-6 || Params.HasColorBalance
         || Math.Abs(Params.PrintExposureEv) > 1e-6
         || Params.PrinterLights.Any(v => Math.Abs(v) > 1e-6)
         || Math.Abs(Params.ExposureEv) > 1e-6

@@ -108,12 +108,33 @@ public sealed class ModernModeSettings
     public double ExposureEv { get; set; }
     public double Contrast { get; set; }
     public double Vibrance { get; set; }
+    // Per-zone [warmth, tint], normalized to [-1, 1].
+    public double[] ColorBalanceShadows { get; set; } = [0, 0];
+    public double[] ColorBalanceMidtones { get; set; } = [0, 0];
+    public double[] ColorBalanceHighlights { get; set; } = [0, 0];
+
+    [JsonIgnore]
+    public bool HasColorBalance => HasShift(ColorBalanceShadows) || HasShift(ColorBalanceMidtones) || HasShift(ColorBalanceHighlights);
+
+    public static bool HasShift(double[] pair) => pair is [var warmth, var tint] &&
+        ((double.IsFinite(warmth) && warmth != 0) || (double.IsFinite(tint) && tint != 0));
+
+    public void ResetColorBalance()
+    {
+        ColorBalanceShadows = [0, 0];
+        ColorBalanceMidtones = [0, 0];
+        ColorBalanceHighlights = [0, 0];
+    }
+
     public FinishAdjustments Finish { get; set; } = new();
 
     public ModernModeSettings Clone() => new()
     {
         WbGains = [.. WbGains], ExposureEv = ExposureEv, Contrast = Contrast,
         Vibrance = Vibrance, Finish = Finish.Clone(),
+        ColorBalanceShadows = [.. ColorBalanceShadows],
+        ColorBalanceMidtones = [.. ColorBalanceMidtones],
+        ColorBalanceHighlights = [.. ColorBalanceHighlights],
     };
 
     public void Validate()
@@ -122,8 +143,22 @@ public sealed class ModernModeSettings
         WorkflowValidation.Scalar(ExposureEv, nameof(ExposureEv));
         WorkflowValidation.Scalar(Contrast, nameof(Contrast));
         WorkflowValidation.Scalar(Vibrance, nameof(Vibrance), -1, 1);
+        ValidateColorBalance();
         ArgumentNullException.ThrowIfNull(Finish);
         Finish.Validate();
+    }
+
+    internal void ValidateColorBalance()
+    {
+        static void Check(double[] pair, string name)
+        {
+            if (pair is not { Length: 2 }) throw new ArgumentException("Expected warmth and tint.", name);
+            WorkflowValidation.Scalar(pair[0], name, -1, 1);
+            WorkflowValidation.Scalar(pair[1], name, -1, 1);
+        }
+        Check(ColorBalanceShadows, nameof(ColorBalanceShadows));
+        Check(ColorBalanceMidtones, nameof(ColorBalanceMidtones));
+        Check(ColorBalanceHighlights, nameof(ColorBalanceHighlights));
     }
 }
 

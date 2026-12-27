@@ -1,4 +1,11 @@
 {
+  "查看调色前 / 调色后（\\ 切换，按住 \\ 临时预览）": "View before / after edits (tap \\ to toggle, hold \\ to preview)",
+  "原片 · 未调色": "Before",
+  "色彩平衡": "Color balance",
+  "中间调": "Midtones",
+  "冷暖": "Warmth",
+  "品绿": "Tint",
+  "当前区域归零": "Reset current zone",
   "负片灯箱": "Negative light table",
   "正片印样": "Positive proof sheet",
   "负片片夹": "Negative carrier",

@@ -293,6 +293,8 @@ public class R2WaveEThreeModesTests
         try
         {
             window.Show();
+            // Lay out below the automatic Colour threshold before explicitly opening it.
+            Layout(window, 1000, 700);
             window.FinishingToneSection.IsExpanded = window.FinishingColourSection.IsExpanded = true;
             foreach (var (w, h, rail, inspector) in new[] { (1000, 700, 0, 336), (1280, 800, 116, 328), (1440, 900, 124, 344) })
             {
