@@ -32,6 +32,10 @@ internal static class Program
         AppBuilder.Configure<App>().UseSkia()
             .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
             .SetupWithoutStarting();
+        if (args.Contains("--enlarger-preview")) {
+            EnlargerRigPreview.Run(output);
+            return;
+        }
         if (args.Contains("--batch-results"))
         {
             BatchResultPreview.Run(output);
