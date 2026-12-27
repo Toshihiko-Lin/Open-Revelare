@@ -14,27 +14,32 @@ internal sealed class DustTrainingExportDialog : Window
 
     public DustTrainingExportDialog(IReadOnlyList<DustTrainingSample> samples)
     {
+        Classes.Add("dialog");
         Title = Loc.T("导出 PURE Neg 训练数据包");
         Width = 820; Height = 620; MinWidth = 400; MinHeight = 320;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         var body = new StackPanel { Spacing = 12 };
-        body.Children.Add(new TextBlock { Text = Title, Classes = { "dialogTitle" } });
         body.Children.Add(new TextBlock
+        {
+            Text = Loc.T("导出完整检测图像（含裁切外区域），仅保存到本地"), TextWrapping = TextWrapping.Wrap,
+            Classes = { "sectionHead" },
+        });
+        var details = new StackPanel { Spacing = 6 };
+        details.Children.Add(new TextBlock
         {
             Text = Loc.T("这些样本来自 PURE Neg 除尘检测和你的人工修正，可自愿分享给原项目继续训练，帮助减少漏检和误修。"),
             TextWrapping = TextWrapping.Wrap,
         });
-        body.Children.Add(new TextBlock { Text = Loc.T("PURE Neg 作者反馈邮箱"), TextWrapping = TextWrapping.Wrap });
-        body.Children.Add(new SelectableTextBlock { Text = PureNegFeedback.Email });
-        body.Children.Add(new TextBlock
-        {
-            Text = Loc.T("默认不选择任何照片。缩略图显示完整检测画面；导出的数据包包含该完整图像，包括当前裁切外的区域。仅保存到本地，由你自行分享。"),
-            TextWrapping = TextWrapping.Wrap,
-        });
-        body.Children.Add(new TextBlock
+        details.Children.Add(new TextBlock { Text = Loc.T("PURE Neg 作者反馈邮箱"), TextWrapping = TextWrapping.Wrap });
+        details.Children.Add(new SelectableTextBlock { Text = PureNegFeedback.Email });
+        details.Children.Add(new TextBlock
         {
             Text = Loc.T("当前审核可直接导出。开启自动保留后，应用修复会在本机保存样本，重启后仍可导出。可在偏好设置 → 存储调整保留选项、目录和上限。清除保留样本不会影响照片修复。"),
             TextWrapping = TextWrapping.Wrap, Classes = { "dialogNote" },
+        });
+        body.Children.Add(new Expander
+        {
+            Header = Loc.T("样本保留与自愿反馈"), Classes = { "disclosureRow" }, Content = details,
         });
         var cards = new WrapPanel();
         body.Children.Add(cards);
@@ -60,8 +65,12 @@ internal sealed class DustTrainingExportDialog : Window
                 _thumbnails.Add(bitmap);
                 image.Source = bitmap;
             }
-            card.Children.Add(image);
-            card.Children.Add(new TextBlock { Text = $"{sample.Input.Width} × {sample.Input.Height}", FontSize = 12 });
+            var mat = new Border { Child = image, Padding = new Thickness(5) };
+            mat.Bind(Border.BackgroundProperty, new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("ViewerBrush"));
+            card.Children.Add(mat);
+            var dimensions = new TextBlock { Text = $"{sample.Input.Width} × {sample.Input.Height}", Classes = { "outputSpecBar" } };
+            dimensions.Bind(TextBlock.ForegroundProperty, new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("TextMutedBrush"));
+            card.Children.Add(dimensions);
             var clean = new CheckBox { Content = Loc.T("整张已检查并修干净"), IsChecked = false, IsEnabled = false };
             var test = new CheckBox { Content = Loc.T("建议作为评估样本（test）"), IsChecked = false, IsEnabled = false };
             card.Children.Add(clean); card.Children.Add(test);
@@ -73,7 +82,7 @@ internal sealed class DustTrainingExportDialog : Window
             };
             cards.Children.Add(new Border
             {
-                BorderBrush = Brushes.Gray, BorderThickness = new Thickness(1),
+                Classes = { "preferenceCard" }, Padding = new Thickness(0),
                 CornerRadius = new CornerRadius(6), Margin = new Thickness(4), Child = card,
             });
         }
@@ -86,7 +95,11 @@ internal sealed class DustTrainingExportDialog : Window
         export.Click += (_, _) => Close(selections.Where(s => s.Select.IsChecked == true)
             .Select(s => new DustTrainingBatch.Choice(s.Sample,
                 new(s.Clean.IsChecked == true, s.Test.IsChecked == true), Selected: true)).ToArray());
-        Content = DialogLayout.Compose(body, DialogLayout.Actions(none, clear, cancel, export));
+        clear.Classes.Add("destructive");
+        Content = DialogLayout.Compose(body, new StackPanel
+        {
+            Children = { DialogLayout.Actions(none, cancel, export), DialogLayout.Divider(), clear },
+        });
         Update();
         Closed += (_, _) => { foreach (var thumbnail in _thumbnails) thumbnail.Dispose(); };
     }

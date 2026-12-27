@@ -28,7 +28,8 @@ public sealed class RollInfoDialog : Window
     {
         _initial = initial.Clone();
         Title = Loc.T("卷信息");
-        Width = 420;
+        Classes.Add("dialog");
+        Width = 450; MaxHeight = 680;
         SizeToContent = SizeToContent.Height;
         CanResize = false;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
@@ -42,26 +43,20 @@ public sealed class RollInfoDialog : Window
         _date.Text = initial.DevDate; _place.Text = initial.Location;
         _note.Text = initial.RollNote;
 
-        var grid = new Grid
+        static StackPanel Group(string heading, params (string Label, Control Editor)[] fields)
         {
-            ColumnDefinitions = new ColumnDefinitions("Auto,*"),
-            RowDefinitions = new RowDefinitions(string.Join(",", new string[7].Select(_ => "Auto"))),
-        };
-        string[] labels = { Loc.T("画幅"), Loc.T("相机"), Loc.T("胶卷"), Loc.T("卷号"), Loc.T("冲洗店"), Loc.T("日期"), Loc.T("地点") };
-        Control[] boxes = { _format, _camera, _film, _number, _lab, _date, _place };
-        for (int i = 0; i < labels.Length; i++)
-        {
-            var t = new TextBlock
+            var group = new StackPanel { Spacing = 6, Margin = new Thickness(0, 6, 0, 6) };
+            group.Children.Add(new TextBlock { Text = heading, Classes = { "sectionHead" } });
+            foreach (var (label, editor) in fields)
             {
-                Text = labels[i],
-                VerticalAlignment = VerticalAlignment.Center,
-                Margin = new Thickness(0, 3, 12, 3),
-            };
-            Grid.SetRow(t, i); Grid.SetColumn(t, 0);
-            boxes[i].Margin = new Thickness(0, 3);
-            Grid.SetRow(boxes[i], i); Grid.SetColumn(boxes[i], 1);
-            grid.Children.Add(t);
-            grid.Children.Add(boxes[i]);
+                Grid.SetColumn(editor, 1);
+                group.Children.Add(new Grid
+                {
+                    ColumnDefinitions = new ColumnDefinitions("104,*"),
+                    Children = { new TextBlock { Text = label, VerticalAlignment = VerticalAlignment.Center }, editor },
+                });
+            }
+            return group;
         }
 
         var ok = new Button { Content = Loc.T("保存"), IsDefault = true, Classes = { "primary" } };
@@ -71,9 +66,10 @@ public sealed class RollInfoDialog : Window
 
         var panel = new StackPanel { Spacing = 4 };
         panel.Children.Add(new TextBlock { Text = rollTitle, Classes = { "dialogTitle" } });
-        panel.Children.Add(grid);
-        panel.Children.Add(new TextBlock { Text = Loc.T("备注"), Margin = new Thickness(0, 8, 0, 3) });
-        panel.Children.Add(_note);
+        panel.Children.Add(Group(Loc.T("拍摄"), (Loc.T("画幅"), _format), (Loc.T("相机"), _camera),
+            (Loc.T("胶卷"), _film), (Loc.T("卷号"), _number)));
+        panel.Children.Add(Group(Loc.T("冲洗"), (Loc.T("冲洗店"), _lab), (Loc.T("日期"), _date)));
+        panel.Children.Add(Group(Loc.T("记录"), (Loc.T("地点"), _place), (Loc.T("备注"), _note)));
         Content = DialogLayout.Compose(panel, DialogLayout.Actions(cancel, ok));
 
         Opened += (_, _) => { _camera.Focus(); };

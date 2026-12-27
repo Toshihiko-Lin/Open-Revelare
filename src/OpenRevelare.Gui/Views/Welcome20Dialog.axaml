@@ -1,46 +1,47 @@
 <Window Classes="dialog" xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:ctl="using:OpenRevelare.Gui.Controls" xmlns:i18n="using:OpenRevelare.Gui.Markup" x:Class="OpenRevelare.Gui.Views.Welcome20Dialog"
-        Width="580" SizeToContent="Height" CanResize="False" WindowStartupLocation="CenterOwner"
+        Width="720" MaxHeight="620" SizeToContent="Height" CanResize="False" WindowStartupLocation="CenterOwner"
         Title="OpenRevelare 2.0" Background="{DynamicResource PanelBrush}">
-    <StackPanel Margin="20" Spacing="8">
-        <TextBlock Text="OpenRevelare 2.0" FontSize="20" FontWeight="SemiBold" />
-        <TextBlock Text="{i18n:T '先校准为数字底片，再任选一条冲印管线'}" TextWrapping="Wrap" />
-        <TextBlock Margin="0,8,0,0" FontWeight="SemiBold" Text="{i18n:T '01 底片校准'}" />
-        <TextBlock TextWrapping="Wrap" Text="{i18n:T '统一校正翻拍方向、齿孔与片基密度，建立整卷基准；单帧可独立校准。'}" />
-        <TextBlock Margin="0,8,0,0" FontWeight="SemiBold" Text="{i18n:T '02 冲印管线'}" />
-        <Grid ColumnDefinitions="*,8,*,8,*">
-            <Border Grid.Column="0" Background="{DynamicResource Panel2Brush}" BorderBrush="{DynamicResource BorderSoftBrush}" BorderThickness="1" CornerRadius="4" Padding="10">
-                <StackPanel Spacing="6">
-                    <TextBlock FontWeight="SemiBold" Text="{i18n:T '标准（默认）'}" />
-                    <TextBlock TextWrapping="Wrap" Foreground="{DynamicResource TextDimBrush}" Text="{i18n:T '白平衡、光影与色彩精修，快速完成照片。'}" />
-                </StackPanel>
-            </Border>
-            <Border Grid.Column="2" Background="{DynamicResource Panel2Brush}" BorderBrush="{DynamicResource BorderSoftBrush}" BorderThickness="1" CornerRadius="4" Padding="10">
-                <StackPanel Spacing="6">
-                    <TextBlock FontWeight="SemiBold" Text="{i18n:T '电影 DI'}" />
-                    <TextBlock TextWrapping="Wrap" Foreground="{DynamicResource TextDimBrush}" Text="{i18n:T '印片光平衡、逐帧 3D LUT 与 Log 信号监看。'}" />
-                </StackPanel>
-            </Border>
-            <Border Grid.Column="4" Background="{DynamicResource Panel2Brush}" BorderBrush="{DynamicResource BorderSoftBrush}" BorderThickness="1" CornerRadius="4" Padding="10">
-                <StackPanel Spacing="6">
-                    <TextBlock FontWeight="SemiBold" Text="{i18n:T '相纸放印'}" />
-                    <TextBlock TextWrapping="Wrap" Foreground="{DynamicResource TextDimBrush}" Text="{i18n:T '实测相纸、放大机定时器、滤色头与试条校样。'}" />
-                </StackPanel>
-            </Border>
+    <ScrollViewer>
+    <StackPanel Margin="22" Spacing="18">
+        <Border Background="#191919" Padding="26,24" CornerRadius="6">
+            <StackPanel Spacing="16">
+                <TextBlock Text="OPENREVELARE   /   2.0" FontSize="11" Foreground="#B8B8B8" LetterSpacing="2" />
+                <Image Source="avares://OpenRevelare/Assets/branding/contact-sheet-wordmark-inverted.png"
+                       Stretch="Uniform" MaxHeight="76" HorizontalAlignment="Left" />
+                <TextBlock Foreground="#D8D8D8" Text="{i18n:T '底片校准 → 冲印 → 导出'}" TextWrapping="Wrap" />
+            </StackPanel>
+        </Border>
+        <TextBlock Classes="sectionHead" Text="{i18n:T '先校准底片，再选择冲印方式'}" TextWrapping="Wrap" />
+        <Grid ColumnDefinitions="*,16,*,16,*">
+            <StackPanel Grid.Column="0" Spacing="7">
+                <Border Height="1" Background="{DynamicResource BorderSoftBrush}" />
+                <TextBlock FontWeight="SemiBold" Text="{i18n:T '标准'}" />
+                <TextBlock Classes="dialogNote" Text="{i18n:T '调整白平衡、光影与色彩。'}" />
+            </StackPanel>
+            <StackPanel Grid.Column="2" Spacing="7">
+                <Border Height="1" Background="{DynamicResource BorderSoftBrush}" />
+                <TextBlock FontWeight="SemiBold" Text="{i18n:T '电影 DI'}" />
+                <TextBlock Classes="dialogNote" Text="{i18n:T '用印片光和 LUT 调色。'}" />
+            </StackPanel>
+            <StackPanel Grid.Column="4" Spacing="7">
+                <Border Height="1" Background="{DynamicResource BorderSoftBrush}" />
+                <TextBlock FontWeight="SemiBold" Text="{i18n:T '相纸放印'}" />
+                <TextBlock Classes="dialogNote" Text="{i18n:T '选相纸，用试条校准曝光。'}" />
+            </StackPanel>
         </Grid>
-        <TextBlock Margin="0,8,0,0" FontWeight="SemiBold" Text="{i18n:T '03 成品或中间片交接'}" />
-        <TextBlock TextWrapping="Wrap" Text="{i18n:T '导出成品图像，或以 16/32-bit DNG、Cineon 对数 TIFF 无损交接外部后期软件。'}" />
         <Grid ColumnDefinitions="*,Auto,Auto" Margin="0,12,0,0">
             <StackPanel>
                 <CheckBox Name="Remember" IsChecked="True" Content="{i18n:T '下次不再自动显示'}" />
-                <TextBlock Classes="dialogNote" Text="{i18n:T '可随时在「帮助」菜单重新打开'}" />
+                <TextBlock Classes="dialogNote" Text="{i18n:T '可在「帮助」菜单重新打开'}" />
             </StackPanel>
-            <Button Grid.Column="1" Margin="0,0,6,0" Content="{i18n:T '直接开始'}" Click="OnStart" />
+            <Button Grid.Column="1" Margin="0,0,6,0" Content="{i18n:T '开始使用'}" Click="OnStart" />
             <Button Grid.Column="2" Classes="primary" Click="OnGuide" IsDefault="True">
                 <StackPanel Orientation="Horizontal" Spacing="6">
-                    <TextBlock Text="{i18n:T '5 步实景引导'}" /><ctl:Icon Data="{StaticResource IcoChevronRight}" />
+                    <TextBlock Text="{i18n:T '查看引导'}" /><ctl:Icon Data="{StaticResource IcoChevronRight}" />
                 </StackPanel>
             </Button>
         </Grid>
     </StackPanel>
+    </ScrollViewer>
 </Window>

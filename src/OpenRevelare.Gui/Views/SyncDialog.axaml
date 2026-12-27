@@ -9,8 +9,9 @@
         Title="{i18n:T '选择色彩同步项'}">
     <DockPanel Margin="20">
         <TextBlock DockPanel.Dock="Top" Classes="dialogNote" Margin="0,0,0,16"
-                   Text="{i18n:T '色彩同步项 · 更改即时生效'}"
-                   ToolTip.Tip="{i18n:T '在「构图光学」底部同步方向、裁切和齿孔遮罩。'}" />
+                   Text="{i18n:T '勾选自动生效'}"
+                   />
+        <TextBlock DockPanel.Dock="Bottom" Classes="dialogNote" Margin="0,10,0,0" Text="{i18n:T '在调整面板底部的同步菜单中同步方向、裁切和齿孔遮罩。'}" />
         <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" HorizontalAlignment="Right"
                     Spacing="8" Margin="0,10,0,0">
             <Button Content="{i18n:T '关闭'}" IsCancel="True" Click="OnCloseClick" />
@@ -22,16 +23,16 @@
                 <CheckBox Content="{i18n:T '色度通道缩放'}" IsChecked="{Binding CalChroma}" />
                 <CheckBox Content="{i18n:T '镜头畸变 / 暗角 / LCC'}" IsChecked="{Binding CalLens}" />
                 <Border Height="1" Margin="0,6" Background="{DynamicResource BorderSoftBrush}" />
-                <TextBlock Text="{i18n:T '当前管线'}" FontWeight="SemiBold" />
-                <StackPanel Name="ModernOptions" Spacing="3" Margin="0,8,0,0">
+                <TextBlock Name="WorkflowName" FontWeight="SemiBold" />
+                <StackPanel Name="ModernOptions" Spacing="4" Margin="0,8,0,0">
                     <CheckBox Content="{i18n:T '白平衡'}" IsChecked="{Binding SceneWb}" />
                     <CheckBox Content="{i18n:T '曝光'}" IsChecked="{Binding SceneExposure}" />
                 </StackPanel>
-                <StackPanel Name="DarkroomOptions" Spacing="3">
+                <StackPanel Name="DarkroomOptions" Spacing="4">
                     <CheckBox Content="{i18n:T '相纸与纸面'}" IsChecked="{Binding DarkroomPaper}" />
                     <CheckBox Content="{i18n:T '放大机曝光与滤色'}" IsChecked="{Binding DarkroomEnlarger}" />
                 </StackPanel>
-                <StackPanel Name="DiOptions" Spacing="3" Margin="0,8,0,0">
+                <StackPanel Name="DiOptions" Spacing="4" Margin="0,8,0,0">
                     <CheckBox Content="{i18n:T '印片配光'}" IsChecked="{Binding DiPrintGrade}" />
                     <CheckBox Content="{i18n:T '印片胶片 LUT'}" IsChecked="{Binding DiPrintLut}" />
                 </StackPanel>

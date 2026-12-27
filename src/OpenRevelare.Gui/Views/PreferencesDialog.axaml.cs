@@ -27,7 +27,7 @@ namespace OpenRevelare.Gui.Views;
 /// the user's in-progress, not-yet-saved choices across the rebuild.</summary>
 public sealed class PreferencesDialog : Window
 {
-    internal const int StorageCategory = 2;
+    internal const int StorageCategory = 3;
     private readonly Func<string, Task> _clearDustTrainingAsync;
     private readonly DispatcherTimer _storageTimer = new() { Interval = TimeSpan.FromSeconds(3) };
     private Action? _refreshStorage;
@@ -160,7 +160,7 @@ public sealed class PreferencesDialog : Window
         _backend = Combo(new[] { Loc.T("自动（LibRaw；打不开的文件才用 DNG Converter）"), "LibRaw", "Adobe DNG Converter" }, v.Backend);
         _fbdd = Combo(new[] { Loc.T("关闭", "FBDD"), Loc.T("轻度"), Loc.T("完全") }, v.Fbdd);
         _theme = Combo(new[] { Loc.T("深色"), Loc.T("浅色") }, v.Theme);
-        _gpu = Combo(new[] { Loc.T("自动（按实测选择 CPU 或 GPU）"), Loc.T("关闭", "GPU") }, v.Gpu);
+        _gpu = Combo(new[] { Loc.T("自动（CPU / GPU）"), Loc.T("关闭", "GPU") }, v.Gpu);
         // Each language names ITSELF, untranslated — someone who lands in the wrong one has to be
         // able to find the way back out, and "Chinese" is no help if you only read 中文.
         _language = Combo(new[] { Loc.T("跟随系统"), "中文", "English" }, v.Language);
@@ -307,14 +307,18 @@ public sealed class PreferencesDialog : Window
                 Description(Loc.T("只设置下一次导入的默认状态；导入窗口仍可逐次修改。"))));
 
         Control imaging = CategoryPage(
-            Loc.T("图像与性能"),
-            Loc.T("控制 RAW 解码质量、并发数量以及可用的硬件加速。"),
+            Loc.T("图像处理"),
+            Loc.T("设置 RAW 解码、降噪与底片预览色彩。"),
             PreferenceCard(Loc.T("RAW 解码"),
                 Row(Loc.T("RAW 解码后端"), _backend),
                 _dngNote,
                 Row(Loc.T("FBDD 色度降噪（去马赛克前）"), _fbdd),
-                _cameraColor),
-            PreferenceCard(Loc.T("性能"),
+                _cameraColor));
+
+        Control performance = CategoryPage(
+            Loc.T("性能"),
+            Loc.T("设置硬件加速、解码并发与导出资源用量。"),
+            PreferenceCard(Loc.T("硬件与解码"),
                 Row(Loc.T("GPU 加速"), _gpu),
                 Description(Loc.T("加速大图缩放与输出锐化；设备不可用或没有提速时自动使用 CPU。Windows 和 macOS 均支持。")),
                 Row(Loc.T("RAW 并发解码数"), _concurrency),
@@ -324,7 +328,7 @@ public sealed class PreferencesDialog : Window
                 Description(Loc.T("照片始终逐张导出。串行模式用一个线程处理像素和 TIFF 压缩，可能较慢。"))));
 
         Control storage = CategoryPage(
-            Loc.T("存储"),
+            Loc.T("存储与组件"),
             Loc.T("管理转换缓存、图库缩略图和除尘训练样本的位置与空间上限。"),
             PreferenceCard(Loc.T("磁盘空间概览"), overview),
             PreferenceCard(Loc.T("DNG 转换缓存"),
@@ -343,13 +347,15 @@ public sealed class PreferencesDialog : Window
             PreferenceCard(Loc.T("临时工作区"), tempNote,
                 Description(Loc.T("审阅草稿和转换临时文件会在使用结束、关闭应用或下次启动时自动清理。"))));
 
-        Control[] pages = { general, imaging, storage };
+        Control[] pages = { general, imaging, performance, storage };
         var pageHost = new Grid();
         foreach (Control page in pages) pageHost.Children.Add(page);
 
         _category = new ListBox
         {
-            ItemsSource = new[] { Loc.T("通用"), Loc.T("图像与性能"), Loc.T("存储") },
+            ItemsSource = new[] { Loc.T("通用"), Loc.T("图像处理"), Loc.T("性能"), Loc.T("存储与组件") },
+            ItemTemplate = new Avalonia.Controls.Templates.FuncDataTemplate<string>((label, _) =>
+                new TextBlock { Text = label, TextWrapping = TextWrapping.Wrap }),
             SelectedIndex = Math.Clamp(v.Category, 0, pages.Length - 1),
             Classes = { "preferencesNav" },
         };
@@ -403,19 +409,23 @@ public sealed class PreferencesDialog : Window
         Grid.SetColumn(pageScroll, 2);
         contentGrid.Children.Add(pageScroll);
 
-        var heading = new StackPanel { Spacing = 2, Margin = new Thickness(0, 0, 0, 16) };
-        heading.Children.Add(new TextBlock { Text = Loc.T("偏好设置"), Classes = { "dialogTitle" }, Margin = new Thickness(0) });
-        heading.Children.Add(Description(Loc.T("应用级设置；不会改变当前卷的校准、成片调整或导出参数。")));
+        _category.SelectionChanged += (_, _) => pageScroll.Offset = default;
+        Content = DialogLayout.Compose(contentGrid, DialogLayout.Actions(cancel, save), null, null, scrollBody: false);
+    }
 
-        var root = new DockPanel { Margin = new Thickness(20) };
-        DockPanel.SetDock(heading, Dock.Top);
-        root.Children.Add(heading);
-        Control actions = DialogLayout.Actions(cancel, save);
-        actions.Margin = new Thickness(0, 16, 0, 0);
-        DockPanel.SetDock(actions, Dock.Bottom);
-        root.Children.Add(actions);
-        root.Children.Add(contentGrid);
-        Content = root;
+    private static StackPanel Immediate(Button action)
+    {
+        action.Classes.Add("destructive");
+        return new StackPanel
+        {
+            Spacing = 6,
+            Children =
+            {
+                DialogLayout.Divider(),
+                Description(Loc.T("更改立即生效")),
+                action,
+            },
+        };
     }
 
     private static ComboBox Combo(string[] items, int index) =>
@@ -543,8 +553,7 @@ public sealed class PreferencesDialog : Window
             FontSize = 12, VerticalAlignment = VerticalAlignment.Center,
         };
         capacity.Bind(TextBlock.ForegroundProperty, new DynamicResourceExtension("TextDimBrush"));
-        Grid.SetColumn(capacity, 1);
-        var header = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Children = { title, capacity } };
+        var header = new WrapPanel { Children = { title, capacity } };
 
         var grid = new Grid();
         var visible = bar.Segments.Where(segment => segment.DisplayFraction > 0).ToArray();
@@ -572,7 +581,7 @@ public sealed class PreferencesDialog : Window
         AutomationProperties.SetHelpText(title, string.Join(Environment.NewLine, tooltips));
         var track = new Border
         {
-            Height = 14, CornerRadius = new CornerRadius(3), ClipToBounds = true, BorderThickness = new Thickness(1),
+            Height = 18, CornerRadius = new CornerRadius(3), ClipToBounds = true, BorderThickness = new Thickness(1),
             Child = grid,
         };
         track.Bind(Border.BackgroundProperty, new DynamicResourceExtension("GrooveBrush"));
@@ -726,7 +735,7 @@ public sealed class PreferencesDialog : Window
             { feedback.Text = Loc.F($"无法清理缓存：{ex.Message}"); }
             finally { clear.IsEnabled = true; update(); }
         };
-        return new StackPanel { Spacing = 4, Children = { clear, feedback } };
+        return new StackPanel { Spacing = 4, Children = { Immediate(clear), feedback } };
     }
 
     private Border BuildModelStorageCard(out Action<ModelStorageReading> refresh)
@@ -781,8 +790,8 @@ public sealed class PreferencesDialog : Window
             finally { removingDeepWb = false; _refreshStorage?.Invoke(); }
         };
         refresh = Refresh;
-        return PreferenceCard(Loc.T("AI 组件与模型"), pureNeg, removePureNeg, pureNegFeedback,
-            deepWb, removeDeepWb, deepWbFeedback);
+        return PreferenceCard(Loc.T("AI 组件与模型"), pureNeg, Immediate(removePureNeg), pureNegFeedback,
+            deepWb, Immediate(removeDeepWb), deepWbFeedback);
     }
 
     private Border BuildDustTrainingCard(State v)
@@ -844,7 +853,7 @@ public sealed class PreferencesDialog : Window
 
         return PreferenceCard(Loc.T("PURE Neg 除尘训练样本"),
             _dustTrainingOn, DirectoryRow(_dustTrainingDir, browse, reset), _dustTrainingMoveNote,
-            Row(Loc.T("存放上限"), _dustTrainingBudget), details, clear, _dustTrainingFeedback);
+            Row(Loc.T("存放上限"), _dustTrainingBudget), details, Immediate(clear), _dustTrainingFeedback);
     }
 
     private bool TryDustTrainingDirectory(out string directory)
@@ -875,22 +884,7 @@ public sealed class PreferencesDialog : Window
     private int SelectedDustTrainingBudget =>
         DustTrainingBudgets[Math.Clamp(_dustTrainingBudget.SelectedIndex, 0, DustTrainingBudgets.Length - 1)];
 
-    private static Control Row(string label, Control control)
-    {
-        var g = new Grid { ColumnDefinitions = new ColumnDefinitions("152,*"), Margin = new Thickness(0, 6, 0, 0) };
-        // Wraps: an English label ("FBDD chroma noise reduction (pre-demosaic)") is three times
-        // the width of its Chinese original, and this column is what is left of 460px after the
-        // control's 220.
-        var t = new TextBlock { Text = label, VerticalAlignment = VerticalAlignment.Center,
-                                TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 8, 0) };
-        Grid.SetColumn(t, 0);
-        control.MinWidth = 0;
-        control.HorizontalAlignment = HorizontalAlignment.Stretch;
-        Grid.SetColumn(control, 1);
-        g.Children.Add(t);
-        g.Children.Add(control);
-        return g;
-    }
+    private static Control Row(string label, Control control) => DialogLayout.SettingRow(label, control);
 
     private void Persist()
     {

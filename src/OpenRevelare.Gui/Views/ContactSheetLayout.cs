@@ -7,6 +7,7 @@ public readonly record struct ContactSheetMetrics(
 
 public static class ContactSheetLayout
 {
+    // The table fills the viewport. Only the paginated thumbnail grid is width-limited.
     public const int OuterMargin = 16, MaxSheetWidth = 820, FiveColumnThreshold = 640;
     public const int InnerPadding = 12, CellGap = 8, CaptionHeight = 24, FixedChromeHeight = 104;
 

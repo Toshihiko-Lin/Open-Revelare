@@ -11,7 +11,7 @@ internal sealed partial class DeviceCalibrationDialog
     {
         var files = await StorageProvider.OpenFilePickerAsync(new() { Title = Loc.T("选择 ICC、IT8/Q60、CGATS 或 Argyll TI3 文件"), AllowMultiple = true });
         if (files.Count == 0) return;
-        _status.Text = Loc.T("正在读取参考文件…");
+        Report(Loc.T("正在读取参考文件…"));
         var pending = new List<CalibrationReference>(); var summaries = new List<string>();
         foreach (var file in files)
         {
@@ -27,7 +27,7 @@ internal sealed partial class DeviceCalibrationDialog
                     .Select(kv => kv.Key + ": " + kv.Value)));
         }
         _references.AddRange(pending); RefreshFiles();
-        _status.Text = Loc.F($"已识别并登记 {pending.Count} 个标准文件。请保存配置。");
+        Report(Loc.F($"已识别并登记 {pending.Count} 个标准文件。请保存配置。"));
         _scannerFileSummary.Text = string.Join("\n\n", summaries) + "\n\n"
             + Loc.T("请核对参考数据与实体色靶的编号。已使用输入 ICC 转换的扫描无需重复套用。");
         _scannerFileDetails.IsExpanded = false;
@@ -45,7 +45,7 @@ internal sealed partial class DeviceCalibrationDialog
         var template = new ScannerReferenceSet { TargetIdentifier = _target.Text ?? "",
             Patches = Enumerable.Range(0, 5).Select(i => new ScannerReferencePatch(0, 0, 0, 0, [0, 0, 0], i >= 3)).ToArray() };
         ExportFile.Write(path, temp => File.WriteAllText(temp, JsonSerializer.Serialize(template, ScannerJson)));
-        _status.Text = Loc.T("模板已导出。填写实测密度、像素区域、参考定义和误差限值；完成后将 IsTemplate 改为 false，再登记为色靶参考数据。");
+        Report(Loc.T("模板已导出。填写实测密度、像素区域、参考定义和误差限值；完成后将 IsTemplate 改为 false，再登记为色靶参考数据。"));
     }
 
     private async Task FitScannerResponse()
@@ -79,7 +79,7 @@ internal sealed partial class DeviceCalibrationDialog
         var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
         if (Path.GetFullPath(training.Path).Equals(Path.GetFullPath(validation.Path), comparison))
             throw new InvalidOperationException(Loc.T("验证图必须是另一次扫描的文件，不能重复选择训练图。"));
-        _status.Text = Loc.T("正在读取扫描参考并进行独立验证…");
+        Report(Loc.T("正在读取扫描参考并进行独立验证…"));
         var result = await Task.Run(() =>
         {
             var required = p with { References = [training, validation, data] };
@@ -95,11 +95,11 @@ internal sealed partial class DeviceCalibrationDialog
                 Profile = p, Model = model, Limitation = "Per-channel response over the trained density range only; not colour crosstalk, standard certification, or roll application." };
         });
         var destination = await StorageProvider.SaveFilePickerAsync(new() { Title = Loc.T("保存扫描响应模型与验证报告"), SuggestedFileName = "scanner-density-model.json", DefaultExtension = "json" });
-        if (destination is null) { _status.Text = Loc.T("拟合与验证完成，报告未保存，未应用到胶卷。"); return; }
+        if (destination is null) { Report(Loc.T("拟合与验证完成，报告未保存，未应用到胶卷。")); return; }
         string output = destination.TryGetLocalPath() ?? throw new IOException(Loc.T("请选择本地文件。"));
         if (p.References.Any(r => Path.GetFullPath(r.Path).Equals(Path.GetFullPath(output), comparison)))
             throw new IOException(Loc.T("不能覆盖已登记的参考文件。"));
         ExportFile.Write(output, temp => File.WriteAllText(temp, JsonSerializer.Serialize(result, ScannerJson)));
-        _status.Text = Loc.T("扫描响应模型与验证报告已保存；仅在所记录参考域和范围内有效，尚未应用到胶卷。");
+        Report(Loc.T("扫描响应模型与验证报告已保存；仅在所记录参考域和范围内有效，尚未应用到胶卷。"));
     }
 }

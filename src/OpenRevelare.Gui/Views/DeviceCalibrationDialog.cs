@@ -17,7 +17,12 @@ internal sealed partial class DeviceCalibrationDialog : Window
     private bool _refreshingProfiles;
     private readonly List<CalibrationReference> _references = [];
     private readonly ComboBox _saved = new() { HorizontalAlignment = HorizontalAlignment.Stretch };
-    private readonly ComboBox _kind = new(), _role = new(), _measurement = new(), _inputState = new();
+    private readonly RadioButton _camera = new() { GroupName = "Workflow", Classes = { "segment" }, IsChecked = true };
+    private readonly RadioButton _scanner = new() { GroupName = "Workflow", Classes = { "segment" } };
+    private readonly Grid _header = new() { ColumnDefinitions = new ColumnDefinitions("Auto,16,*"), Margin = new Thickness(0, 0, 0, 16) };
+    private readonly Queue<string> _history = new();
+    private readonly SelectableTextBlock _log = new() { TextWrapping = TextWrapping.Wrap };
+    private readonly ComboBox _role = new(), _measurement = new(), _inputState = new();
     private readonly TextBox _definition = new(), _light = new(), _decode = new(), _applied = new();
     private readonly TextBox _lens = new(), _aperture = new(), _iso = new(), _exposure = new(), _geometry = new();
     private readonly TextBox _scanSoftware = new(), _scanVersion = new(), _resolution = new(), _scanExposure = new(), _scanExport = new();
@@ -39,7 +44,8 @@ internal sealed partial class DeviceCalibrationDialog : Window
         Title = Loc.T("设备校准"); Classes.Add("dialog");
         Width = 820; Height = 680; MinWidth = 660; MinHeight = 500;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
-        SetOptions(_kind, Loc.T("相机翻拍"), Loc.T("扫描仪"));
+        _camera.Content = Loc.T("相机翻拍");
+        _scanner.Content = Loc.T("扫描仪");
         SetOptions(_role, Loc.T("暗场"), Loc.T("无片场"), Loc.T("平场"), Loc.T("色靶图像"), Loc.T("色靶参考数据"),
             Loc.T("输入 ICC（来源资料）"), Loc.T("光源光谱资料"), Loc.T("相机响应资料"), Loc.T("独立验证扫描"));
         SetOptions(_measurement, Loc.T("设备通道相对透射率"), Loc.T("指定光谱响应的透射率"), Loc.T("指定标准的密度"));
@@ -55,8 +61,7 @@ internal sealed partial class DeviceCalibrationDialog : Window
         var profileActions = DialogLayout.Actions(Action("新建", New), Action("导入配置…", Import));
         DockPanel.SetDock(profileActions, Dock.Right);
         var device = CategoryPage(CategoryTitle("设备配置"),
-            PreferenceCard("已保存配置", new DockPanel { Children = { profileActions, _saved } }),
-            PreferenceCard("基本信息", Row("采集方式", _kind), Row("设备型号", _model),
+            PreferenceCard("基本信息", Row("设备型号", _model),
                 Row("配置名称", _name), Row("设备序列号（可选）", _serial)));
 
         _cameraWorkflow = PreferenceCard("相机翻拍",
@@ -83,7 +88,7 @@ internal sealed partial class DeviceCalibrationDialog : Window
         _scannerWorkflow = PreferenceCard("扫描仪",
             Note("可登记已有的输入 ICC、色靶参考数据或测量表。"),
             Action("导入标准扫描校准文件…", ImportScannerStandardAsset), _scannerFileDetails, advancedScanner);
-        var guide = Action("素材采集引导…", () => new CalibrationCollectionGuide(_kind.SelectedIndex == 0).ShowDialog(this));
+        var guide = Action("采集说明…", () => new CalibrationCollectionGuide(_camera.IsChecked == true).ShowDialog(this));
         DockPanel.SetDock(guide, Dock.Right);
         var assetTitle = CategoryTitle("校准素材");
         assetTitle.VerticalAlignment = VerticalAlignment.Center;
@@ -145,37 +150,50 @@ internal sealed partial class DeviceCalibrationDialog : Window
         Grid.SetColumn(pageScroll, 2);
         _body.Children.Add(pageScroll);
 
-        var heading = new StackPanel
+        _header.Children.Add(new Border
         {
-            Spacing = 2,
-            Margin = new Thickness(0, 0, 0, 16),
-            Children =
-            {
-                new TextBlock { Text = Title, Classes = { "dialogTitle" }, Margin = new Thickness(0) },
-                Note("建立相机翻拍或扫描仪的物理参考配置；保存后可在需要时核验与复用。"),
-            },
-        };
+            Classes = { "segmentGroove" }, VerticalAlignment = VerticalAlignment.Center,
+            Child = new StackPanel { Orientation = Orientation.Horizontal, Children = { _camera, _scanner } },
+        });
+        var picker = new DockPanel { Children = { profileActions, _saved } };
+        Grid.SetColumn(picker, 2);
+        _header.Children.Add(picker);
         var close = new Button { Content = Loc.T("关闭"), IsCancel = true }; close.Click += (_, _) => Close();
         var save = Action("保存配置", Save);
         save.Classes.Add("primary");
-        _footer.Children.Add(new ScrollViewer { Content = _status, MaxHeight = 64 });
+        _status.MaxLines = 2;
+        _status.TextTrimming = TextTrimming.CharacterEllipsis;
+        _footer.Children.Add(_status);
+        _footer.Children.Add(new Expander
+        {
+            Classes = { "disclosureRow" }, Header = Loc.T("测量与操作记录"),
+            Content = new ScrollViewer { MaxHeight = 128, Content = _log },
+        });
+        _footer.Children.Add(Note("导出配置包含本机路径，不包含参考文件"));
         _footer.Children.Add(DialogLayout.Actions(Action("导出配置…", Export), close, save));
-        _footer.Margin = new Thickness(0, 16, 0, 0);
-        DockPanel.SetDock(heading, Dock.Top);
-        DockPanel.SetDock(_footer, Dock.Bottom);
-        Content = new DockPanel { Margin = new Thickness(20), Children = { heading, _footer, _body } };
-        _kind.SelectionChanged += (_, _) => UpdateWorkflow();
+        Content = DialogLayout.Compose(_body, _footer, _header, null, scrollBody: false);
+        _camera.IsCheckedChanged += (_, _) => UpdateWorkflow();
+        Report(Loc.T("选择或新建设备配置，登记参考后可核验文件摘要。"));
         _measurement.SelectionChanged += (_, _) => UpdateMeasurementNote();
         _inputState.SelectionChanged += (_, _) => UpdateMeasurementNote();
         _saved.SelectionChanged += (_, _) =>
         {
             if (!_refreshingProfiles && _saved.SelectedIndex >= 0)
-                Load(_profiles[_saved.SelectedIndex]);
+                Load(_profiles[_saved.SelectedIndex], saved: true);
         };
-        Opened += (_, _) => { try { Reload(); } catch (Exception ex) { _status.Text = ex.Message; } };
+        Opened += (_, _) => { try { Reload(); } catch (Exception ex) { Report(ex.Message); } };
         UpdateWorkflow();
         RefreshFiles();
         UpdateMeasurementNote();
+    }
+
+    private void Report(string message)
+    {
+        _status.Text = message.Split('\n')[0];
+        ToolTip.SetTip(_status, message);
+        _history.Enqueue($"{DateTime.Now:HH:mm:ss}  {message}");
+        if (_history.Count > 50) _history.Dequeue();
+        _log.Text = string.Join("\n\n", _history.Reverse());
     }
 
     private void SelectCategory(int index)
@@ -223,18 +241,7 @@ internal sealed partial class DeviceCalibrationDialog : Window
         return new Border { Child = panel, Classes = { "preferenceCard" } };
     }
 
-    private static Grid Row(string label, Control control)
-    {
-        var text = new TextBlock
-        {
-            Text = Loc.T(label), TextWrapping = TextWrapping.Wrap,
-            VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0),
-        };
-        control.MinWidth = 0;
-        control.HorizontalAlignment = HorizontalAlignment.Stretch;
-        Grid.SetColumn(control, 1);
-        return new Grid { ColumnDefinitions = new ColumnDefinitions("140,*"), Children = { text, control } };
-    }
+    private static Grid Row(string label, Control control) => DialogLayout.SettingRow(Loc.T(label), control);
 
     private DockPanel CameraReferenceRow(string label, CalibrationReferenceRole role, TextBlock file)
     {
@@ -250,9 +257,9 @@ internal sealed partial class DeviceCalibrationDialog : Window
         var button = new Button { Content = Loc.T(label) };
         button.Click += async (_, _) =>
         {
-            _body.IsEnabled = false; _footer.IsEnabled = false;
-            try { await work(); } catch (Exception ex) { _status.Text = ex.Message; }
-            finally { _body.IsEnabled = true; _footer.IsEnabled = true; }
+            _header.IsEnabled = _body.IsEnabled = false; _footer.IsEnabled = false;
+            try { await work(); } catch (Exception ex) { Report(ex.Message); }
+            finally { _header.IsEnabled = _body.IsEnabled = true; _footer.IsEnabled = true; }
         };
         return button;
     }
@@ -268,7 +275,7 @@ internal sealed partial class DeviceCalibrationDialog : Window
         var profile = new DeviceCalibrationProfile
         {
             Id = _id, Name = string.IsNullOrWhiteSpace(_name.Text) ? model : _name.Text.Trim(), DeviceModel = model,
-            Kind = (CalibrationDeviceKind)_kind.SelectedIndex, DeviceSerial = _serial.Text ?? "",
+            Kind = _camera.IsChecked == true ? CalibrationDeviceKind.CameraCopy : CalibrationDeviceKind.Scanner, DeviceSerial = _serial.Text ?? "",
             CaptureConditions = _conditions.Text ?? "", TargetIdentifier = _target.Text ?? "",
             MeasurementTarget = (CaptureMeasurementTarget)_measurement.SelectedIndex,
             InputState = (CaptureSignalState)_inputState.SelectedIndex,
@@ -287,10 +294,11 @@ internal sealed partial class DeviceCalibrationDialog : Window
         return profile;
     }
 
-    private void Load(DeviceCalibrationProfile p)
+    private void Load(DeviceCalibrationProfile p, bool saved = false)
     {
         _id = p.Id; _name.Text = p.Name; _model.Text = p.DeviceModel; _serial.Text = p.DeviceSerial;
-        _kind.SelectedIndex = (int)p.Kind; _conditions.Text = p.CaptureConditions;
+        (p.Kind == CalibrationDeviceKind.CameraCopy ? _camera : _scanner).IsChecked = true;
+        _conditions.Text = p.CaptureConditions;
         _target.Text = p.TargetIdentifier; _notes.Text = p.Notes;
         _measurement.SelectedIndex = (int)p.MeasurementTarget; _inputState.SelectedIndex = (int)p.InputState;
         _definition.Text = p.MeasurementDefinition; _light.Text = p.LightSource;
@@ -306,7 +314,7 @@ internal sealed partial class DeviceCalibrationDialog : Window
         _scannerFileDetails.IsVisible = false;
         _scannerFileDetails.IsExpanded = false;
         _scannerFileSummary.Text = null;
-        _status.Text = Loc.T("参考配置已载入，尚未进行设备校准。编辑后请保存。");
+        if (saved) Report(Loc.T("参考配置已载入，尚未进行设备校准。编辑后请保存。"));
     }
     private void Reload(string? selectedId = null)
     {
@@ -318,7 +326,7 @@ internal sealed partial class DeviceCalibrationDialog : Window
             _saved.SelectedIndex = Array.FindIndex(_profiles, p => p.Id == selectedId);
         }
         finally { _refreshingProfiles = false; }
-        if (_store.LoadErrors.Length > 0) _status.Text = Loc.T("以下配置无法载入：") + "\n" + string.Join("\n", _store.LoadErrors);
+        if (_store.LoadErrors.Length > 0) Report(Loc.T("以下配置无法载入：") + "\n" + string.Join("\n", _store.LoadErrors));
     }
     private Button Resource(string label, string url) => Action(label, () =>
     {
@@ -346,7 +354,7 @@ internal sealed partial class DeviceCalibrationDialog : Window
 
     private void UpdateWorkflow()
     {
-        bool camera = _kind.SelectedIndex == 0;
+        bool camera = _camera.IsChecked == true;
         _cameraWorkflow.IsVisible = _cameraFields.IsVisible = camera;
         _scannerWorkflow.IsVisible = _scannerFields.IsVisible = !camera;
     }
@@ -364,9 +372,9 @@ internal sealed partial class DeviceCalibrationDialog : Window
     private Task New()
     {
         _saved.SelectedIndex = -1;
-        Load(new DeviceCalibrationProfile());
+        Load(new DeviceCalibrationProfile { Kind = _scanner.IsChecked == true ? CalibrationDeviceKind.Scanner : CalibrationDeviceKind.CameraCopy });
         SelectCategory(0);
-        _status.Text = null;
+        Report(Loc.T("新配置尚未保存。"));
         return Task.CompletedTask;
     }
 
@@ -376,12 +384,12 @@ internal sealed partial class DeviceCalibrationDialog : Window
         var files = await StorageProvider.OpenFilePickerAsync(new() { Title = Loc.T(title) });
         if (files.Count == 0) return;
         string path = files[0].TryGetLocalPath() ?? throw new IOException(Loc.T("请选择本地文件。"));
-        _status.Text = Loc.T("正在读取参考文件…");
+        Report(Loc.T("正在读取参考文件…"));
         var reference = await Task.Run(() => DeviceCalibrationStore.Register(role, path));
         _references.RemoveAll(r => r.Role == role);
         _references.Add(reference);
         RefreshFiles();
-        _status.Text = Loc.T("参考已登记并计算摘要，请保存配置。尚未验证其测量内容。");
+        Report(Loc.T("已登记参考 · 请保存配置，尚未验证测量内容。"));
     }
     private async Task AddReference()
     {
@@ -394,7 +402,7 @@ internal sealed partial class DeviceCalibrationDialog : Window
             pending.Add(await Task.Run(() => DeviceCalibrationStore.Register(role, path)));
         }
         _references.AddRange(pending); RefreshFiles();
-        if (pending.Count > 0) _status.Text = Loc.T("参考已登记并计算摘要，请保存配置。尚未验证其测量内容。");
+        if (pending.Count > 0) Report(Loc.T("已登记参考 · 请保存配置，尚未验证测量内容。"));
     }
     private Task Save()
     {
@@ -402,16 +410,16 @@ internal sealed partial class DeviceCalibrationDialog : Window
         _store.Save(p);
         _name.Text = p.Name;
         Reload(p.Id);
-        _status.Text = Loc.T("参考配置已保存，尚未执行设备校正。")
-            + (_store.LoadErrors.Length == 0 ? "" : "\n" + string.Join("\n", _store.LoadErrors)); return Task.CompletedTask;
+        Report(Loc.T("已保存配置 · 尚未执行设备校正。")
+            + (_store.LoadErrors.Length == 0 ? "" : "\n" + string.Join("\n", _store.LoadErrors))); return Task.CompletedTask;
     }
     private async Task Check()
     {
         var p = ValidatedSnapshot();
         var issues = await Task.Run(() => DeviceCalibrationStore.CheckReferences(p));
-        _status.Text = p.References.Length == 0 ? Loc.T("尚未添加参考文件。")
-            : issues.Length == 0 ? Loc.T("参考文件存在且摘要一致；这不是色彩或设备适用性验证。")
-            : Loc.T("以下参考缺失、已改变或无法读取：") + "\n" + string.Join("\n", issues);
+        Report(p.References.Length == 0 ? Loc.T("尚未添加参考文件。")
+            : issues.Length == 0 ? Loc.T("摘要校验一致 · 仅核验文件，未验证色彩或设备适用性。")
+            : Loc.T("以下参考缺失、已改变或无法读取：") + "\n" + string.Join("\n", issues));
     }
     private async Task MeasureCameraSample()
     {
@@ -433,7 +441,7 @@ internal sealed partial class DeviceCalibrationDialog : Window
         var files = await StorageProvider.OpenFilePickerAsync(new() { Title = Loc.T("选择同条件相机 RAW 样本"), AllowMultiple = false });
         if (files.Count == 0) return;
         string path = files[0].TryGetLocalPath() ?? throw new IOException(Loc.T("请选择本地文件。"));
-        _status.Text = Loc.T("正在读取原始采样并测量透射率…");
+        Report(Loc.T("正在读取原始采样并测量透射率…"));
         var summary = await Task.Run(() =>
         {
             var pair = p with { References = [darks[0], opens[0]] };
@@ -453,7 +461,7 @@ internal sealed partial class DeviceCalibrationDialog : Window
                 Above: result.Issues.LongCount(i => i.HasFlag(CaptureSampleIssue.AboveOpenReference)));
         });
         _inputState.SelectedIndex = (int)CaptureSignalState.RawSensorSamples;
-        _status.Text = Loc.F($"测量完成：{summary.Width}×{summary.Height} 个 CFA 采样，可计算 {summary.UsableSamples}/{summary.Total}，高于无片参考 {summary.Above}。未应用到胶卷，也未改变原片。");
+        Report(Loc.T("已执行样本测量（仅试算，未应用至胶卷）") + "\n" + Loc.F($"测量完成：{summary.Width}×{summary.Height} 个 CFA 采样，可计算 {summary.UsableSamples}/{summary.Total}，高于无片参考 {summary.Above}。未应用到胶卷，也未改变原片。"));
     }
     private async Task Import()
     {
@@ -462,7 +470,7 @@ internal sealed partial class DeviceCalibrationDialog : Window
         var p = DeviceCalibrationStore.Read(files[0].TryGetLocalPath() ?? throw new IOException(Loc.T("请选择本地文件。")));
         Load(p with { Id = Guid.NewGuid().ToString("N") });
         _saved.SelectedIndex = -1;
-        _status.Text = Loc.T("配置已导入为新草稿，请核验外部参考并保存。");
+        Report(Loc.T("配置已导入为新草稿，请核验外部参考并保存。"));
     }
     private async Task Export()
     {
@@ -470,6 +478,6 @@ internal sealed partial class DeviceCalibrationDialog : Window
         var file = await StorageProvider.SaveFilePickerAsync(new() { Title = Loc.T("导出配置（不含参考文件）"), SuggestedFileName = "device-calibration.json", DefaultExtension = "json" });
         if (file is null) return;
         DeviceCalibrationStore.Export(p, file.TryGetLocalPath() ?? throw new IOException(Loc.T("请选择本地文件。")));
-        _status.Text = Loc.T("已导出配置，包含参考的本机完整路径；分享时需另行携带参考文件。");
+        Report(Loc.T("已导出配置，包含参考的本机完整路径；分享时需另行携带参考文件。"));
     }
 }

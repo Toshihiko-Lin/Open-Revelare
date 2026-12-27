@@ -9,105 +9,143 @@
         Background="{DynamicResource PanelBrush}"
         Title="{i18n:T '印样预览'}">
     <DockPanel Margin="20">
-        <TextBlock DockPanel.Dock="Top" TextWrapping="Wrap" Foreground="{DynamicResource TextDimBrush}" Margin="0,0,0,8"
-                   Text="{i18n:T '卷信息与样式即时保存；导出前可检查预览。'}"
-                   ToolTip.Tip="{i18n:T '整卷印样预览。卷信息会随印样一起烧进图里（不写入 EXIF）——确认无误后再导出；若某帧不对，先关闭本窗口调整该帧，再重新生成。'}" />
-
+        <TextBlock DockPanel.Dock="Top" Classes="dialogNote" Margin="0,0,0,10" Text="{i18n:T '更改自动保存'}" />
         <Grid DockPanel.Dock="Bottom" ColumnDefinitions="*,Auto,Auto" Margin="0,10,0,0">
-            <TextBlock Grid.Column="0" Name="InfoLbl" VerticalAlignment="Center" HorizontalAlignment="Left" TextWrapping="Wrap"
-                       Foreground="{DynamicResource TextMuteBrush}" FontSize="11" />
+            <TextBlock Name="InfoLbl" Classes="outputSpecBar" FontSize="13" Foreground="{DynamicResource TextPrimaryBrush}" />
             <Button Grid.Column="1" Content="{i18n:T '关闭'}" IsCancel="True" Click="OnCloseClick" Margin="8,0,0,0" />
             <Button Grid.Column="2" Classes="primary" Content="{i18n:T '导出印样…'}" Click="OnExportClick" Margin="8,0,0,0" />
         </Grid>
 
-        <!-- ══ 卷信息 ════════════════════════════════════════════════════════
-             These fields used to live in a 卷注释 tab on the main window and feed EXIF.
-             They belong here: the only place they surface is the sheet itself, and you
-             want to be typing them while looking at the roll they describe.
-             ═══════════════════════════════════════════════════════════════════ -->
-        <Border DockPanel.Dock="Right" Width="300" Margin="12,0,0,0" Padding="12,4,0,0"
-                BorderBrush="{DynamicResource BorderSoftBrush}" BorderThickness="1,0,0,0">
-            <ScrollViewer HorizontalScrollBarVisibility="Disabled">
-                <StackPanel Spacing="3" Grid.IsSharedSizeScope="True">
-                    <TextBlock Text="{i18n:T '印样样式'}" FontWeight="SemiBold" FontSize="12" Margin="0,0,0,4" />
-                    <Border Classes="segmentGroove" HorizontalAlignment="Left" Margin="0,0,0,10"><StackPanel Orientation="Horizontal">
-                        <RadioButton Classes="segment" Name="StyleLight" GroupName="SheetStyle" Content="{i18n:T '浅色'}"
-                                     IsCheckedChanged="OnStyleChanged" />
-                        <RadioButton Classes="segment" Name="StyleDark" GroupName="SheetStyle" Content="{i18n:T '深色'}"
-                                     IsCheckedChanged="OnStyleChanged" />
-                    </StackPanel></Border>
-
-                    <!-- The proportion of the WHOLE page, margins and strip included — not of the
-                         thumbnail grid. The column count is solved backwards from it. -->
-                    <TextBlock Text="{i18n:T '版面比例'}" FontWeight="SemiBold" FontSize="12" Margin="0,0,0,2" />
-                    <TextBlock Classes="groupHint" Text="{i18n:T '自动减少网格四周留白，末行空位不计入；所选页面比例保持不变。'}" />
-                    <ComboBox Name="AspectBox" HorizontalAlignment="Stretch" Margin="0,2,0,6"
-                              SelectionChanged="OnAspectChanged">
-                        <ComboBoxItem Content="{i18n:T '自动（1:1 ~ 4:3）'}" />
-                        <ComboBoxItem Content="1:1" />
-                        <ComboBoxItem Content="4:3" />
-                        <ComboBoxItem Content="3:2" />
-                    </ComboBox>
-                    <!-- Disabled on 1:1: the same page either way round. -->
-                    <Border Classes="segmentGroove" HorizontalAlignment="Left" Margin="0,0,0,10"><StackPanel Name="OrientPanel" Orientation="Horizontal">
-                        <RadioButton Classes="segment" Name="OrientWide" GroupName="SheetOrient" Content="{i18n:T '横'}"
-                                     IsCheckedChanged="OnOrientChanged" />
-                        <RadioButton Classes="segment" Name="OrientTall" GroupName="SheetOrient" Content="{i18n:T '竖'}"
-                                     IsCheckedChanged="OnOrientChanged" />
-                    </StackPanel></Border>
-
-                    <TextBlock Text="{i18n:T '导出尺寸'}" FontWeight="SemiBold" FontSize="12" Margin="0,0,0,2" />
-                    <ComboBox Name="SizeBox" HorizontalAlignment="Stretch" Margin="0,2,0,6"
-                              SelectionChanged="OnSizeChanged">
-                        <ComboBoxItem Content="{i18n:T '小 · 约 6 MP'}" />
-                        <ComboBoxItem Content="{i18n:T '中 · 约 12 MP'}" />
-                        <ComboBoxItem Content="{i18n:T '大 · 约 24 MP'}" />
-                    </ComboBox>
-                    <TextBlock Classes="groupHint" Margin="0,0,0,10"
-                               Text="{i18n:T '像素数包含整张印样；切换尺寸不改变排版。'}" />
-
-                    <!-- Only shown for an HDR roll. The switch is about the FILE: the preview to
-                         the left is an SDR surface and shows the SDR sheet either way (D-031). -->
-                    <StackPanel Name="HdrPanel" Spacing="3" Margin="0,0,0,10">
-                        <TextBlock Text="{i18n:T '动态范围'}" FontWeight="SemiBold" FontSize="12" Margin="0,0,0,2" />
-                        <CheckBox Name="HdrBox" Content="{i18n:T 'HDR 印样'}" IsCheckedChanged="OnHdrChanged" />
-                        <TextBlock Classes="groupHint"
-                                   Text="{i18n:T '开：帧按本卷的 HDR 上限保留高光，纸面仍是 SDR 白——JPEG 写成增益图 JPEG，TIFF 写成 32-bit float。关：与预览一致的 SDR 印样。本窗口的预览是 SDR 界面，两种都显示 SDR 版。'}" />
+        <DockPanel DockPanel.Dock="Right" Width="308" Margin="16,0,0,0">
+            <Border DockPanel.Dock="Top" Classes="segmentGroove" Margin="0,0,0,14">
+                <UniformGrid Columns="2">
+                    <RadioButton Name="LayoutTab" GroupName="Page" Classes="dialogSegment" IsChecked="True" Content="{i18n:T '版式'}" />
+                    <RadioButton Name="ArchiveTab" GroupName="Page" Classes="dialogSegment" Content="{i18n:T '卷信息'}" />
+                </UniformGrid>
+            </Border>
+            <Grid>
+                <ScrollViewer IsVisible="{Binding #LayoutTab.IsChecked}">
+                    <StackPanel Spacing="8" Margin="0,0,8,0">
+                        <TextBlock Classes="sectionHead" Text="{i18n:T '印样样式'}" />
+                        <Border Classes="segmentGroove">
+                            <UniformGrid Columns="2">
+                                <RadioButton Classes="dialogSegment" Name="StyleLight" GroupName="SheetStyle" IsCheckedChanged="OnStyleChanged">
+                                    <StackPanel Spacing="6" Margin="4,8">
+                                        <Border Width="104" Height="46" CornerRadius="2" Background="#F2EBDC" BorderThickness="1" BorderBrush="#55888888" />
+                                        <TextBlock HorizontalAlignment="Center" Text="{i18n:T '浅色纸面'}" />
+                                    </StackPanel>
+                                </RadioButton>
+                                <RadioButton Classes="dialogSegment" Name="StyleDark" GroupName="SheetStyle" IsCheckedChanged="OnStyleChanged">
+                                    <StackPanel Spacing="6" Margin="4,8">
+                                        <Border Width="104" Height="46" CornerRadius="2" Background="#262626" BorderThickness="1" BorderBrush="#55888888" />
+                                        <TextBlock HorizontalAlignment="Center" Text="{i18n:T '深色纸面'}" />
+                                    </StackPanel>
+                                </RadioButton>
+                            </UniformGrid>
+                        </Border>
+                        <TextBlock Classes="sectionHead" Margin="0,10,0,0" Text="{i18n:T '版面比例'}" />
+                        <Border Classes="segmentGroove">
+                            <UniformGrid Name="AspectPanel" Columns="4">
+                                <RadioButton Name="Aspect0" Classes="dialogSegment" GroupName="Aspect" Content="{i18n:T '自动'}" IsCheckedChanged="OnAspectChanged" />
+                                <RadioButton Name="Aspect1" Classes="dialogSegment" GroupName="Aspect" Content="1:1" IsCheckedChanged="OnAspectChanged" />
+                                <RadioButton Name="Aspect2" Classes="dialogSegment" GroupName="Aspect" Content="4:3" IsCheckedChanged="OnAspectChanged" />
+                                <RadioButton Name="Aspect3" Classes="dialogSegment" GroupName="Aspect" Content="3:2" IsCheckedChanged="OnAspectChanged" />
+                            </UniformGrid>
+                        </Border>
+                        <TextBlock Classes="sectionHead" Margin="0,10,0,0" Text="{i18n:T '页面方向'}" />
+                        <Border Classes="segmentGroove">
+                            <UniformGrid Name="OrientPanel" Columns="2">
+                                <RadioButton Name="OrientWide" Classes="dialogSegment" GroupName="Orient" Content="{i18n:T '横向'}" IsCheckedChanged="OnOrientChanged" />
+                                <RadioButton Name="OrientTall" Classes="dialogSegment" GroupName="Orient" Content="{i18n:T '纵向'}" IsCheckedChanged="OnOrientChanged" />
+                            </UniformGrid>
+                        </Border>
+                        <TextBlock Classes="sectionHead" Margin="0,10,0,0" Text="{i18n:T '导出尺寸'}" />
+                        <Border Classes="segmentGroove">
+                            <UniformGrid Name="SizePanel" Columns="3">
+                                <RadioButton Name="Size0" Classes="dialogSegment" GroupName="Size" Content="6 MP" IsCheckedChanged="OnSizeChanged" />
+                                <RadioButton Name="Size1" Classes="dialogSegment" GroupName="Size" Content="12 MP" IsCheckedChanged="OnSizeChanged" />
+                                <RadioButton Name="Size2" Classes="dialogSegment" GroupName="Size" Content="24 MP" IsCheckedChanged="OnSizeChanged" />
+                            </UniformGrid>
+                        </Border>
+                        <TextBlock Name="PixelSizeLabel" Classes="outputSpecBar" />
+                        <StackPanel Name="HdrPanel" Spacing="4" Margin="0,10,0,0" IsVisible="False">
+                            <CheckBox Name="HdrBox" Content="{i18n:T 'HDR 印样'}" IsCheckedChanged="OnHdrChanged" />
+                            <TextBlock Classes="dialogNote" IsVisible="{Binding #HdrBox.IsChecked}" Text="{i18n:T '预览为 SDR，导出保留 HDR'}" />
+                        </StackPanel>
                     </StackPanel>
-
-                    <TextBlock Text="{i18n:T '卷信息'}" FontWeight="SemiBold" FontSize="12" Margin="0,0,0,2" />
-                    <TextBlock Classes="groupHint" Text="{i18n:T '文字标志独立放置；右侧实验室记录仅排入已填写的卷信息。'}" />
-                    <Grid RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="Auto" SharedSizeGroup="LabelColumn" />
-                            <ColumnDefinition Width="*" />
-                        </Grid.ColumnDefinitions>
-                        <TextBlock Grid.Row="0" Grid.Column="0" Classes="fieldLabel" Text="{i18n:T '相机'}" Margin="0,3,10,3" />
-                        <TextBox Grid.Row="0" Grid.Column="1" Text="{Binding CameraBody}" Margin="0,3" />
-                        <TextBlock Grid.Row="1" Grid.Column="0" Classes="fieldLabel" Text="{i18n:T '胶卷'}" Margin="0,3,10,3" />
-                        <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding FilmStock}" Margin="0,3" />
-                        <TextBlock Grid.Row="2" Grid.Column="0" Classes="fieldLabel" Text="ISO / EI" Margin="0,3,10,3" />
-                        <TextBox Grid.Row="2" Grid.Column="1" Text="{Binding FilmIso}" Margin="0,3" />
-                        <TextBlock Grid.Row="3" Grid.Column="0" Classes="fieldLabel" Text="{i18n:T '卷号'}" Margin="0,3,10,3" />
-                        <TextBox Grid.Row="3" Grid.Column="1" Text="{Binding RollNumber}" Margin="0,3" />
-                        <TextBlock Grid.Row="4" Grid.Column="0" Classes="fieldLabel" Text="{i18n:T '冲洗店'}" Margin="0,3,10,3" />
-                        <TextBox Grid.Row="4" Grid.Column="1" Text="{Binding DevLab}" Margin="0,3" />
-                        <TextBlock Grid.Row="5" Grid.Column="0" Classes="fieldLabel" Text="{i18n:T '工艺'}" Margin="0,3,10,3" />
-                        <TextBox Grid.Row="5" Grid.Column="1" Text="{Binding DevProcess}" Margin="0,3" />
-                        <TextBlock Grid.Row="6" Grid.Column="0" Classes="fieldLabel" Text="{i18n:T '日期'}" Margin="0,3,10,3" />
-                        <TextBox Grid.Row="6" Grid.Column="1" Text="{Binding DevDate}" Margin="0,3" />
-                        <TextBlock Grid.Row="7" Grid.Column="0" Classes="fieldLabel" Text="{i18n:T '地点'}" Margin="0,3,10,3" />
-                        <TextBox Grid.Row="7" Grid.Column="1" Text="{Binding Location}" Margin="0,3" />
-                    </Grid>
-                    <TextBlock Classes="fieldLabel" Text="{i18n:T '备注'}" Margin="0,8,0,2" />
-                    <TextBox Text="{Binding RollNote}" AcceptsReturn="True" Height="66" TextWrapping="Wrap" />
+                </ScrollViewer>
+                <ScrollViewer IsVisible="{Binding #ArchiveTab.IsChecked}">
+                    <StackPanel Spacing="6" Margin="0,0,10,0">
+                        <TextBlock Classes="dialogNote" Text="{i18n:T '内容将印在页面上，不写入 EXIF'}" />
+                        <TextBlock Classes="sectionHead" Margin="0,8,0,0" Text="{i18n:T '拍摄'}" />
+                        <Grid ColumnDefinitions="*,10,*">
+                            <StackPanel Grid.Column="0" Grid.ColumnSpan="3" Spacing="3">
+                                <TextBlock Classes="dialogNote" Text="{i18n:T '相机'}" />
+                                <TextBox Text="{Binding CameraBody}" />
+                            </StackPanel>
+                        </Grid>
+                        <Grid ColumnDefinitions="*,10,*">
+                            <StackPanel Grid.Column="0" Grid.ColumnSpan="3" Spacing="3">
+                                <TextBlock Classes="dialogNote" Text="{i18n:T '胶卷'}" />
+                                <TextBox Text="{Binding FilmStock}" />
+                            </StackPanel>
+                        </Grid>
+                        <Grid ColumnDefinitions="*,10,*">
+                            <StackPanel Grid.Column="0" Grid.ColumnSpan="1" Spacing="3">
+                                <TextBlock Classes="dialogNote" Text="ISO / EI" />
+                                <TextBox Text="{Binding FilmIso}" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="2" Grid.ColumnSpan="1" Spacing="3">
+                                <TextBlock Classes="dialogNote" Text="{i18n:T '卷号'}" />
+                                <TextBox Text="{Binding RollNumber}" />
+                            </StackPanel>
+                        </Grid>
+                        <TextBlock Classes="sectionHead" Margin="0,8,0,0" Text="{i18n:T '冲洗'}" />
+                        <Grid ColumnDefinitions="*,10,*">
+                            <StackPanel Grid.Column="0" Grid.ColumnSpan="3" Spacing="3">
+                                <TextBlock Classes="dialogNote" Text="{i18n:T '冲洗店'}" />
+                                <TextBox Text="{Binding DevLab}" />
+                            </StackPanel>
+                        </Grid>
+                        <Grid ColumnDefinitions="*,10,*">
+                            <StackPanel Grid.Column="0" Grid.ColumnSpan="1" Spacing="3">
+                                <TextBlock Classes="dialogNote" Text="{i18n:T '工艺'}" />
+                                <TextBox Text="{Binding DevProcess}" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="2" Grid.ColumnSpan="1" Spacing="3">
+                                <TextBlock Classes="dialogNote" Text="{i18n:T '日期'}" />
+                                <TextBox Text="{Binding DevDate}" />
+                            </StackPanel>
+                        </Grid>
+                        <TextBlock Classes="sectionHead" Margin="0,8,0,0" Text="{i18n:T '记录'}" />
+                        <Grid ColumnDefinitions="*,10,*">
+                            <StackPanel Grid.Column="0" Grid.ColumnSpan="3" Spacing="3">
+                                <TextBlock Classes="dialogNote" Text="{i18n:T '地点'}" />
+                                <TextBox Text="{Binding Location}" />
+                            </StackPanel>
+                        </Grid>
+                        <Grid ColumnDefinitions="*,10,*">
+                            <StackPanel Grid.Column="0" Grid.ColumnSpan="3" Spacing="3">
+                                <TextBlock Classes="dialogNote" Text="{i18n:T '备注'}" />
+                                <TextBox Text="{Binding RollNote}" AcceptsReturn="True" Height="66" TextWrapping="Wrap" />
+                            </StackPanel>
+                        </Grid>
+                    </StackPanel>
+                </ScrollViewer>
+            </Grid>
+        </DockPanel>
+        <DockPanel>
+            <Border DockPanel.Dock="Bottom" Classes="segmentGroove" HorizontalAlignment="Center" Margin="0,10,0,0">
+                <StackPanel Orientation="Horizontal">
+                    <RadioButton Classes="segment" GroupName="View" Content="{i18n:T '适应页面'}" IsChecked="True" />
+                    <RadioButton Classes="segment" GroupName="View" Name="DetailView" Content="{i18n:T '查看细节'}" IsCheckedChanged="OnViewChanged" />
                 </StackPanel>
-            </ScrollViewer>
-        </Border>
-
-        <!-- The preview is the composed sheet itself, not a stand-in: same renderer, smaller. -->
-        <Border Background="{DynamicResource ViewerBrush}" Padding="6">
-            <Image Name="Disp" Stretch="Uniform" StretchDirection="DownOnly" />
-        </Border>
+            </Border>
+            <Border Background="#1A1A1A" Padding="22">
+                <ScrollViewer Name="Mat" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Disabled">
+                    <Image Name="Disp" Stretch="Uniform" />
+                </ScrollViewer>
+            </Border>
+        </DockPanel>
     </DockPanel>
 </Window>

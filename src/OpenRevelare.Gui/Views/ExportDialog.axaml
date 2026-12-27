@@ -33,6 +33,7 @@
             <Setter Property="BorderBrush" Value="{DynamicResource SurfaceBorderBrush}" />
             <Setter Property="Padding" Value="8,4" />
             <Setter Property="MinHeight" Value="46" />
+            <Setter Property="VerticalAlignment" Value="Stretch" />
             <Setter Property="Template">
                 <ControlTemplate>
                     <Border Name="FormatChoice" Background="{TemplateBinding Background}"
@@ -192,40 +193,56 @@
         </SplitView.Pane>
         <SplitView.Content>
     <DockPanel Margin="16">
-        <StackPanel DockPanel.Dock="Bottom" Spacing="10" Margin="0,14,0,0">
-            <!-- 结论条：这些选项最后写出的是什么文件。也是被隐藏的那些参数的唯一去处。 -->
-            <Border Classes="section" Padding="12,8">
-                <Grid ColumnDefinitions="86,*">
-                    <TextBlock Grid.Column="0" Classes="fieldLabel" Text="{i18n:T '将写出'}"
-                               VerticalAlignment="Top" Margin="0,1,0,0" />
-                    <TextBlock Grid.Column="1" Name="SummaryLbl" Classes="readout" TextWrapping="Wrap"
-                               FontSize="{DynamicResource FontXs}" />
-                </Grid>
+        <Grid DockPanel.Dock="Bottom" ColumnDefinitions="*,Auto,Auto" Margin="0,14,0,0">
+            <Border Name="OutputSpecBar" Background="{DynamicResource Panel2Brush}" Padding="12,9" CornerRadius="4">
+                <TextBlock Name="SummaryLbl" Classes="outputSpecBar" FontSize="13"
+                           Foreground="{DynamicResource TextPrimaryBrush}" />
             </Border>
-            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
-                <!-- IsCancel / IsDefault：Esc 退出，Enter 确认，同 InfoDialog 与 PromptDialog。 -->
-                <Button Content="{i18n:T '取消'}" IsCancel="True" Click="OnCancelClick" />
-                <Button Classes="primary" Name="OkBtn" IsDefault="True"
-                        Content="{i18n:T '选择保存位置…'}" Click="OnAcceptClick" />
-            </StackPanel>
-        </StackPanel>
+            <Button Grid.Column="1" Margin="10,0" Content="{i18n:T '取消'}" IsCancel="True" Click="OnCancelClick" />
+            <Button Grid.Column="2" Classes="primary" Name="OkBtn" IsDefault="True"
+                    Content="{i18n:T '选择保存位置…'}" Click="OnAcceptClick" />
+        </Grid>
 
-        <Border DockPanel.Dock="Left" Width="184" Background="{DynamicResource Panel2Brush}" BorderBrush="{DynamicResource PaneDividerBrush}" BorderThickness="0,0,1,0" Margin="0,0,12,0">
+        <Border Name="DeliveryRail" DockPanel.Dock="Left" Width="190" Background="{DynamicResource Panel2Brush}" BorderBrush="{DynamicResource PaneDividerBrush}" BorderThickness="0,0,1,0" Margin="0,0,12,0">
             <ListBox Name="DeliveryIntents" Classes="exportIntentNav" SelectedIndex="0">
                 <ListBox.ItemsPanel>
                     <ItemsPanelTemplate><StackPanel /></ItemsPanelTemplate>
                 </ListBox.ItemsPanel>
-                <ListBoxItem Name="FinishedIntent" Content="{i18n:T '成品图像'}" />
-                <ListBoxItem Name="ExternalDngIntent" Content="{i18n:T '外部调色 DNG'}" />
-                <ListBoxItem Name="SceneIntent" Content="{i18n:T '场景线性 DNG'}" />
-                <ListBoxItem Name="CineonIntent" Content="{i18n:T 'Cineon 对数 TIFF'}" />
-                <ListBoxItem Name="LegacyIntent" Content="{i18n:T '场景线性 TIFF'}" />
+                <ListBoxItem Name="FinishedIntent">
+                    <StackPanel Spacing="3">
+                        <TextBlock Text="{i18n:T '成品图像'}" />
+                        <TextBlock Classes="dialogNote" FontWeight="Normal" Text="{i18n:T 'JPEG / HEIC / TIFF'}" />
+                    </StackPanel>
+                </ListBoxItem>
+                <ListBoxItem Name="ExternalDngIntent">
+                    <StackPanel Spacing="3">
+                        <TextBlock Text="{i18n:T '外部调色 DNG'}" />
+                        <TextBlock Classes="dialogNote" FontWeight="Normal" Text="Lightroom / PhotoLab" />
+                    </StackPanel>
+                </ListBoxItem>
+                <ListBoxItem Name="SceneIntent">
+                    <StackPanel Spacing="3">
+                        <TextBlock Text="{i18n:T '场景线性 DNG'}" />
+                        <TextBlock Classes="dialogNote" FontWeight="Normal" Text="{i18n:T '场景线性'}" />
+                    </StackPanel>
+                </ListBoxItem>
+                <ListBoxItem Name="CineonIntent">
+                    <StackPanel Spacing="3">
+                        <TextBlock Text="{i18n:T 'Cineon 对数 TIFF'}" />
+                        <TextBlock Classes="dialogNote" FontWeight="Normal" Text="{i18n:T 'DaVinci / 调色'}" />
+                    </StackPanel>
+                </ListBoxItem>
+                <ListBoxItem Name="LegacyIntent">
+                    <StackPanel Spacing="3">
+                        <TextBlock Text="{i18n:T '场景线性 TIFF'}" />
+                        <TextBlock Classes="dialogNote" FontWeight="Normal" Text="VFX / ACEScg" />
+                    </StackPanel>
+                </ListBoxItem>
             </ListBox>
         </Border>
         <ScrollViewer Name="OptionsScroll" HorizontalScrollBarVisibility="Disabled">
             <StackPanel Spacing="10" Margin="0,0,6,0">
-                <Border Name="DeliveryHandoffCard" Background="{DynamicResource Panel2Brush}"
-                        BorderBrush="{DynamicResource BorderSoftBrush}" BorderThickness="1" CornerRadius="4" Padding="10,8">
+                <Border Name="DeliveryHandoffCard" Background="{DynamicResource Panel2Brush}" CornerRadius="4" Padding="10,7">
                     <StackPanel Spacing="4">
                         <TextBlock Name="DeliveryTargetAppsLbl" FontSize="12" FontWeight="SemiBold" TextWrapping="Wrap" />
                         <TextBlock Name="DeliverySignalNotesLbl" FontSize="11" Foreground="{DynamicResource TextDimBrush}" TextWrapping="Wrap" />
@@ -267,17 +284,14 @@
                             </RadioButton>
 
                         </Grid>
-                        <TextBlock Classes="groupHint" Name="FormatHint" TextWrapping="Wrap" Margin="0,0,0,6" />
-
-
 
                         <StackPanel Name="TiffGroup" Spacing="6">
                             <Grid ColumnDefinitions="86,*">
                                 <TextBlock Grid.Column="0" Classes="fieldLabel" Text="{i18n:T '压缩'}" />
                                 <ComboBox Grid.Column="1" Name="CompressBox" HorizontalAlignment="Stretch"
                                           SelectionChanged="OnAnyChanged">
-                                    <ComboBoxItem Content="{i18n:T 'LZW（无损，推荐）'}" />
-                                    <ComboBoxItem Content="{i18n:T 'Deflate（无损，文件更小、更慢）'}" />
+                                    <ComboBoxItem Content="{i18n:T 'LZW（默认）'}" />
+                                    <ComboBoxItem Content="{i18n:T 'Deflate（体积更小，较慢）'}" />
                                     <ComboBoxItem Content="{i18n:T '不压缩（最快、最大）'}" />
                                 </ComboBox>
                             </Grid>
@@ -340,7 +354,7 @@
                         <Grid Name="SpaceRow" ColumnDefinitions="86,*">
                             <TextBlock Grid.Column="0" Classes="fieldLabel" Text="{i18n:T '空间'}"
                                        VerticalAlignment="Top" />
-                            <TextBlock Grid.Column="1" Name="ColorSpaceHint" TextWrapping="Wrap"
+                            <TextBlock Grid.Column="1" Name="ColorSpaceHint" ToolTip.Tip="{i18n:T '要更改渲染色域，请在主窗口切换整卷输出空间。'}" TextWrapping="Wrap"
                                        FontSize="{DynamicResource FontXs}" VerticalAlignment="Top" />
                         </Grid>
 
@@ -372,7 +386,7 @@
                 <!-- ── 尺寸 ───────────────────────────────────────────── -->
                 <Border Classes="section">
                     <StackPanel Spacing="6">
-                        <TextBlock Classes="sectionHead" Text="{i18n:T '尺寸'}" />
+                        <TextBlock Classes="sectionHead" Text="{i18n:T '尺寸与锐化'}" />
                         <Grid ColumnDefinitions="86,*">
                             <CheckBox Grid.Column="1" Name="DownsampleChk"
                                       Content="{i18n:T '按长边缩放'}" IsCheckedChanged="OnDownsampleToggled" />
@@ -404,24 +418,17 @@
                      never borrows the copying camera's exposure or location. -->
                 <Border Classes="section">
                     <StackPanel Spacing="6">
-                        <TextBlock Classes="sectionHead" Text="EXIF"/>
+                        <TextBlock Classes="sectionHead" Text="{i18n:T '文件与信息'}"/>
                         <CheckBox Name="KeepExifChk" Content="{i18n:T '保留源文件 EXIF／数字化来源'}" IsCheckedChanged="OnAnyChanged" ToolTip.Tip="{i18n:T '未填写胶片信息时沿用源 EXIF；填写后，源翻拍／扫描信息单独保存在 XMP 中。'}"/>
-                        <Button Name="FilmInfoEntry" HorizontalAlignment="Left"
-                                Click="OnOpenFilmInfoClick">
-                            <StackPanel Orientation="Horizontal" Spacing="6">
-                                <TextBlock Name="FilmInfoLabel" /><ctl:Icon Data="{StaticResource IcoChevronRight}" />
-                            </StackPanel>
+                        <Button Name="FilmInfoEntry" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
+                                Click="OnOpenFilmInfoClick" Margin="0,2,0,8">
+                            <Grid ColumnDefinitions="*,Auto,Auto,Auto">
+                                <TextBlock Text="{i18n:T '胶片拍摄信息'}" TextWrapping="Wrap" />
+                                <TextBlock Grid.Column="1" Name="FilmInfoLabel" Foreground="{DynamicResource TextMutedBrush}" Margin="8,0,16,0" />
+                                <TextBlock Grid.Column="2" Text="{i18n:T '编辑'}" />
+                                <ctl:Icon Grid.Column="3" Data="{StaticResource IcoChevronRight}" />
+                            </Grid>
                         </Button>
-                    </StackPanel>
-                </Border>
-
-                <!-- ── 文件名 ───────────────────────────────────────────
-                     选一个现成命名，底下一行给出这一卷第一张的实际文件名。花括号那套写法
-                     不出现在这里：它精确但没法读，「{Roll}_{Seq}」要看见展开的结果才知道
-                     是什么。写模板的入口留在「自定义…」里，选中它才露出输入框与字段表。 -->
-                <Border Classes="section">
-                    <StackPanel Spacing="6">
-                        <TextBlock Classes="sectionHead" Text="{i18n:T '文件名'}" />
                         <Grid ColumnDefinitions="86,*">
                             <TextBlock Grid.Column="0" Classes="fieldLabel" Text="{i18n:T '命名'}" />
                             <ComboBox Grid.Column="1" Name="NamePresetBox" HorizontalAlignment="Stretch"

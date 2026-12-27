@@ -12,6 +12,7 @@ public partial class SyncDialog : Window
     public SyncDialog(SyncOptions options, bool hasDiPreLutControls = false, bool darkroom = false) : this()
     {
         DataContext = options;
+        WorkflowName.Text = darkroom ? Loc.T("相纸放印") : hasDiPreLutControls ? Loc.T("电影 DI") : Loc.T("标准");
         DiOptions.IsVisible = hasDiPreLutControls;
         ModernOptions.IsVisible = !hasDiPreLutControls && !darkroom;
         DarkroomOptions.IsVisible = darkroom;

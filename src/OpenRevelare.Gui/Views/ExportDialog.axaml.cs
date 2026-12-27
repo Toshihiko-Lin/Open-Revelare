@@ -432,7 +432,7 @@ public partial class ExportDialog : Window
         // controls up, before every named field exists.
         if (SummaryLbl is null || TiffGroup is null || JpegGroup is null
             || ColorSpaceHint is null || DeliveryIntents is null || FinishedForm is null || IncludeDiPrintGradeInHandoff is null || SpaceRow is null
-            || HdrBaseGroup is null || FormatHint is null || SizeLimitRow is null
+            || HdrBaseGroup is null || SizeLimitRow is null
             || UpscaleChk is null || NameTemplateBox is null || NamePreviewLbl is null
             || SharpenBox is null || SharpenRow is null || IccRow is null
             || LongEdgeRow is null || PreviewRow is null
@@ -448,8 +448,8 @@ public partial class ExportDialog : Window
         bool dng = DeliveryIntents.SelectedItem == ExternalDngIntent;
         FilmInfoLabel.Text = FilmInfoChk.IsChecked == true
             && (HasFilmCaptureDetails() || _filmEditor?.Snapshot().Any(f => f != new FilmCaptureMetadata()) == true)
-            ? Loc.T("编辑胶片拍摄信息（已填写）")
-            : Loc.T("编辑胶片拍摄信息");
+            ? Loc.T("已填写")
+            : Loc.T("未填写");
         TiffGroup.IsVisible = !jpeg && !dng && !heic;
         PhotoLabDngChk.IsVisible = dng;
         JpegGroup.IsVisible = jpeg || heic;
@@ -463,15 +463,15 @@ public partial class ExportDialog : Window
         HandoffForm.IsVisible = log;
         IncludeDiPrintGradeInHandoff.IsVisible = log;
         (DeliveryTargetAppsLbl.Text, DeliverySignalNotesLbl.Text) =
-            log ? ("DaVinci Resolve / Baselight / Nuke", Loc.T("32-bit 浮点 Cineon Printing Density（95..1023，0.002 D/code，无 ICC），可选基础底片或含印片配光，适合接 Cineon Film Log 与 2383/3513 LUT。"))
-            : scene ? ("Lightroom Classic / Adobe Camera Raw", Loc.T("32-bit 浮点场景线性 DNG，跳过成片调色与高光滚降，按 E/16 与 +4 EV 基准写入，适合无损重定白平衡与拉回高光。"))
-            : dng ? ("Lightroom Classic / Camera Raw / DxO PhotoLab", Loc.T("16-bit 显示参考线性正像 DNG，保留熟悉 RAW 流程的二次微调能力；PhotoLab 请勾选下方兼容项。"))
-            : linear ? (Loc.T("Nuke / DaVinci Resolve（ACES）/ Blender / 归档"), Loc.T("32-bit 浮点场景线性 ACEScg TIFF，保留超白（>1）与宽色域，跳过成片调色与锐化；普通看图软件显示偏暗属正常。"))
-            : (Loc.T("Photoshop / Affinity / 相册与网页"), Loc.T("含全部成片调色与当前输出色域 / SDR·HDR 渲染，适合浏览、分享、印制或常规 16-bit 后期。"));
-        JpegFormatDetail.Text = IsHdr ? Loc.T("HDR 增益图 · 兼容 SDR") : Loc.T("分享 · 广泛兼容");
-        HeicFormatDetail.Text = IsHdr ? (HeicHdrBox.SelectedIndex == 1 ? Loc.T("Adaptive HDR · 兼容 SDR") : Loc.T("单层 HDR（PQ）· 10-bit")) : Loc.T("10-bit · 高效压缩");
+            log ? ("DaVinci Resolve / Baselight / Nuke", Loc.T("32-bit Cineon 密度对数 · 95–1023，0.002 D/code，不嵌入 ICC。"))
+            : scene ? ("Lightroom Classic / Adobe Camera Raw", Loc.T("32-bit 场景线性 DNG · E/16，+4 EV，不含成片调色与高光滚降。"))
+            : dng ? ("Lightroom Classic / Camera Raw / DxO PhotoLab", Loc.T("16-bit 显示参考 DNG · 使用 PhotoLab 时请启用兼容选项。") + (IsHdr ? " " + Loc.T("HDR 卷按 SDR 写出。") : ""))
+            : linear ? (Loc.T("Nuke / DaVinci Resolve（ACES）/ Blender / 归档"), Loc.T("32-bit ACEScg TIFF · 保留超白与宽色域，不含成片调色与锐化。"))
+            : (Loc.T("Photoshop / Affinity / 相册与网页"), IsHdr ? Loc.T("HDR · 保留成片调色与高光细节") : Loc.T("SDR · 保留成片调色与整卷输出色域"));
+        JpegFormatDetail.Text = IsHdr ? Loc.T("HDR 增益图 · 兼容 SDR") : Loc.T("8-bit · 通用");
+        HeicFormatDetail.Text = IsHdr ? (HeicHdrBox.SelectedIndex == 1 ? Loc.T("Adaptive HDR · 兼容 SDR") : Loc.T("单层 HDR（PQ）· 10-bit")) : Loc.T("10-bit");
         TiffFormatDetail.Text = linear && IsDiNegativeHandoff ? Loc.T("32-bit float · Cineon 对数")
-            : IsHdr || linear ? Loc.T("32-bit float · 线性母版") : Loc.T("16-bit · 无损存档");
+            : IsHdr || linear ? Loc.T("32-bit float · 线性母版") : Loc.T("16-bit");
 
         // Every row below is shown or hidden, never greyed: the dialog shows the parameters of the
         // file it is about to write and nothing else. What a hidden row would have said is in the
@@ -515,19 +515,19 @@ public partial class ExportDialog : Window
         SpaceRow.IsVisible = !gainMap;
 
         ExportOptions selected = Collect();
-        FormatHint.Text = dng
+        string formatHint = dng
             ? (selected.PhotoLabCompatibleDng
                 ? Loc.T("建议保留源 EXIF。PhotoLab 中的颜色可能与预览不同。")
-                : Loc.T("支持的软件会尽量保留预览效果。在 DxO PhotoLab 中打开时，请启用兼容选项。"))
+                : Loc.T("使用 DxO PhotoLab 时请启用兼容选项。"))
                 + (IsHdr ? " " + Loc.T("HDR 卷按 SDR 写出。") : "")
             : heic
             ? (IsHdr ? (gainMap ? Loc.T("普通查看器显示 SDR，支持 ISO 增益图的 HEIC 查看器可还原 HDR。") : Loc.T("保留 HDR 高光；需要支持 HDR HEIC 的查看器。"))
-                : Loc.T("体积较小，适合支持 HEIC 的相册与设备。"))
+                : Loc.T("需要支持 HEIC 的查看器。"))
             : jpeg
             ? (IsHdr ? Loc.T("普通查看器显示 SDR，支持增益图的 HDR 查看器可还原高光。")
                 : selected.ResolvedColorSpace != ColorSpaces.Srgb
-                    ? Loc.F($"JPEG 沿用本卷的 {selected.ColorSpace}；如需 sRGB，请先在编辑器中明确切换整卷渲染空间。")
-                    : Loc.T("适合直接分享，兼容照片查看器和网页。"))
+                    ? Loc.F($"JPEG 使用本卷的 {selected.ColorSpace}。如需 sRGB，请先切换整卷渲染空间。")
+                    : Loc.T("8-bit sRGB JPEG。"))
             : linear && IsDiNegativeHandoff
             ? IsCinemaDi
                 ? Loc.T("DI 中间片保留未裁切的 Cineon 印片密度对数（95..1023，0.002 D/code）。")
@@ -535,13 +535,13 @@ public partial class ExportDialog : Window
             : linear
             ? Loc.T("场景线性 ACEScg TIFF 不包含成片调整；归档时仍需保留原片、工程和参考。")
             : IsHdr
-            ? Loc.T("保留扩展范围与色域，适合存档或继续后期处理。")
-            : Loc.T("无损保留成片层次，适合存档或继续修图。");
+            ? Loc.T("32-bit 浮点 TIFF，保留 HDR 和宽色域。")
+            : Loc.T("16-bit TIFF，包含成片调整。");
 
         if (dng)
-            FormatHint.Text += " " + Loc.T("系统相册可能仅显示缩略图，完整图像请用 RAW 软件打开。");
+            formatHint += " " + Loc.T("系统相册可能仅显示缩略图，完整图像请用 RAW 软件打开。");
         else if (!jpeg && !heic)
-            FormatHint.Text += " " + Loc.T("手机相册对 TIFF 支持有限，跨设备分享建议使用 JPEG。");
+            formatHint += " " + Loc.T("部分手机相册不支持 TIFF。");
 
         ColorSpaceHint.Text = dng
             ? (IsHdr
@@ -555,8 +555,9 @@ public partial class ExportDialog : Window
             ? Loc.T("场景线性 ACEScg，输出空间不参与。")
             : hdrMaster
                 ? Loc.T("线性扩展 sRGB，不裁色域；输出空间不参与。")
-                : Loc.F($"{DisplayName(_space)}，在主窗口选定。");
+                : Loc.F($"{_space.Name} · 跟随整卷");
 
+        ToolTip.SetTip(DeliveryHandoffCard, formatHint);
         SummaryLbl.Text = selected.Summary();
     }
     private void OnFormatChanged(object? sender, RoutedEventArgs e) => SyncEnabledState();

@@ -71,8 +71,10 @@ public partial class ContactSheetDialog : Window
         HdrBox.IsChecked = WriteHdr;
 
         if (Style == SheetStyle.Light) StyleLight.IsChecked = true; else StyleDark.IsChecked = true;
-        AspectBox.SelectedIndex = (int)Aspect;
-        SizeBox.SelectedIndex = (int)ExportSize;
+        if (!Enum.IsDefined(Aspect)) Aspect = SheetAspect.Auto;
+        ((RadioButton)AspectPanel.Children[(int)Aspect]).IsChecked = true;
+        if (!Enum.IsDefined(ExportSize)) ExportSize = SheetExportSize.Medium;
+        ((RadioButton)SizePanel.Children[(int)ExportSize]).IsChecked = true;
         if (Orientation == SheetOrientation.Landscape) OrientWide.IsChecked = true;
         else OrientTall.IsChecked = true;
         SyncOrientEnabled();
@@ -86,7 +88,7 @@ public partial class ContactSheetDialog : Window
 
     private void OnStyleChanged(object? sender, RoutedEventArgs e)
     {
-        if (!_ready) return;
+        if (!_ready || sender is not RadioButton { IsChecked: true }) return;
         Style = StyleLight.IsChecked == true ? SheetStyle.Light : SheetStyle.Dark;
         // Remembered across sessions: which look you print is a standing preference, not a
         // per-roll decision.
@@ -95,10 +97,10 @@ public partial class ContactSheetDialog : Window
         Recompose();
     }
 
-    private void OnAspectChanged(object? sender, SelectionChangedEventArgs e)
+    private void OnAspectChanged(object? sender, RoutedEventArgs e)
     {
-        if (!_ready) return;
-        Aspect = (SheetAspect)Math.Max(0, AspectBox.SelectedIndex);
+        if (!_ready || sender is not RadioButton { IsChecked: true } choice) return;
+        Aspect = (SheetAspect)AspectPanel.Children.IndexOf(choice);
         Settings.Current.SheetAspect = Aspect;
         Settings.Save();
         SyncOrientEnabled();
@@ -107,7 +109,7 @@ public partial class ContactSheetDialog : Window
 
     private void OnOrientChanged(object? sender, RoutedEventArgs e)
     {
-        if (!_ready) return;
+        if (!_ready || sender is not RadioButton { IsChecked: true }) return;
         Orientation = OrientTall.IsChecked == true
             ? SheetOrientation.Portrait : SheetOrientation.Landscape;
         Settings.Current.SheetOrientation = Orientation;
@@ -115,10 +117,10 @@ public partial class ContactSheetDialog : Window
         Recompose();
     }
 
-    private void OnSizeChanged(object? sender, SelectionChangedEventArgs e)
+    private void OnSizeChanged(object? sender, RoutedEventArgs e)
     {
-        if (!_ready) return;
-        ExportSize = (SheetExportSize)Math.Max(0, SizeBox.SelectedIndex);
+        if (!_ready || sender is not RadioButton { IsChecked: true } choice) return;
+        ExportSize = (SheetExportSize)SizePanel.Children.IndexOf(choice);
         Settings.Current.SheetExportSize = ExportSize;
         Settings.Save();
         UpdateInfo();
@@ -136,6 +138,17 @@ public partial class ContactSheetDialog : Window
     /// rather than left live and inert. The stored preference is untouched — switching back to
     /// 4:3 restores whichever way round the user last wanted it.</summary>
     private void SyncOrientEnabled() => OrientPanel.IsEnabled = Aspect != SheetAspect.Square;
+
+    private void OnViewChanged(object? sender, RoutedEventArgs e)
+    {
+        if (!_ready) return;
+        bool detail = DetailView.IsChecked == true;
+        Mat.HorizontalScrollBarVisibility = Mat.VerticalScrollBarVisibility = detail
+            ? Avalonia.Controls.Primitives.ScrollBarVisibility.Auto
+            : Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled;
+        Disp.Stretch = detail ? Avalonia.Media.Stretch.None : Avalonia.Media.Stretch.Uniform;
+        Mat.Offset = default;
+    }
 
     private void Recompose()
     {
@@ -171,6 +184,7 @@ public partial class ContactSheetDialog : Window
         string text = Loc.F(
             $"{_thumbs.Count} 帧 · {_grid.Layout.Cols}×{_grid.Layout.Rows} · 导出 {size.Width}×{size.Height} · {megapixels:F1} MP");
         if (WriteHdr) text += " · HDR";
+        PixelSizeLabel.Text = $"{size.Width} × {size.Height} px";
         InfoLbl.Text = text;
     }
 
