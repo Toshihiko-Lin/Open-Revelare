@@ -112,7 +112,8 @@ public partial class MainWindow
         var rig = DarkroomEnlargerRig;
         rig.HeadModeToggleRequested += (_, _) =>
         {
-            if (Vm is { } vm) vm.EnlargerHeadMode = vm.IsAdditiveHeadMode ? DarkroomHeadMode.SubtractiveYmc : DarkroomHeadMode.AdditiveRgb;
+            if (Vm is { IsDarkroomColorPaper: true } vm)
+                vm.EnlargerHeadMode = vm.IsAdditiveHeadMode ? DarkroomHeadMode.SubtractiveYmc : DarkroomHeadMode.AdditiveRgb;
         };
         rig.ExposureStopStepRequested += (_, e) => Vm?.StepEnlargerStops(e.DeltaStops);
         rig.LoupeToggleRequested += (_, _) => IsLoupeActive = !IsLoupeActive;

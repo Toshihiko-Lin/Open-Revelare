@@ -26,6 +26,26 @@ public partial class MainWindow
     private void SetupDarkroom()
     {
         SetupBench();
+        BindFilterStep(YellowMinus, 'Y', -1);
+        BindFilterStep(YellowPlus, 'Y', 1);
+        BindFilterStep(MagentaMinus, 'M', -1);
+        BindFilterStep(MagentaPlus, 'M', 1);
+        BindFilterStep(CyanMinus, 'C', -1);
+        BindFilterStep(CyanPlus, 'C', 1);
+        RedMinus.Click += (_, _) => Vm?.StepLamp(0, -1d / 6);
+        RedPlus.Click += (_, _) => Vm?.StepLamp(0, 1d / 6);
+        GreenMinus.Click += (_, _) => Vm?.StepLamp(1, -1d / 6);
+        GreenPlus.Click += (_, _) => Vm?.StepLamp(1, 1d / 6);
+        BlueMinus.Click += (_, _) => Vm?.StepLamp(2, -1d / 6);
+        BluePlus.Click += (_, _) => Vm?.StepLamp(2, 1d / 6);
+        TimerSecondsInput.AddHandler(KeyDownEvent, OnTimerSecondsKey, RoutingStrategies.Tunnel);
+        TimerSecondsInput.AddHandler(PointerPressedEvent, (_, e) =>
+        {
+            if (TimerSecondsInput.IsFocused || !e.GetCurrentPoint(TimerSecondsInput).Properties.IsLeftButtonPressed) return;
+            // The first press edits the whole time. Subsequent presses position the caret.
+            TimerSecondsInput.Focus();
+            e.Handled = true;
+        }, RoutingStrategies.Tunnel);
         ContactSheetBackdrop.PointerPressed += (_, e) =>
         {
             e.Handled = true;
@@ -502,10 +522,57 @@ public partial class MainWindow
 
     private void UpdateEnlargerControls(MainViewModel vm)
     {
-        EnlargerStepMinusHalf.IsEnabled = EnlargerStepMinus.IsEnabled = vm.EnlargerExposureStops > -4;
-        EnlargerStepPlusHalf.IsEnabled = EnlargerStepPlus.IsEnabled = vm.EnlargerExposureStops < 4;
+        EnlargerStepMinusFull.IsEnabled = EnlargerStepMinusHalf.IsEnabled =
+            EnlargerStepMinus.IsEnabled = EnlargerStepMinusSixth.IsEnabled = vm.EnlargerExposureStops > -4 + 1e-12;
+        EnlargerStepPlusFull.IsEnabled = EnlargerStepPlusHalf.IsEnabled =
+            EnlargerStepPlus.IsEnabled = EnlargerStepPlusSixth.IsEnabled = vm.EnlargerExposureStops < 4 - 1e-12;
         foreach (var radio in ToningButtons.Children.OfType<RadioButton>())
             radio.IsChecked = ToolValue(radio) == vm.DarkroomBwToningIndex;
+    }
+
+    private void BindFilterStep(Button button, char filter, int direction)
+    {
+        // Click itself carries no modifiers. Capture Shift before the button handles the press.
+        bool shift = false;
+        button.AddHandler(PointerPressedEvent, (_, e) => shift = e.KeyModifiers.HasFlag(KeyModifiers.Shift), RoutingStrategies.Tunnel);
+        button.AddHandler(KeyDownEvent, (_, e) => shift = e.KeyModifiers.HasFlag(KeyModifiers.Shift), RoutingStrategies.Tunnel);
+        button.Click += (_, _) =>
+        {
+            Vm?.StepFilter(filter, direction * (shift ? 5 : 1));
+            shift = false;
+        };
+    }
+
+    private void OnDarkroomHeadClick(object? sender, RoutedEventArgs e)
+    {
+        if (Vm is { IsDarkroomColorPaper: true } vm)
+            vm.EnlargerHeadMode = sender == DarkroomHeadRgbBtn ? DarkroomHeadMode.AdditiveRgb : DarkroomHeadMode.SubtractiveYmc;
+    }
+
+    private void OnTimerSecondsFocus(object? sender, GotFocusEventArgs e)
+    {
+        TimerSecondsInput.Text = Vm?.EnlargerTimerSeconds.ToString("0.############", CultureInfo.InvariantCulture);
+        TimerSecondsInput.SelectAll();
+    }
+
+    private void OnTimerSecondsBlur(object? sender, RoutedEventArgs e) => TimerSecondsInput.Text = null;
+
+    private void OnTimerSecondsKey(object? sender, KeyEventArgs e)
+    {
+        if (e.Key is not (Key.Enter or Key.Escape)) return;
+        e.Handled = true;
+        if (e.Key == Key.Enter)
+        {
+            string? text = TimerSecondsInput.Text;
+            if ((!double.TryParse(text, NumberStyles.Float, CultureInfo.CurrentCulture, out double seconds) &&
+                 !double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out seconds)) || !double.IsFinite(seconds))
+            {
+                TimerSecondsInput.SelectAll();
+                return;
+            }
+            Vm?.SetTimerSeconds(seconds);
+        }
+        FocusManager?.ClearFocus();
     }
 
     private void OnBwToning(object? sender, RoutedEventArgs e)

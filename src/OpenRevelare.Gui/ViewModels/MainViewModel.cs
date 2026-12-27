@@ -5668,6 +5668,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     /// </summary>
     private void RetranslateText()
     {
+        OnPropertyChanged(nameof(ExposureTrackLabel));
         NotifyZoomDetailStatusChanged();
         OnPropertyChanged(nameof(AutoCropOutputHint));
         OnPropertyChanged(nameof(AutoCropSplitHintText));
