@@ -539,7 +539,7 @@ public sealed class PhaseB2UiContractTests
                 "PrimaryHoverBgBrush" => ("#FFFFFF", "#121212"),
                 "PrimaryPressedBgBrush" => ("#D6D6D6", "#303030"),
                 "PrimaryInkBrush" => ("#191919", "#F5F5F5"),
-                "TrackBaseBrush" => ("#595959", "#B7B7B7"),
+                "TrackBaseBrush" => ("#707070", "#7A7A7A"),
                 "TimerInkBrush" => ("#E7B477", "#F2C58E"),
                 "ControlOutlineBrush" => ("#454545", "#C5C5C5"),
                 "TimerWellBrush" => ("#111111", "#222222"),

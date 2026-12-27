@@ -7,7 +7,21 @@
     <Style Selector="Window.dialog Button, Window.dialog ToggleButton">
         <Setter Property="MinHeight" Value="{DynamicResource DialogControlMinHeight}" />
         <Setter Property="CornerRadius" Value="{DynamicResource RadiusMd}" />
-        <Setter Property="Padding" Value="12,5" />
+        <Setter Property="Padding" Value="12,0" />
+        <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Window.dialog Button.primary">
+        <Setter Property="MinHeight" Value="{DynamicResource BtnPrimaryHeight}" />
+        <Setter Property="Padding" Value="16,0" />
+        <Setter Property="FontSize" Value="{DynamicResource FontSm}" />
+    </Style>
+    <Style Selector="Window.dialog Button.icon, Window.dialog ToggleButton.icon">
+        <Setter Property="MinHeight" Value="{DynamicResource IconHitSize}" />
+        <Setter Property="Padding" Value="0" />
+    </Style>
+    <Style Selector="Window.dialog Button.quiet, Window.dialog ToggleButton.quiet">
+        <Setter Property="MinHeight" Value="{DynamicResource BtnToolHeight}" />
+        <Setter Property="Padding" Value="8,0" />
     </Style>
     <Style Selector="Window.dialog TextBox, Window.dialog ComboBox, Window.dialog AutoCompleteBox, Window.dialog NumericUpDown">
         <Setter Property="MinHeight" Value="{DynamicResource DialogControlMinHeight}" />
@@ -146,7 +160,7 @@
     </Style>
     <Style Selector="TextBlock.outputSpecBar">
         <Setter Property="FontFamily" Value="JetBrains Mono, Consolas, monospace" />
-        <Setter Property="FontSize" Value="11" />
+        <Setter Property="FontSize" Value="{DynamicResource FontXs}" />
         <Setter Property="Foreground" Value="{DynamicResource TextDimBrush}" />
         <Setter Property="VerticalAlignment" Value="Center" />
         <Setter Property="TextWrapping" Value="Wrap" />

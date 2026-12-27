@@ -1102,7 +1102,7 @@
                 </LayoutTransformControl>
             <Grid Name="PreviewWorkspace" Grid.Row="1" RowDefinitions="Auto,Auto,*,Auto,0" Margin="0">
                 <StackPanel Name="PreviewToolbarHost" Grid.Row="0" Background="{DynamicResource ChromeBrush}">
-                <Border Name="PreviewToolbar" Height="32" Padding="8,2" Background="{DynamicResource ChromeBrush}"
+                <Border Name="PreviewToolbar" Height="32" Padding="8,1" Background="{DynamicResource ChromeBrush}"
                         BorderBrush="{DynamicResource BorderSoftBrush}" BorderThickness="0,0,0,1">
                     <Grid ColumnDefinitions="*,Auto">
                         <ScrollViewer Grid.Column="0" HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled"

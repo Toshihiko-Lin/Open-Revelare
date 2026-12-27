@@ -82,7 +82,7 @@ public class SliderRowBridgeTests
             var parts = row.GetVisualDescendants().OfType<Control>().ToList();
             int Index(string name) => parts.FindIndex(c => c.Name == name);
             var track = (Border)parts[Index("TrackBackground")];
-            Assert.Equal(Color.Parse("#595959"), Assert.IsAssignableFrom<ISolidColorBrush>(track.Background).Color);
+            Assert.Equal(Color.Parse("#707070"), Assert.IsAssignableFrom<ISolidColorBrush>(track.Background).Color);
             row.Minimum = -1;
             row.Bipolar = true;
             row.Value = .5;

@@ -37,7 +37,12 @@
             <x:Double x:Key="Space6">24</x:Double>
 
             <x:Double x:Key="ControlMinHeight">26</x:Double>
-            <x:Double x:Key="DialogControlMinHeight">28</x:Double>
+            <x:Double x:Key="DialogControlMinHeight">32</x:Double>
+            <x:Double x:Key="BtnMicroHeight">24</x:Double>
+            <x:Double x:Key="BtnToolHeight">28</x:Double>
+            <x:Double x:Key="BtnActionHeight">32</x:Double>
+            <x:Double x:Key="BtnPrimaryHeight">36</x:Double>
+            <x:Double x:Key="IconHitSize">30</x:Double>
 
             <!-- The label column every parameter row starts at. One number, so the
                  sliders, the pickers and the crop preset all break at the same x and
@@ -47,7 +52,10 @@
                  width that fits 「曝光」 clips it. -->
             <x:Double x:Key="LabelColumn">66</x:Double>
 
-            <!-- Neutral surfaces protect colour judgement; amber marks actions and selection. -->
+            <!-- Neutral surfaces protect colour judgement. Both themes retain these legacy aliases:
+                 TextBrush → TextPrimaryBrush, TextDimBrush → TextSecondaryBrush, TextMuteBrush → TextMutedBrush,
+                 FocusBrush → FocusRingBrush, PrimaryBgBrush → PrimaryFillBrush, BgBrush → AppBackgroundBrush.
+                 TrackBaseBrush matches TrackOutlineBrush. Decorative borders retain their original contrast. -->
             <ResourceDictionary.ThemeDictionaries>
                 <ResourceDictionary x:Key="Dark">
                     <!-- Inspector groups differ in luminance, keeping the photo the visual focus. -->
@@ -184,7 +192,19 @@
                     <SolidColorBrush x:Key="EssentialOutlineBrush">#9A9A9A</SolidColorBrush>
                     <SolidColorBrush x:Key="SurfaceHighlightBrush">#0FFFFFFF</SolidColorBrush>
                     <SolidColorBrush x:Key="WellShadowBrush">#30000000</SolidColorBrush>
-                    <SolidColorBrush x:Key="TrackBaseBrush">#595959</SolidColorBrush>
+                    <SolidColorBrush x:Key="ContactMatBrush">#181818</SolidColorBrush>
+                    <SolidColorBrush x:Key="ContactPlaceholderBrush">#262626</SolidColorBrush>
+                    <SolidColorBrush x:Key="ProofSheetMatLightPaperBrush">#202020</SolidColorBrush>
+                    <!-- Against #262626 paper, these neutral steps give 1.46:1 paper/mat and 1.81:1 mat/edge. -->
+                    <SolidColorBrush x:Key="ProofSheetMatDarkPaperBrush">#404040</SolidColorBrush>
+                    <SolidColorBrush x:Key="ProofSheetPaperEdgeBrush">#666666</SolidColorBrush>
+                    <SolidColorBrush x:Key="LightboxLoadedOuterBrush">#754300</SolidColorBrush>
+                    <SolidColorBrush x:Key="LightboxLoadedPositiveOuterBrush">#FFF0D4</SolidColorBrush>
+                    <SolidColorBrush x:Key="TourHighlightBrush">#E7B477</SolidColorBrush>
+                    <SolidColorBrush x:Key="InputOutlineBrush">#7A7A7A</SolidColorBrush>
+                    <SolidColorBrush x:Key="TrackOutlineBrush">#707070</SolidColorBrush>
+                    <SolidColorBrush x:Key="TrackBaseBrush">#707070</SolidColorBrush>
+                    <BoxShadows x:Key="PrimaryFocusShadow">0 0 0 2 #F2C58E</BoxShadows>
                     <SolidColorBrush x:Key="ErrorBrush">#F18B88</SolidColorBrush>
                     <SolidColorBrush x:Key="SuccessBrush">#8BCCAA</SolidColorBrush>
                 </ResourceDictionary>
@@ -313,7 +333,18 @@
                     <SolidColorBrush x:Key="EssentialOutlineBrush">#666666</SolidColorBrush>
                     <SolidColorBrush x:Key="SurfaceHighlightBrush">#80FFFFFF</SolidColorBrush>
                     <SolidColorBrush x:Key="WellShadowBrush">#10000000</SolidColorBrush>
-                    <SolidColorBrush x:Key="TrackBaseBrush">#B7B7B7</SolidColorBrush>
+                    <SolidColorBrush x:Key="ContactMatBrush">#E4E4E4</SolidColorBrush>
+                    <SolidColorBrush x:Key="ContactPlaceholderBrush">#DCDCDC</SolidColorBrush>
+                    <SolidColorBrush x:Key="ProofSheetMatLightPaperBrush">#CECECE</SolidColorBrush>
+                    <SolidColorBrush x:Key="ProofSheetMatDarkPaperBrush">#E0E0E0</SolidColorBrush>
+                    <SolidColorBrush x:Key="ProofSheetPaperEdgeBrush">#9E9E9E</SolidColorBrush>
+                    <SolidColorBrush x:Key="LightboxLoadedOuterBrush">#754300</SolidColorBrush>
+                    <SolidColorBrush x:Key="LightboxLoadedPositiveOuterBrush">#754300</SolidColorBrush>
+                    <SolidColorBrush x:Key="TourHighlightBrush">#7A4419</SolidColorBrush>
+                    <SolidColorBrush x:Key="InputOutlineBrush">#767676</SolidColorBrush>
+                    <SolidColorBrush x:Key="TrackOutlineBrush">#7A7A7A</SolidColorBrush>
+                    <SolidColorBrush x:Key="TrackBaseBrush">#7A7A7A</SolidColorBrush>
+                    <BoxShadows x:Key="PrimaryFocusShadow">0 0 0 2 #69380F</BoxShadows>
                     <SolidColorBrush x:Key="ErrorBrush">#A12D30</SolidColorBrush>
                     <SolidColorBrush x:Key="SuccessBrush">#216C43</SolidColorBrush>
                 </ResourceDictionary>
@@ -342,8 +373,8 @@
                     <Setter Property="BorderBrush" Value="{DynamicResource ThumbRimBrush}" />
                     <Setter Property="Transitions">
                         <Transitions>
-                            <BrushTransition Property="Background" Duration="0:0:0.10" Easing="CubicEaseOut" />
-                            <BrushTransition Property="BorderBrush" Duration="0:0:0.10" Easing="CubicEaseOut" />
+                            <BrushTransition Property="Background" Duration="0:0:0.09" Easing="CubicEaseOut" />
+                            <BrushTransition Property="BorderBrush" Duration="0:0:0.09" Easing="CubicEaseOut" />
                         </Transitions>
                     </Setter>
                 </Style>
@@ -615,7 +646,7 @@
         </Style>
 
         <!-- ══ Buttons ════════════════════════════════════════════════════════
-             Three weights only — that is the whole button system:
+             Visual roles are independent of the opt-in size tiers below:
                (default)  flat, a hairline edge          …ordinary actions
                .primary   accent-filled                  …the terminal action (导出)
                .icon      square, chrome-less            …toolbar glyphs
@@ -643,8 +674,7 @@
             <Setter Property="HorizontalContentAlignment" Value="Center" />
             <Setter Property="VerticalContentAlignment" Value="Center" />
         </Style>
-        <!-- One transition declaration covers hover, press, check and disable: they all
-             land on the same two brushes of the same presenter. -->
+        <!-- Hover uses 90 ms. Press and selection override the presenter transitions. -->
         <Style Selector="Button /template/ ContentPresenter#PART_ContentPresenter">
             <Setter Property="RenderTransformOrigin" Value="50%,50%" />
             <Setter Property="Transitions">
@@ -717,7 +747,9 @@
             <Setter Property="Foreground" Value="{DynamicResource PrimaryInkBrush}" />
         </Style>
         <Style Selector="Button.primary:focus-visible /template/ ContentPresenter#PART_ContentPresenter">
-            <Setter Property="BorderBrush" Value="{DynamicResource FocusBrush}" />
+            <Setter Property="BorderBrush" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="BoxShadow" Value="{DynamicResource PrimaryFocusShadow}" />
             <Setter Property="Foreground" Value="{DynamicResource PrimaryInkBrush}" />
         </Style>
         <Style Selector="Button.saveStatus.warning">
@@ -732,9 +764,9 @@
             <Setter Property="BorderBrush" Value="Transparent" />
             <Setter Property="Foreground" Value="{DynamicResource TextDimBrush}" />
             <Setter Property="Padding" Value="0" />
-            <Setter Property="Width" Value="30" />
-            <Setter Property="Height" Value="30" />
-            <Setter Property="MinHeight" Value="30" />
+            <Setter Property="Width" Value="{DynamicResource IconHitSize}" />
+            <Setter Property="Height" Value="{DynamicResource IconHitSize}" />
+            <Setter Property="MinHeight" Value="{DynamicResource IconHitSize}" />
             <Setter Property="CornerRadius" Value="{DynamicResource RadiusMd}" />
             <Setter Property="HorizontalContentAlignment" Value="Center" />
             <Setter Property="VerticalContentAlignment" Value="Center" />
@@ -781,6 +813,14 @@
             <Setter Property="Background" Value="{DynamicResource AccentSoftBrush}" />
             <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
             <Setter Property="Foreground" Value="{DynamicResource AccentTextBrush}" />
+        </Style>
+        <Style Selector="ToggleButton:checked:not(:pressed) /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Transitions">
+                <Transitions>
+                    <BrushTransition Property="Background" Duration="0:0:0.12" Easing="CubicEaseOut" />
+                    <BrushTransition Property="BorderBrush" Duration="0:0:0.12" Easing="CubicEaseOut" />
+                </Transitions>
+            </Setter>
         </Style>
         <Style Selector="ToggleButton:checked">
             <Setter Property="Foreground" Value="{DynamicResource AccentTextBrush}" />
@@ -854,7 +894,7 @@
         <Style Selector="NumericUpDown">
             <Setter Property="Background" Value="{DynamicResource GrooveBrush}" />
             <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
-            <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush2}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource InputOutlineBrush}" />
             <Setter Property="BorderThickness" Value="1" />
             <Setter Property="CornerRadius" Value="{DynamicResource RadiusMd}" />
             <Setter Property="FontFamily" Value="JetBrains Mono, Consolas, monospace" />
@@ -868,7 +908,7 @@
         <Style Selector="TextBox">
             <Setter Property="Background" Value="{DynamicResource ElevatedBrush}" />
             <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
-            <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush2}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource InputOutlineBrush}" />
             <Setter Property="CornerRadius" Value="{DynamicResource RadiusMd}" />
             <Setter Property="MinHeight" Value="{DynamicResource ControlMinHeight}" />
             <Setter Property="FontSize" Value="{DynamicResource FontSm}" />
@@ -876,7 +916,7 @@
         <Style Selector="ComboBox">
             <Setter Property="Background" Value="{DynamicResource ElevatedBrush}" />
             <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
-            <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush2}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource InputOutlineBrush}" />
             <Setter Property="CornerRadius" Value="{DynamicResource RadiusMd}" />
             <Setter Property="MinHeight" Value="{DynamicResource ControlMinHeight}" />
             <Setter Property="FontSize" Value="{DynamicResource FontSm}" />
@@ -908,13 +948,17 @@
             <Setter Property="Height" Value="15" />
             <Setter Property="CornerRadius" Value="{DynamicResource RadiusSm}" />
             <Setter Property="BorderThickness" Value="1" />
-            <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush2}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource InputOutlineBrush}" />
             <Setter Property="Transitions">
                 <Transitions>
                     <BrushTransition Property="Background" Duration="0:0:0.12" />
                     <BrushTransition Property="BorderBrush" Duration="0:0:0.12" />
                 </Transitions>
             </Setter>
+        </Style>
+        <!-- Match Fluent's unchecked state without overriding its interactive or disabled states. -->
+        <Style Selector="CheckBox:unchecked:not(:pointerover):not(:pressed):not(:focus-visible):not(:disabled) /template/ Border#NormalRectangle">
+            <Setter Property="BorderBrush" Value="{DynamicResource InputOutlineBrush}" />
         </Style>
         <Style Selector="CheckBox /template/ Path#CheckGlyph">
             <Setter Property="Margin" Value="0" />
@@ -1112,6 +1156,60 @@
         </Style>
         <StyleInclude Source="avares://OpenRevelare/Styles/Workspace.axaml" />
         <StyleInclude Source="avares://OpenRevelare/Styles/Dialogs.axaml" />
+
+        <!-- Explicit roles and sizes take precedence over workspace and dialog defaults. -->
+        <Style Selector="Button.primary ctl|Icon">
+            <Setter Property="Foreground" Value="{DynamicResource PrimaryInkBrush}" />
+        </Style>
+        <Style Selector="Button.primary TextBlock,
+                         Button.primary:pointerover TextBlock, Button.primary:pressed TextBlock,
+                         Button.primary:focus-visible TextBlock">
+            <Setter Property="Foreground" Value="{DynamicResource PrimaryInkBrush}" />
+        </Style>
+        <Style Selector="Button.btnMicro, ToggleButton.btnMicro">
+            <Setter Property="Height" Value="{DynamicResource BtnMicroHeight}" />
+            <Setter Property="MinHeight" Value="{DynamicResource BtnMicroHeight}" />
+            <Setter Property="Padding" Value="6,0" />
+            <Setter Property="FontSize" Value="{DynamicResource FontXxs}" />
+            <Setter Property="CornerRadius" Value="{DynamicResource RadiusSm}" />
+        </Style>
+        <Style Selector="Button.btnTool, ToggleButton.btnTool">
+            <Setter Property="Height" Value="{DynamicResource BtnToolHeight}" />
+            <Setter Property="MinHeight" Value="{DynamicResource BtnToolHeight}" />
+            <Setter Property="Padding" Value="8,0" />
+            <Setter Property="FontSize" Value="{DynamicResource FontXs}" />
+            <Setter Property="CornerRadius" Value="{DynamicResource RadiusMd}" />
+        </Style>
+        <Style Selector="Button.btnAction, ToggleButton.btnAction">
+            <Setter Property="Height" Value="{DynamicResource BtnActionHeight}" />
+            <Setter Property="MinHeight" Value="{DynamicResource BtnActionHeight}" />
+            <Setter Property="Padding" Value="12,0" />
+            <Setter Property="FontSize" Value="{DynamicResource FontSm}" />
+            <Setter Property="CornerRadius" Value="{DynamicResource RadiusMd}" />
+        </Style>
+        <Style Selector="Button.btnPrimary">
+            <Setter Property="Height" Value="{DynamicResource BtnPrimaryHeight}" />
+            <Setter Property="MinHeight" Value="{DynamicResource BtnPrimaryHeight}" />
+            <Setter Property="Padding" Value="16,0" />
+            <Setter Property="FontSize" Value="{DynamicResource FontSm}" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="CornerRadius" Value="{DynamicResource RadiusMd}" />
+        </Style>
+        <Style Selector="Button.iconCompact, ToggleButton.iconCompact">
+            <Setter Property="Width" Value="{DynamicResource BtnToolHeight}" />
+            <Setter Property="Height" Value="{DynamicResource BtnToolHeight}" />
+            <Setter Property="MinHeight" Value="{DynamicResource BtnToolHeight}" />
+            <Setter Property="Padding" Value="0" />
+        </Style>
+        <Style Selector="Button.recovery">
+            <Setter Property="MinHeight" Value="30" />
+            <Setter Property="Height" Value="30" />
+            <Setter Property="Padding" Value="10,0" />
+            <Setter Property="FontSize" Value="{DynamicResource FontXs}" />
+            <Setter Property="Background" Value="{DynamicResource ControlBgBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource InputOutlineBrush}" />
+            <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+        </Style>
         <Style Selector=":is(Window).reducedMotion :is(Control),
                          :is(Window).reducedMotion :is(Control) /template/ :is(Control),
                          :is(Window).reducedMotion Slider /template/ Thumb /template/ Border#ThumbVisual">
