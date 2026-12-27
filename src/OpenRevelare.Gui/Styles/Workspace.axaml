@@ -639,6 +639,11 @@
     <Style Selector="Button.contactTile">
         <Setter Property="BorderThickness" Value="0" />
         <Setter Property="Background" Value="Transparent" />
+        <Setter Property="Template">
+            <ControlTemplate>
+                <ContentPresenter Background="Transparent" Content="{TemplateBinding Content}" />
+            </ControlTemplate>
+        </Setter>
     </Style>
     <Style Selector="Border.filmHolder">
         <Setter Property="BorderBrush" Value="#777777" />
@@ -658,33 +663,46 @@
     <Style Selector="Grid.day Border#ContactLightTable">
         <Setter Property="Background" Value="#E6E6E6" />
     </Style>
-    <Style Selector="Border.contactMat">
-        <Setter Property="Background" Value="#BEBEBE" />
-        <Setter Property="BorderBrush" Value="#909090" />
-        <Setter Property="BorderThickness" Value="2" />
-        <Setter Property="Padding" Value="5" />
+    <Style Selector="Border#ContactLightSurface">
+        <Setter Property="Background" Value="#CFCFCF" />
     </Style>
-    <Style Selector="Grid.day Border.contactMat">
-        <Setter Property="Background" Value="#FAFAFA" />
+    <Style Selector="Grid.day Border#ContactLightSurface">
+        <Setter Property="Background" Value="#F4F4F4" />
     </Style>
-    <Style Selector="Grid.proof Border.contactMat">
-        <Setter Property="Background" Value="#222222" />
+    <Style Selector="Grid.proof Border#ContactLightSurface">
+        <Setter Property="Background" Value="#1C1C1C" />
     </Style>
-    <Style Selector="Grid.day.proof Border.contactMat">
-        <Setter Property="Background" Value="#D5D5D5" />
+    <Style Selector="Grid.day.proof Border#ContactLightSurface">
+        <Setter Property="Background" Value="#D8D8D8" />
     </Style>
-    <Style Selector="Image.positiveProof, Grid.proof Border.negativeFilm">
+    <Style Selector="Image.positiveProof, Grid.proof Image.negativeFilm">
         <Setter Property="IsVisible" Value="False" />
     </Style>
     <Style Selector="Grid.proof Image.positiveProof">
         <Setter Property="IsVisible" Value="True" />
     </Style>
-    <Style Selector="Button.contactTile:focus-visible Border.contactMat">
-        <Setter Property="BorderBrush" Value="{DynamicResource FocusBrush}" />
-        <Setter Property="BorderThickness" Value="2" />
+    <Style Selector="Button.contactTile Image.pending">
+        <Setter Property="MinWidth" Value="64" />
+        <Setter Property="MinHeight" Value="48" />
     </Style>
-    <Style Selector="Border.contactMat.loadedFrame">
+    <Style Selector="Border.contactFrame">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="BorderBrush" Value="Transparent" />
+        <Setter Property="BorderThickness" Value="2" />
+        <Setter Property="Padding" Value="0" />
+    </Style>
+    <Style Selector="Border.contactFrame.loadedFrame">
         <Setter Property="BorderBrush" Value="#F6A631" />
+    </Style>
+    <Style Selector="Button.contactTile:focus-visible Border.contactFocus">
+        <Setter Property="BorderBrush" Value="{DynamicResource FocusBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+    </Style>
+    <Style Selector="Button.contactTile CheckBox">
+        <Setter Property="Opacity" Value="0" />
+    </Style>
+    <Style Selector="Button.contactTile:pointerover CheckBox, Button.contactTile CheckBox:checked">
+        <Setter Property="Opacity" Value="1" />
     </Style>
     <Style Selector="CheckBox.carrierCheck">
         <Setter Property="Width" Value="16" />

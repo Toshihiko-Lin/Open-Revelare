@@ -504,34 +504,28 @@
                                 </StackPanel>
                             </Border>
                         </Grid>
-                        <Grid Grid.Row="1" Margin="0,8">
+                        <Border Name="ContactLightSurface" Grid.Row="1" Padding="12,8" Margin="-12,0">
                             <ItemsControl Name="ContactSheetGrid" Margin="-4" HorizontalAlignment="Center">
                                 <ItemsControl.ItemsPanel><ItemsPanelTemplate><UniformGrid Loaded="OnContactPanelLoaded" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate x:DataType="models:RollFrame">
-                                        <Button Classes="contactTile" FocusAdorner="{x:Null}" Margin="4" Click="OnContactClick" GotFocus="OnContactFocus" AutomationProperties.Name="{Binding Label}">
-                                            <Grid RowDefinitions="*,24">
-                                                <Border Classes="contactMat" Classes.loadedFrame="{Binding IsInCarrier}">
-                                                    <Grid>
-                                                        <Border Classes="negativeFilm" Background="#191919" HorizontalAlignment="Center" VerticalAlignment="Center" MinWidth="48" MinHeight="32" Padding="4,2">
-                                                            <Image Source="{Binding NegativeThumbnail}" Stretch="Uniform" />
-                                                        </Border>
-                                                        <Image Classes="positiveProof" Source="{Binding Thumbnail}" Stretch="Uniform" />
-                                                    </Grid>
-                                                </Border>
-                                                <Grid Grid.Row="1" ColumnDefinitions="Auto,*,Auto,Auto,Auto" VerticalAlignment="Center">
-                                                    <TextBlock Text="{Binding TimelineNumber}" FontFamily="JetBrains Mono, Consolas, monospace" FontSize="10" Margin="0,0,3,0" VerticalAlignment="Center" />
-                                                    <TextBlock Grid.Column="1" Text="{Binding FileName}" FontSize="10" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
-                                                    <ctl:Icon Grid.Column="2" Data="{StaticResource IcoFrameOverride}" IsVisible="{Binding HasFrameOverride}" Width="12" Height="12" />
-                                                    <ctl:Icon Grid.Column="3" Data="{StaticResource IcoLayers}" IsVisible="{Binding IsVirtual}" Width="12" Height="12" />
-                                                    <CheckBox Grid.Column="4" IsChecked="{Binding IsSelected, Mode=OneWay}" Click="OnContactCheck" Focusable="False" Width="22" MinWidth="0" Height="22" MinHeight="0" Padding="0" />
-                                                </Grid>
-                                            </Grid>
+                                        <Button Classes="contactTile" FocusAdorner="{x:Null}" Margin="4" Click="OnContactClick" GotFocus="OnContactFocus" ToolTip.Tip="{Binding Label}" AutomationProperties.Name="{Binding Label}">
+                                            <Border Classes="contactFrame" Classes.loadedFrame="{Binding IsInCarrier}" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                                <Panel>
+                                                    <Image Classes="negativeFilm" Source="{Binding NegativeThumbnail}" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                           Classes.pending="{Binding NegativeThumbnail, Converter={x:Static ObjectConverters.IsNull}}" />
+                                                    <Image Classes="positiveProof" Source="{Binding Thumbnail}" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                           Classes.pending="{Binding Thumbnail, Converter={x:Static ObjectConverters.IsNull}}" />
+                                                    <Border Classes="contactFocus" IsHitTestVisible="False" />
+                                                    <CheckBox IsChecked="{Binding IsSelected, Mode=OneWay}" Click="OnContactCheck" Focusable="False"
+                                                              HorizontalAlignment="Right" VerticalAlignment="Top" Margin="4" Width="22" MinWidth="0" Height="22" MinHeight="0" Padding="0" />
+                                                </Panel>
+                                            </Border>
                                         </Button>
                                     </DataTemplate>
                                 </ItemsControl.ItemTemplate>
                             </ItemsControl>
-                        </Grid>
+                        </Border>
                         <Grid Grid.Row="2" ColumnDefinitions="*,Auto,*">
                             <Button Name="ContactSheetClearSelectionBtn" Content="{i18n:T '清除选择'}" Click="OnClearFrameSelectionClick" IsVisible="{Binding HasFrameSelection}" HorizontalAlignment="Left" />
                             <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">

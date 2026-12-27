@@ -27,6 +27,12 @@ public partial class MainWindow
     {
         SetupBench();
         ContactSheetGrid.AddHandler(PointerPressedEvent, (_, e) => _contactModifiers = e.KeyModifiers, RoutingStrategies.Tunnel);
+        // Space toggles selection on key down. Suppress the tile button's click on release.
+        ContactSheetGrid.AddHandler(KeyUpEvent, (_, e) =>
+        {
+            if (e.Key == Key.Space && e.Source is Button tile && tile.Classes.Contains("contactTile"))
+                e.Handled = true;
+        }, RoutingStrategies.Tunnel);
         _timerPulse.Tick += (_, _) =>
         {
             _timerPulse.Stop();

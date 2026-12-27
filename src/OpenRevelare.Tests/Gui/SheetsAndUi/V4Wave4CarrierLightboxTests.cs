@@ -5,6 +5,7 @@ using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using OpenRevelare.Core;
@@ -147,11 +148,48 @@ public sealed class V4Wave4CarrierLightboxTests(ITestOutputHelper output)
         Button Tile(int index) => window.ContactSheetGrid.GetVisualDescendants().OfType<Button>()
             .Where(b => b.Classes.Contains("contactTile")).ElementAt(index);
         Image VisibleImage() => Tile(0).GetVisualDescendants().OfType<Image>().Single(i => i.IsEffectivelyVisible);
+        void AssertPhoto(IImage? source)
+        {
+            var image = VisibleImage();
+            Assert.NotNull(source);
+            Assert.Same(source, image.Source);
+            Assert.Equal(Stretch.Uniform, image.Stretch);
+            var frame = Assert.IsType<Border>(Tile(0).Content);
+            Assert.Contains("loadedFrame", frame.Classes);
+            Assert.Equal(Color.Parse("#F6A631"), Assert.IsAssignableFrom<ISolidColorBrush>(frame.BorderBrush).Color);
+            Assert.Equal(new Thickness(2), frame.BorderThickness);
+            Assert.Equal(new Thickness(0), frame.Padding);
+            // Layout rounds the frame to whole pixels around a fractional Uniform image.
+            Assert.InRange(frame.Bounds.Width - image.Bounds.Width, 3.0, 5.0);
+            Assert.InRange(frame.Bounds.Height - image.Bounds.Height, 3.0, 5.0);
+        }
+
+        Assert.Empty(Tile(0).GetVisualDescendants().OfType<TextBlock>());
+        Assert.Equal(vm.Frames[0].Label, ToolTip.GetTip(Tile(0)));
+        var unloaded = Assert.IsType<Border>(Tile(1).Content);
+        Assert.Equal(Colors.Transparent, Assert.IsAssignableFrom<ISolidColorBrush>(unloaded.BorderBrush).Color);
+        Assert.Equal(Colors.Transparent, Assert.IsAssignableFrom<ISolidColorBrush>(unloaded.Background).Color);
         Assert.True(window.ContactSheetNegativeModeBtn.IsChecked, "negative mode");
-        Assert.Same(vm.Frames[0].NegativeThumbnail, VisibleImage().Source);
+        AssertPhoto(vm.Frames[0].NegativeThumbnail);
+        var check = Tile(1).GetVisualDescendants().OfType<CheckBox>().Single();
+        window.MouseMove(new Point(1, 1));
+        Assert.Equal(0, check.Opacity);
+        window.MouseMove(check.TranslatePoint(new Point(8, 8), window)!.Value);
+        Assert.Equal(1, check.Opacity);
+        Press(window, check);
+        window.MouseMove(new Point(1, 1));
+        Assert.True(vm.Frames[1].IsSelected);
+        Assert.Equal(1, check.Opacity);
+        Assert.Same(vm.Frames[0], vm.CurrentFrame);
+        Tile(1).Focus(NavigationMethod.Tab);
+        window.KeyPress(Key.Space, RawInputModifiers.None, PhysicalKey.Space, " ");
+        window.KeyRelease(Key.Space, RawInputModifiers.None, PhysicalKey.Space, " ");
+        Assert.False(vm.Frames[1].IsSelected);
+        Assert.True(window.ContactSheetLayer.IsVisible);
+        Assert.Equal(0, check.Opacity);
         Click(window.ContactSheetPositiveModeBtn);
         Layout(window);
-        Assert.Same(vm.Frames[0].Thumbnail, VisibleImage().Source);
+        AssertPhoto(vm.Frames[0].Thumbnail);
         Press(window, Tile(1), RawInputModifiers.Control);
         Assert.True(vm.Frames[1].IsSelected);
         Assert.True(window.ContactSheetLayer.IsVisible);
