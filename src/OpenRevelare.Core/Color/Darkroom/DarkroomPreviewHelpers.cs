@@ -10,6 +10,29 @@ public sealed record DarkroomRingAroundCandidate(string Label, double[] Enlarger
 
 public static class DarkroomPreviewHelpers
 {
+    public static ImageBuffer ApplyPaperBorder(ImageBuffer pixels, DarkroomModeSettings settings,
+        bool isMonochrome, ColorSpaceDef outputSpace, int borderPercent)
+    {
+        if (borderPercent <= 0) return pixels;
+        int pad = Math.Max(1, (int)Math.Round(Math.Min(pixels.Width, pixels.Height) * (borderPercent / 100.0)));
+        var rgb = PaperBaseDisplayRgb(settings, isMonochrome, outputSpace);
+        var sheet = new ImageBuffer(checked(pixels.Width + 2 * pad), checked(pixels.Height + 2 * pad))
+            .InheritSourceFrom(pixels);
+        int stride = sheet.Width * 3;
+        for (int x = 0; x < stride; x += 3)
+        {
+            sheet.Data[x] = rgb[0];
+            sheet.Data[x + 1] = rgb[1];
+            sheet.Data[x + 2] = rgb[2];
+        }
+        for (int y = 1; y < sheet.Height; y++)
+            Array.Copy(sheet.Data, 0, sheet.Data, y * stride, stride);
+        int row = pixels.Width * 3;
+        for (int y = 0; y < pixels.Height; y++)
+            Array.Copy(pixels.Data, y * row, sheet.Data, (y + pad) * stride + pad * 3, row);
+        return sheet;
+    }
+
     public static DarkroomHdPlotData SampleHdCurve(DarkroomModeSettings settings, bool isMonochrome,
         int sampleCount = 128)
     {

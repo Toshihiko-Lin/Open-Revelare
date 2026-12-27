@@ -255,6 +255,8 @@
                 </StackPanel>
                 <Border Name="FinishedForm" Classes="section">
                     <StackPanel Spacing="6">
+                        <CheckBox Name="IncludeDarkroomPaperBorder" IsChecked="True" />
+                        <TextBlock Name="BladeHint" FontSize="11" TextWrapping="Wrap" Text="{i18n:T '尺框仅供预览，不会导出。'}" />
                         <TextBlock Classes="sectionHead" Text="{i18n:T '格式'}" />
                         <Grid ColumnDefinitions="*,8,*,8,*"
                               Margin="0,2,0,4">

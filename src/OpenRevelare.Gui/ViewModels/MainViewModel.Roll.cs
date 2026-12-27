@@ -790,6 +790,8 @@ public partial class MainViewModel
         set
         {
             if (!CanChooseRenderWorkflow || !Enum.IsDefined(value) || _renderWorkflow == value) return;
+            CancelDarkroomRotationEdit();
+            CancelDarkroomOpticalCropEdit();
             CloseAllDarkroomFloatingWindows();
             CommitLiveParams(CurrentFrame);
             if (Frames.Count > 0) BeginStructuralEdit();
@@ -1883,6 +1885,7 @@ public partial class MainViewModel
             Parameters = ep,
             OutputPath = path,
             DeliveryIntent = opt.ExportLinear && intent == ExportDeliveryIntent.Finished ? null : intent,
+            IncludeDarkroomPaperBorder = opt.IncludeDarkroomPaperBorder,
             IncludeDiPrintGradeInHandoff = opt.IncludeDiPrintGradeInHandoff,
             Container = intent == ExportDeliveryIntent.SceneLinearDng ? PhotoExportContainer.Dng
                 : intent is ExportDeliveryIntent.CineonBase or ExportDeliveryIntent.CineonGraded ? PhotoExportContainer.Tiff
@@ -2073,6 +2076,7 @@ public partial class MainViewModel
         var (saved, snapshot, blocked) = found.Value;
         var opt = saved.Options;
         opt.DeliveryIntent = saved.DeliveryIntent;
+        opt.IncludeDarkroomPaperBorder = saved.IncludeDarkroomPaperBorder;
         opt.IncludeDiPrintGradeInHandoff = saved.IncludeDiPrintGradeInHandoff;
         opt.FrameFilmCaptures = saved.FrameFilmCaptures;
         opt.FilmCapture = saved.FilmCapture; opt.ExportLinear = saved.ExportLinear;

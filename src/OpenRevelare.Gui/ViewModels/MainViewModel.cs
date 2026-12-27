@@ -902,6 +902,12 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     public event Action? RollImported;
     private bool _pendingSprocketPrompt;
 
+    partial void OnCurrentFrameChanging(RollFrame? value)
+    {
+        CancelDarkroomRotationEdit();
+        CancelDarkroomOpticalCropEdit();
+    }
+
     partial void OnCurrentFrameChanged(RollFrame? value)
     {
         FilmstripSelection.SetCurrent(value);
@@ -1902,7 +1908,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     partial void OnRotationChanged(double value)
     {
         _sprocketOverlayDirty = true;
-        ScheduleRender();
+        ScheduleRender(markEdit: !_rotationEditing);
     }
 
     // ── Orientation, and the crop that has to travel with it ────────────────────
@@ -2157,6 +2163,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
 
     private void SyncPreviewFrameRect()
     {
+        NotifyOpticalCrop();
         if (_previewMargin is not { } box || CurrentFrame is not { } frame)
         {
             _previewFrameRect = null;
@@ -2229,6 +2236,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         {
             CommitUndo();
             _sprocketOverlayDirty = true;
+            _paperChoice = null;
             _cropRect = oriented;
             SyncPreviewFrameRect();
             ClearAutoCropReviewAfterManualEdit();
@@ -2253,6 +2261,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
             return;
         }
         _sprocketOverlayDirty = true;
+        _paperChoice = null;
         _cropRect = stored;
         SyncPreviewFrameRect();
         if (finishEditing && _cropEditing)
@@ -2270,6 +2279,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     public void ClearCrop()
     {
         _sprocketOverlayDirty = true;
+        _paperChoice = null;
         _cropRect = null;
         SyncPreviewFrameRect();
         ClearAutoCropReviewAfterManualEdit();
@@ -2788,6 +2798,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     private PreparedPreview PrepareNegativePreview(ImageBuffer neg)
     {
         FrameParams parameters = ForPreview(BuildParams());
+        if (IsDarkroomWorkflow) parameters.CropRect = null;
         // The buffer is scene-linear ACEScg (pre-inversion). Step 4 takes it to the roll's output
         // space, which is the space BitmapConvert is expecting — applying a bare sRGB gamma here
         // would encode the right curve onto the wrong primaries.
@@ -2889,6 +2900,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     {
         if (!_showingNegative) return rect;
         FrameParams p = ForPreview(BuildParams());
+        if (IsDarkroomWorkflow) p.CropRect = null;
 
         // ── undo the crop: the rect is normalised against the CROPPED picture ────
         if (p.CropRect is { } c)

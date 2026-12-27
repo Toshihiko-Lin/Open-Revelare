@@ -98,7 +98,7 @@ public sealed partial class RollFrame : ObservableObject
 
     private bool HasDarkroomEdits(DarkroomModeSettings paper) =>
         DarkroomPaperCatalog.ResolvePaperId(paper.PaperStock, Params.Monochrome) != DarkroomPaperCatalog.ResolvePaperId(null, Params.Monochrome)
-        || paper.EnlargerLogExposure.Any(v => v != 0) || paper.PaperPreflash > 0 || paper.PaperSurfaceMatte > 0
+        || paper.EnlargerLogExposure.Any(v => v != 0) || paper.PaperBorderPercent > 0 || paper.PaperPreflash > 0 || paper.PaperSurfaceMatte > 0
         || paper.PaperGrade != 2 || !string.IsNullOrEmpty(paper.BwToning) || HasFinish(paper.Finish);
 
     private static bool HasFinish(FinishAdjustments finish) =>

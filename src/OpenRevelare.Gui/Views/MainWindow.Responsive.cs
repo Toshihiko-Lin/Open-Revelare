@@ -97,6 +97,7 @@ public partial class MainWindow
         bool console = cinema && tool == ContextToolKind.None;
         ConfigureCinema(console, width, Bounds.Height > 0 ? Bounds.Height : Height);
         if (!console) UpdateScopeFold();
+        ConfigureBench(darkroom && tool == ContextToolKind.None && !_contactsOpen);
         switch (workflow)
         {
             case RenderWorkflowMode.CinemaDi: ApplyCinemaDiLayout(key); break;
@@ -123,7 +124,6 @@ public partial class MainWindow
         SyncLoupe();
         int? previousMode = _workspaceLayout?.Breakpoint;
         _workspaceLayout = key;
-        WorkspaceControlHost.Transfer(PreviewViewport, PreviewWorkspace, 2);
 
         // Keep splitter sizes across context changes.
         if (previousMode == mode && (WorkspaceGrid.ColumnDefinitions[0].MaxWidth > 0) == rail) return;

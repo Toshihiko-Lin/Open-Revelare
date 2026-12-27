@@ -108,14 +108,16 @@ public partial class MainWindow
     }
 
     private bool IsHorizontalGrip(Border grip) => grip == DiConsoleSplitter || grip == DiTimelineSplitter;
-    private double GripSize(Border grip) => grip == DiGraphSplitter ? SerialGraph.Bounds.Width :
+    private double GripSize(Border grip) => grip == DarkroomBenchSplitter ? DarkroomBench.Bounds.Width :
+        grip == DiGraphSplitter ? SerialGraph.Bounds.Width :
         grip == DiConsoleSplitter ? GradingConsole.Bounds.Height : grip == DiTimelineSplitter ? DiTimelineContainer.Bounds.Height :
         GradingConsole.ColumnDefinitions[grip == DiLeftSplitter ? 0 : 4].ActualWidth;
 
     private void ResizeCinema(Border grip, double? value)
     {
         var s = Settings.Current;
-        if (grip == DiTimelineSplitter)
+        if (grip == DarkroomBenchSplitter) s.DarkroomBenchWidth = value ?? 388;
+        else if (grip == DiTimelineSplitter)
         {
             s.DiTimelineResized = value.HasValue;
             s.DiTimelineHeight = value ?? 108;
@@ -144,7 +146,7 @@ public partial class MainWindow
     {
         if (_diDrag is not { } d || e.Pointer != d.Pointer) return;
         Vector delta = e.GetPosition(this) - d.Origin;
-        ResizeCinema(d.Grip, d.Size + (IsHorizontalGrip(d.Grip) ? -delta.Y : d.Grip == DiLeftSplitter ? delta.X : -delta.X));
+        ResizeCinema(d.Grip, d.Size + (IsHorizontalGrip(d.Grip) ? -delta.Y : d.Grip == DiLeftSplitter || d.Grip == DarkroomBenchSplitter ? delta.X : -delta.X));
         e.Handled = true;
     }
 
@@ -168,7 +170,7 @@ public partial class MainWindow
         {
             if (IsHorizontalGrip(grip) ? e.Key is not (Key.Up or Key.Down) : e.Key is not (Key.Left or Key.Right)) return;
             double delta = e.Key is Key.Up or Key.Left ? -8 : 8;
-            ResizeCinema(grip, GripSize(grip) + (grip == DiLeftSplitter ? delta : -delta));
+            ResizeCinema(grip, GripSize(grip) + (grip == DiLeftSplitter || grip == DarkroomBenchSplitter ? delta : -delta));
         }
         e.Handled = true;
     }

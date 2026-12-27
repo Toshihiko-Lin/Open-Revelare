@@ -16,6 +16,12 @@ public static class Settings
     {
         public int OnboardingVersion { get; set; }
         public bool DiGraphCollapsed { get; set; }
+        private double _darkroomBenchWidth = 388;
+        public double DarkroomBenchWidth
+        {
+            get => _darkroomBenchWidth;
+            set => _darkroomBenchWidth = double.IsFinite(value) ? Math.Clamp(value, 320, 480) : 388;
+        }
         private double _diGraphWidth = 320;
         public double DiGraphWidth
         {

@@ -49,6 +49,7 @@ internal static class BatchExportStore
         public FilmCaptureMetadata? FilmCapture { get; set; }
         public FilmCaptureMetadata[]? FrameFilmCaptures { get; set; }
         public ExportDeliveryIntent DeliveryIntent { get; set; }
+        public bool IncludeDarkroomPaperBorder { get; set; } = true;
         public bool IncludeDiPrintGradeInHandoff { get; set; } = true;
         public bool ExportLinear { get; set; }
         public string ColorSpace { get; set; } = "sRGB";
@@ -96,6 +97,7 @@ internal static class BatchExportStore
             StartedAt = job.StartedAt, Options = opt.Clone(), FilmCapture = opt.FilmCapture,
             FrameFilmCaptures = opt.FrameFilmCaptures?.ToArray(),
             DeliveryIntent = opt.ResolveIntent(pipeline, snapshot.Frames[0].Params),
+            IncludeDarkroomPaperBorder = opt.IncludeDarkroomPaperBorder,
             IncludeDiPrintGradeInHandoff = opt.IncludeDiPrintGradeInHandoff,
             ExportLinear = opt.ExportLinear, ColorSpace = opt.ColorSpace, HdrLimitStops = opt.HdrLimitStops,
             PipelineVersion = pipeline, TiffAssumption = assumption,

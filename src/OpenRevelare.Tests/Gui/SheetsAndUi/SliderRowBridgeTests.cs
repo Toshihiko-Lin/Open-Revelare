@@ -40,6 +40,8 @@ public class SliderRowBridgeTests
         Avalonia.Threading.Dispatcher.UIThread.RunJobs();
         try
         {
+            window.UpdateLayout();
+            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
             var spin = row.FindControl<NumericUpDown>("Spin")!;
             Point At(int x) => spin.TranslatePoint(new Point(10 + x, 10), window)!.Value;
             window.FocusManager!.ClearFocus();

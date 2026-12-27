@@ -21,6 +21,7 @@ public partial class MainWindow
 
     private void SetupDarkroom()
     {
+        SetupBench();
         ContactSheetGrid.AddHandler(PointerPressedEvent, (_, e) => _contactModifiers = e.KeyModifiers, RoutingStrategies.Tunnel);
         _timerPulse.Tick += (_, _) =>
         {
@@ -51,7 +52,7 @@ public partial class MainWindow
         return e.Handled = true;
     }
 
-    internal bool RequiresManagedOverlay => IsLoupeActive || _managedCropOverlay || _contactsOpen || EaselPaper.IsVisible ||
+    internal bool RequiresManagedOverlay => IsLoupeActive || _managedCropOverlay || _contactsOpen || EaselPaper.IsVisible || PrintComposition.IsVisible || _shutterTarget != null ||
         Vm?.IsOnboardingActive == true;
 
     private void UpdateManagedOverlay()
@@ -68,40 +69,60 @@ public partial class MainWindow
 
     private void UpdateEasel()
     {
-        bool show = Vm is { ShowEaselBorder: true, IsDarkroomWorkflow: true, IsDevelopOpen: true, HasImage: true };
-        if (!show && !EaselPaper.IsVisible) return;
-        EaselPaper.IsVisible = show;
-        var size = PreviewViewport.Bounds;
-        ViewPort.Margin = new Thickness(show ? Math.Max(0, Math.Min(size.Width, size.Height) - 16) * .055 : 0);
-        if (show)
+        if (Vm is not { } vm) return;
+        bool active = DarkroomWorkspace.IsVisible && vm.IsDarkroomWorkflow;
+        if (active) SyncBench(vm);
+        bool print = active && vm.HasImage && vm.ObservationMode == PreviewObservationMode.Normal;
+        EaselPaper.IsVisible = print && vm.DarkroomBorderPercent > 0;
+        EaselBladesOverlay.IsVisible = print && vm.ShowEaselBlades;
+        double blade = EaselBladesOverlay.IsVisible ? Controls.EaselBladesOverlay.Blade : 0;
+        double fraction = print ? vm.DarkroomBorderPercent / 100d : 0;
+        double available = Math.Max(0, Math.Min(PreviewViewport.Bounds.Width, PreviewViewport.Bounds.Height) - 16 - 2 * blade);
+        ViewPort.Margin = new Thickness(blade + available * fraction / (1 + 2 * fraction));
+        if (EaselPaper.IsVisible)
         {
-            var rgb = Vm!.DarkroomPaperBaseDisplayRgb;
-            static byte Encode(float v) => (byte)Math.Round(Math.Clamp(v, 0, 1) * 255);
-            EaselPaper.Background = new SolidColorBrush(Color.FromRgb(Encode(rgb[0]), Encode(rgb[1]), Encode(rgb[2])));
+            var rgb = vm.DarkroomPaperBaseDisplayRgb;
+            var key = (vm.CurrentOutputSpace.Name, rgb[0], rgb[1], rgb[2]);
+            if (_paperKey != key)
+            {
+                _paperKey = key;
+                var previous = _paperPixel;
+                PaperBaseFill.Source = _paperPixel = Interop.BitmapConvert.ToBitmap(new Core.ImageBuffer(1, 1, rgb), vm.CurrentOutputSpace);
+                vm.Retire(previous);
+            }
         }
-        UpdateManagedOverlay();
         LayoutEasel();
+        UpdateManagedOverlay();
     }
 
     private void LayoutEasel()
     {
+        PrintComposition.IsVisible = DarkroomWorkspace.IsVisible && (_composition != null ||
+            Vm is { ObservationMode: PreviewObservationMode.Negative, HasDarkroomOpticalCrop: true });
         if (Vm is not { IsDarkroomWorkflow: true } vm) return;
         vm.SetDarkroomViewport(_zoom > 1 && VisibleRoiNorm(0) is { } roi ? (roi.X, roi.Y, roi.W, roi.H) : null);
-        if (!EaselPaper.IsVisible || LetterboxRect() is not { } box) return;
-        double edge = .06 * Math.Min(box.Width, box.Height) * _zoom;
-        Canvas.SetLeft(EaselPaper, ViewPort.Bounds.X + box.X * _zoom + _pan.X - edge);
-        Canvas.SetTop(EaselPaper, ViewPort.Bounds.Y + box.Y * _zoom + _pan.Y - edge);
-        EaselPaper.Width = box.Width * _zoom + edge * 2;
-        EaselPaper.Height = box.Height * _zoom + edge * 2;
+        if (LetterboxRect() is not { } box) return;
+        if (PrintComposition.IsVisible) PrintComposition.Update(null, box, _composition == null ? CropBox(vm) : null,
+            _composition != null, _composition?.Angle != null ? vm.Rotation : null);
+        double edge = vm.DarkroomBorderPercent / 100d * Math.Min(box.Width, box.Height) * _zoom;
+        void Place(Control control, double pad)
+        {
+            Canvas.SetLeft(control, ViewPort.Bounds.X + box.X * _zoom + _pan.X - pad);
+            Canvas.SetTop(control, ViewPort.Bounds.Y + box.Y * _zoom + _pan.Y - pad);
+            control.Width = box.Width * _zoom + pad * 2;
+            control.Height = box.Height * _zoom + pad * 2;
+        }
+        if (EaselPaper.IsVisible) Place(EaselPaper, edge);
+        if (EaselBladesOverlay.IsVisible) Place(EaselBladesOverlay, edge + Controls.EaselBladesOverlay.Blade);
     }
 
     private void UpdateProofingDock()
     {
         bool available = Vm is { IsDarkroomWorkflow: true, IsDevelopOpen: true, HasImage: true }
-            && !_contactsOpen && !DustToolbar.IsVisible;
+            && DarkroomWorkspace.IsVisible && !_contactsOpen && !DustToolbar.IsVisible;
         if (!available || Vm?.HasAnyDarkroomFloatingWindow != true) _proofWindow?.Close();
         ProofingDock.IsVisible = available && _proofWindow == null;
-        DarkroomCarrierBar.IsVisible = !_contactsOpen && Vm is { IsDarkroomWorkflow: true, IsDevelopOpen: true };
+        DarkroomCarrierBar.IsVisible = DarkroomWorkspace.IsVisible && !_contactsOpen && Vm is { IsDarkroomWorkflow: true, IsDevelopOpen: true };
         PreviewToolbar.IsVisible = !_contactsOpen;
         SizeProofingDock();
     }
@@ -109,7 +130,7 @@ public partial class MainWindow
     private void SizeProofingDock()
     {
         ProofingBody.Height = _proofWindow == null
-            ? Math.Clamp(PreviewWorkspace.Bounds.Height * .4, 0, 210)
+            ? Math.Clamp((DarkroomWorkspace.IsVisible ? DarkroomStageHost : PreviewWorkspace).Bounds.Height * .4, 0, 210)
             : Math.Max(0, _proofWindow.ClientSize.Height - 30);
         var host = ProofingContent.Bounds.Width >= 820 ? WideProofOptions : CompactProofOptions;
         WorkspaceControlHost.Transfer(ProofOptions, host);
@@ -319,8 +340,8 @@ public partial class MainWindow
 
     private void UpdateEnlargerControls(MainViewModel vm)
     {
-        EnlargerStepMinus.IsEnabled = vm.EnlargerExposureStops > -4;
-        EnlargerStepPlus.IsEnabled = vm.EnlargerExposureStops < 4;
+        EnlargerStepMinusHalf.IsEnabled = EnlargerStepMinus.IsEnabled = vm.EnlargerExposureStops > -4;
+        EnlargerStepPlusHalf.IsEnabled = EnlargerStepPlus.IsEnabled = vm.EnlargerExposureStops < 4;
         foreach (var radio in ToningButtons.Children.OfType<RadioButton>())
             radio.IsChecked = ToolValue(radio) == vm.DarkroomBwToningIndex;
     }
@@ -333,13 +354,12 @@ public partial class MainWindow
     private void OnStepEnlargerStops(object? sender, RoutedEventArgs e)
     {
         if (Vm is not { } vm || sender is not Button { IsEnabled: true }) return;
-        double step = EnlargerStepHalf.IsChecked == true ? .5 : .25;
-        vm.StepEnlargerStops(sender == EnlargerStepMinus ? -step : step);
+        vm.StepEnlargerStops(ToolValue(sender));
     }
 
     private void OnResetExposure(object? sender, RoutedEventArgs e)
     {
-        if (Vm is { } vm) vm.StepEnlargerStops(-vm.EnlargerExposureStops);
+        Vm?.ResetTimer();
     }
 
     private double _lastExposure;
@@ -362,11 +382,6 @@ public partial class MainWindow
         if (Vm is not { } vm) return;
         if (!vm.IsDeepWbInstalled) { OnInstallDeepWbClick(sender, e); return; }
         await vm.AutoDarkroomFilterAiAsync();
-    }
-    private void OnHeadMode(object? sender, RoutedEventArgs e)
-    {
-        if (Vm is { } vm) vm.EnlargerHeadMode = sender is Button { Tag: "RGB" }
-            ? DarkroomHeadMode.AdditiveRgb : DarkroomHeadMode.SubtractiveYmc;
     }
     private void OnRingStep(object? sender, RoutedEventArgs e)
     {

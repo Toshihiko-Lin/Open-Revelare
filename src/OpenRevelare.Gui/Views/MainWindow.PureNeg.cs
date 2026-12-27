@@ -185,7 +185,13 @@ public partial class MainWindow
 
     private void EnterDustPositiveView()
     {
-        if (ViewNegBtn.IsChecked == true) ToggleNegative();
+        if (DarkroomWorkspace.IsVisible)
+        {
+            StopShutter();
+            Vm?.ShowPositiveView();
+            ViewNegBtn.IsChecked = false;
+        }
+        else if (ViewNegBtn.IsChecked == true) ToggleNegative();
     }
 
     private bool TryRestoreStashedDustDraft(DustView? overrideView = null)

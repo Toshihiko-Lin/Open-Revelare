@@ -73,6 +73,7 @@ public partial class MainWindow
         if (!CanInspect) _loupePinned = _loupeAltHeld = false;
         bool active = _loupePinned || _loupeAltHeld;
         bool changed = IsLoupeActive != active;
+        DarkroomEnlargerRig.IsLoupePicked = active;
         LoupeToggleBtn.IsChecked = PreviewLoupe.IsVisible = active;
         if (changed) UpdateManagedOverlay();
         RefreshLoupe();

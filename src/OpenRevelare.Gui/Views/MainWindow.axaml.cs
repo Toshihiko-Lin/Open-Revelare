@@ -303,7 +303,16 @@ public partial class MainWindow : Window
                         UpdateProofingDock();
                     if (args.PropertyName == nameof(MainViewModel.SelectedFrameCount)) UpdateContactTitle();
                     if (args.PropertyName == nameof(MainViewModel.EnlargerExposureStops)) PulseExposure(vm.EnlargerExposureStops);
-                    if (args.PropertyName is nameof(MainViewModel.ShowEaselBorder) or nameof(MainViewModel.IsDarkroomWorkflow)
+                    if (args.PropertyName == nameof(MainViewModel.CurrentFrame))
+                    {
+                        FinishComposition(false);
+                        StopShutter();
+                        if (vm.IsDarkroomWorkflow) DarkroomEnlargerRig.TriggerCarrierSlide();
+                    }
+                    if (args.PropertyName is nameof(MainViewModel.ShowEaselBlades) or nameof(MainViewModel.DarkroomBorderPercent)
+                        or nameof(MainViewModel.Rotation) or nameof(MainViewModel.IsDarkroomRotationEditing)
+                        or nameof(MainViewModel.DarkroomOpticalMagnification) or nameof(MainViewModel.EnlargerHeadMode)
+                        or nameof(MainViewModel.CurrentFrame) or nameof(MainViewModel.ObservationMode) or nameof(MainViewModel.IsDarkroomWorkflow)
                         or nameof(MainViewModel.ActiveWorkbenchView) or nameof(MainViewModel.HasImage) or nameof(MainViewModel.CurrentOutputSpace)
                         or nameof(MainViewModel.DarkroomPaperBaseDisplayRgb) or nameof(MainViewModel.PreviewImage)) UpdateEasel();
                     if (args.PropertyName == nameof(MainViewModel.ActiveDarkroomPaperName)) UpdateOutputToolbar();
@@ -1582,7 +1591,7 @@ public partial class MainWindow : Window
         else if (e.Key == Key.Escape && _mode == SampleMode.Crop) { CancelCropDraft(); e.Handled = true; }
         else if (e.Key == Key.Escape && IsDustMode)
         { ExitMode(); UpdateDustReviewDisplay(); e.Handled = true; }
-        else if (e.Key == Key.Escape && _panning)
+        else if (e.Key == Key.Escape && (_panning || _composition != null))
         { EndOverlayGesture(); UpdatePanCursor(); e.Handled = true; }
         else if (e.Key == Key.Escape && DustToolbar.IsVisible) { CloseDustToolbar(); e.Handled = true; }
         else if (e.Key == Key.Escape && _mode != SampleMode.None) { ExitMode(); e.Handled = true; }
@@ -1847,6 +1856,11 @@ public partial class MainWindow : Window
 
     private void OnViewNegToggle(object? sender, RoutedEventArgs e)
     {
+        if (DarkroomWorkspace.IsVisible && _mode == SampleMode.None)
+        {
+            Shutter(sender is ToggleButton { IsChecked: true });
+            return;
+        }
         if (sender is ToggleButton { IsChecked: true })
         {
             CloseDustToolbar();
@@ -1860,7 +1874,7 @@ public partial class MainWindow : Window
     // menu items and shortcuts flip the button so its lit/unlit face never desyncs.
     private void ToggleNegative()
     {
-        ViewNegBtn.IsChecked = !(ViewNegBtn.IsChecked ?? false);
+        ViewNegBtn.IsChecked = !(_shutterTarget ?? ViewNegBtn.IsChecked ?? false);
         OnViewNegToggle(ViewNegBtn, new RoutedEventArgs());
     }
 
@@ -1912,6 +1926,7 @@ public partial class MainWindow : Window
         Services.Settings.Current.ViewerBackground = hex;
         Services.Settings.Save();
         App.ApplyViewerBackground(hex);
+        UpdateBenchMat();
         SyncViewerBgChecks();
         QueueWindowsPresentation();
     }
@@ -2456,6 +2471,7 @@ public partial class MainWindow : Window
 
     private void EndOverlayGesture()
     {
+        FinishComposition(false);
         _panning = false;
         _dragging = false;
         EndDustStroke();
@@ -2562,6 +2578,21 @@ public partial class MainWindow : Window
     private void OnOverlayMoved(object? sender, PointerEventArgs e)
     {
         Point pointer = e.GetPosition(Overlay);
+        if (_composition is { } drag && e.Pointer == _overlayPointer)
+        {
+            if (!CanEdgeRotate) { FinishComposition(false); return; }
+            var delta = pointer - drag.Start;
+            if (drag.Angle is double angle)
+            {
+                if (delta.X * delta.X + delta.Y * delta.Y > 4 || Vm?.Rotation != angle)
+                    Vm?.SetDarkroomRotationLive(DarkroomOpticalCropMath.ComputeEdgeRotation(angle, drag.Box.Center,
+                        drag.Start, pointer, e.KeyModifiers.HasFlag(KeyModifiers.Shift), MainViewModel.StraightenLimit));
+                return;
+            }
+            if (!CanCompose) { FinishComposition(false); return; }
+            Vm?.PanDarkroomOpticalCrop(delta.X / drag.Box.Width, delta.Y / drag.Box.Height);
+            return;
+        }
         if (_panning)
         {
             Point cur = e.GetPosition(ViewPort);
@@ -2616,6 +2647,7 @@ public partial class MainWindow : Window
 
     private void OnOverlayReleased(object? sender, PointerReleasedEventArgs e)
     {
+        if (_composition != null && e.Pointer == _overlayPointer) { FinishComposition(true); return; }
         // Panning moved the visible region, so the patch no longer covers what is on screen —
         // re-ask on RELEASE, not per move: a pan is hundreds of events and each one would
         // cancel and restart a render that never finishes.
@@ -3061,7 +3093,7 @@ public partial class MainWindow : Window
         // dialog shows what the scheme makes of this frame.
         var opts = new ExportDialog(rollMode: false, vm.CurrentOutputSpace, vm.ExportHdrLimitStops,
                                     pipelineVersion: vm.CurrentPipelineVersion, isPositiveFilm: vm.IsPositiveFilm,
-                                    renderWorkflow: vm.RenderWorkflow,
+                                    renderWorkflow: vm.RenderWorkflow, paperBorderPercent: vm.DarkroomBorderPercent,
                                     namePreview: vm.ExportNamePreview,
                                     sourceExifSummary: await ReadExportSourceSummaryAsync());
         if (!await ShowExportOptionsAsync(opts)) return;
@@ -3181,7 +3213,7 @@ public partial class MainWindow : Window
     {
         var opts = new ExportDialog(rollMode: true, vm.CurrentOutputSpace, vm.ExportHdrLimitStops,
                                     pipelineVersion: vm.CurrentPipelineVersion, isPositiveFilm: vm.IsPositiveFilm,
-                                    renderWorkflow: vm.RenderWorkflow,
+                                    renderWorkflow: vm.RenderWorkflow, paperBorderPercent: vm.DarkroomBorderPercent,
                                     namePreview: vm.ExportNamePreview,
                                     sourceExifSummary: await ReadExportSourceSummaryAsync(),
                                     frames: vm.Frames.ToArray());

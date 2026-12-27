@@ -86,7 +86,7 @@ public sealed class DarkroomWorkbenchTests
             vm.EnlargerHeadMode = DarkroomHeadMode.AdditiveRgb;
             vm.EnlargerHeadMode = DarkroomHeadMode.SubtractiveYmc;
         }
-        vm.ShowEaselBorder = true;
+        vm.ShowEaselBlades = false;
         Assert.Equal(3, vm.DarkroomPaperBaseDisplayRgb.Length);
         Assert.Equal(before, RenderKey(vm));
         Assert.Equal(original.Select(BitConverter.DoubleToInt64Bits), U(vm).Select(BitConverter.DoubleToInt64Bits));
@@ -244,9 +244,11 @@ public sealed class DarkroomWorkbenchTests
         using var vm = await Open();
         vm.DarkroomPaperIndex = 1;
         vm.DarkroomPaperMatte = .25;
+        vm.DarkroomBorderPercent = 6;
         vm.StepEnlargerStops(.5);
         var other = vm.Frames[1];
         vm.ApplyDarkroomPaperToRoll();
+        Assert.Equal(6, other.Params.DarkroomSettings.PaperBorderPercent);
         Assert.Equal(.25, other.Params.DarkroomSettings.PaperSurfaceMatte);
         Assert.All(other.Params.DarkroomSettings.EnlargerLogExposure, v => Assert.Equal(0, v));
         vm.Undo();
@@ -277,6 +279,7 @@ public sealed class DarkroomWorkbenchTests
         Assert.True(reopened.IsDarkroomWorkflow);
         Assert.Equal(vm.DarkroomPaperStock, reopened.DarkroomPaperStock);
         Assert.Equal(.25, reopened.DarkroomPaperMatte);
+        Assert.Equal(6, reopened.DarkroomBorderPercent);
         Assert.Equal(U(vm), U(reopened));
         Assert.Equal(-.15, reopened.Shadows);
     }
@@ -465,15 +468,20 @@ public sealed class DarkroomWorkbenchControlTests
         Assert.Equal(0, grid.ItemCount);
         vm.IsHdCurveOpen = true;
         var dialog = new ExportDialog(false, vm.CurrentOutputSpace, 2.3, pipelineVersion: ColorPipelineVersion.DiV3,
-            renderWorkflow: RenderWorkflowMode.Darkroom);
+            renderWorkflow: RenderWorkflowMode.Darkroom, paperBorderPercent: 6);
         Assert.Equal(0, dialog.Collect().HdrLimitStops);
+        var border = dialog.FindControl<CheckBox>("IncludeDarkroomPaperBorder")!;
+        Assert.True(border.IsVisible && border.IsEnabled && dialog.Collect().IncludeDarkroomPaperBorder);
+        Assert.Contains("6%", border.Content?.ToString());
+        border.IsChecked = false;
+        Assert.False(dialog.Collect().IncludeDarkroomPaperBorder);
         var curve = Get<DarkroomHdCurveView>("HdCurvePlot");
         Assert.NotNull(curve.Data);
         Assert.Same(vm.HdPlotData, curve.Data);
         var initial = curve.Data;
         vm.DarkroomPaperMatte = .5;
         Assert.NotSame(initial, curve.Data);
-        vm.ShowEaselBorder = true;
+        vm.DarkroomBorderPercent = 6;
         Assert.True(Get<Border>("EaselPaper").IsVisible);
         vm.BeginRingAroundSession();
         vm.StepRingAroundCandidate(1);

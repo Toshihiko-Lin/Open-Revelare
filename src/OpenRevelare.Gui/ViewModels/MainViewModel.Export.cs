@@ -393,6 +393,7 @@ public partial class MainViewModel
         var previewMargin = _previewMargin;
         FrameParams p = DiagnosticPreviewParams(WithDustReviewPreview(BuildParams()));
         if (previewMargin is not null) p = ForPreview(p).Clone();
+        if (negative && IsDarkroomWorkflow) p.CropRect = null;
         string srcPath = frame.Path;
         int rawWhiteLevel = _previewLinear?.RawWhiteLevel ?? 0;
         int fullW, fullH;

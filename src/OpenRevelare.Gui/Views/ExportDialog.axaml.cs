@@ -92,7 +92,7 @@ public partial class ExportDialog : Window
                         IReadOnlyList<RollFrame>? frames = null,
                         ColorPipelineVersion pipelineVersion = ColorPipelineVersion.ManagedV2,
                         bool isPositiveFilm = false,
-                        RenderWorkflowMode renderWorkflow = RenderWorkflowMode.Native)
+                        RenderWorkflowMode renderWorkflow = RenderWorkflowMode.Native, int paperBorderPercent = 0)
     {
         _pipelineVersion = pipelineVersion;
         _isPositiveFilm = isPositiveFilm;
@@ -106,6 +106,9 @@ public partial class ExportDialog : Window
         SceneIntent.IsVisible = CineonIntent.IsVisible = IsDiNegativeHandoff;
         // ResolveIntent maps linear DiV3 negatives to Cineon, never ACEScg TIFF.
         LegacyIntent.IsVisible = !IsDiNegativeHandoff;
+        IncludeDarkroomPaperBorder.IsVisible = BladeHint.IsVisible = _renderWorkflow == RenderWorkflowMode.Darkroom;
+        IncludeDarkroomPaperBorder.IsEnabled = paperBorderPercent > 0;
+        IncludeDarkroomPaperBorder.Content = Loc.T("包含相纸纸基白边") + $" ({paperBorderPercent}%)";
         IncludeDiPrintGradeInHandoff.IsEnabled = IsCinemaDi;
         DeliveryIntents.SelectionChanged += (_, _) =>
         {
@@ -399,6 +402,7 @@ public partial class ExportDialog : Window
             HdrBaseSpace = SelectedHdrBaseSpace.Name,
             ExportLinear = exportLinear,
             IsDiNegativeHandoff = IsDiNegativeHandoff,
+            IncludeDarkroomPaperBorder = IncludeDarkroomPaperBorder.IsChecked == true,
             RenderWorkflow = _renderWorkflow,
             // Normalize here as well as in the visual state. A stale false preset must never
             // escape merely because a control event did not run.

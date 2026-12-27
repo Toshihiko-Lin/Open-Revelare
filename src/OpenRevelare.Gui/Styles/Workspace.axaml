@@ -398,6 +398,9 @@
         <Setter Property="Width" Value="30" />
         <Setter Property="Padding" Value="0" />
     </Style>
+    <Style Selector="Grid#DarkroomStageHost.compactTools ToggleButton#ViewNegBtn">
+        <Setter Property="Width" Value="50" />
+    </Style>
     <Style Selector="Grid.compactTools ToggleButton.viewMode ctl|Icon">
         <Setter Property="Margin" Value="0" />
     </Style>

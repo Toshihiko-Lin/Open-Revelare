@@ -27,7 +27,12 @@ public class V4Wave2CinemaDiTests
         vm.EnterDevelop();
         var window = new MainWindow { DataContext = vm, Width = 1440, Height = 900 };
         Control Get(string name) => window.FindControl<Control>(name)!;
-        void Layout() { Dispatcher.UIThread.RunJobs(); window.UpdateLayout(); }
+        void Layout()
+        {
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+        }
         void Click(string name)
         {
             Layout();
@@ -58,12 +63,12 @@ public class V4Wave2CinemaDiTests
             {
                 Layout();
                 Assert.Same(viewport, Get("PreviewViewport"));
-                Assert.Same(Get("PreviewWorkspace"), viewport.Parent);
+                Assert.Same(Get(vm.IsDarkroomWorkflow ? "DarkroomStageHost" : "PreviewWorkspace"), viewport.Parent);
                 Assert.Same(Get(cinema ? "CinemaWorkspace" : "PreviewWorkspace"), timeline.Parent);
                 Assert.Same(Get(cinema ? "CinemaScopes" : "ScopeStack"), scope.Parent);
                 Assert.Same(Get(cinema ? "DiCurvesHost" : "StandardCurvesHost"), curves.Parent);
                 Assert.Equal(cinema, Get("GradingConsole").IsEffectivelyVisible);
-                Assert.Equal(!cinema, Get("InspectorWorkspace").IsEffectivelyVisible);
+                Assert.Equal(!cinema && !vm.IsDarkroomWorkflow, Get("InspectorWorkspace").IsEffectivelyVisible);
             }
             foreach (var mode in new[] { RenderWorkflowMode.Modern, RenderWorkflowMode.CinemaDi, RenderWorkflowMode.Darkroom, RenderWorkflowMode.CinemaDi })
             {
@@ -221,6 +226,7 @@ public class V4Wave2CinemaDiTests
         {
             window.Show();
             window.UpdateLayout();
+            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
             var wheel = window.FindControl<PrinterLightWheel>("LightWheel")!;
             var start = wheel.TranslatePoint(new Point(wheel.Bounds.Width / 2, wheel.Bounds.Height / 2), window)!.Value;
             double[] before = vm.RenderParamsForTest().PrinterLights;

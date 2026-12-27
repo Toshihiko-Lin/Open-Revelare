@@ -94,6 +94,7 @@ public partial class MainViewModel
 
     private static void CopyPaper(DarkroomModeSettings source, DarkroomModeSettings target)
     {
+        target.PaperBorderPercent = source.PaperBorderPercent;
         target.PaperStock = source.PaperStock;
         target.PaperGrade = source.PaperGrade;
         target.PaperSurfaceMatte = source.PaperSurfaceMatte;
@@ -107,7 +108,7 @@ public partial class MainViewModel
         var targets = FrameScope.OtherFrames(Frames, CurrentFrame, HasFrameSelection).Where(f =>
         {
             var p = f.Params.DarkroomSettings;
-            return p.PaperStock != _darkroomSettings.PaperStock || p.PaperSurfaceMatte != DarkroomPaperMatte ||
+            return p.PaperBorderPercent != DarkroomBorderPercent || p.PaperStock != _darkroomSettings.PaperStock || p.PaperSurfaceMatte != DarkroomPaperMatte ||
                 p.PaperGrade != DarkroomPaperGrade || p.PaperPreflash != DarkroomPaperPreflash || p.BwToning != DarkroomBwToning;
         }).ToArray();
         if (targets.Length == 0 || !TryApplyBatch(targets, p => CopyPaper(_darkroomSettings, p.DarkroomSettings), CurrentFrame)) return;
@@ -119,7 +120,31 @@ public partial class MainViewModel
     private DarkroomHeadMode _enlargerHeadMode;
     public bool IsSubtractiveHeadMode => EnlargerHeadMode == DarkroomHeadMode.SubtractiveYmc;
     public bool IsAdditiveHeadMode => !IsSubtractiveHeadMode;
-    [ObservableProperty] private bool _showEaselBorder;
+    [ObservableProperty] private bool _showEaselBlades = true;
+    public int DarkroomBorderPercent
+    {
+        get => _darkroomSettings.PaperBorderPercent;
+        set
+        {
+            if (value is 0 or 3 or 6 or 10 && value != DarkroomBorderPercent)
+                DarkroomAction(() => ChangePaper(p => p.PaperBorderPercent = value));
+        }
+    }
+
+    public string EnlargerAdditiveSecondsText
+    {
+        get
+        {
+            var s = DarkroomEnlargerMath.ToAdditiveRgb(ExposureU).Seconds;
+            return FormattableString.Invariant($"R {s[0]:0.0}s   G {s[1]:0.0}s   B {s[2]:0.0}s");
+        }
+    }
+
+    public void ResetTimer() => DarkroomAction(() =>
+    {
+        if (IsAdditiveHeadMode) SetExposure([0, 0, 0]);
+        else EnlargerExposureStops = 0;
+    });
     public float[] DarkroomPaperBaseDisplayRgb => DarkroomPreviewHelpers.PaperBaseDisplayRgb(_darkroomSettings, Monochrome, CurrentOutputSpace);
 
     private double[] ExposureU => _darkroomSettings.EnlargerLogExposure;
@@ -185,6 +210,8 @@ public partial class MainViewModel
         _notifyingPaper = true;
         try
         {
+            OnPropertyChanged(nameof(EnlargerAdditiveSecondsText));
+            OnPropertyChanged(nameof(DarkroomBorderPercent));
             OnPropertyChanged(nameof(DarkroomPaperStock));
             OnPropertyChanged(nameof(DarkroomPaperIndex));
             OnPropertyChanged(nameof(ActiveDarkroomPaperName));

@@ -134,6 +134,8 @@ public sealed class V4Wave1ShellViewerTests
             view.Click("DustToolBtn");
             Assert.True(view.Get<StackPanel>("DustToolbar").IsVisible, $"Dust {mode} {pass}");
             view.Click("DustApplyBtn");
+            Assert.False(view.Get<StackPanel>("DustToolbar").IsVisible, $"Dust still open {mode}");
+            Assert.True(view.Get<ToggleButton>("LoupeToggleBtn").IsEffectivelyVisible, $"Missing loupe {mode}");
             vm.EnterFilmCalibration();
             vm.ExitFilmCalibration();
             var tabs = view.Get<TabControl>("PanelTabs");

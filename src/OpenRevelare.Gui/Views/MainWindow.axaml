@@ -671,6 +671,160 @@
             <GridSplitter Name="FilmRailSplitter" Grid.Column="1" Classes="paneSplitter" />
             <!-- Col 2 — preview (top bar / viewer / bottom bar) -->
             <!-- Keep the native viewer attached. Outside DI this is a single flexible cell. -->
+            <Grid Name="DarkroomWorkspace" Grid.ColumnSpan="5" ColumnDefinitions="388,6,*" IsVisible="False">
+                <Grid Name="DarkroomBench" RowDefinitions="Auto,*,Auto,Auto" ClipToBounds="True" Background="{DynamicResource ChromeBrush}">
+                    <Grid Name="NegativeCarrierWindow" Height="66" ColumnDefinitions="86,*,Auto" Margin="8,0">
+                        <Button Name="CarrierGate" Padding="0" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Margin="0,5" Click="OnAdvanceCarrier" ToolTip.Tip="{i18n:T '点击下一帧 · Shift 点击打开灯箱'}">
+                            <ctl:NegativeCarrierWindow Name="CarrierFilm" />
+                        </Button>
+                        <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="8,0" Spacing="2">
+                            <Grid ColumnDefinitions="Auto,Auto,*">
+                                <TextBlock Text="{i18n:T '负片片夹窗'}" FontSize="11" />
+                                <TextBlock Grid.Column="1" Name="CarrierNumber" FontFamily="Consolas, monospace" Margin="6,0" FontSize="12" />
+                                <TextBlock Grid.Column="2" Text="{Binding CurrentFrame.FileName}" FontSize="11" TextTrimming="CharacterEllipsis" />
+                            </Grid>
+                            <TextBlock Name="CarrierStatus" FontSize="11" TextTrimming="CharacterEllipsis" />
+                        </StackPanel>
+                        <Button Grid.Column="2" Name="CarrierAdvance" Classes="ghost" Content="{i18n:T '换片'}" Click="OnAdvanceCarrier" />
+                    </Grid>
+                    <ctl:DarkroomEnlargerRigView Name="DarkroomEnlargerRig" Grid.Row="1" ClipToBounds="True"
+                        ExposureStops="{Binding EnlargerExposureStops}" YellowCc="{Binding EnlargerYellowCc}" MagentaCc="{Binding EnlargerMagentaCc}" CyanCc="{Binding EnlargerCyanCc}"
+                        RedStops="{Binding EnlargerAdditiveR}" GreenStops="{Binding EnlargerAdditiveG}" BlueStops="{Binding EnlargerAdditiveB}"
+                        CropMagnification="{Binding DarkroomOpticalMagnification}" CropOffsetX="{Binding DarkroomOpticalOffsetX}" CropOffsetY="{Binding DarkroomOpticalOffsetY}" ShowEaselBlades="{Binding ShowEaselBlades}" />
+                    <ScrollViewer Grid.Row="2" Name="BenchScroll" Padding="10,4" HorizontalScrollBarVisibility="Disabled">
+                        <StackPanel Name="DarkroomInspectorPanel" Grid.IsSharedSizeScope="True" IsVisible="{Binding IsDarkroomWorkflow}">
+                                <ComboBox ItemsSource="{Binding AvailableDarkroomPapers}" SelectedIndex="{Binding DarkroomPaperIndex, Mode=TwoWay}" HorizontalAlignment="Stretch">
+                                    <ComboBox.ItemTemplate><DataTemplate x:DataType="core:DarkroomPaperInfo"><TextBlock Text="{Binding DisplayName}" TextTrimming="CharacterEllipsis" /></DataTemplate></ComboBox.ItemTemplate>
+                                </ComboBox>
+                            <ctl:SliderRow Label="{i18n:T '纸面哑光度'}" Minimum="0" Maximum="1" Increment="0.01" Decimals="2" Value="{Binding DarkroomPaperMatte}" FormatString="0%" ToolTip.Tip="{i18n:T '0% 光面 · 100% 哑光棉纸'}" />
+                            <ctl:SliderRow Label="{i18n:T '线性预闪 (%)'}" Minimum="0" Maximum="10" Increment="0.1" Decimals="1" Value="{Binding DarkroomPaperPreflashPercent}" ToolTip.Tip="{i18n:T '线性预闪：柔和纸白附近的高光趾部，0% 时精确旁路。'}" />
+                            <Border Classes="segmentGroove" IsVisible="{Binding IsDarkroomMonochromePaper}">
+                                <Grid Name="ToningButtons" ColumnDefinitions="*,2,*,2,*">
+                                    <RadioButton Classes="segment" GroupName="darkroomBwToning" Content="{i18n:T '中性'}" Tag="0" Click="OnBwToning" />
+                                    <RadioButton Grid.Column="2" Classes="segment" GroupName="darkroomBwToning" Content="{i18n:T '暖调'}" Tag="1" Click="OnBwToning" />
+                                    <RadioButton Grid.Column="4" Classes="segment" GroupName="darkroomBwToning" Content="{i18n:T '硒调'}" Tag="2" Click="OnBwToning" />
+                                </Grid>
+                            </Border>
+                            <Border Name="TimerWellBorder" Classes="timerWell" Height="52" CornerRadius="4" ClipToBounds="True">
+                                <Grid ColumnDefinitions="*,Auto" Margin="10,0">
+                                    <StackPanel Orientation="Horizontal" Spacing="14" VerticalAlignment="Center" IsVisible="{Binding IsSubtractiveHeadMode}">
+                                        <TextBlock Name="TimerSecondsReadout" Text="{Binding EnlargerTimerSecondsText}" FontFamily="JetBrains Mono, Consolas, monospace" FontSize="{DynamicResource FontTimer}" Foreground="{DynamicResource TimerInkBrush}" VerticalAlignment="Bottom" />
+                                        <TextBlock Text="{Binding EnlargerStopsReadoutText}" FontFamily="JetBrains Mono, Consolas, monospace" FontSize="12" Foreground="{DynamicResource TimerInkBrush}" Opacity="0.82" VerticalAlignment="Bottom" Margin="0,0,0,3" />
+                                    </StackPanel>
+                                    <TextBlock Name="AdditiveTimer" FontFamily="Consolas, monospace" FontSize="13" VerticalAlignment="Center" Foreground="{DynamicResource TimerInkBrush}" IsVisible="{Binding IsAdditiveHeadMode}" Text="{Binding EnlargerAdditiveSecondsText}" />
+                                    <Button Grid.Column="1" Classes="ghost" Foreground="#DDDDDD" Click="OnResetExposure" Content="{i18n:T '归零'}" />
+                                </Grid>
+                            </Border>
+                            <UniformGrid Columns="4">
+                                <Button Name="EnlargerStepMinusHalf" HorizontalAlignment="Stretch" Classes="ghost" Content="−½" Tag="-0.5" Click="OnStepEnlargerStops" />
+                                <Button Name="EnlargerStepMinus" HorizontalAlignment="Stretch" Classes="ghost" Content="−¼" Tag="-0.25" Click="OnStepEnlargerStops" />
+                                <Button Name="EnlargerStepPlus" HorizontalAlignment="Stretch" Classes="ghost" Content="+¼" Tag="0.25" Click="OnStepEnlargerStops" />
+                                <Button Name="EnlargerStepPlusHalf" HorizontalAlignment="Stretch" Classes="ghost" Content="+½" Tag="0.5" Click="OnStepEnlargerStops" />
+                            </UniformGrid>
+                            <ctl:SliderRow Grid.IsSharedSizeScope="True" Name="ExposureTrack" Classes="enlarger" Label="{i18n:T '曝光 (f)'}" ShowTickBand="True" TickCount="17" MajorTickInterval="4" Minimum="-4" Maximum="4" Increment="0.05" Decimals="2" FormatString="+0.00;-0.00;+0.00" DefaultValue="0" Value="{Binding EnlargerExposureStops}" Bipolar="True" TrackBrush="{DynamicResource TrackLumBrush}" AutomationProperties.Name="{i18n:T '曝光时间 (f)'}" />
+                            <StackPanel IsVisible="{Binding IsDarkroomColorPaper}" Spacing="4">
+                                <StackPanel IsVisible="{Binding IsSubtractiveHeadMode}">
+                                    <ctl:SliderRow ShowTickBand="True" TickCount="21" MajorTickInterval="5" Label="{i18n:T '黄滤色 Y'}" Minimum="-100" Maximum="100" Increment="1" Decimals="0" DefaultValue="0" Value="{Binding EnlargerYellowCc}" Bipolar="True" TrackBrush="{DynamicResource TrackYellowBrush}" Classes="enlarger" />
+                                    <ctl:SliderRow ShowTickBand="True" TickCount="21" MajorTickInterval="5" Label="{i18n:T '品滤色 M'}" Minimum="-100" Maximum="100" Increment="1" Decimals="0" DefaultValue="0" Value="{Binding EnlargerMagentaCc}" Bipolar="True" TrackBrush="{DynamicResource TrackMagentaBrush}" Classes="enlarger" />
+                                    <ctl:SliderRow ShowTickBand="True" TickCount="21" MajorTickInterval="5" Label="{i18n:T '青滤色 C'}" Minimum="-100" Maximum="100" Increment="1" Decimals="0" DefaultValue="0" Value="{Binding EnlargerCyanCc}" Bipolar="True" TrackBrush="{DynamicResource TrackCyanBrush}" Classes="enlarger" />
+                                </StackPanel>
+                                <StackPanel IsVisible="{Binding IsAdditiveHeadMode}">
+                                    <ctl:SliderRow ShowTickBand="True" TickCount="17" MajorTickInterval="4" Label="{i18n:T '红灯 R (f)'}" Minimum="-4" Maximum="4" Increment="0.05" Decimals="2" DefaultValue="0" Value="{Binding EnlargerAdditiveR}" Bipolar="True" TrackBrush="{DynamicResource TrackRBrush}" Classes="enlarger" />
+                                    <ctl:SliderRow ShowTickBand="True" TickCount="17" MajorTickInterval="4" Label="{i18n:T '绿灯 G (f)'}" Minimum="-4" Maximum="4" Increment="0.05" Decimals="2" DefaultValue="0" Value="{Binding EnlargerAdditiveG}" Bipolar="True" TrackBrush="{DynamicResource TrackGBrush}" Classes="enlarger" />
+                                    <ctl:SliderRow ShowTickBand="True" TickCount="17" MajorTickInterval="4" Label="{i18n:T '蓝灯 B (f)'}" Minimum="-4" Maximum="4" Increment="0.05" Decimals="2" DefaultValue="0" Value="{Binding EnlargerAdditiveB}" Bipolar="True" TrackBrush="{DynamicResource TrackBBrush}" Classes="enlarger" />
+                                </StackPanel>
+                                <Grid ColumnDefinitions="*,4,*,4,Auto">
+                                    <ToggleButton Grid.Column="0" HorizontalAlignment="Stretch" Classes="sampling" Name="DarkroomGreyBtn" Click="OnSampleDarkroomGreyClick" Content="{i18n:T '灰条吸管'}" Padding="3,2" />
+                                    <Button Name="SmartFilterButton" Grid.Column="2" HorizontalAlignment="Stretch" Click="OnAutoDarkroomFilterClick" Padding="3,2" Classes="smartAction" AutomationProperties.Name="{i18n:T '智能滤色'}">
+                                        <StackPanel Orientation="Horizontal" Spacing="4">
+                                            <ctl:Icon Data="{StaticResource IcoDownload}" IsVisible="{Binding !IsDeepWbInstalled}" />
+                                            <ctl:Icon Data="{StaticResource IcoWand}" IsVisible="{Binding IsDeepWbInstalled}" />
+                                            <TextBlock VerticalAlignment="Center" Text="{i18n:T '智能滤色'}" />
+                                        </StackPanel>
+                                    </Button>
+                                    <Button Classes="ghost" Grid.Column="4" HorizontalAlignment="Stretch" Click="OnResetDarkroomEnlarger" Content="{i18n:T '归零'}" />
+                                </Grid>
+                            </StackPanel>
+                            <StackPanel IsVisible="{Binding IsDarkroomMonochromePaper}">
+                                <Grid ColumnDefinitions="*,Auto">
+                                    <TextBlock Text="{i18n:T '多反差号数'}" VerticalAlignment="Center" />
+                                    <TextBlock Grid.Column="1" Classes="readout" Text="{Binding DarkroomPaperGradeText}" />
+                                </Grid>
+                                <Grid Name="MultigradeScale" ColumnDefinitions="*,2,*,2,*,2,*,2,*,2,*,2,*">
+                                    <Button Grid.Column="0" Classes="mgfbGrade detent" Tag="-1" Click="OnGradeClick">
+                                        <Grid>
+                                            <TextBlock Text="00" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                            <Border Background="{DynamicResource MgfbGrade00Brush}" Margin="4,0,4,2" Height="2" VerticalAlignment="Bottom" IsHitTestVisible="False" />
+                                        </Grid>
+                                    </Button>
+                                    <Button Grid.Column="2" Classes="mgfbGrade detent" Tag="0" Click="OnGradeClick">
+                                        <Grid>
+                                            <TextBlock Text="0" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                            <Border Background="{DynamicResource MgfbGrade0Brush}" Margin="4,0,4,2" Height="2" VerticalAlignment="Bottom" IsHitTestVisible="False" />
+                                        </Grid>
+                                    </Button>
+                                    <Button Grid.Column="4" Classes="mgfbGrade detent" Tag="1" Click="OnGradeClick">
+                                        <Grid>
+                                            <TextBlock Text="1" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                            <Border Background="{DynamicResource MgfbGrade1Brush}" Margin="4,0,4,2" Height="2" VerticalAlignment="Bottom" IsHitTestVisible="False" />
+                                        </Grid>
+                                    </Button>
+                                    <Button Grid.Column="6" Classes="mgfbGrade detent" Tag="2" Click="OnGradeClick">
+                                        <Grid>
+                                            <TextBlock Text="2" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                            <Border Background="{DynamicResource MgfbGrade2Brush}" Margin="4,0,4,2" Height="2" VerticalAlignment="Bottom" IsHitTestVisible="False" />
+                                        </Grid>
+                                    </Button>
+                                    <Button Grid.Column="8" Classes="mgfbGrade detent" Tag="3" Click="OnGradeClick">
+                                        <Grid>
+                                            <TextBlock Text="3" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                            <Border Background="{DynamicResource MgfbGrade3Brush}" Margin="4,0,4,2" Height="2" VerticalAlignment="Bottom" IsHitTestVisible="False" />
+                                        </Grid>
+                                    </Button>
+                                    <Button Grid.Column="10" Classes="mgfbGrade detent" Tag="4" Click="OnGradeClick">
+                                        <Grid>
+                                            <TextBlock Text="4" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                            <Border Background="{DynamicResource MgfbGrade4Brush}" Margin="4,0,4,2" Height="2" VerticalAlignment="Bottom" IsHitTestVisible="False" />
+                                        </Grid>
+                                    </Button>
+                                    <Button Grid.Column="12" Classes="mgfbGrade detent" Tag="5" Click="OnGradeClick">
+                                        <Grid>
+                                            <TextBlock Text="5" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                            <Border Background="{DynamicResource MgfbGrade5Brush}" Margin="4,0,4,2" Height="2" VerticalAlignment="Bottom" IsHitTestVisible="False" />
+                                        </Grid>
+                                    </Button>
+                                </Grid>
+                                <ctl:SliderRow Grid.IsSharedSizeScope="True" Margin="11,0" Classes="gradeScale trackOnly" ShowTickBand="True" TickCount="13" MajorTickInterval="2" Minimum="-1" Maximum="5" Increment="0.5" Decimals="1" DefaultValue="2" Value="{Binding DarkroomPaperGrade}" AutomationProperties.Name="{i18n:T '半档号数'}" />
+                            </StackPanel>
+                            <Expander Classes="inspectorSection" Header="{i18n:T '成品微调'}" IsExpanded="False">
+                                <StackPanel>
+                                    <TextBlock Classes="groupHint" Text="{i18n:T '放印后独立收尾'}" />
+                                    <ctl:SliderRow Label="{i18n:T '黑场'}" Minimum="-1" Maximum="1" Increment="0.01" Decimals="2" DefaultValue="0" Value="{Binding Black}" Bipolar="True" TrackBrush="{DynamicResource TrackLumBrush}" />
+                                    <ctl:SliderRow Label="{i18n:T '阴影'}" Minimum="-1" Maximum="1" Increment="0.01" Decimals="2" DefaultValue="0" Value="{Binding Shadows}" Bipolar="True" TrackBrush="{DynamicResource TrackLumBrush}" />
+                                    <ctl:SliderRow Label="{i18n:T '高光'}" Minimum="-1" Maximum="1" Increment="0.01" Decimals="2" DefaultValue="0" Value="{Binding Highlights}" Bipolar="True" TrackBrush="{DynamicResource TrackLumBrush}" />
+                                    <ctl:SliderRow Label="{i18n:T '白场'}" Minimum="-1" Maximum="1" Increment="0.01" Decimals="2" DefaultValue="0" Value="{Binding White}" Bipolar="True" TrackBrush="{DynamicResource TrackLumBrush}" />
+                                    <ctl:SliderRow Label="{i18n:T '饱和度'}" Minimum="-1" Maximum="1" Increment="0.01" Decimals="2" DefaultValue="0" Value="{Binding Saturation}" Bipolar="True" TrackBrush="{DynamicResource TrackSatBrush}" IsVisible="{Binding IsDarkroomColorPaper}" />
+                                </StackPanel>
+                            </Expander>
+                        </StackPanel>
+                    </ScrollViewer>
+                    <Border Grid.Row="3" Margin="8,3" Name="DarkroomCarrierBar" IsVisible="False" Background="Transparent" Padding="0" VerticalAlignment="Center">
+                        <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                            <Button Name="DarkroomPrevBtn" Classes="ghost" MinWidth="26" Width="26" Height="26" MinHeight="26" Click="OnDarkroomPrevFrame" AutomationProperties.Name="{i18n:T '上一帧'}" ToolTip.Tip="{i18n:T '上一帧'}"><ctl:Icon Data="{StaticResource IcoChevronLeft}" /></Button>
+                            <TextBlock Text="{Binding CurrentFramePosition}" Classes="readout" VerticalAlignment="Center" />
+                            <Button Name="DarkroomNextBtn" Classes="ghost" MinWidth="26" Width="26" Height="26" MinHeight="26" Click="OnDarkroomNextFrame" AutomationProperties.Name="{i18n:T '下一帧'}" ToolTip.Tip="{i18n:T '下一帧'}"><ctl:Icon Data="{StaticResource IcoChevronRight}" /></Button>
+                            <ToggleButton Name="DarkroomCarrierButton" Classes="ghost" Height="26" MinHeight="26" Content="{i18n:T '灯箱选片'}" Click="OnToggleContactSheet" ToolTip.Tip="{Binding DarkroomCarrierText}" />
+                            <Button Classes="ghost" Content="{i18n:T '同步…'}" Click="OnCinemaSync" />
+                        </StackPanel>
+                    </Border>
+                </Grid>
+                <Border Name="DarkroomBenchSplitter" Grid.Column="1" Classes="diGrip" Focusable="True" Cursor="SizeWestEast"
+                        PointerPressed="OnDiGripPressed" PointerMoved="OnDiGripMoved" PointerReleased="OnDiGripReleased"
+                        PointerCaptureLost="OnDiGripLost" KeyDown="OnDiGripKey" ToolTip.Tip="{i18n:T '拖动调整，双击或回车复位'}">
+                    <Border Width="2" Background="{DynamicResource BorderBrush2}" IsHitTestVisible="False" />
+                </Border>
+                <Grid Name="DarkroomStageHost" Grid.Column="2" RowDefinitions="Auto,Auto,*,Auto" />
+            </Grid>
             <Grid Name="CinemaWorkspace" Grid.Column="2" RowDefinitions="0,*,0,0,0,0" ColumnDefinitions="*,0,0">
                 <Grid Name="SerialGraph" ColumnDefinitions="*,Auto" Grid.Column="2" Grid.Row="1" RowDefinitions="Auto,*" Background="{DynamicResource Panel2Brush}" IsVisible="False">
                     <Grid Name="GraphHeader" Grid.ColumnSpan="2" ColumnDefinitions="*,Auto,Auto" Height="28" Margin="6,0">
@@ -859,7 +1013,7 @@
                 </Grid>
                 </LayoutTransformControl>
             <Grid Name="PreviewWorkspace" Grid.Row="1" RowDefinitions="Auto,Auto,*,Auto,0" Margin="0">
-                <StackPanel Grid.Row="0" Background="{DynamicResource ChromeBrush}">
+                <StackPanel Name="PreviewToolbarHost" Grid.Row="0" Background="{DynamicResource ChromeBrush}">
                 <Border Name="PreviewToolbar" Height="32" Padding="8,2" Background="{DynamicResource ChromeBrush}"
                         BorderBrush="{DynamicResource BorderSoftBrush}" BorderThickness="0,0,0,1">
                     <Grid ColumnDefinitions="*,Auto">
@@ -867,15 +1021,6 @@
                                       PointerWheelChanged="OnPreviewToolsWheel">
                             <Panel>
                                 <StackPanel Name="PreviewNormalTools" Classes="previewTools" Orientation="Horizontal">
-                                    <Border Name="DarkroomCarrierBar" IsVisible="False" Background="Transparent" Padding="0" VerticalAlignment="Center">
-                                        <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
-                                            <Button Name="DarkroomPrevBtn" Classes="ghost" MinWidth="26" Width="26" Height="26" MinHeight="26" Click="OnDarkroomPrevFrame" AutomationProperties.Name="{i18n:T '上一帧'}" ToolTip.Tip="{i18n:T '上一帧'}"><ctl:Icon Data="{StaticResource IcoChevronLeft}" /></Button>
-                                            <TextBlock Text="{Binding CurrentFramePosition}" Classes="readout" VerticalAlignment="Center" />
-                                            <Button Name="DarkroomNextBtn" Classes="ghost" MinWidth="26" Width="26" Height="26" MinHeight="26" Click="OnDarkroomNextFrame" AutomationProperties.Name="{i18n:T '下一帧'}" ToolTip.Tip="{i18n:T '下一帧'}"><ctl:Icon Data="{StaticResource IcoChevronRight}" /></Button>
-                                            <ToggleButton Name="DarkroomCarrierButton" Classes="ghost" Height="26" MinHeight="26" Content="{i18n:T '选片'}" Click="OnToggleContactSheet" ToolTip.Tip="{Binding DarkroomCarrierText}" />
-                                            <Border Width="1" Height="16" Margin="4,0" Background="{DynamicResource BorderSoftBrush}" VerticalAlignment="Center" />
-                                        </StackPanel>
-                                    </Border>
                                     <ToggleButton Name="CompactFilmRailButton" Classes="icon" IsVisible="False"
                                                   Width="25" Padding="0" Click="OnCompactFilmRailClick"
                                                   AutomationProperties.Name="{i18n:T '胶片栏'}"
@@ -893,6 +1038,7 @@
                                         <StackPanel Orientation="Horizontal" Spacing="4">
                                             <ctl:Icon Data="{StaticResource IcoFilm}" />
                                             <TextBlock Classes="toolCaption" Text="{Binding OriginalViewLabel}" VerticalAlignment="Center" />
+                                        <TextBlock Text="(N)" IsVisible="{Binding #DarkroomWorkspace.IsVisible}" VerticalAlignment="Center" />
                                         </StackPanel>
                                     </ToggleButton>
                                     <ToggleButton IsVisible="{Binding !IsFilmCalibrationOpen}" Name="QuickCropBtn" Classes="viewMode" Click="OnCropClick" IsEnabled="{Binding HasImage}"
@@ -909,7 +1055,33 @@
                                             <TextBlock Classes="toolCaption" Text="{i18n:T '除尘'}" VerticalAlignment="Center" />
                                         </StackPanel>
                                     </ToggleButton>
-                                    <ToggleButton Name="EaselToggle" Classes="ghost" Height="26" MinHeight="26" IsVisible="{Binding #DarkroomCarrierBar.IsVisible}" Content="{i18n:T '白边'}" IsChecked="{Binding ShowEaselBorder, Mode=TwoWay}" ToolTip.Tip="{i18n:T '仅预览显示相纸纸基白边，导出成品不包含白边。'}" />
+                                    <StackPanel Name="DarkroomPrintTools" Orientation="Horizontal" Spacing="2" IsVisible="False">
+                                        <ComboBox Name="DarkroomPaperAspectCombo" Width="76" MinHeight="24" Height="24" Padding="5,0" FontSize="12" ToolTip.Tip="{i18n:T '相纸比例'}">
+                                            <ComboBoxItem Content="{i18n:T '原比例'}" />
+                                            <ComboBoxItem Content="3:2" />
+                                            <ComboBoxItem Content="4:3" />
+                                            <ComboBoxItem Content="5:4" />
+                                            <ComboBoxItem Content="7:5" />
+                                            <ComboBoxItem Content="1:1" />
+                                        </ComboBox>
+                                        <Button Name="DarkroomPaperOrientationBtn" Classes="ghost" Padding="4,0" Content="{i18n:T '横/竖'}" IsVisible="{Binding CanSwapDarkroomPaperOrientation}" ToolTip.Tip="{i18n:T '切换相纸横竖方向'}" />
+                                        <Button Name="DarkroomRotateLeftBtn" Classes="icon" Width="24" Padding="0" Click="OnRotateCcwClick" ToolTip.Tip="{i18n:T '逆时针 90°'}">
+                                            <ctl:Icon Data="{StaticResource IcoRotateCcw}" />
+                                        </Button>
+                                        <Button Name="DarkroomRotateRightBtn" Classes="icon" Width="24" Padding="0" Click="OnRotateCwClick" ToolTip.Tip="{i18n:T '顺时针 90°'}">
+                                            <ctl:Icon Data="{StaticResource IcoRotateCw}" />
+                                        </Button>
+                                        <Button Name="DarkroomRotationReadoutBtn" Classes="ghost" Width="52" Padding="0" FontSize="12" ToolTip.Tip="{i18n:T '拖动相纸边缘或尺框旋转（按住 Shift 1° 吸附）；点击归零'}" />
+                                        <TextBlock VerticalAlignment="Center" Text="{i18n:T '白边'}" />
+                                        <StackPanel Name="BorderChoices" Orientation="Horizontal">
+                                            <RadioButton Classes="segment" FontSize="12" Padding="4,1" GroupName="border" Tag="0" Content="{i18n:T '无'}" Click="OnBorderChoice" />
+                                            <RadioButton Classes="segment" FontSize="12" Padding="4,1" GroupName="border" Tag="3" Content="3%" Click="OnBorderChoice" />
+                                            <RadioButton Classes="segment" FontSize="12" Padding="4,1" GroupName="border" Tag="6" Content="6%" Click="OnBorderChoice" />
+                                            <RadioButton Classes="segment" FontSize="12" Padding="4,1" GroupName="border" Tag="10" Content="10%" Click="OnBorderChoice" />
+                                        </StackPanel>
+                                        <ToggleButton Classes="ghost" Padding="4,0" Content="{i18n:T '尺框'}" IsChecked="{Binding ShowEaselBlades, Mode=TwoWay}" />
+                                        <Button Classes="ghost" Padding="4,0" Name="ResetOpticalCrop" Click="OnOpticalReset" IsVisible="{Binding HasDarkroomOpticalCrop}" />
+                                    </StackPanel>
                                 </StackPanel>
                                 <StackPanel Name="DustToolbar" Classes="previewTools" IsVisible="False" Orientation="Horizontal" Spacing="4">
                                     <ToggleButton Name="DustAddBtn" Classes="viewMode" Click="OnDustAddClick"
@@ -1145,7 +1317,10 @@
                     </Border.ContextMenu>
                     <Grid>
                         <Canvas IsHitTestVisible="False" ClipToBounds="True">
-                            <Border Name="EaselPaper" IsVisible="False" BorderThickness="1" BorderBrush="{DynamicResource BorderBrush2}" />
+                            <ctl:EaselBladesOverlay Name="EaselBladesOverlay" IsHitTestVisible="False" IsVisible="False" />
+                            <Border Name="EaselPaper" IsHitTestVisible="False" IsVisible="False">
+                                <ctl:ColorManagedImage Name="PaperBaseFill" Stretch="Fill" />
+                            </Border>
                         </Canvas>
                     <Grid Name="ViewPort" ClipToBounds="True">
                         <!-- Windows color-critical surface. The fixed native child presents only
@@ -1198,6 +1373,7 @@
                                    IsVisible="{Binding ShowClipping}" IsHitTestVisible="False"
                                    HorizontalAlignment="Stretch" VerticalAlignment="Stretch" />
                             <ctl:DustMarkerLayer Name="DustMarkers" IsHitTestVisible="False" />
+                            <ctl:NegativeCarrierWindow Name="PrintComposition" IsHitTestVisible="False" IsVisible="False" />
                             <Canvas Name="Overlay" Background="Transparent"
                                     HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
                                     PointerPressed="OnOverlayPressed"
@@ -1255,13 +1431,14 @@
                         </Grid>
                         <ctl:PreviewLoupeOverlay Name="PreviewLoupe" IsVisible="False" IsHitTestVisible="False" />
                     </Grid>
+                        <Border Name="DarkroomShutterOverlay" Background="#080808" Opacity="0" IsHitTestVisible="False" Margin="-8" />
                     </Grid>
                 </Border>
                 <Border Name="ProofingDock" Grid.Row="3" IsVisible="False" Background="{DynamicResource ChromeBrush}">
                     <Grid Name="ProofingContent" RowDefinitions="Auto,Auto" Background="{DynamicResource ChromeBrush}">
                         <Grid.Resources>
                             <DataTemplate x:Key="ProofTile" x:DataType="vm:DarkroomStripTileVm">
-                                <Button MinWidth="86" Classes="proof" Classes.chosen="{Binding IsActive}" Click="OnStripTileClick">
+                                <Button MinWidth="44" Classes="proof" Classes.chosen="{Binding IsActive}" Click="OnStripTileClick">
                                     <Grid RowDefinitions="*,Auto">
                                         <Image Source="{Binding Thumbnail}" Stretch="Uniform" ClipToBounds="True" />
                                         <TextBlock Grid.Row="1" Text="{Binding Label}" TextAlignment="Center" FontSize="11" />
@@ -1336,7 +1513,7 @@
                                     <ItemsControl.ItemsPanel><ItemsPanelTemplate><UniformGrid Rows="1" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
                                 </ItemsControl>
                             </ScrollViewer>
-                            <ScrollViewer Name="GradeStripView" Grid.Row="1" IsVisible="{Binding IsGradeStripOpen}" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
+                            <ScrollViewer Name="GradeStripView" Grid.Row="1" IsVisible="{Binding IsGradeStripOpen}" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Disabled">
                                 <ItemsControl ItemTemplate="{StaticResource ProofTile}" ItemsSource="{Binding GradeStripTiles}" Margin="8">
                                     <ItemsControl.ItemsPanel><ItemsPanelTemplate><UniformGrid Rows="1" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
                                 </ItemsControl>
@@ -2321,148 +2498,6 @@
                                 </Style>
                             </Border.Styles>
                             <StackPanel Spacing="0" Margin="0,0,0,12">
-                                <StackPanel Name="DarkroomInspectorPanel" Grid.IsSharedSizeScope="True" IsVisible="{Binding IsDarkroomWorkflow}">
-                                    <Expander Classes="inspectorSection" Header="{i18n:T '相纸与纸面'}" IsExpanded="True">
-                                        <StackPanel Spacing="4">
-                                                <ComboBox ItemsSource="{Binding AvailableDarkroomPapers}" SelectedIndex="{Binding DarkroomPaperIndex, Mode=TwoWay}" HorizontalAlignment="Stretch">
-                                                    <ComboBox.ItemTemplate><DataTemplate x:DataType="core:DarkroomPaperInfo"><TextBlock Text="{Binding DisplayName}" TextTrimming="CharacterEllipsis" /></DataTemplate></ComboBox.ItemTemplate>
-                                                </ComboBox>
-                                            <ctl:SliderRow Label="{i18n:T '纸面哑光度'}" Minimum="0" Maximum="1" Increment="0.01" Decimals="2" Value="{Binding DarkroomPaperMatte}" FormatString="0%" ToolTip.Tip="{i18n:T '0% 光面 · 100% 哑光棉纸'}" />
-                                            <TextBlock Classes="groupHint" HorizontalAlignment="Right" Text="{i18n:T '光面 ← → 哑光'}" />
-                                            <Border Classes="segmentGroove" IsVisible="{Binding IsDarkroomMonochromePaper}">
-                                                <Grid Name="ToningButtons" ColumnDefinitions="*,2,*,2,*">
-                                                    <RadioButton Classes="segment" GroupName="darkroomBwToning" Content="{i18n:T '中性'}" Tag="0" Click="OnBwToning" />
-                                                    <RadioButton Grid.Column="2" Classes="segment" GroupName="darkroomBwToning" Content="{i18n:T '暖调'}" Tag="1" Click="OnBwToning" />
-                                                    <RadioButton Grid.Column="4" Classes="segment" GroupName="darkroomBwToning" Content="{i18n:T '硒调'}" Tag="2" Click="OnBwToning" />
-                                                </Grid>
-                                            </Border>
-                                            <TextBlock Classes="groupHint" Text="{i18n:T '反射 SDR · 纸白锁定'}" />
-                                        </StackPanel>
-                                    </Expander>
-                                    <Expander Name="EnlargerHead" Classes="inspectorSection" IsExpanded="True">
-                                        <Expander.Header>
-                                            <StackPanel Orientation="Horizontal" Spacing="12">
-                                                <TextBlock Text="{i18n:T '放大机曝光'}" VerticalAlignment="Center" />
-                                                <Button Classes="ghost" Padding="6,0" MinHeight="22" Content="{i18n:T '归零'}" Click="OnResetExposure" />
-                                            </StackPanel>
-                                        </Expander.Header>
-                                        <StackPanel Spacing="4">
-                                            <Border Name="TimerWellBorder" Classes="timerWell" Height="52" CornerRadius="4" ClipToBounds="True">
-                                                <Grid>
-                                                    <Grid ColumnDefinitions="Auto,*,Auto" Margin="12,0">
-                                                        <TextBlock Text="{i18n:T '曝光时间'}" FontSize="12" Foreground="#B5B5B5" VerticalAlignment="Center" />
-                                                        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                                                            <TextBlock Name="TimerSecondsReadout" Text="{Binding EnlargerTimerSecondsText}" FontFamily="JetBrains Mono, Consolas, monospace" FontSize="{DynamicResource FontTimer}" Foreground="{DynamicResource TimerInkBrush}" VerticalAlignment="Bottom" />
-                                                            <TextBlock Text="{Binding EnlargerStopsReadoutText}" FontFamily="JetBrains Mono, Consolas, monospace" FontSize="12" Foreground="{DynamicResource TimerInkBrush}" Opacity="0.82" VerticalAlignment="Bottom" Margin="0,0,0,3" />
-                                                        </StackPanel>
-                                                    </Grid>
-                                                </Grid>
-                                            </Border>
-                                            <Grid ColumnDefinitions="Auto,Auto,Auto,*">
-                                                <TextBlock Text="{i18n:T '步长'}" VerticalAlignment="Center" Margin="0,0,8,0" />
-                                                <RadioButton Grid.Column="1" Name="EnlargerStepQuarter" Classes="segment" GroupName="exposureStep" Content="¼" IsChecked="True" />
-                                                <RadioButton Grid.Column="2" Name="EnlargerStepHalf" Classes="segment" GroupName="exposureStep" Content="½" />
-                                            </Grid>
-                                            <ctl:SliderRow Grid.IsSharedSizeScope="True" Name="ExposureTrack" Classes="enlarger trackOnly" ShowTickBand="True" TickCount="17" MajorTickInterval="4" Minimum="-4" Maximum="4" Increment="0.05" Decimals="2" FormatString="+0.00;-0.00;+0.00" DefaultValue="0" Value="{Binding EnlargerExposureStops}" Bipolar="True" TrackBrush="{DynamicResource TrackLumBrush}" AutomationProperties.Name="{i18n:T '曝光时间 (f)'}">
-                                                <ctl:SliderRow.LabelTool><Button Name="EnlargerStepMinus" Classes="ghost" Content="−" Click="OnStepEnlargerStops" /></ctl:SliderRow.LabelTool>
-                                                <ctl:SliderRow.TrackTool><Button Name="EnlargerStepPlus" Classes="ghost" Content="+" Click="OnStepEnlargerStops" /></ctl:SliderRow.TrackTool>
-                                            </ctl:SliderRow>
-                                        </StackPanel>
-                                    </Expander>
-                                    <Expander Classes="inspectorSection" Header="{i18n:T '滤色头 / 多反差号数'}" IsExpanded="True">
-                                        <StackPanel Spacing="4">
-                                            <StackPanel IsVisible="{Binding IsDarkroomColorPaper}" Spacing="4">
-                                                <Border Classes="segmentGroove"><Grid ColumnDefinitions="*,2,*">
-                                                    <RadioButton Classes="segment" Grid.Column="0" GroupName="head" Content="{i18n:T '减色 YMC'}" IsChecked="{Binding IsSubtractiveHeadMode, Mode=OneWay}" Click="OnHeadMode" Tag="YMC" />
-                                                    <RadioButton Classes="segment" Grid.Column="2" GroupName="head" Content="{i18n:T '加色 RGB'}" IsChecked="{Binding IsAdditiveHeadMode, Mode=OneWay}" Click="OnHeadMode" Tag="RGB" />
-                                                </Grid></Border>
-                                                <StackPanel IsVisible="{Binding IsSubtractiveHeadMode}">
-                                                    <ctl:SliderRow ShowTickBand="True" TickCount="21" MajorTickInterval="5" Label="{i18n:T '黄滤色 Y'}" Minimum="-100" Maximum="100" Increment="1" Decimals="0" DefaultValue="0" Value="{Binding EnlargerYellowCc}" Bipolar="True" TrackBrush="{DynamicResource TrackYellowBrush}" Classes="enlarger" />
-                                                    <ctl:SliderRow ShowTickBand="True" TickCount="21" MajorTickInterval="5" Label="{i18n:T '品滤色 M'}" Minimum="-100" Maximum="100" Increment="1" Decimals="0" DefaultValue="0" Value="{Binding EnlargerMagentaCc}" Bipolar="True" TrackBrush="{DynamicResource TrackMagentaBrush}" Classes="enlarger" />
-                                                    <ctl:SliderRow ShowTickBand="True" TickCount="21" MajorTickInterval="5" Label="{i18n:T '青滤色 C'}" Minimum="-100" Maximum="100" Increment="1" Decimals="0" DefaultValue="0" Value="{Binding EnlargerCyanCc}" Bipolar="True" TrackBrush="{DynamicResource TrackCyanBrush}" Classes="enlarger" />
-                                                </StackPanel>
-                                                <StackPanel IsVisible="{Binding IsAdditiveHeadMode}">
-                                                    <ctl:SliderRow ShowTickBand="True" TickCount="17" MajorTickInterval="4" Label="{i18n:T '红灯 R (f)'}" Minimum="-4" Maximum="4" Increment="0.05" Decimals="2" DefaultValue="0" Value="{Binding EnlargerAdditiveR}" Bipolar="True" TrackBrush="{DynamicResource TrackRBrush}" Classes="enlarger" />
-                                                    <ctl:SliderRow ShowTickBand="True" TickCount="17" MajorTickInterval="4" Label="{i18n:T '绿灯 G (f)'}" Minimum="-4" Maximum="4" Increment="0.05" Decimals="2" DefaultValue="0" Value="{Binding EnlargerAdditiveG}" Bipolar="True" TrackBrush="{DynamicResource TrackGBrush}" Classes="enlarger" />
-                                                    <ctl:SliderRow ShowTickBand="True" TickCount="17" MajorTickInterval="4" Label="{i18n:T '蓝灯 B (f)'}" Minimum="-4" Maximum="4" Increment="0.05" Decimals="2" DefaultValue="0" Value="{Binding EnlargerAdditiveB}" Bipolar="True" TrackBrush="{DynamicResource TrackBBrush}" Classes="enlarger" />
-                                                </StackPanel>
-                                                <Grid ColumnDefinitions="*,4,*,4,Auto">
-                                                    <ToggleButton Grid.Column="0" HorizontalAlignment="Stretch" Classes="sampling" Name="DarkroomGreyBtn" Click="OnSampleDarkroomGreyClick" Content="{i18n:T '灰条吸管'}" Padding="3,2" />
-                                                    <Button Name="SmartFilterButton" Grid.Column="2" HorizontalAlignment="Stretch" Click="OnAutoDarkroomFilterClick" Padding="3,2" Classes="smartAction" AutomationProperties.Name="{i18n:T '智能滤色'}">
-                                                        <StackPanel Orientation="Horizontal" Spacing="4">
-                                                            <ctl:Icon Data="{StaticResource IcoDownload}" IsVisible="{Binding !IsDeepWbInstalled}" />
-                                                            <ctl:Icon Data="{StaticResource IcoWand}" IsVisible="{Binding IsDeepWbInstalled}" />
-                                                            <TextBlock VerticalAlignment="Center" Text="{i18n:T '智能滤色'}" />
-                                                        </StackPanel>
-                                                    </Button>
-                                                    <Button Classes="ghost" Grid.Column="4" HorizontalAlignment="Stretch" Click="OnResetDarkroomEnlarger" Content="{i18n:T '归零'}" />
-                                                </Grid>
-                                            </StackPanel>
-                                            <StackPanel IsVisible="{Binding IsDarkroomMonochromePaper}">
-                                                <Grid ColumnDefinitions="*,Auto">
-                                                    <TextBlock Text="{i18n:T '多反差号数'}" VerticalAlignment="Center" />
-                                                    <TextBlock Grid.Column="1" Classes="readout" Text="{Binding DarkroomPaperGradeText}" />
-                                                </Grid>
-                                                <Grid Name="MultigradeScale" ColumnDefinitions="*,2,*,2,*,2,*,2,*,2,*,2,*">
-                                                    <Button Grid.Column="0" Classes="mgfbGrade detent" Tag="-1" Click="OnGradeClick">
-                                                        <Grid>
-                                                            <TextBlock Text="00" HorizontalAlignment="Center" VerticalAlignment="Center" />
-                                                            <Border Background="{DynamicResource MgfbGrade00Brush}" Margin="4,0,4,2" Height="2" VerticalAlignment="Bottom" IsHitTestVisible="False" />
-                                                        </Grid>
-                                                    </Button>
-                                                    <Button Grid.Column="2" Classes="mgfbGrade detent" Tag="0" Click="OnGradeClick">
-                                                        <Grid>
-                                                            <TextBlock Text="0" HorizontalAlignment="Center" VerticalAlignment="Center" />
-                                                            <Border Background="{DynamicResource MgfbGrade0Brush}" Margin="4,0,4,2" Height="2" VerticalAlignment="Bottom" IsHitTestVisible="False" />
-                                                        </Grid>
-                                                    </Button>
-                                                    <Button Grid.Column="4" Classes="mgfbGrade detent" Tag="1" Click="OnGradeClick">
-                                                        <Grid>
-                                                            <TextBlock Text="1" HorizontalAlignment="Center" VerticalAlignment="Center" />
-                                                            <Border Background="{DynamicResource MgfbGrade1Brush}" Margin="4,0,4,2" Height="2" VerticalAlignment="Bottom" IsHitTestVisible="False" />
-                                                        </Grid>
-                                                    </Button>
-                                                    <Button Grid.Column="6" Classes="mgfbGrade detent" Tag="2" Click="OnGradeClick">
-                                                        <Grid>
-                                                            <TextBlock Text="2" HorizontalAlignment="Center" VerticalAlignment="Center" />
-                                                            <Border Background="{DynamicResource MgfbGrade2Brush}" Margin="4,0,4,2" Height="2" VerticalAlignment="Bottom" IsHitTestVisible="False" />
-                                                        </Grid>
-                                                    </Button>
-                                                    <Button Grid.Column="8" Classes="mgfbGrade detent" Tag="3" Click="OnGradeClick">
-                                                        <Grid>
-                                                            <TextBlock Text="3" HorizontalAlignment="Center" VerticalAlignment="Center" />
-                                                            <Border Background="{DynamicResource MgfbGrade3Brush}" Margin="4,0,4,2" Height="2" VerticalAlignment="Bottom" IsHitTestVisible="False" />
-                                                        </Grid>
-                                                    </Button>
-                                                    <Button Grid.Column="10" Classes="mgfbGrade detent" Tag="4" Click="OnGradeClick">
-                                                        <Grid>
-                                                            <TextBlock Text="4" HorizontalAlignment="Center" VerticalAlignment="Center" />
-                                                            <Border Background="{DynamicResource MgfbGrade4Brush}" Margin="4,0,4,2" Height="2" VerticalAlignment="Bottom" IsHitTestVisible="False" />
-                                                        </Grid>
-                                                    </Button>
-                                                    <Button Grid.Column="12" Classes="mgfbGrade detent" Tag="5" Click="OnGradeClick">
-                                                        <Grid>
-                                                            <TextBlock Text="5" HorizontalAlignment="Center" VerticalAlignment="Center" />
-                                                            <Border Background="{DynamicResource MgfbGrade5Brush}" Margin="4,0,4,2" Height="2" VerticalAlignment="Bottom" IsHitTestVisible="False" />
-                                                        </Grid>
-                                                    </Button>
-                                                </Grid>
-                                                <ctl:SliderRow Grid.IsSharedSizeScope="True" Margin="11,0" Classes="gradeScale trackOnly" ShowTickBand="True" TickCount="13" MajorTickInterval="2" Minimum="-1" Maximum="5" Increment="0.5" Decimals="1" DefaultValue="2" Value="{Binding DarkroomPaperGrade}" AutomationProperties.Name="{i18n:T '半档号数'}" />
-                                            </StackPanel>
-                                            <ctl:SliderRow Label="{i18n:T '线性预闪 (%)'}" Minimum="0" Maximum="10" Increment="0.1" Decimals="1" Value="{Binding DarkroomPaperPreflashPercent}" ToolTip.Tip="{i18n:T '线性预闪：柔和纸白附近的高光趾部，0% 时精确旁路。'}" />
-                                        </StackPanel>
-                                    </Expander>
-                                    <Expander Classes="inspectorSection" Header="{i18n:T '成品微调'}" IsExpanded="False">
-                                        <StackPanel>
-                                            <TextBlock Classes="groupHint" Text="{i18n:T '放印后独立收尾'}" />
-                                            <ctl:SliderRow Label="{i18n:T '黑场'}" Minimum="-1" Maximum="1" Increment="0.01" Decimals="2" DefaultValue="0" Value="{Binding Black}" Bipolar="True" TrackBrush="{DynamicResource TrackLumBrush}" />
-                                            <ctl:SliderRow Label="{i18n:T '阴影'}" Minimum="-1" Maximum="1" Increment="0.01" Decimals="2" DefaultValue="0" Value="{Binding Shadows}" Bipolar="True" TrackBrush="{DynamicResource TrackLumBrush}" />
-                                            <ctl:SliderRow Label="{i18n:T '高光'}" Minimum="-1" Maximum="1" Increment="0.01" Decimals="2" DefaultValue="0" Value="{Binding Highlights}" Bipolar="True" TrackBrush="{DynamicResource TrackLumBrush}" />
-                                            <ctl:SliderRow Label="{i18n:T '白场'}" Minimum="-1" Maximum="1" Increment="0.01" Decimals="2" DefaultValue="0" Value="{Binding White}" Bipolar="True" TrackBrush="{DynamicResource TrackLumBrush}" />
-                                            <ctl:SliderRow Label="{i18n:T '饱和度'}" Minimum="-1" Maximum="1" Increment="0.01" Decimals="2" DefaultValue="0" Value="{Binding Saturation}" Bipolar="True" TrackBrush="{DynamicResource TrackSatBrush}" IsVisible="{Binding IsDarkroomColorPaper}" />
-                                        </StackPanel>
-                                    </Expander>
-                                </StackPanel>
                                 <StackPanel Name="DevelopInspector" IsVisible="{Binding ShowStandardFinish}" Grid.IsSharedSizeScope="True">
                                     <Expander Name="FinishingToneSection" Classes="inspectorSection" IsExpanded="True">
                                         <Expander.Header>

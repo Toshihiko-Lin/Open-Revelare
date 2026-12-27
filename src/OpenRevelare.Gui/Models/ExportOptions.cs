@@ -136,6 +136,7 @@ public sealed class ExportOptions
     public bool ExportLinear { get; set; }
 
     [JsonIgnore] public ExportDeliveryIntent DeliveryIntent { get; set; } = ExportDeliveryIntent.Finished;
+    public bool IncludeDarkroomPaperBorder { get; set; } = true;
     public bool IncludeDiPrintGradeInHandoff { get; set; } = true;
 
     internal ExportDeliveryIntent ResolveIntent(ColorPipelineVersion version, FrameParams p) =>

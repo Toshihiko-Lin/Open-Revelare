@@ -16,6 +16,32 @@ public sealed class PhotoExportServiceTests : IDisposable
     private readonly LittleCmsEngine _colorManagement = new();
 
     [Theory]
+    [InlineData(6, true, 2)]
+    [InlineData(6, false, 0)]
+    [InlineData(0, true, 0)]
+    public void Finished_darkroom_tiff_contains_only_the_requested_paper_margin(int percent, bool include, int pad)
+    {
+        var request = Request(PhotoExportContainer.Tiff, "print.tif") with
+        {
+            PipelineVersion = ColorPipelineVersion.DiV3, DeliveryIntent = ExportDeliveryIntent.Finished,
+            IncludeDarkroomPaperBorder = include, ApplySharpen = true,
+        };
+        request.Parameters.RenderWorkflow = RenderWorkflowMode.Darkroom;
+        request.Parameters.DarkroomSettings.PaperBorderPercent = percent;
+        var result = PhotoExportService.Export(request, _colorManagement);
+        using var tiff = Tiff.Open(request.OutputPath, "r")!;
+        Assert.Equal(48 + 2 * pad, tiff.GetField(TiffTag.IMAGEWIDTH)[0].ToInt());
+        Assert.Equal(40 + 2 * pad, tiff.GetField(TiffTag.IMAGELENGTH)[0].ToInt());
+        if (pad == 0) return;
+        var rgb = DarkroomPreviewHelpers.PaperBaseDisplayRgb(request.Parameters.DarkroomSettings, false, ColorSpaces.Srgb);
+        Assert.Equal(rgb, result.Master.Pixels.Data[..3]);
+        var row = new byte[tiff.ScanlineSize()];
+        Assert.True(tiff.ReadScanline(row, 0));
+        for (int c = 0; c < 3; c++)
+            Assert.InRange(Math.Abs(BitConverter.ToUInt16(row, 2 * c) - rgb[c] * 65535), 0, 1);
+    }
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public void Di_handoff_is_untagged_and_preserves_the_callers_description(bool exportLinear)

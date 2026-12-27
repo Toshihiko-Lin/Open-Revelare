@@ -155,6 +155,7 @@ public sealed class CinemaDiModeSettings
 public sealed class DarkroomModeSettings
 {
     public string PaperStock { get; set; } = "";
+    public int PaperBorderPercent { get; set; }
     public double PaperSurfaceMatte { get; set; }
     public double PaperGrade { get; set; } = 2;
     public double PaperPreflash { get; set; }
@@ -164,7 +165,7 @@ public sealed class DarkroomModeSettings
 
     public DarkroomModeSettings Clone() => new()
     {
-        PaperStock = PaperStock, PaperSurfaceMatte = PaperSurfaceMatte, PaperGrade = PaperGrade,
+        PaperBorderPercent = PaperBorderPercent, PaperStock = PaperStock, PaperSurfaceMatte = PaperSurfaceMatte, PaperGrade = PaperGrade,
         PaperPreflash = PaperPreflash, EnlargerLogExposure = [.. EnlargerLogExposure],
         BwToning = BwToning, Finish = Finish.Clone(),
     };
@@ -172,6 +173,8 @@ public sealed class DarkroomModeSettings
     public void Validate()
     {
         WorkflowValidation.Triple(EnlargerLogExposure, nameof(EnlargerLogExposure));
+        if (PaperBorderPercent is not (0 or 3 or 6 or 10))
+            throw new ArgumentOutOfRangeException(nameof(PaperBorderPercent));
         WorkflowValidation.Scalar(PaperSurfaceMatte, nameof(PaperSurfaceMatte), 0, 1);
         WorkflowValidation.Scalar(PaperGrade, nameof(PaperGrade), -1, 5);
         WorkflowValidation.Scalar(PaperPreflash, nameof(PaperPreflash), 0, .1);

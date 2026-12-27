@@ -80,6 +80,7 @@ public sealed class DarkroomEnlargerRigView : Control
 
     static DarkroomEnlargerRigView() => AffectsRender<DarkroomEnlargerRigView>(HeadModeProperty, ExposureStopsProperty, YellowCcProperty, MagentaCcProperty, CyanCcProperty, RedStopsProperty, GreenStopsProperty, BlueStopsProperty, CropMagnificationProperty, CropOffsetXProperty, CropOffsetYProperty, IsNegativeViewProperty, ShowEaselBladesProperty, IsLoupePickedProperty, NegativePreviewProperty);
     public event EventHandler? HeadModeToggleRequested, MagnificationResetRequested, NegativeViewToggleRequested, EaselBladesToggleRequested, LoupeToggleRequested;
+    public event EventHandler? MagnificationCanceled;
     public event EventHandler<MagnificationEventArgs>? MagnificationChanging, MagnificationCommitted;
     public event EventHandler<ExposureStepEventArgs>? ExposureStopStepRequested;
     public event EventHandler<CarrierAdvanceEventArgs>? CarrierAdvanceRequested;
@@ -348,7 +349,10 @@ public sealed class DarkroomEnlargerRigView : Control
         {
             pointer = null;
             if (moved && pressed == EnlargerHotZone.LiftCarriage)
+                {
                 Zoom(original, false);
+                MagnificationCanceled?.Invoke(this, EventArgs.Empty);
+            }
             Hover(EnlargerHotZone.None);
         }
 

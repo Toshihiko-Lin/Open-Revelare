@@ -66,7 +66,7 @@ internal static class V2AuditPreview
             using var cover = SheetComposer.Compose(SheetComposer.BuildGrid(Enumerable.Repeat(buffer, 24).ToArray(), 640, sheetOptions),
                 new RollNotes { CameraBody = "Nikon F3" }, sheetOptions);
             foreach (var card in vm.Library.Rolls.Where(c => !c.Missing)) card.Cover = cover;
-            for (int i = 0; i < 24; i++) vm.Frames.Add(new RollFrame(path) { Thumbnail = sample });
+            for (int i = 0; i < 24; i++) vm.Frames.Add(new RollFrame(path) { Thumbnail = i == 0 ? new Bitmap(path) : sample });
             void Seed(string field, object value) => typeof(MainViewModel).GetField(field, Instance)!.SetValue(vm, value);
             Seed("_currentFrame", vm.Frames[0]);
             Seed("_paramsLoaded", true);
@@ -205,14 +205,56 @@ internal static class V2AuditPreview
                 window.Height = height;
                 Settle(window);
             }
+            var encoding = new UncharacterizedPixelEncoding(CaptureKind.Synthetic, "Proofs",
+                CompatibilityPolicy.LegacyTreatNumbersAsWorking, TransferState.Unknown, NumericRange.Extended);
+            // The reference JPEG is a positive. Supply a synthetic linear negative to the carrier and proofs.
+            var negative = new ImageBuffer(buffer.Width, buffer.Height);
+            for (int i = 0; i < negative.Data.Length; i++)
+                negative.Data[i] = MathF.Pow(10, -1.6f * buffer.Data[i]) * (i % 3 == 0 ? .9f : i % 3 == 1 ? .55f : .35f);
+            var scan = new WorkingFrame(negative, WorkingSpaceId.LinearAcesCgV1,
+                WorkingAdmission.LegacyUncharacterizedPassthrough, new SourceDescriptor("preview", "preview", encoding, "preview"));
+            Seed("_previewWorking", scan);
+            Seed("_tBaseR", .9);
+            Seed("_tBaseG", .55);
+            Seed("_tBaseB", .35);
+            void RenderPrint()
+            {
+                var p = vm.RenderParamsForTest();
+                var print = Pipeline.Render(scan, p, ColorPipelineVersion.DiV3, vm.PresentationColorManagement);
+                vm.PreviewImage = OpenRevelare.Gui.Interop.BitmapConvert.ToBitmap(print.Pixels, p.ResolvedOutputSpace);
+            }
+            var paper = (DarkroomModeSettings)typeof(MainViewModel).GetField("_darkroomSettings", Instance)!.GetValue(vm)!;
+            paper.PaperBorderPercent = 6;
             Workflow(RenderWorkflowMode.Darkroom);
+            RenderPrint();
             Capture("darkroom", "ProofingDock", "PreviewToolbar", "PreviewViewport", "TimerWellBorder");
             if (window.WorkspaceGrid.ColumnDefinitions[0].ActualWidth != 0 || window.ProofingDock.Bounds.Height != 30)
                 throw new Exception("Unexpected darkroom rail or proofing bar size");
-            var encoding = new UncharacterizedPixelEncoding(CaptureKind.Synthetic, "Proofs",
-                CompatibilityPolicy.LegacyTreatNumbersAsWorking, TransferState.Unknown, NumericRange.Extended);
-            Seed("_previewWorking", new WorkingFrame(buffer, WorkingSpaceId.LinearAcesCgV1,
-                WorkingAdmission.LegacyUncharacterizedPassthrough, new SourceDescriptor("preview", "preview", encoding, "preview")));
+            if (window.InspectorWorkspace.IsEffectivelyVisible || window.PreviewViewport.Parent != window.DarkroomStageHost)
+                throw new Exception("Darkroom must own the print stage");
+            vm.EnlargerHeadMode = DarkroomHeadMode.AdditiveRgb;
+            Capture("darkroom-rgb", "AdditiveTimer", "DarkroomEnlargerRig");
+            vm.EnlargerHeadMode = DarkroomHeadMode.SubtractiveYmc;
+            Seed("_cropRect", DarkroomOpticalCropMath.ToCropRect(1, 0, 0, vm.OrientedFrameAspect, DarkroomPaperAspect.Ratio5x4)!.Value);
+            Seed("_rotation", 2.5);
+            RenderPrint();
+            typeof(MainViewModel).GetMethod("NotifyOpticalCrop", Instance)!.Invoke(vm, null);
+            Capture("darkroom-aspect-rotation", "DarkroomPaperAspectCombo", "DarkroomPaperOrientationBtn", "DarkroomRotationReadoutBtn", "ResetOpticalCrop");
+            Inside(window.ResetOpticalCrop, window.ResetOpticalCrop.GetVisualAncestors().OfType<ScrollViewer>().First());
+            Seed("_rotation", 0d);
+            var crop = DarkroomOpticalCropMath.ToCropRect(2.25, .15, -.2)!.Value;
+            Seed("_cropRect", crop);
+            RenderPrint();
+            typeof(MainViewModel).GetMethod("NotifyOpticalCrop", Instance)!.Invoke(vm, null);
+            Capture("darkroom-crop", "ResetOpticalCrop", "CarrierFilm", "DarkroomEnlargerRig");
+            vm.ShowNegativeView();
+            Capture("darkroom-negative", "PrintComposition");
+            // Render the fixture synchronously so a delayed positive cannot replace the next paper sample.
+            Seed("_suppressRender", true);
+            try { vm.ShowPositiveView(); }
+            finally { Seed("_suppressRender", false); }
+            RenderPrint();
+            Settle(window);
             double full = window.PreviewViewport.Bounds.Height;
             vm.IsTestStripOpen = true;
             Capture("darkroom-strip", "ProofingDock", "TestStripView");
@@ -221,11 +263,11 @@ internal static class V2AuditPreview
             vm.BeginRingAroundSession();
             Capture("darkroom-ring", "RingAroundView");
             // Seed the synthetic paper without scheduling an edit against a non-project frame.
-            var paper = (DarkroomModeSettings)typeof(MainViewModel).GetField("_darkroomSettings", Instance)!.GetValue(vm)!;
             paper.PaperSurfaceMatte = .35;
             paper.PaperPreflash = .03;
             void NotifyPaper() => typeof(MainViewModel).GetMethod("NotifyPaper", Instance)!.Invoke(vm, null);
             NotifyPaper();
+            RenderPrint();
             vm.IsHdCurveOpen = true;
             Capture("darkroom-hd", "HdCurvePlot");
             string stock = vm.DarkroomPaperStock;
@@ -233,11 +275,14 @@ internal static class V2AuditPreview
             paper.PaperStock = "ilford-mgfb";
             paper.PaperGrade = 2.5;
             NotifyPaper();
+            RenderPrint();
             vm.IsGradeStripOpen = true;
             Capture("darkroom-grade", "GradeStripView", "MultigradeScale");
             vm.CloseAllDarkroomFloatingWindows();
             paper.PaperStock = stock;
             paper.PaperGrade = 2;
+            typeof(MainViewModel).GetField("_cropRect", Instance)!.SetValue(vm, null);
+            typeof(MainViewModel).GetMethod("NotifyOpticalCrop", Instance)!.Invoke(vm, null);
             NotifyPaper();
             typeof(MainViewModel).GetField("_previewWorking", Instance)!.SetValue(vm, null);
             Settle(window);

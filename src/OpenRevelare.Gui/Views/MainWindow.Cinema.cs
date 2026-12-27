@@ -27,7 +27,7 @@ public partial class MainWindow
         CinemaScopes.SizeChanged += (_, _) => ApplyScopeHeight();
     }
 
-    private void OnCinemaSync(object? sender, RoutedEventArgs e) => SyncControllerButton.Flyout?.ShowAt(CinemaSync);
+    private void OnCinemaSync(object? sender, RoutedEventArgs e) => SyncControllerButton.Flyout?.ShowAt(sender as Button ?? CinemaSync);
     private void OnDiPower(object? sender, RoutedEventArgs e)
     {
         if (sender is Button b && int.TryParse(b.Tag?.ToString(), out int id)) Vm?.ToggleDiBypass(id);

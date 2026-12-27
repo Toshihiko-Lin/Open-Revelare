@@ -1192,6 +1192,8 @@ public partial class MainViewModel
         // Geometry
         Rotation = p.Rotation; _quarterTurns = p.QuarterTurns; _flipH = p.FlipH; _flipV = p.FlipV;
         _cropRect = p.CropRect is { } r && CropRebase.TryNormalizeUnit(r, out var clean) ? clean : null;
+        _paperChoice = null;
+        NotifyOpticalCrop();
         OnPropertyChanged(nameof(CanSyncReferenceCrop));
         _splitCell = p.SplitCell;
         _isSplitFrame = p.IsSplitFrame;

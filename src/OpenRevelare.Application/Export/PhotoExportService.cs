@@ -20,6 +20,7 @@ public sealed record PhotoExportRequest
     public ColorSpaceDef? DngColorSpace { get; init; }
     public ColorSpaceDef? GainMapBaseSpace { get; init; }
     public ExportDeliveryIntent? DeliveryIntent { get; init; }
+    public bool IncludeDarkroomPaperBorder { get; init; } = true;
     public bool IncludeDiPrintGradeInHandoff { get; init; } = true;
     public bool ExportLinear { get; init; }
     public ExportProfilePolicy ProfilePolicy { get; init; } = ExportProfilePolicy.EmbedExact;
@@ -89,6 +90,10 @@ public static class PhotoExportService
         if (sdrBase is null)
         {
             master = PrepareSingleRendition(master, request);
+            if (request.IncludeDarkroomPaperBorder && ep.RenderWorkflow == RenderWorkflowMode.Darkroom &&
+                ep.OutputIntent != OutputIntent.None && ep.DarkroomSettings.PaperBorderPercent > 0)
+                master = master.WithPixels(DarkroomPreviewHelpers.ApplyPaperBorder(master.Pixels,
+                    ep.DarkroomSettings, ep.Monochrome, ep.ResolvedOutputSpace, ep.DarkroomSettings.PaperBorderPercent));
             CheckSources(request.VerifySourcesCurrent, ct);
             var fit = WriteSingleRendition(master, request.Container, request.OutputPath,
                 request.TiffCompression, request.JpegQuality, request.HeicQuality, request.MaxFileBytes,
