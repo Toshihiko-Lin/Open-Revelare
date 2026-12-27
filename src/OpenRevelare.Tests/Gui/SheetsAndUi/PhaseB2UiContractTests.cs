@@ -39,6 +39,210 @@ public sealed class WorkbenchControlCollection { }
 public sealed class PhaseB2UiContractTests
 {
     [AvaloniaFact]
+    public void Import_tray_validates_mixed_sources_and_tracks_film_and_destination()
+    {
+        var dialog = new ImportDialog(["one.tif", "two.tif"], true);
+        dialog.Show();
+        try
+        {
+            Assert.InRange(dialog.FileList.Bounds.Height, 64, 90);
+            Assert.True(dialog.DestinationRow.IsEffectivelyVisible);
+            foreach (int index in new[] { 1, 2, 3, 0 })
+            {
+                dialog.FindControl<RadioButton>($"Film{index}")!.IsChecked = true;
+                Assert.Equal(index, dialog.FilmTypeChoice);
+                Assert.Equal(index is 1 or 3, dialog.PositiveImportHint.IsVisible);
+            }
+            dialog.Files.Add("camera.CR3");
+            Assert.False(dialog.OkBtn.IsEnabled);
+            Assert.True(dialog.ReadyHint.IsVisible);
+            dialog.Files.RemoveAt(2);
+            Assert.True(dialog.OkBtn.IsEnabled);
+            dialog.SplitChk.IsChecked = true;
+            Assert.Equal(Loc.T("分割…"), dialog.OkBtn.Content);
+            dialog.LightSourceChoice.SelectedIndex = 1;
+            Assert.True(dialog.AdvancedOpticsExpander.IsExpanded);
+            Assert.False(dialog.OkBtn.IsEnabled);
+            dialog.CurrentRollChoice.IsChecked = true;
+            Assert.False(dialog.ImportProcessingOptions.IsVisible);
+            Assert.True(dialog.OkBtn.IsEnabled);
+            dialog.Files.Clear();
+            Assert.True(dialog.EmptyDropHint.IsVisible);
+            Assert.False(dialog.OkBtn.IsEnabled);
+        }
+        finally { dialog.Close(); }
+    }
+
+    [AvaloniaFact]
+    public void Split_single_strip_fits_and_keeps_preview_rotation_separate_from_output()
+    {
+        var plan = StripPlan.FromRects("one.tif", false, [new(0, 0, 1, 1)], 0, 1);
+        var dialog = new SplitDialog([plan]);
+        dialog.Show();
+        try
+        {
+            Assert.False(dialog.Queue.IsVisible);
+            Assert.Equal(Loc.T("适应窗口"), dialog.ZoomLbl.Text);
+            dialog.PreviewLeft.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.Equal(0, plan.FrameQuarterTurns[0]);
+            dialog.SkipChk.IsChecked = true;
+            dialog.SkipChk.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.True(plan.Skipped);
+            Assert.False(dialog.OrientationRow.IsVisible);
+        }
+        finally { dialog.Close(); }
+    }
+
+    [AvaloniaFact]
+    public void Archive_facet_toggles_by_space_and_can_be_removed_independently()
+    {
+        var vm = new LibraryViewModel { IsEmpty = false };
+        var facet = new FilterFacet("胶卷", roll => roll.FilmStock);
+        var option = new FilterOption("Portra", 2, () => { });
+        facet.Options.Add(option);
+        vm.Facets.Add(facet);
+        var window = new Window { Content = new LibraryView { DataContext = vm }, Width = 900, Height = 500 };
+        window.Show();
+        try
+        {
+            var row = window.GetVisualDescendants().OfType<CheckBox>().Single(c => c.Classes.Contains("facetRow"));
+            Assert.True(row.Focus(NavigationMethod.Tab));
+            window.KeyPress(Key.Space, RawInputModifiers.None, PhysicalKey.Space, " ");
+            window.KeyRelease(Key.Space, RawInputModifiers.None, PhysicalKey.Space, " ");
+            Assert.Same(option, Assert.Single(vm.ActiveFilters));
+            vm.SearchText = "test";
+            window.UpdateLayout();
+            window.GetVisualDescendants().OfType<Button>().Single(b => b.DataContext == option && b is not CheckBox)
+                .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.False(option.IsChecked);
+            Assert.Equal("test", vm.SearchText);
+        }
+        finally { window.Close(); }
+    }
+
+    [Fact]
+    public void Loaded_image_suppresses_only_the_empty_roll_prompt()
+    {
+        using var vm = new MainViewModel();
+        Assert.False(string.IsNullOrWhiteSpace(vm.DisplayStatus));
+        vm.HasImage = true;
+        Assert.Empty(vm.DisplayStatus);
+        vm.StatusText = "Frame 2";
+        Assert.Equal(vm.StatusText, vm.DisplayStatus);
+    }
+
+    private static void AssertSpine(MainWindow window, SliderRow[] rows)
+    {
+        double[] Edges(SliderRow row)
+        {
+            var slider = row.FindControl<Slider>("Sld")!;
+            var spin = row.FindControl<NumericUpDown>("Spin")!;
+            Assert.True(slider.Bounds.Width > 0);
+            double X(Control control, double fraction) =>
+                control.TranslatePoint(new Point(control.Bounds.Width * fraction, 0), window)!.Value.X;
+            return [X(slider, 0), X(slider, .5), X(slider, 1), X(spin, 1)];
+        }
+        var reference = Edges(rows[0]);
+        foreach (var row in rows.Skip(1))
+            foreach (var (expected, actual) in reference.Zip(Edges(row)))
+                Assert.InRange(Math.Abs(expected - actual), 0, 1);
+    }
+
+    [AvaloniaFact]
+    public void Develop_spine_scope_defaults_and_roll_summary_follow_the_active_workbench()
+    {
+        using var vm = new MainViewModel { HasImage = true };
+        vm.Frames.Add(new RollFrame("scan.tif"));
+        vm.EnterDevelop();
+        var settings = Settings.Current;
+        var saved = (settings.ScopeResized, settings.ScopeHeight);
+        var window = new MainWindow { DataContext = vm, Width = 1280, Height = 840 };
+        T Get<T>(string name) where T : Control => window.FindControl<T>(name)!;
+        try
+        {
+            (settings.ScopeResized, settings.ScopeHeight) = (false, ScopeSizing.DefaultHeight);
+            window.Show();
+            window.UpdateLayout();
+            var plot = Get<Grid>("ScopePlotHost");
+            Assert.Equal(112, plot.Height);
+            Assert.Equal(4, Get<TabStrip>("ScopeSwitcher").Items.Count);
+            Assert.NotNull(Get<ToggleButton>("ClippingBtn").ContextFlyout);
+            string[] keys = ["ExposureEv", "Contrast", "Highlights", "Shadows", "White", "Black", "Temp", "Tint"];
+            AssertSpine(window, keys.Select(key => Get<SliderRow>("Develop" + key)).ToArray());
+            var tabs = Get<TabControl>("PanelTabs");
+            tabs.SelectedItem = Get<TabItem>("InfoPage");
+            window.UpdateLayout();
+            Assert.False(Get<Border>("ScopeBezel").IsVisible);
+            var summary = Get<TextBlock>("RollSummary");
+            var form = Get<StackPanel>("RollNotesForm");
+            Assert.Equal(Loc.T("未填写卷信息"), summary.Text);
+            Assert.False(form.IsVisible);
+            var edit = Get<ToggleButton>("EditRollNotes");
+            edit.IsChecked = true;
+            Assert.True(form.IsVisible);
+            Assert.False(summary.IsVisible);
+            vm.Notes.FilmStock = "Portra";
+            vm.Notes.FilmIso = "400";
+            vm.Notes.Location = "Paris";
+            edit.IsChecked = false;
+            Assert.Equal("Portra · ISO 400" + Environment.NewLine + "Paris", summary.Text);
+            Assert.True(summary.IsVisible);
+            tabs.SelectedItem = Get<TabItem>("WorkbenchPage");
+            Assert.True(Get<Border>("ScopeBezel").IsVisible);
+            vm.EnterFilmCalibration();
+            Assert.Equal(128, plot.Height);
+            Assert.False(Get<Expander>("CapturePrep").IsExpanded);
+            Assert.Equal(vm.DMinLevel.ToString("F3"), Get<TextBlock>("DMinLevelReadout").Text);
+            Assert.Equal(vm.DMaxLevel.ToString("F3"), Get<TextBlock>("DMaxLevelReadout").Text);
+            vm.EnterDevelop();
+            vm.RenderWorkflow = RenderWorkflowMode.CinemaDi;
+            Assert.Equal(156, plot.Height);
+            vm.RenderWorkflow = RenderWorkflowMode.Darkroom;
+            Assert.Equal(96, plot.Height);
+            settings.ScopeResized = true;
+            vm.RenderWorkflow = RenderWorkflowMode.Modern;
+            Assert.Equal(156, plot.Height);
+            Get<ToggleButton>("ScopeCollapseBtn").IsChecked = false;
+            tabs.SelectedItem = Get<TabItem>("InfoPage");
+            tabs.SelectedItem = Get<TabItem>("WorkbenchPage");
+            Assert.False(Get<Border>("ScopeBezel").IsVisible);
+        }
+        finally
+        {
+            (settings.ScopeResized, settings.ScopeHeight) = saved;
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    public void Automatic_mat_tracks_theme_and_fixed_viewing_conditions_survive_switches()
+    {
+        var app = Avalonia.Application.Current!;
+        var theme = app.RequestedThemeVariant;
+        string saved = Settings.Current.ViewerBackground;
+        Color Mat() => Assert.IsAssignableFrom<ISolidColorBrush>(app.Resources["ViewerBrush"]).Color;
+        try
+        {
+            Settings.Current.ViewerBackground = new Settings.Model().ViewerBackground;
+            App.ApplyTheme("light");
+            Assert.Equal(Color.Parse("#D8D8D8"), Mat());
+            App.ApplyTheme("dark");
+            Assert.Equal(Color.Parse("#262626"), Mat());
+            Settings.Current.ViewerBackground = "#5E5E5E";
+            App.ApplyTheme("light");
+            Assert.Equal(Color.Parse("#5E5E5E"), Mat());
+            App.ApplyViewerBackground("#0E0F11");
+            Assert.Equal(Color.Parse("#101010"), Mat());
+        }
+        finally
+        {
+            Settings.Current.ViewerBackground = saved;
+            app.RequestedThemeVariant = theme;
+            App.ApplyViewerBackground();
+        }
+    }
+
+    [AvaloniaFact]
     public void Cinema_curve_editor_keeps_undo_after_workflow_switches()
     {
         using var vm = new MainViewModel();
@@ -117,16 +321,24 @@ public sealed class PhaseB2UiContractTests
             Assert.Same(log, Assert.Single(window.GetVisualDescendants().OfType<ToggleButton>(),
                 button => Equals(button.Content, log.Content)));
             Assert.DoesNotContain(Get<Expander>("DiNode02"), log.GetVisualAncestors());
-            var tracks = Get<Expander>("DiNode01").GetVisualDescendants().OfType<SliderRow>()
-                .Select(row => row.FindControl<Slider>("Sld")!).ToArray();
-            Assert.Equal(5, tracks.Length);
-            Assert.True(tracks[0].Bounds.Width > 0);
-            foreach (var track in tracks)
-            foreach (double fraction in new[] { 0, .5, 1 })
+            var navigator = Get<Grid>("DiSignalNavigator");
+            Assert.True(navigator.IsEffectivelyVisible);
+            Assert.DoesNotContain(Get<ScrollViewer>("PanelScroll"), navigator.GetVisualAncestors());
+            var deck = Get<StackPanel>("PrinterLightDeck");
+            var rows = deck.GetVisualDescendants().OfType<SliderRow>().ToArray();
+            Assert.Equal(5, rows.Length);
+            foreach (var row in rows)
             {
-                double X(Slider slider) => slider.TranslatePoint(new Point(slider.Bounds.Width * fraction, 0), window)!.Value.X;
-                Assert.InRange(Math.Abs(X(track) - X(tracks[0])), 0, 1);
+                var spin = row.FindControl<NumericUpDown>("Spin")!;
+                Assert.Equal(60, spin.Bounds.Width);
+                Assert.InRange(Math.Abs(spin.TranslatePoint(new Point(spin.Bounds.Width, 0), deck)!.Value.X - deck.Bounds.Width), 0, 1);
             }
+            AssertSpine(window, rows[..2]);
+            AssertSpine(window, rows[2..]);
+            Assert.All(rows[2..], row => Assert.Equal(1, row.Decimals));
+            delivery.IsExpanded = false;
+            Get<Button>("DiStage03").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.True(delivery.IsExpanded);
             foreach (var mode in new[] { RenderWorkflowMode.Modern, RenderWorkflowMode.CinemaDi, RenderWorkflowMode.Darkroom })
             {
                 vm.RenderWorkflow = mode;
@@ -158,6 +370,8 @@ public sealed class PhaseB2UiContractTests
             Assert.Equal(.5, vm.PrinterLightR);
             Get<RadioButton>("DiStepFull").IsChecked = true;
             Click("DiStepFull");
+            Assert.Equal(1d, Get<SliderRow>("DiLightR").HoverKeyStep);
+            Assert.Contains("ghost", Get<Button>("DiRPlus").Classes);
             Click("DiRPlus");
             Assert.Equal(1.5, vm.PrinterLightR);
             Get<Button>("DiRPlus").RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent,
@@ -204,31 +418,43 @@ public sealed class PhaseB2UiContractTests
             var workspace = window.FindControl<Grid>("PreviewWorkspace")!;
             var grip = Get("DiTimelineSplitter");
             var timeline = Get("DiTimelineContainer");
-            var output = Get("OutputToolbar");
+            var output = Get("StatusBar");
             Point Center() => grip.TranslatePoint(new Point(grip.Bounds.Width / 2, 3), window)!.Value;
             void CheckLayout(double height)
             {
                 window.UpdateLayout();
                 Assert.True(workspace.RowDefinitions[2].Height.IsStar);
-                Assert.True(workspace.RowDefinitions[5].Height.IsAuto);
-                Assert.Equal(5, Grid.GetRow(output));
-                Assert.Equal(34, output.Bounds.Height);
-                Assert.Equal(workspace.Bounds.Height, output.Bounds.Bottom);
+                Assert.Equal(5, workspace.RowDefinitions.Count);
+                Assert.Equal(3, Grid.GetRow(grip));
+                Assert.Equal(4, Grid.GetRow(timeline));
+                Assert.Equal(28, output.Bounds.Height);
+                var toolbar = Get("PreviewToolbar");
+                Assert.Equal(32, toolbar.Bounds.Height);
+                Assert.Equal(toolbar.TranslatePoint(default, window)!.Value.Y,
+                    Get("InspectorHeader").TranslatePoint(default, window)!.Value.Y);
+                Assert.Equal(42, window.FindControl<Grid>("NavigationBar")!.GetVisualParent()!.Bounds.Height);
+                Assert.Equal(workspace.TranslatePoint(new Point(0, workspace.Bounds.Height), window)!.Value.Y,
+                    output.TranslatePoint(default, window)!.Value.Y);
+                var menuButton = window.FindControl<Button>("AppMenuButton")!;
+                if (!OperatingSystem.IsMacOS()) Assert.Equal(new Size(30, 30), menuButton.Bounds.Size);
+                var menu = Assert.IsType<MenuFlyout>(menuButton.Flyout);
+                Assert.Equal(5, menu.Items.Count);
                 void CheckFooter(Border footer)
                 {
-                    Assert.Equal(34, footer.Bounds.Height);
-                    Assert.Equal(output.TranslatePoint(default, window)!.Value.Y, footer.TranslatePoint(default, window)!.Value.Y);
+                    Assert.Equal(32, footer.Bounds.Height);
+                    Assert.Equal(output.TranslatePoint(default, window)!.Value.Y, footer.TranslatePoint(new Point(0, footer.Bounds.Height), window)!.Value.Y);
                 }
                 CheckFooter(Get("InspectorSyncFooter"));
-                if (height == 0) CheckFooter(Get("FilmSelectionBar"));
+                Assert.Equal(vm.HasFrameSelection, Get("FilmSelectionBar").IsVisible);
+                if (height == 0 && vm.HasFrameSelection) CheckFooter(Get("FilmSelectionBar"));
                 Assert.Equal(height, workspace.RowDefinitions[4].ActualHeight);
                 Assert.Equal(height > 0, timeline.IsVisible);
                 Assert.Equal(height > 0, grip.IsVisible);
-                Assert.Equal(Get("PreviewViewport").Bounds.Bottom + (height > 0 ? 6 : 0) + height, output.Bounds.Y);
+                Assert.Equal(Get("PreviewViewport").Bounds.Bottom + (height > 0 ? 6 : 0) + height, workspace.Bounds.Height);
                 if (height > 0)
                 {
                     Assert.Equal(height, timeline.Bounds.Height);
-                    Assert.Equal(timeline.Bounds.Bottom, output.Bounds.Y);
+                    Assert.Equal(timeline.Bounds.Bottom, workspace.Bounds.Height);
                     Assert.Equal(height - 52, vm.TimelineStageSize);
                 }
             }
@@ -301,19 +527,22 @@ public sealed class PhaseB2UiContractTests
         var app = Avalonia.Application.Current!;
         foreach (var theme in new[] { ThemeVariant.Dark, ThemeVariant.Light })
         foreach (string key in new[] { "PrimaryBgBrush", "PrimaryHoverBgBrush", "PrimaryPressedBgBrush",
-                                       "ControlOutlineBrush", "TimerWellBrush", "CalReadyBrush", "CalRescueBrush" })
+                                       "PrimaryInkBrush", "TrackBaseBrush", "TimerInkBrush", "ControlOutlineBrush", "TimerWellBrush", "CalReadyBrush", "CalRescueBrush" })
         {
             Assert.True(app.TryGetResource(key, theme, out object? value));
             var brush = Assert.IsAssignableFrom<ISolidColorBrush>(value);
             var colors = key switch
             {
-                "PrimaryBgBrush" => ("#2E66A0", "#265C94"),
-                "PrimaryHoverBgBrush" => ("#3A76B5", "#2F6CA8"),
-                "PrimaryPressedBgBrush" => ("#255382", "#1E4B7A"),
-                "ControlOutlineBrush" => ("#7C7C7C", "#7A7A7A"),
+                "PrimaryBgBrush" => ("#EAEAEA", "#202020"),
+                "PrimaryHoverBgBrush" => ("#FFFFFF", "#121212"),
+                "PrimaryPressedBgBrush" => ("#D6D6D6", "#303030"),
+                "PrimaryInkBrush" => ("#191919", "#F5F5F5"),
+                "TrackBaseBrush" => ("#595959", "#B7B7B7"),
+                "TimerInkBrush" => ("#E7B477", "#F2C58E"),
+                "ControlOutlineBrush" => ("#454545", "#C5C5C5"),
                 "TimerWellBrush" => ("#111111", "#222222"),
-                "CalReadyBrush" => ("#45B97C", "#268C58"),
-                _ => ("#D49A3A", "#A66E12"),
+                "CalReadyBrush" => ("#8BCCAA", "#216C43"),
+                _ => ("#E7B477", "#7A4419"),
             };
             Assert.Equal(Color.Parse(theme == ThemeVariant.Dark ? colors.Item1 : colors.Item2), brush.Color);
         }
@@ -405,6 +634,67 @@ public sealed class PhaseB2UiContractTests
     }
 
     [AvaloniaFact]
+    public void Proof_view_and_archive_switches_reuse_the_rendered_sheet()
+    {
+        var sheet = new ContactSheetDialog([new ImageBuffer(48, 32)], new RollNotes(), hdrAvailable: true);
+        try
+        {
+            sheet.Show();
+            var proof = sheet.FindControl<Image>("Disp")!;
+            var original = proof.Source;
+            Assert.NotNull(original);
+            var spec = sheet.FindControl<TextBlock>("InfoLbl")!.Text;
+            sheet.FindControl<RadioButton>("ArchiveTab")!.IsChecked = true;
+            sheet.FindControl<RadioButton>("DetailView")!.IsChecked = true;
+            Assert.Equal(Stretch.None, proof.Stretch);
+            Assert.Same(original, proof.Source);
+            Assert.Equal(spec, sheet.FindControl<TextBlock>("InfoLbl")!.Text);
+            Assert.True(sheet.WriteHdr);
+            Assert.False(sheet.FindControl<RadioButton>("LayoutTab")!.IsChecked);
+        }
+        finally { sheet.Close(); }
+    }
+
+    [AvaloniaFact]
+    public void Save_failure_keeps_discard_separate_from_default_and_cancel_actions()
+    {
+        foreach (bool allow in new[] { true, false })
+        {
+            var dialog = new SaveFailureDialog("error", allow) { Width = 380 };
+            try
+            {
+                dialog.Show();
+                var buttons = dialog.GetVisualDescendants().OfType<Button>().ToArray();
+                var retry = Assert.Single(buttons, b => b.IsDefault);
+                Assert.Contains("primary", retry.Classes);
+                Assert.Same(retry.Parent, Assert.Single(buttons, b => b.IsCancel).Parent);
+                var discard = buttons.SingleOrDefault(b => b.Classes.Contains("destructive"));
+                Assert.Equal(allow, discard != null);
+                if (discard != null)
+                {
+                    Assert.NotSame(retry.Parent, discard.Parent);
+                    Assert.True(discard.TranslatePoint(default, dialog)!.Value.Y >=
+                        retry.TranslatePoint(default, dialog)!.Value.Y + retry.Bounds.Height);
+                }
+            }
+            finally { dialog.Close(); }
+        }
+    }
+
+    [AvaloniaFact]
+    public void Sync_heading_matches_the_visible_workflow()
+    {
+        foreach (var (di, paper, title) in new[] { (false, false, Loc.T("标准")), (true, false, Loc.T("电影 DI")), (false, true, Loc.T("相纸放印")) })
+        {
+            var dialog = new SyncDialog(new SyncOptions(), di, paper);
+            Assert.Equal(title, dialog.FindControl<TextBlock>("WorkflowName")!.Text);
+            Assert.Equal(di, dialog.FindControl<StackPanel>("DiOptions")!.IsVisible);
+            Assert.Equal(paper, dialog.FindControl<StackPanel>("DarkroomOptions")!.IsVisible);
+            Assert.Equal(!di && !paper, dialog.FindControl<StackPanel>("ModernOptions")!.IsVisible);
+        }
+    }
+
+    [AvaloniaFact]
     public void Intent_controls_select_the_handoff_container_and_grade_without_leaking_finished_options()
     {
         foreach (bool cinema in new[] { true, false })
@@ -448,6 +738,45 @@ public sealed class PhaseB2UiContractTests
             Assert.Equal(ExportFormat.Tiff16, dialog.Collect().Format);
         }
     }
+    [AvaloniaFact]
+    public async Task Smart_actions_request_consent_and_sync_tracks_the_active_inspector()
+    {
+        using var vm = await PhaseBRoll.Open();
+        vm.EnterDevelop();
+        var window = new MainWindow { DataContext = vm };
+        T Get<T>(string name) where T : Control => window.FindControl<T>(name)!;
+        window.Show();
+        try
+        {
+            int prompts = 0;
+            vm.ConfirmDeepWbDownload = () => { prompts++; return Task.FromResult(false); };
+            var smart = new[] { "SmartBalanceButton", "SmartLightsButton", "SmartFilterButton", "SmartSlopeButton" }
+                .Select(Get<Button>).ToArray();
+            Assert.True(vm.TryBeginLongTask("test", out var owner));
+            try { Assert.All(smart, button => Assert.False(button.IsEnabled)); }
+            finally { vm.EndLongTask(owner); }
+            Assert.All(smart, button => Assert.True(button.IsEnabled));
+            if (!vm.IsDeepWbInstalled)
+            {
+                foreach (var button in smart) button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Assert.Equal(smart.Length, prompts);
+                Assert.False(vm.HasLongTask);
+            }
+
+            var controller = Get<Button>("SyncControllerButton");
+            var flyout = Assert.IsType<Flyout>(controller.Flyout);
+            flyout.ShowAt(controller);
+            Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            Assert.True(Get<StackPanel>("SceneSyncOptions").IsEffectivelyVisible);
+            Assert.False(Get<StackPanel>("CalibrationSyncOptions").IsVisible);
+            Get<Button>("ApplySyncButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.False(flyout.IsOpen);
+            Get<TabControl>("PanelTabs").SelectedItem = Get<TabItem>("InfoPage");
+            Assert.False(Get<Border>("InspectorSyncFooter").IsVisible);
+        }
+        finally { window.Close(); }
+    }
+
 
     [AvaloniaFact]
     public async Task Scope_and_navigation_track_the_observed_signal_across_calibration()
@@ -461,9 +790,11 @@ public sealed class PhaseB2UiContractTests
             window.UpdateLayout();
             string[] nodes = ["LibraryNavButton", "FilmCalibrationEntryButton", "RollPipelineButton"];
             Assert.Equal(expected, Assert.Single(nodes, name => Get<Button>(name).Classes.Contains("active")));
-            var primary = Assert.Single(window.GetVisualDescendants().OfType<Button>(),
-                button => button.IsEffectivelyVisible && button.Classes.Contains("primary"));
-            Assert.Equal(vm.IsLibraryMode ? (vm.Library.IsEmpty ? "ImportFirstRollButton" : "NewRollButton") : "ExportButton", primary.Name);
+            var primary = window.GetVisualDescendants().OfType<Button>()
+                .Where(button => button.IsEffectivelyVisible && button.Classes.Contains("primary"));
+            if (vm.IsDevelopOpen) Assert.Empty(primary);
+            else Assert.Equal(vm.IsLibraryMode ? (vm.Library.IsEmpty ? "ImportFirstRollButton" : "NewRollButton")
+                : "CalibrationDoneButton", Assert.Single(primary).Name);
         }
         window.Show();
         Avalonia.Threading.Dispatcher.UIThread.RunJobs();
@@ -512,6 +843,15 @@ public sealed class PhaseB2UiContractTests
         T Get<T>(string name) where T : Control => window.FindControl<T>(name)!;
         void Click(string name) => Get<Button>(name).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Assert.False(Get<Control>("LegacyTab").IsVisible);
+        Assert.Equal(2, Get<TabStrip>("InspectorTabs").Items.OfType<TabStripItem>().Count(tab => tab.IsVisible));
+        Assert.Equal(Loc.T("调整"), vm.FinishingTabTitle);
+        foreach (var removed in new[] { "HistoryOverflowButton", "PreviewOrientationTools", "GeometryPage", "CropBtn", "DeepWbDownloadButton" })
+            Assert.Null(window.FindControl<Control>(removed));
+        Assert.IsType<Flyout>(Get<Button>("SyncControllerButton").Flyout);
+        Assert.Contains("surfaceAction", Get<Button>("ExportButton").Classes);
+        Assert.True(Get<Border>("FilmSelectionBar").IsVisible);
+        foreach (var name in new[] { "SmartSlopeButton", "SmartLightsButton", "SmartBalanceButton", "SmartFilterButton" })
+            Assert.Contains("smartAction", Get<Button>(name).Classes);
         Assert.Same(Get<TabItem>("WorkbenchPage"), Get<TabControl>("PanelTabs").SelectedItem);
         vm.RenderWorkflow = RenderWorkflowMode.CinemaDi;
         Assert.True(Get<Border>("DiTimelineContainer").IsVisible);
@@ -521,6 +861,21 @@ public sealed class PhaseB2UiContractTests
         Assert.True(Get<Border>("FilmCalibrationPanel").IsVisible);
         Assert.True(Get<Border>("FilmRail").IsVisible);
         Assert.False(Get<Border>("DiTimelineContainer").IsVisible);
+        Get<ToggleButton>("CalibrationCropBtn").IsChecked = true;
+        Click("CalibrationCropBtn");
+        Assert.True(Get<ScrollViewer>("CropInspectorPanel").IsVisible);
+        Assert.False(Get<Border>("FilmCalibrationPanel").IsVisible);
+        Assert.False(Get<Border>("CalibrationFooter").IsVisible);
+        Assert.False(Get<Border>("InspectorSyncFooter").IsVisible);
+        Assert.Contains("primary", Get<Button>("CropApplyBtn").Classes);
+        var actions = Get<StackPanel>("ContextCompletionBar");
+        Assert.Same(Get<Border>("StatusBar"), actions.FindAncestorOfType<Border>());
+        foreach (string action in new[] { "CropCancelBtn", "CropApplyBtn", "DustCancelBtn", "DustApplyBtn" })
+            Assert.Same(actions, Get<Button>(action).Parent);
+        Assert.Equal(Loc.T("取消检测"), MainWindow.DustCancelLabel(MainWindow.DustOperation.DetectInfrared));
+        Assert.Equal(Loc.T("取消下载"), MainWindow.DustCancelLabel(MainWindow.DustOperation.InstallPureNeg));
+        Click("CropCancelBtn");
+        Assert.True(Get<Border>("CalibrationFooter").IsVisible);
         Click("CalibrationLock");
         Assert.True(vm.CalibrationLocked);
         Click("FilmCalibrationEntryButton");

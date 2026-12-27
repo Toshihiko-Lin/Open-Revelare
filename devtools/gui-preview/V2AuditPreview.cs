@@ -51,16 +51,20 @@ internal static class V2AuditPreview
             });
 
         foreach (var (language, theme, width, height) in new[]
-                 { ("zh", "dark", 1440, 900), ("zh", "light", 1440, 900), ("zh", "dark", 1280, 800), ("en", "dark", 1280, 800) })
+                 { ("zh", "dark", 1440, 900), ("zh", "light", 1440, 900), ("zh", "dark", 1280, 800), ("en", "dark", 1280, 800), ("en", "light", 1280, 800) })
         {
             Loc.Apply(language);
             App.Current!.RequestedThemeVariant = theme == "dark" ? ThemeVariant.Dark : ThemeVariant.Light;
+            App.ApplyViewerBackground("auto");
             using var sample = new Bitmap(path);
             using var vm = new MainViewModel();
             // No persisted cover files in the isolated catalog. Assign sample covers below.
             vm.Library.RefreshAsync().GetAwaiter().GetResult();
             if (vm.Library.Rolls.Count != 4) throw new Exception("Expected four indexed rolls");
-            foreach (var card in vm.Library.Rolls) card.Cover = sample;
+            var sheetOptions = new SheetComposer.Options();
+            using var cover = SheetComposer.Compose(SheetComposer.BuildGrid(Enumerable.Repeat(buffer, 24).ToArray(), 640, sheetOptions),
+                new RollNotes { CameraBody = "Nikon F3" }, sheetOptions);
+            foreach (var card in vm.Library.Rolls.Where(c => !c.Missing)) card.Cover = cover;
             for (int i = 0; i < 24; i++) vm.Frames.Add(new RollFrame(path) { Thumbnail = sample });
             void Seed(string field, object value) => typeof(MainViewModel).GetField(field, Instance)!.SetValue(vm, value);
             Seed("_currentFrame", vm.Frames[0]);
@@ -92,12 +96,61 @@ internal static class V2AuditPreview
             var cards = window.GetVisualDescendants().OfType<Border>().Where(card => card.Name == "Card").ToArray();
             if (cards.Length != 4) throw new Exception("Roll wall did not realize four cards");
             foreach (var card in cards) Inside(card, window);
+            var more = cards[1].GetVisualDescendants().OfType<Button>().Single(b => b.Classes.Contains("cardMore"));
+            more.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Settle(window);
+            if (cards[1].ContextMenu is not { IsOpen: true } menu || menu.Items[0] is not MenuItem openItem ||
+                openItem.DataContext != vm.Library.Selected)
+                throw new Exception("Card menu lost its roll");
+            menu.Close();
+            vm.Library.ListView = true;
+            Capture("library-list", "Library");
+            cards = window.GetVisualDescendants().OfType<Border>().Where(card => card.Name == "Card").ToArray();
+            if (cards.Length != 4 || cards.Any(card => card.Bounds.Height > 65 || card.Bounds.Width < 600))
+                throw new Exception($"Archive row size: {cards[0].Bounds}");
+            vm.Library.ListView = false;
+            vm.Library.Facets.First().Options.First().IsChecked = true;
+            Capture("library-filtered", "Library");
+            vm.Library.ClearFilters();
             vm.EnterDevelop();
             vm.EnterFilmCalibration();
-            Capture("calibration", "ScopeBezel", "FilmCalibrationPanel", "ScopeSignalStageBadge");
+            Capture("calibration", "ScopeBezel", "FilmCalibrationPanel", "ScopeSignalStageBadge", "Densitometer");
+            if (Get<Expander>("CapturePrep").IsExpanded || Get<TextBlock>("DMinLevelReadout").Text != vm.DMinLevel.ToString("F3") ||
+                Get<TextBlock>("DMaxLevelReadout").Text != vm.DMaxLevel.ToString("F3"))
+                throw new Exception("Unexpected calibration drawer or endpoint precision");
             vm.EnterDevelop();
             Workflow(RenderWorkflowMode.Modern);
             Capture("standard", "PreviewViewport", "FilmRail", "InspectorWorkspace");
+            WorkspacePreview.VerifyScopeHeader(window);
+            WorkspacePreview.VerifyReadouts(window, "DevelopInspector", 8);
+            var tabs = Get<TabControl>("PanelTabs");
+            tabs.SelectedItem = Get<TabItem>("InfoPage");
+            Capture("info", "RollSummary", "EditRollNotes");
+            if (Get<Border>("ScopeBezel").IsVisible || Get<StackPanel>("RollNotesForm").IsVisible)
+                throw new Exception("Info must start folded in summary mode");
+            var edit = Get<Avalonia.Controls.Primitives.ToggleButton>("EditRollNotes");
+            edit.IsChecked = true;
+            Capture("info-edit", "RollNotesForm");
+            edit.IsChecked = false;
+            tabs.SelectedItem = Get<TabItem>("WorkbenchPage");
+            if (Get<Button>("ExportButton").Classes.Contains("primary") || !Get<Button>("SyncControllerButton").IsEffectivelyVisible ||
+                Get<Border>("FilmSelectionBar").IsVisible != vm.HasFrameSelection)
+                throw new Exception("Invalid develop actions or selection footer");
+            Get<Avalonia.Controls.Primitives.ToggleButton>("QuickCropBtn").IsChecked = true;
+            Click("QuickCropBtn");
+            Capture("crop", "CropInspectorPanel", "CropApplyBtn", "CropOrientationTools");
+            if (Get<Grid>("WorkflowInspectorBody").IsVisible || Get<Border>("InspectorSyncFooter").IsVisible)
+                throw new Exception("Crop must replace the workflow inspector");
+            var cropEdge = window.CropApplyBtn.TranslatePoint(new Point(window.CropApplyBtn.Bounds.Width, 0), window);
+            Click("CropCancelBtn");
+            window.DustToolBtn.IsChecked = true;
+            Click("DustToolBtn");
+            Capture("dust", "DustInspectorPanel", "DustToolbar", "ContextCompletionBar");
+            if (!window.DustInspectorPanel.IsEffectivelyVisible || !window.InspectorWorkspace.IsEnabled ||
+                window.InspectorWorkspace.Opacity != 1 || window.WorkflowInspectorBody.IsVisible ||
+                window.DustApplyBtn.TranslatePoint(new Point(window.DustApplyBtn.Bounds.Width, 0), window) != cropEdge)
+                throw new Exception("Dust inspector or completion position invalid");
+            Click("DustApplyBtn");
             var status = Get<Border>("StatusBar");
             var diagnostic = Get<Border>("ColorDiagnosticStatus");
             diagnostic.IsVisible = true;
@@ -105,41 +158,84 @@ internal static class V2AuditPreview
             var task = Get<Button>("TaskCenterButton");
             var save = Get<Button>("SaveStatus");
             Settle(window);
-            var before = (task.Bounds, diagnostic.Bounds, save.Bounds);
+            var render = Get<Button>("RenderSummaryButton");
+            Control[] slots = [save, render, diagnostic, task];
+            Rect Slot(Control item) => new(item.TranslatePoint(default, status)!.Value, item.Bounds.Size);
+            var before = slots.Select(Slot).ToArray();
             string original = vm.StatusText;
             vm.StatusText = new string('W', 1024);
             Settle(window);
-            foreach (var item in new Control[] { task, diagnostic, save }) Inside(item, status);
-            if (before != (task.Bounds, diagnostic.Bounds, save.Bounds) || task.Bounds.Right > diagnostic.Bounds.Left
-                || diagnostic.Bounds.Right > save.Bounds.Left) throw new Exception("Status slots moved or overlapped");
+            foreach (var item in slots) Inside(item, status);
+            var after = slots.Select(Slot).ToArray();
+            if (status.Bounds.Height != 28 || !before.SequenceEqual(after) ||
+                after.Zip(after.Skip(1)).Any(pair => pair.First.Right > pair.Second.Left) ||
+                Slot(Get<TextBlock>("ContextStatus")).Right > Slot(render).Left)
+                throw new Exception("Status slots moved or overlapped");
             Console.WriteLine("Status slots stable with a 1024-character message");
             vm.StatusText = original;
             diagnostic.IsVisible = false;
             Workflow(RenderWorkflowMode.CinemaDi);
-            Capture("cinema-di", "DiTimelineContainer", "PreviewViewport");
+            Capture("cinema-di", "DiTimelineContainer", "PreviewViewport", "DiSignalNavigator", "PrinterLightDeck");
+            WorkspacePreview.VerifyReadouts(window, "PrinterLightDeck", 5);
             Workflow(RenderWorkflowMode.Darkroom);
-            Capture("darkroom", "DarkroomToolRail", "PreviewToolbar", "PreviewViewport", "TimerWellBorder");
-            if (Get<Border>("DarkroomToolRail").Bounds.Width != 58 || Get<Border>("PreviewToolbar").Bounds.Height != 36)
-                throw new Exception("Unexpected darkroom rail or toolbar size");
+            Capture("darkroom", "ProofingDock", "PreviewToolbar", "PreviewViewport", "TimerWellBorder");
+            if (window.WorkspaceGrid.ColumnDefinitions[0].ActualWidth != 0 || window.ProofingDock.Bounds.Height != 30)
+                throw new Exception("Unexpected darkroom rail or proofing bar size");
+            var encoding = new UncharacterizedPixelEncoding(CaptureKind.Synthetic, "Proofs",
+                CompatibilityPolicy.LegacyTreatNumbersAsWorking, TransferState.Unknown, NumericRange.Extended);
+            Seed("_previewWorking", new WorkingFrame(buffer, WorkingSpaceId.LinearAcesCgV1,
+                WorkingAdmission.LegacyUncharacterizedPassthrough, new SourceDescriptor("preview", "preview", encoding, "preview")));
+            double full = window.PreviewViewport.Bounds.Height;
+            vm.IsTestStripOpen = true;
+            Capture("darkroom-strip", "ProofingDock", "TestStripView");
+            if (window.PreviewViewport.Bounds.Height >= full || window.PreviewViewport.Bounds.Bottom > window.ProofingDock.Bounds.Top)
+                throw new Exception("Dock did not yield space");
+            vm.BeginRingAroundSession();
+            Capture("darkroom-ring", "RingAroundView");
+            // Seed the synthetic paper without scheduling an edit against a non-project frame.
+            var paper = (DarkroomModeSettings)typeof(MainViewModel).GetField("_darkroomSettings", Instance)!.GetValue(vm)!;
+            paper.PaperSurfaceMatte = .35;
+            paper.PaperPreflash = .03;
+            void NotifyPaper() => typeof(MainViewModel).GetMethod("NotifyPaper", Instance)!.Invoke(vm, null);
+            NotifyPaper();
+            vm.IsHdCurveOpen = true;
+            Capture("darkroom-hd", "HdCurvePlot");
+            string stock = vm.DarkroomPaperStock;
+            paper.PaperSurfaceMatte = paper.PaperPreflash = 0;
+            paper.PaperStock = "ilford-mgfb";
+            paper.PaperGrade = 2.5;
+            NotifyPaper();
+            vm.IsGradeStripOpen = true;
+            Capture("darkroom-grade", "GradeStripView", "MultigradeScale");
+            vm.CloseAllDarkroomFloatingWindows();
+            paper.PaperStock = stock;
+            paper.PaperGrade = 2;
+            NotifyPaper();
+            typeof(MainViewModel).GetField("_previewWorking", Instance)!.SetValue(vm, null);
+            Settle(window);
+            if (window.PreviewViewport.Bounds.Height != full) throw new Exception("Dock did not collapse");
             void Click(string name) => Get<Button>(name).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Click("DarkroomCarrierButton");
-            Capture("darkroom-contact", "ContactSheetLayer", "ContactSheetCard");
+            Capture("darkroom-contact", "ContactSheetLayer", "ContactLightTable");
             var grid = Get<ItemsControl>("ContactSheetGrid");
             int first = grid.ItemCount;
             CheckTiles();
             Click("ContactNextPage");
             Settle(window);
             CheckTiles();
-            if (first != (width == 1280 ? 15 : 20) || first + grid.ItemCount != 24)
+            if (first != ContactSheetLayout.Compute(window.PreviewViewport.Bounds.Width, window.PreviewViewport.Bounds.Height, 24).PageSize || first + grid.ItemCount != 24)
                 throw new Exception($"Contact pagination: {first} + {grid.ItemCount}");
             Console.WriteLine($"Contact tiles inside sheet: {first} + {grid.ItemCount}");
             void CheckTiles()
             {
                 var tiles = grid.GetVisualDescendants().OfType<Button>().Where(b => b.Classes.Contains("contactTile")).ToArray();
                 if (tiles.Length != grid.ItemCount) throw new Exception("Missing contact tiles");
-                foreach (var tile in tiles) Inside(tile, Get<Border>("ContactSheetCard"));
+                foreach (var tile in tiles) Inside(tile, Get<Border>("ContactLightTable"));
             }
-            Click("DarkroomCarrierButton");
+            if (window.DarkroomCarrierBar.IsVisible || window.ProofingDock.IsVisible ||
+                window.ContactLightTable.Bounds.Width != window.PreviewViewport.Bounds.Width - 32)
+                throw new Exception("Contact view did not take over the viewport");
+            Click("ReturnToPrint");
             if (width == 1280 || theme == "light")
             {
                 window.Width = 1280; window.Height = 800;
@@ -160,7 +256,7 @@ internal static class V2AuditPreview
                     || Math.Abs(pane.Bounds.Height - point.Y - host.Bounds.Height - 16) > 1)
                     throw new Exception($"Notice geometry (TIFF {vm.ShowTiffInputNotice}, legacy {vm.ShowLegacyColorPipelineNotice}, dependency {vm.HasProjectDependencyWarning}): {strip.Bounds}, {host.Bounds}, {point}, {pane.Bounds}");
                 Console.WriteLine($"L3: 1 + 2, {strip.Bounds.Height} DIP. L4: bottom right, 16 DIP inset");
-                Dialogs(output, language == "en" ? "en-narrow-" + theme : theme, language == "en");
+                Dialogs(output, buffer, sample, language == "en" ? "en-narrow-" + theme : theme, language == "en");
             }
 
             window.DataContext = null;
@@ -169,15 +265,33 @@ internal static class V2AuditPreview
         }
     }
 
-    private static void Dialogs(string output, string suffix, bool narrow)
+    private static void Dialogs(string output, ImageBuffer buffer, Bitmap sample, string suffix, bool narrow)
     {
         void Render(string name, Window dialog, params string[] controls)
         {
-            if (narrow) dialog.Width = dialog is ExportDialog ? 660 : Math.Max(dialog.MinWidth, 540);
+            if (narrow) dialog.Width = Math.Max(dialog.MinWidth, Math.Min(dialog.Width, 540));
             dialog.Show();
             Save(dialog, output, name + "-" + suffix, controls);
+            if (dialog is ContactSheetDialog sheet)
+            {
+                sheet.ArchiveTab.IsChecked = true;
+                Save(sheet, output, "archive-" + suffix, ["ArchiveTab", "InfoLbl"]);
+                var proof = sheet.Disp.Source;
+                sheet.DetailView.IsChecked = true;
+                Save(sheet, output, "detail-" + suffix, ["DetailView"]);
+                if (sheet.Disp.Source != proof) throw new Exception("Zoom recomposed the sheet");
+            }
+            if (dialog is DeviceCalibrationDialog calibration)
+            {
+                calibration.GetVisualDescendants().OfType<RadioButton>().Single(b => b.GroupName == "Workflow"
+                    && Equals(b.Content, Loc.T("扫描仪"))).IsChecked = true;
+                calibration.GetVisualDescendants().OfType<ListBox>().Single(b => b.Classes.Contains("preferencesNav")).SelectedIndex = 1;
+                Save(calibration, output, "scanner-" + suffix, []);
+            }
             if (dialog is ImportDialog import)
             {
+                if (import.FileList.Bounds.Height is < 64 or > 90)
+                    throw new Exception($"Unexpected tray height {import.FileList.Bounds}");
                 if (import.AdvancedOpticsExpander.IsExpanded) throw new Exception("Optics should start collapsed");
                 import.LightSourceChoice.SelectedIndex = 1;
                 Settle(import);
@@ -194,14 +308,32 @@ internal static class V2AuditPreview
             }
             dialog.Close();
         }
+        var notes = new RollNotes { CameraBody = "Nikon F3", FilmStock = "Portra 400", FilmIso = "400", DevProcess = "C-41" };
+        Render("sheet", new ContactSheetDialog(Enumerable.Repeat(buffer, 12).ToArray(), notes, true), "LayoutTab", "InfoLbl");
+        Render("sync", new SyncDialog(new SyncOptions(), true), "WorkflowName");
+        Render("roll", new RollInfoDialog("Portra 400", notes));
+        Render("calibration", new DeviceCalibrationDialog());
+        Render("save-failure", new SaveFailureDialog("Access denied (project.ncproj)"));
+        Render("dust-training", Program.TrainingPreview(sample));
         Render("welcome", new Welcome20Dialog(), "Remember");
-        Render("import", new ImportDialog(["Portra_01.tif", "Portra_02.tif"], false), "DropZone", "OkBtn");
+        Render("import", new ImportDialog(["Scans/Portra_01.tif", "Scans/Portra_02.tif"], true), "DropZone", "OkBtn");
+        var plans = new[] { "Portra_01.tif", "Portra_02.tif" }.Select(file => StripPlan.Detect(file, buffer).First()).ToArray();
+        foreach (var plan in plans) plan.Preview = sample;
+        Render("split", new SplitDialog(plans), "Queue", "Stage", "AcceptBtn");
         foreach (var (name, index) in new[] { ("finished", 0), ("extdng", 1), ("scenedng", 2), ("cineon", 3), ("linear", 4) })
         {
             var dialog = new ExportDialog(false, ColorPipeline.DefaultOutput, 0, pipelineVersion: ColorPipelineVersion.DiV3,
                 isPositiveFilm: index == 4, renderWorkflow: RenderWorkflowMode.CinemaDi);
             dialog.FindControl<ListBox>("DeliveryIntents")!.SelectedIndex = index;
             Render("export-" + name, dialog, "DeliveryHandoffCard", "OkBtn", "SummaryLbl");
+        }
+
+        var theme = App.Current!.RequestedThemeVariant;
+        for (int category = 0; category <= PreferencesDialog.StorageCategory; category++)
+        {
+            Render($"preferences-{category}", new PreferencesDialog(initialCategory: category));
+            App.Current.RequestedThemeVariant = theme;
+            Loc.Apply(narrow ? "en" : "zh");
         }
     }
 

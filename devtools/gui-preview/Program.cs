@@ -97,8 +97,13 @@ internal static class Program
                 window.Close();
                 Dispatcher.UIThread.RunJobs();
             }
-            Render("import", new ImportDialog(new[] { "示例底片_001.tif", "示例底片_002.tif", "示例底片_003.tif" }, false));
+            Render("import", new ImportDialog(new[] { "示例底片_001.tif", "示例底片_002.tif" }, true));
+            Render("import-empty", new ImportDialog());
             Render("export", new ExportDialog());
+            Render("welcome", new Welcome20Dialog());
+            Render("calibration", new DeviceCalibrationDialog());
+            using var photo = new Bitmap(photoPath);
+            Render("dust-training", TrainingPreview(photo));
             Render("preferences", new PreferencesDialog());
             Render("sync", new SyncDialog(new SyncOptions()));
             Render("roll-info", new RollInfoDialog("示例卷 · 2026", new RollNotes { FilmStock = "Color Negative", FilmIso = "400", DevProcess = "C-41" }));
@@ -109,7 +114,7 @@ internal static class Program
             var plans = StripPlan.Detect("示例扫描.tif", sampleImage);
             using var stripPreview = new Bitmap(photoPath);
             foreach (var plan in plans) plan.Preview = stripPreview;
-            Render("split", new SplitDialog(plans));
+            Render("split", new SplitDialog(plans.Take(1)));
             Render("contact-sheet", new ContactSheetDialog(Enumerable.Repeat(sampleImage, 6).ToArray(),
                 new RollNotes { FilmStock = "示例胶卷", FilmIso = "400", DevProcess = "C-41", CameraBody = "示例相机" }));
             Render("docs", new DocDialog());
@@ -147,7 +152,7 @@ internal static class Program
             typeof(MainWindow).GetField("_bannerHintDismissed", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(main, true);
             typeof(MainWindow).GetMethod("ApplyBannerVisibility", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(main, new object[] { true });
             if (!main.FindControl<Button>("CropApplyBtn")!.IsVisible || !main.FindControl<Button>("CropCancelBtn")!.IsVisible
-                || !main.FindControl<Border>("Banner")!.IsVisible || main.FindControl<TextBlock>("BannerText")!.IsVisible)
+                || main.FindControl<Border>("Banner")!.IsVisible || main.FindControl<TextBlock>("BannerText")!.IsVisible)
                 throw new Exception("Dismissing crop explanation hid transaction actions");
             Loc.Apply("en");
             Render("preferences-en-narrow", new PreferencesDialog { Width = 480, Height = 520 });
@@ -156,6 +161,21 @@ internal static class Program
             Loc.Apply("zh");
         }
         VerifyPreferencesExit();
+    }
+
+    internal static DustTrainingExportDialog TrainingPreview(Bitmap photo)
+    {
+        using var stream = new MemoryStream();
+        photo.Save(stream);
+        var size = photo.PixelSize;
+        var input = new MainViewModel.PureNegInput(new SourceStamp("frame.jpg", 0, 0, 0, ""),
+            size.Width, size.Height, (0, 0, 1, 1), stream.ToArray());
+        var samples = Enumerable.Range(1, 3).Select(i => new DustTrainingSample(new object(), $"Portra_{i:00}.tif",
+            "", input, new("", "", input.Width, input.Height, [], false),
+            new DustMask(input.Width, input.Height, input.Bounds, []), default, [], keepWorkspace: true)).ToArray();
+        var dialog = new DustTrainingExportDialog(samples);
+        dialog.Closed += (_, _) => { foreach (var sample in samples) sample.Dispose(); };
+        return dialog;
     }
 
     private static void VerifyPreferencesExit()

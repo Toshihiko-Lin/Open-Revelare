@@ -49,6 +49,15 @@ public sealed class ContactSheetLayoutTests
         VerifyBounds(m, width, height);
     }
 
+    [Fact]
+    public void Expanding_the_light_table_beyond_the_grid_preserves_page_and_focus()
+    {
+        var normal = ContactSheetLayout.Compute(900, 700, 48, 1);
+        var wide = ContactSheetLayout.Compute(1920, 700, 48, 1);
+        Assert.Equal(normal, wide);
+        Assert.Equal(1, ContactSheetLayout.PageForFrame(wide.StartIndex, wide.PageSize));
+    }
+
     private static void VerifyBounds(ContactSheetMetrics m, double width, double height)
     {
         Assert.True(m.SheetWidth <= width - 32 && m.SheetHeight <= height - 32);

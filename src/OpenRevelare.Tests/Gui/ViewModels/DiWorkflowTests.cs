@@ -100,7 +100,7 @@ public sealed class DiWorkflowTests
         await Settle(vm);
         Assert.True(vm.CanChooseRenderWorkflow);
         Assert.Equal(RenderWorkflowMode.Native, vm.RenderWorkflow);
-        Assert.Contains("原生光转数", vm.RenderSettingsSummary);
+        Assert.Contains("标准 · ", vm.RenderSettingsSummary);
         Assert.Contains("native optical", vm.ColorPipelineDiagnostic);
         Assert.False(vm.ShowPrintLutPicker);
         Assert.False(vm.HasDiPreLutControls);

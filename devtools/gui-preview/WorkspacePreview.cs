@@ -31,6 +31,7 @@ internal static class WorkspacePreview
         {
             Loc.Apply(language);
             App.Current!.RequestedThemeVariant = dark ? ThemeVariant.Dark : ThemeVariant.Light;
+            App.ApplyViewerBackground("auto");
             using var vm = new MainViewModel();
             var frame = new RollFrame(Path.GetFullPath("devtools/stageshow/src/frame.jpg")) { Params = new FrameParams { ExposureEv = 0.3, CropRect = (0.1, 0.1, 0.8, 0.8), SplitCell = (0, 0, 0.5, 1) } };
             vm.Frames.Add(frame);
@@ -65,7 +66,7 @@ internal static class WorkspacePreview
                 if (height < 650 && scopesExpanded)
                     throw new Exception("Short workspace did not collapse auxiliary analysis");
                 var bezel = window.FindControl<Border>("ScopeBezel")!;
-                double scopeHeight = ScopeSizing.Clamp(ScopeSizing.DefaultHeight, inspector.Bounds.Height);
+                double scopeHeight = ScopeSizing.Clamp(Settings.Current.ScopeResized || Settings.Current.ScopeHeight != ScopeSizing.DefaultHeight ? Settings.Current.ScopeHeight : 112, inspector.Bounds.Height);
                 if (bezel.IsVisible != scopesExpanded || (scopesExpanded && window.FindControl<Grid>("ScopePlotHost")!.Bounds.Height != scopeHeight))
                     throw new Exception($"Scope bezel did not preserve the {scopeHeight}px viewport or follow the collapse toggle");
                 if (window.FindControl<ScrollViewer>("PanelScroll")!.Bounds.Height < 90)
@@ -74,7 +75,7 @@ internal static class WorkspacePreview
                 if (preview.Bounds.Width < 240 || preview.Bounds.Height < 140) throw new Exception("Preview became unusably small");
                 if (Grid.GetRow(inspector) != 0) throw new Exception("Inspector moved below image");
                 pages.SelectedIndex = 1; Dispatcher.UIThread.RunJobs();
-                Inside(window.FindControl<Button>("SceneSyncFooter")!);
+                Inside(window.FindControl<Button>("SyncControllerButton")!);
                 VerifyPaneRails(window, rail.IsVisible);
                 if (width < 1040)
                 {
@@ -83,7 +84,6 @@ internal static class WorkspacePreview
                     if (!rail.IsVisible) throw new Exception("Film rail cannot be opened");
                     Inside(rail); Inside(preview); Inside(inspector);
                     VerifyPaneRails(window, filmRailVisible: true);
-                    VerifyOrientationTools(window);
                     Click(toggle); Dispatcher.UIThread.RunJobs();
                     if (rail.IsVisible) throw new Exception("Film rail cannot be closed");
                 }
@@ -98,30 +98,21 @@ internal static class WorkspacePreview
                 Rect CanvasBounds() => new(viewport.TranslatePoint(default, window)!.Value, viewport.Bounds.Size);
                 var canvas = CanvasBounds();
                 var summary = window.FindControl<Button>("RenderSummaryButton")!;
-                VerifyOrientationTools(window);
                 VerifyScopeHeader(window);
                 if (window.FindControl<Grid>("NavigationBar")!.Bounds.Height != 35 ||
-                    window.FindControl<Border>("StatusBar")!.Bounds.Height != 26)
+                    window.FindControl<Border>("StatusBar")!.Bounds.Height != 28)
                     throw new Exception("Unexpected workspace chrome height");
                 Click(window.FindControl<ToggleButton>("DustToolBtn")!);
                 if (!window.FindControl<StackPanel>("DustToolbar")!.IsEffectivelyVisible ||
-                    inspector.IsEnabled || inspector.Opacity != 0.55 || summary.IsEffectivelyVisible ||
-                    !window.FindControl<Button>("InfraredDustButton")!.IsEffectivelyVisible ||
+                    !inspector.IsEnabled || inspector.Opacity != 1 || summary.IsEffectivelyVisible ||
+                    !window.DustInspectorPanel.IsEffectivelyVisible ||
                     window.FindControl<Button>("InfraredDustButton")!.IsEnabled || CanvasBounds() != canvas)
                     throw new Exception("Entering dust mode changed canvas bounds or showed incorrect controls");
-                var settings = window.FindControl<Button>("DustOptionsBtn")!;
-                var tools = settings.FindAncestorOfType<ScrollViewer>()!;
-                var caption = window.DustVisualizeBtn.GetVisualDescendants().OfType<TextBlock>()
-                    .Single(t => t.Classes.Contains("toolCaption"));
-                if (caption.IsVisible == window.PreviewWorkspace.Classes.Contains("compactTools"))
-                    throw new Exception("Spot inspection caption did not follow compact toolbar mode");
+                var tools = window.DustToolbar.FindAncestorOfType<ScrollViewer>()!;
                 if (tools.Extent.Width > tools.Viewport.Width)
-                {
-                    var overTools = tools.TranslatePoint(new Point(12, 12), window)!.Value;
-                    window.MouseWheel(overTools, new Vector(0, -20), RawInputModifiers.None);
-                    window.UpdateLayout();
-                    if (tools.Offset.X <= 0) throw new Exception("Narrow dust toolbar cannot be scrolled");
-                }
+                    throw new Exception("Dust toolbar requires horizontal scrolling");
+                if (window.DustApplyBtn.Parent != window.CropApplyBtn.Parent)
+                    throw new Exception("Crop and dust must share the completion bar");
                 if (width == 1280)
                 {
                     bitmap.Render(window);
@@ -133,15 +124,16 @@ internal static class WorkspacePreview
                 if (width == 800 && height == 700)
                 {
                     var quickCrop = window.FindControl<ToggleButton>("QuickCropBtn")!;
-                    var crop = window.FindControl<ToggleButton>("CropBtn")!;
+                    var crop = window.FindControl<ScrollViewer>("CropInspectorPanel")!;
                     Click(quickCrop);
-                    if (crop.IsChecked != true || quickCrop.IsChecked != true)
-                        throw new Exception("Crop entry points lost their shared checked state");
+                    VerifyOrientationTools(window);
+                    if (!crop.IsEffectivelyVisible || quickCrop.IsChecked != true)
+                        throw new Exception("Crop inspector missing");
                     var cancel = window.FindControl<Button>("CropCancelBtn")!;
                     if (!cancel.IsEffectivelyVisible) throw new Exception("Crop transaction actions missing");
                     Inside(cancel); Inside(window.FindControl<Button>("CropApplyBtn")!); Inside(preview);
                     Click(cancel);
-                    if (vm.CropEditing || crop.IsChecked == true || quickCrop.IsChecked == true)
+                    if (vm.CropEditing || crop.IsVisible || quickCrop.IsChecked == true)
                         throw new Exception("Crop cancellation did not restore editing state");
                 }
                 Console.WriteLine(name + ": pane alignment, orientation, scopes, rail toggle and resize preservation passed");
@@ -175,7 +167,15 @@ internal static class WorkspacePreview
     private static void VerifyPaneRails(MainWindow window, bool filmRailVisible)
     {
         CheckRail("PreviewToolbar", "InspectorHeader", "FilmRailHeader");
-        CheckRail("OutputToolbar", "InspectorSyncFooter", "FilmSelectionBar");
+        double bottom = window.FindControl<Border>("StatusBar")!.TranslatePoint(default, window)!.Value.Y;
+        if (window.FindControl<Border>("FilmSelectionBar")!.IsVisible)
+            throw new Exception("Empty selection bar is visible");
+        foreach (string name in new[] { "InspectorSyncFooter" })
+        {
+            var footer = window.FindControl<Border>(name)!;
+            if (footer.Bounds.Height != 32 || footer.TranslatePoint(new Point(0, 32), window)!.Value.Y != bottom)
+                throw new Exception($"{name} did not meet the status rail");
+        }
 
         void CheckRail(string previewName, string inspectorName, string filmName)
         {
@@ -184,7 +184,7 @@ internal static class WorkspacePreview
             foreach (var name in filmRailVisible ? new[] { previewName, inspectorName, filmName } : [previewName, inspectorName])
             {
                 var bar = window.FindControl<Border>(name)!;
-                if (bar.Bounds.Height != (previewName == "PreviewToolbar" ? 36 : 34) || bar.TranslatePoint(default, window)!.Value.Y != top)
+                if (bar.Bounds.Height != 32 || bar.TranslatePoint(default, window)!.Value.Y != top)
                     throw new Exception($"{name} did not align with the {previewName} rail");
             }
         }
@@ -192,27 +192,42 @@ internal static class WorkspacePreview
 
     private static void VerifyOrientationTools(MainWindow window)
     {
-        var orientation = window.FindControl<StackPanel>("PreviewOrientationTools")!;
-        var viewport = orientation.FindAncestorOfType<ScrollContentPresenter>()!;
-        double end = orientation.TranslatePoint(new Point(orientation.Bounds.Width, 0), viewport)!.Value.X;
+        var orientation = window.FindControl<StackPanel>("CropOrientationTools")!;
         string[] labels = ["逆时针 90°", "顺时针 90°", "水平翻转", "竖直翻转"];
         var buttons = orientation.Children.OfType<Button>().ToArray();
         if (!buttons.Select(AutomationProperties.GetName).SequenceEqual(labels.Select(Loc.T)) ||
             buttons.Any(button => !button.IsEffectivelyVisible || !button.IsEnabled ||
                                   !Equals(ToolTip.GetTip(button), AutomationProperties.GetName(button))))
             throw new Exception("Preview orientation group is missing an accessible rotation or flip action");
-        if (end > viewport.Bounds.Width)
-            throw new Exception($"Preview orientation tools exceed the toolbar viewport ({end}px > {viewport.Bounds.Width}px)");
     }
 
-    private static void VerifyScopeHeader(MainWindow window)
+    internal static void VerifyScopeHeader(MainWindow window)
     {
-        var switcher = window.FindControl<Border>("ScopeSwitcher")!;
+        var switcher = window.FindControl<TabStrip>("ScopeSwitcher")!;
         var clipping = window.FindControl<ToggleButton>("ClippingBtn")!;
         double gap = clipping.TranslatePoint(default, window)!.Value.X -
             switcher.TranslatePoint(new Point(switcher.Bounds.Width, 0), window)!.Value.X;
         if (gap < 8)
             throw new Exception($"Scope segments crowd the clipping tools ({gap}px gap)");
+    }
+
+    internal static void VerifyReadouts(MainWindow window, string panelName, int count)
+    {
+        var panel = window.FindControl<StackPanel>(panelName)!;
+        var rows = panel.GetVisualDescendants().OfType<SliderRow>().Where(r => r.IsEffectivelyVisible).ToArray();
+        if (rows.Length != count) throw new Exception($"{panelName} showed {rows.Length} rows, expected {count}");
+        double X(Control control, double fraction) =>
+            control.TranslatePoint(new Point(control.Bounds.Width * fraction, 0), window)!.Value.X;
+        var first = rows[0].FindControl<Slider>("Sld")!;
+        foreach (var row in rows)
+        {
+            var slider = row.FindControl<Slider>("Sld")!;
+            var spin = row.FindControl<NumericUpDown>("Spin")!;
+            double right = panelName == "PrinterLightDeck" ? X(panel, 1) : X(rows[0], 1);
+            if (slider.Bounds.Width <= 0 || Math.Abs(X(spin, 1) - right) > 1 ||
+                (panelName == "DevelopInspector" && new[] { 0d, .5, 1 }.Any(f => Math.Abs(X(slider, f) - X(first, f)) > 1)))
+                throw new Exception($"Misaligned {panelName} row {row.Label}");
+        }
     }
 
     private static void VerifyInspectorSpine(MainWindow window, string output, string language, bool dark)
@@ -253,22 +268,19 @@ internal static class WorkspacePreview
 
     private static void VerifySyncLabels(MainWindow window, MainViewModel vm)
     {
-        Check("CalibrationSyncFooter", Loc.T("应用底片校准"));
-        Check("SceneSyncFooter", Loc.T("应用成片调整"));
-        Check("GeometrySyncFooter", Loc.T("同步构图"));
+        Check("SyncControllerButton", Loc.T("同步…"));
 
         var other = new RollFrame("other.tif");
         vm.Frames.Add(other);
-        if (vm.ContextTargetCount != 1 || vm.CalibrationApplyLabel != Loc.F($"应用底片校准到 {1} 帧") ||
-            vm.SceneApplyLabel != Loc.F($"应用成片调整到 {1} 帧") ||
-            vm.CompositionSyncButtonLabel != Loc.F($"同步构图到 {Loc.F($"其余 {1} 帧")}"))
+        if (vm.ContextTargetCount != 1 || vm.SyncControllerLabel != Loc.F($"同步到{Loc.F($"其余 {1} 帧")}") ||
+            window.FindControl<TextBlock>("SyncLabel")!.Text != vm.SyncControllerLabel)
             throw new Exception("Available sync actions lost their target counts");
         vm.Frames.Remove(other);
 
         void Check(string name, string label)
         {
             var button = window.FindControl<Button>(name)!;
-            if (!Equals(button.Content, label) || button.IsEnabled || !ToolTip.GetShowOnDisabled(button) ||
+            if (window.FindControl<TextBlock>("SyncLabel")!.Text != label || button.IsEnabled || !ToolTip.GetShowOnDisabled(button) ||
                 !Equals(ToolTip.GetTip(button), Loc.T("卷中至少需要两帧才能同步。")))
                 throw new Exception($"{name} did not explain its disabled state");
         }
@@ -451,22 +463,22 @@ internal static class WorkspacePreview
 
     private static void VerifyDustReadouts(MainWindow window)
     {
-        if (window.DustFeatherReadout.Text != "22%" || window.DustOpacityReadout.Text != "100%" ||
-            window.DustThreshold.IsVisible || window.DustThresholdReadout.IsVisible)
+        if (window.DustFeather.FindControl<NumericUpDown>("Spin")!.Text != "22%" || window.DustOpacity.FindControl<NumericUpDown>("Spin")!.Text != "100%" ||
+            window.DustThreshold.IsVisible)
             throw new Exception("Unexpected initial manual brush or spot inspection readout");
         window.KeyPress(Key.A, RawInputModifiers.None, PhysicalKey.A, null);
         window.KeyRelease(Key.A, RawInputModifiers.None, PhysicalKey.A, null);
-        if (!window.DustThreshold.IsVisible || !window.DustThresholdReadout.IsVisible || window.DustThresholdReadout.Text != "50%")
+        if (!window.DustThreshold.IsVisible || window.DustThreshold.FindControl<NumericUpDown>("Spin")!.Text != "50%")
             throw new Exception("Spot inspection shortcut did not reveal the threshold and percentage");
         window.DustFeather.Value = .35;
         window.DustOpacity.Value = .8;
         window.DustThreshold.Value = .6;
-        if (window.DustFeatherReadout.Text != "35%" || window.DustOpacityReadout.Text != "80%" ||
-            window.DustThresholdReadout.Text != "60%")
+        if (window.DustFeather.FindControl<NumericUpDown>("Spin")!.Text != "35%" || window.DustOpacity.FindControl<NumericUpDown>("Spin")!.Text != "80%" ||
+            window.DustThreshold.FindControl<NumericUpDown>("Spin")!.Text != "60%")
             throw new Exception("Dust readouts did not follow their sliders");
         window.KeyPress(Key.A, RawInputModifiers.None, PhysicalKey.A, null);
         window.KeyRelease(Key.A, RawInputModifiers.None, PhysicalKey.A, null);
-        if (window.DustThreshold.IsVisible || window.DustThresholdReadout.IsVisible)
+        if (window.DustThreshold.IsVisible)
             throw new Exception("Leaving spot inspection left its threshold visible");
     }
 }

@@ -1,3 +1,8 @@
+using Avalonia;
+using Avalonia.Headless;
+using Avalonia.Headless.XUnit;
+using Avalonia.Media;
+using Avalonia.VisualTree;
 using Avalonia.Controls;
 using Avalonia.Input;
 using OpenRevelare.Gui.Controls;
@@ -19,11 +24,75 @@ namespace OpenRevelare.Tests;
 /// Value → SpinValue is a CHANGE to Value — which never came. The row read as cleared for the rest
 /// of its life, and the next edit committed from an empty baseline.
 ///
-/// No Avalonia app is started here. SliderRow is a UserControl, but the property system it inherits
-/// works standalone, which is what lets a UI-side rule be pinned by an ordinary test.
+/// Pointer and template tests use the headless workbench.
 /// </summary>
 public class SliderRowBridgeTests
 {
+    [AvaloniaFact]
+    public void Scrub_is_one_interaction_and_escape_restores_click_value()
+    {
+        var row = new SliderRow { Minimum = 0, Maximum = 100, Value = 10, Increment = 1 };
+        var window = new Window { Content = row, Width = 400, Height = 60 };
+        int starts = 0, ends = 0;
+        row.InteractionStarted += (_, _) => starts++;
+        row.InteractionEnded += (_, _) => ends++;
+        window.Show();
+        Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+        try
+        {
+            var spin = row.FindControl<NumericUpDown>("Spin")!;
+            Point At(int x) => spin.TranslatePoint(new Point(10 + x, 10), window)!.Value;
+            window.FocusManager!.ClearFocus();
+            window.MouseMove(At(0));
+            window.MouseDown(At(0), MouseButton.Left);
+            window.MouseMove(At(3));
+            Assert.Equal(0, starts);
+            window.MouseMove(At(8));
+            Assert.Equal(18, row.Value);
+            window.MouseMove(At(16), RawInputModifiers.Shift);
+            window.MouseUp(At(16), MouseButton.Left);
+            Assert.Equal(20, row.Value);
+            Assert.Equal((1, 1), (starts, ends));
+            window.MouseMove(At(0));
+            window.MouseDown(At(0), MouseButton.Left);
+            window.MouseUp(At(0), MouseButton.Left);
+            Assert.True(spin.IsKeyboardFocusWithin);
+            spin.SetCurrentValue(NumericUpDown.ValueProperty, 42m);
+            Assert.Equal(42, row.Value);
+            spin.GetVisualDescendants().OfType<TextBox>().Single().RaiseEvent(
+                new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape });
+            Assert.False(spin.IsKeyboardFocusWithin);
+            Assert.Equal(20, row.Value);
+            Assert.Equal((1, 1), (starts, ends));
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaFact]
+    public void TrackBaseBrush_is_visible_at_zero_and_marks_precede_the_thumb()
+    {
+        var row = new SliderRow { Minimum = 0, Maximum = 1, Value = 0 };
+        var window = new Window { Content = row, Width = 400, Height = 60 };
+        window.Show();
+        Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+        try
+        {
+            var parts = row.GetVisualDescendants().OfType<Control>().ToList();
+            int Index(string name) => parts.FindIndex(c => c.Name == name);
+            var track = (Border)parts[Index("TrackBackground")];
+            Assert.Equal(Color.Parse("#595959"), Assert.IsAssignableFrom<ISolidColorBrush>(track.Background).Color);
+            row.Minimum = -1;
+            row.Bipolar = true;
+            row.Value = .5;
+            foreach (var name in new[] { "CenterFill", "ZeroTick" })
+            {
+                Assert.InRange(Index(name), Index("TrackBackground") + 1, Index("thumb") - 1);
+                Assert.True(parts[Index(name)].IsVisible && parts[Index(name)].Width > 0);
+            }
+        }
+        finally { window.Close(); }
+    }
+
     [Fact]
     public void Tick_band_is_optional_and_clamped_without_an_application()
     {

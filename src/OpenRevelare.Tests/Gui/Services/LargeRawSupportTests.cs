@@ -296,9 +296,12 @@ public sealed class LargeRawSupportTests
 
     private static ActivityListener ListenToRaw(Action<Activity>? started = null, Action<Activity>? stopped = null)
     {
+        // Initialize the source before listener registration. Creating it inside the
+        // predicate can re-enter the predicate before the static field is assigned.
+        var rawSource = RawDecode.Diagnostics;
         var listener = new ActivityListener
         {
-            ShouldListenTo = source => source == RawDecode.Diagnostics,
+            ShouldListenTo = source => source == rawSource,
             Sample = (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllData,
             ActivityStarted = started,
             ActivityStopped = stopped,
