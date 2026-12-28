@@ -14,6 +14,42 @@ using OpenRevelare.Presentation;
 
 internal static class Phase2Benchmark
 {
+    internal static void RunPreview()
+    {
+        SkiaPlatform.Initialize();
+        using var cmm = new LittleCmsEngine();
+        foreach (var (width, height) in new[] { (800, 600), (1600, 1200), (6000, 4000) })
+        foreach (var space in new[] { ColorSpaces.Srgb, ColorSpaces.DisplayP3, ColorSpaces.AdobeRgb, ColorSpaces.LinearExtendedSrgb })
+        {
+            bool extended = space == ColorSpaces.LinearExtendedSrgb;
+            var pixels = new ImageBuffer(width, height);
+            var random = new Random(173);
+            for (int i = 0; i < pixels.Data.Length; i++)
+                pixels.Data[i] = extended ? random.NextSingle() * 3f - .2f : random.NextSingle();
+            var profile = BuiltInColorProfiles.For(space, ProfileRole.Output);
+            var frame = Describe(pixels, profile, extended);
+            var scene = CanonicalPreviewConverter.Convert(frame, cmm, 1);
+            int runs = width == 6000 ? 7 : 31;
+            Console.WriteLine(JsonSerializer.Serialize(new { width, height, space.Name, runs,
+                SceneMs = Median(() => GC.KeepAlive(CanonicalPreviewConverter.Convert(frame, cmm, 1)), runs),
+                FallbackMs = Median(() => { using var bitmap = BitmapConvert.FromCanonicalScene(scene); }, runs) }));
+        }
+
+        static double Median(Action run, int count)
+        {
+            for (int i = 0; i < Math.Min(8, count / 2); i++) run();
+            var samples = new double[count];
+            for (int i = 0; i < count; i++)
+            {
+                long start = Stopwatch.GetTimestamp();
+                run();
+                samples[i] = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+            }
+            Array.Sort(samples);
+            return samples[count / 2];
+        }
+    }
+
     internal static void Run(string output, string? input)
     {
         string root = Path.Combine(Path.GetTempPath(), "revelare-phase2-" + Guid.NewGuid().ToString("N"));
@@ -106,8 +142,9 @@ internal static class Phase2Benchmark
         return Convert.ToHexString(SHA256.HashData(stream));
     }
 
-    private static RenderedFrame Describe(ImageBuffer pixels, ColorProfileRef profile) => new(pixels,
-        new CharacterizedPixelEncoding(profile, ColorReference.DisplayReferred, TransferState.ProfileEncoded, NumericRange.Normalized),
+    private static RenderedFrame Describe(ImageBuffer pixels, ColorProfileRef profile, bool extended = false) => new(pixels,
+        extended ? new CharacterizedPixelEncoding(profile, ColorReference.SceneReferred, TransferState.LinearInProfilePrimaries, NumericRange.Extended)
+            : new CharacterizedPixelEncoding(profile, ColorReference.DisplayReferred, TransferState.ProfileEncoded, NumericRange.Normalized),
         new OutputRecipe(ColorPipelineVersion.ManagedV2, profile, RenderingIntent.RelativeColorimetric, false, "benchmark", "", false),
         new RenderFingerprint.Unavailable(FingerprintUnavailableReason.TransientPreview));
 

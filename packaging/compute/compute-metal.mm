@@ -11,19 +11,46 @@ std::runtime_error failure(NSError* error) {
 struct Session {
     id<MTLDevice> device;
     id<MTLCommandQueue> queue;
-    id<MTLComputePipelineState> resize, horizontal, vertical, film;
-    std::array<id<MTLBuffer>,8> buffers{};
+    id<MTLComputePipelineState> resize, horizontal, vertical, film, finish;
+    std::array<id<MTLBuffer>,12> buffers{};
 
-    void clear_buffers() { buffers = {}; }
-    void prepare(const BufferPlan& required) {
+    FilmCache cache;
+    static constexpr bool staging_required = false;
+    void clear_scratch() {
+        for (int i = 0; i < 8; ++i) buffers[i] = {};
+    }
+    void clear_buffers() {
+        clear_scratch();
+        for (int i = 8; i < 12; ++i) buffers[i] = {};
+        cache.slots[0] = cache.slots[1] = {};
+        cache.paper_valid = cache.srgb_valid = false;
+    }
+    void prepare(BufferPlan required, bool resident = false) {
         // Leave half of Metal's recommended working set to presentation/other work.
         size_t budget = size_t(device.recommendedMaxWorkingSetSize / 2);
-        plan_bytes(required, device.maxBufferLength, budget);
-        BufferPlan retained{};
-        for (size_t i = 0; i < buffers.size(); ++i)
-            retained[i] = std::max(required[i], size_t(buffers[i] ? buffers[i].length : 0));
-        try { plan_bytes(retained, device.maxBufferLength, budget); }
-        catch (const resource_unavailable&) { clear_buffers(); }
+        const size_t limit = device.maxBufferLength;
+        plan_bytes(required, limit, budget);
+        BufferPlan retained = required;
+        for (size_t i = 0; i < buffers.size(); ++i) {
+            size_t index = i < 8 ? i : i + 1;
+            retained[index] = std::max(required[index], size_t(buffers[i] ? buffers[i].length : 0));
+            if (i >= 8 && resident) required[index] = retained[index];
+        }
+        try { plan_bytes(retained, limit, budget); }
+        catch (const resource_unavailable&) {
+            if (!resident) clear_buffers();
+            else {
+                clear_scratch();
+                // Evict the other film before rejecting a single-film working set.
+                int victim = cache.oldest;
+                if (cache.slots[victim].id) {
+                    cache.slots[victim] = {};
+                    buffers[8 + victim] = {};
+                    required[9 + victim] = 0;
+                }
+                plan_bytes(required, limit, budget);
+            }
+        }
     }
 
     Session() {
@@ -49,6 +76,7 @@ struct Session {
         horizontal = compile(@"sharpen_horizontal");
         vertical = compile(@"sharpen_vertical");
         film = compile(@"film_lut");
+        finish = compile(@"film_finish");
     }
     void buffer(int slot, size_t count, const void* source = nullptr) {
         size_t bytes = count * sizeof(float);
@@ -83,7 +111,7 @@ struct Session {
             threadsPerThreadgroup:MTLSizeMake(16,16,1)];
         [encoder endEncoding];
     }
-    void read(id<MTLCommandBuffer> command, float* output, size_t count, int slot = 2) {
+    void read(id<MTLCommandBuffer> command, float* output, size_t count, int slot = 2, bool resident = false) {
         if (!command) throw std::runtime_error("Cannot create Metal command buffer");
         if (!device.hasUnifiedMemory) {
             id<MTLBlitCommandEncoder> blit = [command blitCommandEncoder];
@@ -97,7 +125,13 @@ struct Session {
         std::memcpy(output,buffers[slot].contents,count*sizeof(float));
         size_t retained = 0;
         for (auto b : buffers) if (b) retained += b.length;
-        if (retained > 128 * 1024 * 1024) buffers = {};
+        if (!resident && retained > 128 * 1024 * 1024) clear_scratch();
+    }
+    void render(Params p, int src, int aux, int trc, float* output) {
+        id<MTLCommandBuffer> command = [queue commandBuffer];
+        if (!command) throw resource_unavailable("Cannot create Metal command buffer");
+        encode(command, finish, p, src, aux, 3, trc, 2);
+        read(command, output, size_t(p.dw) * 3, 2, true);
     }
 };
 }
@@ -207,3 +241,5 @@ OR_GPU int or_gpu_resize_sharpen(void* session, const float* input, int sw, int 
         catch (const std::exception& e) { set_error(error,error_size,e.what()); return 1; }
     }
 }
+
+#include "resident.h"

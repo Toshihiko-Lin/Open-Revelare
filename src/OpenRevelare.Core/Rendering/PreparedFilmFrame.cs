@@ -7,6 +7,8 @@ namespace OpenRevelare.Core;
 /// </summary>
 public sealed class PreparedFilmFrame
 {
+    private static long _nextGpuId;
+    internal long ResidentGpuId { get; } = Interlocked.Increment(ref _nextGpuId);
     public ColorPipelineVersion PipelineVersion { get; }
     internal ImageBuffer Pixels { get; }
     internal bool[]? Fill { get; }

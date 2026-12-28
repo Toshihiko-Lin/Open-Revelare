@@ -67,24 +67,44 @@ public static class BitmapConvert
 
         // The caller keeps storage alive for the complete sweep. Each worker owns disjoint
         // rows. Native-sized arithmetic preserves the framebuffer's stride on every platform.
-        float[] lut = Srgb.ForwardLut;
         void EncodeRow(int y)
         {
-            ReadOnlySpan<Half> rgba = scene.LinearExtendedSrgbRgba.AsSpan();
             byte* row = (byte*)address + (nint)y * stride;
-            int source = y * width * 4;
-            for (int x = 0; x < width; x++, source += 4)
+            fixed (Half* pixels = scene.LinearExtendedSrgbRgba.AsSpan())
+            fixed (byte* lut = HalfToSrgbByte)
             {
-                row[x * 4] = To8(lut[Srgb.LutIndex((float)rgba[source + 2])]);
-                row[x * 4 + 1] = To8(lut[Srgb.LutIndex((float)rgba[source + 1])]);
-                row[x * 4 + 2] = To8(lut[Srgb.LutIndex((float)rgba[source])]);
-                row[x * 4 + 3] = 255;
+                ushort* source = (ushort*)pixels + y * width * 4;
+                for (int x = 0; x < width; x++, source += 4, row += 4)
+                {
+                    row[0] = lut[source[2]];
+                    row[1] = lut[source[1]];
+                    row[2] = lut[source[0]];
+                    row[3] = 255;
+                }
             }
         }
-        if (scene.Size.PixelCount >= 128 * 1024 && Environment.ProcessorCount > 1)
-            Parallel.For(0, height, EncodeRow);
+        EncodeRows(width, height, EncodeRow);
+    }
+
+    // Compose the original two conversions for every Half bit pattern once,
+    // including the platform's float-to-int behavior for NaN and infinities.
+    internal static readonly byte[] ForwardLutByte = Array.ConvertAll(Srgb.ForwardLut, To8);
+    private static readonly byte[] HalfToSrgbByte = BuildHalfTable();
+
+    private static byte[] BuildHalfTable()
+    {
+        var table = new byte[65536];
+        for (int bits = 0; bits < table.Length; bits++)
+            table[bits] = ForwardLutByte[Srgb.LutIndex((float)BitConverter.UInt16BitsToHalf((ushort)bits))];
+        return table;
+    }
+
+    private static void EncodeRows(int width, int height, Action<int> encode)
+    {
+        if (width * height >= 128 * 1024 && Environment.ProcessorCount > 1)
+            Parallel.For(0, height, encode);
         else
-            for (int y = 0; y < height; y++) EncodeRow(y);
+            for (int y = 0; y < height; y++) encode(y);
     }
 
     /// <summary>Runs the framebuffer encoder against managed storage without a display server.</summary>
@@ -126,27 +146,34 @@ public static class BitmapConvert
         int w = srgb.Width, h = srgb.Height;
         var bmp = new WriteableBitmap(new Avalonia.PixelSize(w, h), new Vector(96, 96),
                                       PixelFormat.Bgra8888, AlphaFormat.Opaque);
-        using ILockedFramebuffer fb = bmp.Lock();
-        float[] d = srgb.Data;
-        unsafe
+        try
         {
-            byte* basePtr = (byte*)fb.Address;
+            using ILockedFramebuffer fb = bmp.Lock();
+            IntPtr address = fb.Address;
             int stride = fb.RowBytes;
-            for (int y = 0; y < h; y++)
+            unsafe void EncodeRow(int y)
             {
-                byte* row = basePtr + y * stride;
-                int di = y * w * 3;
-                for (int x = 0; x < w; x++)
+                byte* row = (byte*)address + (nint)y * stride;
+                fixed (float* data = srgb.Data)
                 {
-                    row[x * 4 + 0] = To8(d[di + 2]);   // B
-                    row[x * 4 + 1] = To8(d[di + 1]);   // G
-                    row[x * 4 + 2] = To8(d[di + 0]);   // R
-                    row[x * 4 + 3] = 255;              // A
-                    di += 3;
+                    float* source = data + y * w * 3;
+                    for (int x = 0; x < w; x++, source += 3, row += 4)
+                    {
+                        row[0] = To8(source[2]);
+                        row[1] = To8(source[1]);
+                        row[2] = To8(source[0]);
+                        row[3] = 255;
+                    }
                 }
             }
+            EncodeRows(w, h, EncodeRow);
+            return bmp;
         }
-        return bmp;
+        catch
+        {
+            bmp.Dispose();
+            throw;
+        }
     }
 
     /// <summary>Boolean mask → translucent-red Bgra8888 overlay (masked = red, else transparent).</summary>

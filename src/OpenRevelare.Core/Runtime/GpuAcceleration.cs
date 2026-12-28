@@ -73,6 +73,26 @@ public static class GpuAcceleration
         lock (Gate) return Decisions.Values.ToArray();
     }
 
+    internal static bool TryRenderPreparedModern(PreparedFilmFrame film, FrameParams cal,
+        OutputTarget target, Func<float[]> cpu, out float[] result) =>
+        TryRun($"modern:{Bucket(film.Pixels.PixelCount)}:{target.Space.Name}:{target.IsExtended}",
+            film.Pixels.PixelCount, () => _session!.RenderModern(film, cal, target), cpu,
+            out result, minimumPixels: 128 * 1024, filmFinish: true);
+
+    internal static bool TryRenderPreparedDarkroomColor(PreparedFilmFrame film, FrameParams cal,
+        OutputTarget target, Func<float[]> cpu, out float[] result)
+    {
+        result = null!;
+        var settings = cal.DarkroomSettings;
+        var paper = DarkroomPaperCatalog.Resolve(settings.PaperStock, cal.Monochrome);
+        // Flash/matte tables can contain additional sub-intervals between samples.
+        if (paper.IsMonochrome || target.IsExtended || settings.PaperPreflash != 0 || settings.PaperSurfaceMatte != 0)
+            return false;
+        return TryRun($"darkroom:{Bucket(film.Pixels.PixelCount)}:{target.Space.Name}:{paper.Id}",
+            film.Pixels.PixelCount, () => _session!.RenderDarkroomColor(film, cal, target, paper), cpu,
+            out result, minimumPixels: 128 * 1024, filmFinish: true);
+    }
+
     internal static bool TryResize(ImageBuffer source, int width, int height, Func<float[]> cpu, out float[] result)
     {
         result = null!;
@@ -117,7 +137,8 @@ public static class GpuAcceleration
 
     private static int Bucket(long size) => System.Numerics.BitOperations.Log2((ulong)Math.Max(1, size));
 
-    private static bool TryRun(string key, long pixels, Func<float[]> gpu, Func<float[]> cpu, out float[] result, long minimumPixels = 4_000_000, bool exact = false)
+    private static bool TryRun(string key, long pixels, Func<float[]> gpu, Func<float[]> cpu, out float[] result,
+        long minimumPixels = 4_000_000, bool exact = false, bool filmFinish = false)
     {
         result = null!;
         var mode = Mode;
@@ -133,6 +154,7 @@ public static class GpuAcceleration
             bool calibrated = Decisions.TryGetValue(key, out var decision);
             if (mode == GpuAccelerationMode.Auto && calibrated && !decision!.Profitable) return false;
             _session ??= new GpuComputeSession();
+            ulong uploads = filmFinish && calibrated ? _session.FilmUploads : 0;
             long start = Stopwatch.GetTimestamp();
             float[] accelerated = gpu();
             double gpuMs = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
@@ -141,7 +163,7 @@ public static class GpuAcceleration
                 start = Stopwatch.GetTimestamp();
                 float[] reference = cpu();
                 double cpuMs = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
-                if (exact ? !reference.AsSpan().SequenceEqual(accelerated) : !Equivalent(reference, accelerated))
+                if (exact ? !reference.AsSpan().SequenceEqual(accelerated) : !Equivalent(reference, accelerated, filmFinish))
                 {
                     Disable("GPU output failed CPU parity check");
                     result = reference;
@@ -156,7 +178,7 @@ public static class GpuAcceleration
                 start = Stopwatch.GetTimestamp();
                 accelerated = gpu();
                 gpuMs = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
-                if (exact ? !reference.AsSpan().SequenceEqual(accelerated) : !Equivalent(reference, accelerated))
+                if (exact ? !reference.AsSpan().SequenceEqual(accelerated) : !Equivalent(reference, accelerated, filmFinish))
                 {
                     Disable("GPU output failed warmed CPU parity check");
                     result = reference;
@@ -170,8 +192,9 @@ public static class GpuAcceleration
                     return true;
                 }
             }
-            else if (mode == GpuAccelerationMode.Auto)
+            else if (mode == GpuAccelerationMode.Auto && (!filmFinish || uploads == _session.FilmUploads))
             {
+                // A new preparation or eviction incurred an upload, not a resident drag.
                 // Allocation/driver pressure can change after calibration. Stop
                 // using a route after two consecutive unprofitable invocations.
                 Decisions[key] = decision!.Observe(gpuMs);
@@ -213,17 +236,50 @@ public static class GpuAcceleration
         _session = null;
     }
 
-    internal static bool Equivalent(float[] reference, float[] actual)
+    internal static bool Equivalent(float[] reference, float[] actual, bool filmFinish = false)
     {
         if (reference.Length != actual.Length) return false;
         for (int i = 0; i < reference.Length; i++)
         {
             float a = reference[i], b = actual[i];
             if (a.Equals(b)) continue;
-            if (!float.IsFinite(a) || !float.IsFinite(b) || MathF.Abs(a - b) > 1e-6f + MathF.Abs(a) * 2e-6f)
+            if (!float.IsFinite(a) || !float.IsFinite(b) || MathF.Abs(a - b) > (filmFinish ? 1e-5f : 1e-6f + MathF.Abs(a) * 2e-6f))
                 return false;
         }
         return true;
+    }
+}
+
+// Matches FilmParams in packaging/compute/compute.h. No native bool or array marshaling.
+[StructLayout(LayoutKind.Sequential)]
+internal struct FilmParams
+{
+    internal float M00, M01, M02, M10, M11, M12, M20, M21, M22;
+    internal float LumaR, LumaG, LumaB, Gamma, Extended, Convert, Headroom;
+    internal float Red, Green, Blue, DensityScale, Black, Span, Toe, ToeGamma, Knee;
+    internal float OffsetR, OffsetG, OffsetB, ScaleR, ScaleG, ScaleB;
+    internal float OffsetLoR, OffsetLoG, OffsetLoB, ScaleLoR, ScaleLoG, ScaleLoB;
+
+    internal FilmParams(ColorSpaceDef from, OutputTarget target)
+    {
+        var space = target.Space;
+        if (from != space)
+        {
+            Convert = 1;
+            var m = ColorSpaces.Convert(from, space);
+            M00 = (float)m[0, 0]; M01 = (float)m[0, 1]; M02 = (float)m[0, 2];
+            M10 = (float)m[1, 0]; M11 = (float)m[1, 1]; M12 = (float)m[1, 2];
+            M20 = (float)m[2, 0]; M21 = (float)m[2, 1]; M22 = (float)m[2, 2];
+            (LumaR, LumaG, LumaB) = Stage2Luma.For(space);
+        }
+        Gamma = space.Transfer switch
+        {
+            TransferFunction.SrgbPiecewise => -1,
+            TransferFunction.Power => 1f / (float)space.Gamma,
+            _ => 0,
+        };
+        Extended = target.IsExtended ? 1 : 0;
+        Headroom = target.HighlightHeadroom;
     }
 }
 
@@ -240,6 +296,53 @@ internal sealed class GpuComputeSession : SafeHandleZeroOrMinusOneIsInvalid
     }
 
     protected override bool ReleaseHandle() { Native.or_gpu_destroy(handle); return true; }
+
+    internal ulong FilmUploads => Native.or_gpu_film_uploads(this);
+    internal void ReleaseFilm(long id) => Native.or_gpu_release_film(this, id);
+
+    // The native identity check is authoritative, including after a pressure eviction.
+    private float[] UploadFilm(PreparedFilmFrame film, StringBuilder error)
+    {
+        CheckStatus(Native.or_gpu_upload_film(this, film.ResidentGpuId, film.Pixels.Data,
+            film.Pixels.PixelCount, error, error.Capacity), error);
+        return GC.AllocateUninitializedArray<float>(film.Pixels.Data.Length);
+    }
+
+    internal float[] RenderModern(PreparedFilmFrame film, FrameParams cal, OutputTarget target)
+    {
+        var p = ColorPipeline.ModernParameters(cal, target);
+        var error = new StringBuilder(512);
+        var result = UploadFilm(film, error);
+        CheckStatus(Native.or_gpu_render_modern(this, film.ResidentGpuId, result, film.Pixels.PixelCount,
+            in p, error, error.Capacity), error);
+        return result;
+    }
+
+    internal float[] RenderDarkroomColor(PreparedFilmFrame film, FrameParams cal, OutputTarget target,
+        DarkroomPaperStock paper)
+    {
+        var settings = cal.DarkroomSettings;
+        var (r, g, b) = DarkroomRenderer.ColorTables(paper, settings);
+        if (!r.IsUniform || !g.IsUniform || !b.IsUniform)
+            throw new GpuResourceUnavailableException("Paper requires refined reflectance tables");
+        var u = settings.EnlargerLogExposure;
+        var p = new FilmParams(ColorSpaces.Srgb, target)
+        {
+            OffsetR = (float)(u[0] - r.Min), OffsetG = (float)(u[1] - g.Min), OffsetB = (float)(u[2] - b.Min),
+            ScaleR = (float)r.Scale, ScaleG = (float)g.Scale, ScaleB = (float)b.Scale,
+        };
+        p.OffsetLoR = (float)((u[0] - r.Min) - p.OffsetR);
+        p.OffsetLoG = (float)((u[1] - g.Min) - p.OffsetG);
+        p.OffsetLoB = (float)((u[2] - b.Min) - p.OffsetB);
+        p.ScaleLoR = (float)(r.Scale - p.ScaleR);
+        p.ScaleLoG = (float)(g.Scale - p.ScaleG);
+        p.ScaleLoB = (float)(b.Scale - p.ScaleB);
+        var error = new StringBuilder(512);
+        var result = UploadFilm(film, error);
+        CheckStatus(Native.or_gpu_render_darkroom_color(this, film.ResidentGpuId, result, film.Pixels.PixelCount,
+            r.Samples, g.Samples, b.Samples, DarkroomPaperCurve.TableSize, in p, error, error.Capacity), error);
+        return result;
+    }
 
     internal float[] CubeLut(float[] source, float[] lut, int edge, float[] parameters)
     {
@@ -358,6 +461,19 @@ internal sealed class GpuComputeSession : SafeHandleZeroOrMinusOneIsInvalid
     private static class Native
     {
         private const string Library = "OpenRevelare.Compute.Native";
+        [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+        internal static extern int or_gpu_upload_film(GpuComputeSession session, long id, float[] rgb,
+            int pixels, [Out] StringBuilder error, int size);
+        [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+        internal static extern void or_gpu_release_film(GpuComputeSession session, long id);
+        [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+        internal static extern ulong or_gpu_film_uploads(GpuComputeSession session);
+        [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+        internal static extern int or_gpu_render_modern(GpuComputeSession session, long id, [Out] float[] output,
+            int pixels, in FilmParams parameters, [Out] StringBuilder error, int size);
+        [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+        internal static extern int or_gpu_render_darkroom_color(GpuComputeSession session, long id, [Out] float[] output,
+            int pixels, float[] r, float[] g, float[] b, int length, in FilmParams parameters, [Out] StringBuilder error, int size);
         [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
         internal static extern int or_gpu_resize_sharpen(GpuComputeSession session, float[] input, int sw, int sh,
             [Out] float[] output, int dw, int dh, int[] xm, float[] xw, int xcount, int[] ym, float[] yw, int ycount,

@@ -554,6 +554,31 @@ public static class ColorPipeline
         }
     }
 
+    private static (float Red, float Green, float Blue) ModernGains(FrameParams cal)
+    {
+        float ev = (float)cal.ExposureEv;
+        float exposure = float.IsFinite(ev) ? MathF.Pow(2f, ev) : 1f;
+        float Gain(int channel)
+        {
+            float wb = (float)cal.WbGains[channel];
+            return exposure * (float.IsFinite(wb) && wb > 0 ? wb : 1f);
+        }
+        return (Gain(0), Gain(1), Gain(2));
+    }
+
+    internal static FilmParams ModernParameters(FrameParams cal, OutputTarget target)
+    {
+        var p = new FilmParams(Working, target);
+        (p.Red, p.Green, p.Blue) = ModernGains(cal);
+        p.DensityScale = DensityScale;
+        p.Black = CineonBlackLinear;
+        p.Span = CineonLinearSpan;
+        p.Toe = ToeKnee;
+        p.ToeGamma = ToeGamma;
+        p.Knee = HighlightRolloff.Knee;
+        return p;
+    }
+
     private static void ToDiTarget(float[] data, FrameParams cal, OutputTarget target,
         IColorManagementEngine colorManagement)
     {
@@ -564,14 +589,7 @@ public static class ColorPipeline
         }
         if (cal.RenderWorkflow == RenderWorkflowMode.Modern)
         {
-            float ev = (float)cal.ExposureEv;
-            float exposure = float.IsFinite(ev) ? MathF.Pow(2f, ev) : 1f;
-            float Gain(int channel)
-            {
-                float wb = (float)cal.WbGains[channel];
-                return exposure * (float.IsFinite(wb) && wb > 0 ? wb : 1f);
-            }
-            float red = Gain(0), green = Gain(1), blue = Gain(2);
+            var (red, green, blue) = ModernGains(cal);
             var output = new OutputRender.PixelOutput(Working, target);
             float headroom = target.HighlightHeadroom;
             var (rgb, brg, gbr) = FastColorMath.RepeatRgb(red, green, blue);
