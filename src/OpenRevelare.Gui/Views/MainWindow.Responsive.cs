@@ -100,8 +100,7 @@ public partial class MainWindow
         int mode = width < 1040 ? 0 : width < 1400 ? 1 : 2;
         NavigationBar.Classes.Set("compactNav", mode == 0);
         var workflow = cinema ? RenderWorkflowMode.CinemaDi : darkroom ? RenderWorkflowMode.Darkroom : RenderWorkflowMode.Modern;
-        var tool = IsCropPanelOpen ? ContextToolKind.Crop :
-            Vm?.IsFilmCalibrationOpen == true ? ContextToolKind.FilmCalibration : ContextToolKind.None;
+        var tool = Vm?.IsFilmCalibrationOpen == true ? ContextToolKind.FilmCalibration : ContextToolKind.None;
         bool console = cinema && tool == ContextToolKind.None;
         // Cinema moves the same curves expander and restores its previous state on exit.
         bool updating = _updatingSections;
@@ -119,6 +118,7 @@ public partial class MainWindow
         var key = new WorkspaceLayoutKey(mode, workflow, tool, _contactsOpen, _timelineCollapsed, _compactFilmRail);
         if (!console) UpdateScopeFold();
         ConfigureBench(darkroom && tool == ContextToolKind.None, width);
+        UpdateToolHosts(console);
         switch (workflow)
         {
             case RenderWorkflowMode.CinemaDi: ApplyCinemaDiLayout(key); break;

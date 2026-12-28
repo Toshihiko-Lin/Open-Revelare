@@ -48,13 +48,19 @@ public partial class MainWindow
             Curves.SetCinemaLayout(active);
             WorkspaceControlHost.Transfer(DiTimelineContainer, active ? CinemaWorkspace : PreviewWorkspace);
             Grid.SetRow(DiTimelineContainer, active ? 3 : 4);
-            Grid.SetColumnSpan(DiTimelineContainer, active ? 3 : 1);
+            Grid.SetColumnSpan(DiTimelineContainer, active ? 5 : 1);
             ApplyScopeHeight();
         }
 
         var settings = Settings.Current;
         bool focus = active && CinemaFocusViewerBtn.IsChecked == true;
-        bool ribbon = width < 1040 || settings.DiGraphCollapsed || focus;
+        bool hasCinemaTool = active && ((DustToolbar.IsVisible && _dustWindow == null) ||
+                                        (IsCropPanelOpen && _cropWindow == null));
+        double toolWidth = Math.Min(settings.CinemaToolWidth ?? 312, Math.Max(260, width - 420 - 6));
+        // Prefer the full viewer at laptop widths. Wider desks still need a 420 DIP floor
+        // when the user has enlarged either side pane.
+        bool autoRibbonForTool = hasCinemaTool && (width <= 1280 || width - toolWidth - 6 - settings.DiGraphWidth - 6 < 420);
+        bool ribbon = width < 1040 || settings.DiGraphCollapsed || focus || autoRibbonForTool;
         bool two = width < 960;
         double ribbonHeight = active && ribbon ? 46 : 0;
         double consoleGrip = active && !focus ? 6 : 0;
@@ -83,6 +89,9 @@ public partial class MainWindow
         // Keep at least 560 DIP for the preview without overwriting the preferred panel width.
         double graphWidth = Math.Min(settings.DiGraphWidth, Math.Max(190, width - 560 - 6));
         cols[2].Width = new(DiGraphSplitter.IsVisible ? graphWidth : 0);
+        CinemaToolSplitter.IsVisible = CinemaToolPane.IsVisible = hasCinemaTool;
+        cols[3].Width = new(hasCinemaTool ? 6 : 0);
+        cols[4].Width = new(hasCinemaTool ? toolWidth : 0);
         rows[0].Height = new(ribbonHeight);
         Grid.SetRow(GraphTitle, ribbon ? 1 : 0);
         Grid.SetColumn(GraphHeader, ribbon ? 2 : 1);
@@ -111,7 +120,7 @@ public partial class MainWindow
         TimelineToggle.IsEnabled = canExpand;
         RefreshTimeline();
         SetGraphLayout(ribbon);
-        FoldGraph.IsVisible = !focus && width >= 1040;
+        FoldGraph.IsVisible = !focus && !autoRibbonForTool && width >= 1040;
         GraphTitle.IsVisible = ribbon ? width >= 960 : graphWidth >= 310;
 
         var deck = GradingConsole.ColumnDefinitions;
@@ -150,6 +159,7 @@ public partial class MainWindow
                 UpdateWorkspaceLayout();
             });
 
+        Attach(CinemaToolSplitter, Dock.Right, () => CinemaToolPane.Bounds.Width, v => settings.CinemaToolWidth = v ?? 312);
         Attach(DiGraphSplitter, Dock.Right, () => SerialGraph.Bounds.Width, v => settings.DiGraphWidth = v ?? 320);
         Attach(DiConsoleSplitter, Dock.Bottom, () => CinemaWorkspace.RowDefinitions[5].ActualHeight,
             v => settings.DiConsoleHeight = v ?? 256);

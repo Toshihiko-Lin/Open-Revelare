@@ -117,7 +117,6 @@ public partial class MainWindow
 
     private void InitializeDustToolbar()
     {
-        InitializeDustPalette();
         DustTrainingRetentionCheck.IsChecked = Settings.Current.DustTrainingRetentionEnabled;
         _ = _dustTraining.StartRestoreAsync();
         Closed += (_, _) =>
@@ -306,7 +305,8 @@ public partial class MainWindow
         PureNegButtonLogo.IsVisible = !infrared;
         DustDetectText.Text = infrared ? Loc.T("红外除尘") : !installed ? Loc.T("下载 PURENeg…")
             : reviewing ? Loc.T("重新检测") : Loc.T("PURENeg 自动检测");
-        PreviewNormalTools.IsVisible = !open;
+        DustToolBtn.IsChecked = open;
+        CompareBeforeBtn.IsEnabled = ViewLogBtn.IsEnabled = !open;
         UpdateOutputToolbar();
         UpdateInspectorPanels();
         if (Vm is { } vm)

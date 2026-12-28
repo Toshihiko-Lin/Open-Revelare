@@ -125,9 +125,7 @@ internal static class WorkspacePreview
                     !window.DustInspectorPanel.IsEffectivelyVisible ||
                     window.FindControl<Button>("InfraredDustButton")!.IsEnabled || CanvasBounds() != canvas)
                     throw new Exception("Entering dust mode changed canvas bounds or showed incorrect controls");
-                var tools = window.DustToolbar.FindAncestorOfType<ScrollViewer>()!;
-                if (tools.Extent.Width > tools.Viewport.Width)
-                    throw new Exception("Dust toolbar requires horizontal scrolling");
+                VerifyTool(window, dust: true, cinema: false, lean: false);
                 if (!window.DustFloatingPalette.IsEffectivelyVisible || !window.WorkflowInspectorBody.IsEffectivelyVisible ||
                     !window.DustPaletteFooter.IsVisualAncestorOf(window.DustApplyBtn))
                     throw new Exception("Dust must float over the workspace with its own action footer");
@@ -139,21 +137,25 @@ internal static class WorkspacePreview
                 Click(window.FindControl<Button>("DustApplyBtn")!);
                 if (!inspector.IsEnabled || inspector.Opacity != 1 || !summary.IsEffectivelyVisible || CanvasBounds() != canvas)
                     throw new Exception("Leaving dust mode did not restore the workspace");
-                if (width == 800 && height == 700)
+                var quickCrop = window.FindControl<ToggleButton>("QuickCropBtn")!;
+                var crop = window.FindControl<ScrollViewer>("CropInspectorPanel")!;
+                Click(quickCrop);
+                VerifyTool(window, dust: false, cinema: false, lean: false);
+                if (canvas != CanvasBounds() || !window.WorkflowInspectorBody.IsEffectivelyVisible)
+                    throw new Exception("Crop moved the viewer or replaced the inspector");
+                if (width == 1280)
                 {
-                    var quickCrop = window.FindControl<ToggleButton>("QuickCropBtn")!;
-                    var crop = window.FindControl<ScrollViewer>("CropInspectorPanel")!;
-                    Click(quickCrop);
-                    VerifyOrientationTools(window);
-                    if (!crop.IsEffectivelyVisible || quickCrop.IsChecked != true)
-                        throw new Exception("Crop inspector missing");
-                    var cancel = window.FindControl<Button>("CropCancelBtn")!;
-                    if (!cancel.IsEffectivelyVisible) throw new Exception("Crop transaction actions missing");
-                    Inside(cancel); Inside(window.FindControl<Button>("CropApplyBtn")!); Inside(preview);
-                    Click(cancel);
-                    if (vm.CropEditing || crop.IsVisible || quickCrop.IsChecked == true)
-                        throw new Exception("Crop cancellation did not restore editing state");
+                    bitmap.Render(window);
+                    bitmap.Save(Path.Combine(output, name + "-crop.png"));
                 }
+                if (!crop.IsEffectivelyVisible || quickCrop.IsChecked != true)
+                    throw new Exception("Crop inspector missing");
+                var cancel = window.FindControl<Button>("CropCancelBtn")!;
+                if (!cancel.IsEffectivelyVisible) throw new Exception("Crop transaction actions missing");
+                Inside(cancel); Inside(window.FindControl<Button>("CropApplyBtn")!); Inside(preview);
+                Click(cancel);
+                if (vm.CropEditing || crop.IsVisible || quickCrop.IsChecked == true)
+                    throw new Exception("Crop cancellation did not restore editing state");
                 Console.WriteLine(name + ": pane alignment, orientation, scopes, rail toggle and resize preservation passed");
             }
 
@@ -163,6 +165,30 @@ internal static class WorkspacePreview
             Dispatcher.UIThread.RunJobs();
             VerifyInspectorSpine(window, output, language, dark);
             VerifySliderReadout(window);
+            foreach (var mode in new[] { RenderWorkflowMode.CinemaDi, RenderWorkflowMode.Darkroom })
+            {
+                vm.RenderWorkflow = mode;
+                window.UpdateLayout();
+                Dispatcher.UIThread.RunJobs();
+                bool cinema = mode == RenderWorkflowMode.CinemaDi;
+                foreach (bool dust in new[] { true, false })
+                {
+                    Click(dust ? window.DustToolBtn : window.QuickCropBtn);
+                    VerifyTool(window, dust, cinema, lean: !cinema && !dust);
+                    Click(cinema ? window.CinemaToolDetachBtn : dust ? window.DetachDustBtn : window.DetachCropBtn);
+                    var content = dust ? window.DustPaletteContent : window.CropPaletteContent;
+                    var detached = window.OwnedWindows.Single(w => w.Content == content);
+                    detached.UpdateLayout();
+                    if (window.CinemaToolPane.IsVisible || window.DustFloatingPalette.IsVisible || window.CropFloatingPalette.IsVisible)
+                        throw new Exception("Tool still hosted in the workspace after detach");
+                    Click(dust ? window.DockDustBtn : window.DockCropBtn);
+                    VerifyTool(window, dust, cinema, lean: !cinema && !dust);
+                    Click(cinema ? window.CinemaToolCloseBtn : dust ? window.DustPaletteCloseBtn : window.CropPaletteCloseBtn);
+                }
+            }
+            vm.RenderWorkflow = RenderWorkflowMode.Modern;
+            window.UpdateLayout();
+            Dispatcher.UIThread.RunJobs();
             // The split auto-calibration control only exists on the legacy tab.
             vm.GetType().GetMethod("SetColorPipelineVersion", flags)!.Invoke(vm, [ColorPipelineVersion.ManagedV2]);
             VerifyAutoCalibration(window, vm, language, Click);
@@ -205,6 +231,38 @@ internal static class WorkspacePreview
                 if (bar.Bounds.Height != 32 || bar.TranslatePoint(default, window)!.Value.Y != top)
                     throw new Exception($"{name} did not align with the {previewName} rail");
             }
+        }
+    }
+
+    internal static void VerifyTool(MainWindow window, bool dust, bool cinema, bool lean)
+    {
+        var content = dust ? window.DustPaletteContent : window.CropPaletteContent;
+        var floating = dust ? window.DustFloatingPalette : window.CropFloatingPalette;
+        if (content.Parent != (cinema ? window.CinemaToolHost : floating) ||
+            window.CinemaToolPane.IsEffectivelyVisible != cinema || floating.IsVisible == cinema ||
+            !window.PreviewNormalTools.IsEffectivelyVisible || !content.IsEffectivelyVisible)
+            throw new Exception("Unexpected studio tool host");
+        if (cinema && (window.PreviewWorkspace.Bounds.Width < 420 ||
+            window.PreviewWorkspace.Bounds.Right > window.CinemaToolPane.Bounds.Left ||
+            window.DustFloatingPalette.IsVisible || window.CropFloatingPalette.IsVisible ||
+            (Grid.GetRow(window.SerialGraph) == 0) != (window.Width <= 1280)))
+            throw new Exception("Cinema tool covered the viewer or failed to fold the graph");
+        if (dust)
+        {
+            foreach (var button in new Button[] { window.DustAddBtn, window.DustEraseBtn, window.DustMaskViewBtn, window.DustCompareBtn })
+            {
+                var origin = button.TranslatePoint(default, content);
+                if (!button.IsEffectivelyVisible || origin == null ||
+                    !new Rect(content.Bounds.Size).Contains(new Rect(origin.Value, button.Bounds.Size)))
+                    throw new Exception($"Dust action clipped: {button.Name}");
+            }
+        }
+        else
+        {
+            VerifyOrientationTools(window);
+            if (!window.CropDoneBtn.IsEffectivelyVisible || window.CropAspectPresetSection.IsVisible == lean ||
+                window.CropRotationSliderSection.IsVisible == lean || window.DarkroomCropInteractiveHint.IsVisible != lean)
+                throw new Exception("Unexpected crop controls");
         }
     }
 

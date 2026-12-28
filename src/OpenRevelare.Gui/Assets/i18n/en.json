@@ -1,4 +1,8 @@
 {
+  "工具面板宽度": "Tool panel width",
+  "倍率、平移与微倾可直接在相纸尺框上拖动调整": "Zoom, pan & fine tilt directly on the print easel",
+  "暗房裁切辅助": "Darkroom crop tools",
+  "裁切与构图": "Crop & Geometry",
   "查看调色前 / 调色后（\\ 切换，按住 \\ 临时预览）": "View before / after edits (tap \\ to toggle, hold \\ to preview)",
   "原片 · 未调色": "Before",
   "色彩平衡": "Color balance",
@@ -655,7 +659,7 @@
   "仅记录采集／上游校准流程": "Record capture / upstream calibration only",
   "仅识别首张，作为整卷参考；本卷须使用同一翻拍设备和拍摄参数。": "Only the first file is identified as the reference for the roll. Use the same digitization equipment and capture settings throughout.",
   "仅适合片边或齿孔清楚的 135 翻拍图；低对比、漏光或遮挡可能误判。不确定时保留原裁切，也可手动拖框。": "For 135 captures with clear film edges or perforations. Low contrast, light leaks or occlusion can cause errors. Uncertain results leave the crop unchanged; manual cropping remains available.",
-  "仅适用于 135 全幅；其它片幅请使用上方手动裁切。": "135 full frame only. Use manual cropping above for other formats.",
+  "仅适用于 135 全幅；其他片幅请手动裁切。": "For full-frame 35 mm only. Crop other formats manually.",
   "仍有元数据暗角校正：请先重置整卷滑块，再启用 LCC。": "Embedded vignette corrections remain. Reset all roll sliders before enabling LCC.",
   "仍有元数据校正：请先重置整卷滑块，再启用 Lensfun。": "Embedded corrections remain. Reset all roll sliders before enabling Lensfun.",
   "仍有内嵌基础校正：请先关闭整卷自动校正，再启用 Lensfun。": "Embedded base corrections remain. Disable automatic correction for the roll before enabling Lensfun.",

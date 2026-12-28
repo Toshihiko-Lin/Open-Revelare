@@ -867,8 +867,9 @@ public sealed class PhaseB2UiContractTests
         Get<ToggleButton>("CalibrationCropBtn").IsChecked = true;
         Click("CalibrationCropBtn");
         Assert.True(Get<ScrollViewer>("CropInspectorPanel").IsVisible);
-        Assert.False(Get<Border>("FilmCalibrationPanel").IsVisible);
-        Assert.False(Get<Border>("CalibrationFooter").IsVisible);
+        Assert.True(Get<Border>("FilmCalibrationPanel").IsVisible);
+        Assert.True(Get<Border>("CalibrationFooter").IsVisible);
+        Assert.True(window.CropFloatingPalette.IsVisible);
         Assert.False(Get<Border>("InspectorSyncFooter").IsVisible);
         Assert.Contains("primary", Get<Button>("CropApplyBtn").Classes);
         var actions = Get<StackPanel>("ContextCompletionBar");
