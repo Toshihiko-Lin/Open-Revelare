@@ -55,7 +55,7 @@ public partial class MainWindow
         TimelinePrevious.IsEnabled = index > 0;
         TimelineNext.IsEnabled = index >= 0 && index + 1 < vm.Frames.Count;
         TimelineCounter.Text = $"{index + 1:00} / {vm.Frames.Count:00}";
-        var stock = vm.HasPrintLut ? vm.PrintLutNames[vm.PrintLutIndex] : Loc.T("中性");
+        var stock = vm.HasPrintLut ? vm.PrintLutNames[vm.PrintLutIndex] : Loc.T("现代数字电影");
         TimelineSummary.Text = frame == null ? "" : $"{System.IO.Path.GetFileNameWithoutExtension(frame.FileName)} · {stock}";
         if (DiTimelineList.IsVisible && frame != null && frame != _lastTimelineFrame)
         {

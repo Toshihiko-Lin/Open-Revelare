@@ -78,7 +78,7 @@ internal static class BatchExportStore
     {
         var comparison = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
         return ProjectDependencies.Inspect(data).Where(e => !e.IsDirectory &&
-            (intent == ExportDeliveryIntent.Finished || e.Roles.Any(role => role != ProjectDependencies.Kind.PrintLut)) &&
+            (intent == ExportDeliveryIntent.Finished && e.Required || e.Roles.Any(role => role != ProjectDependencies.Kind.PrintLut)) &&
             !e.Roles.Contains(ProjectDependencies.Kind.Original)).ToDictionary(e => e.Path,
             e => SourceFingerprint.TryCapture(e.Path), comparison);
     }

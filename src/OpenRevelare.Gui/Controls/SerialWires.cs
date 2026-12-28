@@ -6,6 +6,18 @@ namespace OpenRevelare.Gui.Controls;
 
 public enum SerialGraphTopology { Horizontal, Grid2x2, Vertical }
 
+public sealed class SerialGraphGrid : Control
+{
+    private static readonly IBrush Dots = Brush.Parse("#40888888");
+
+    public override void Render(DrawingContext context)
+    {
+        for (int y = 6; y < Bounds.Height; y += 14)
+            for (int x = 6; x < Bounds.Width; x += 14)
+                context.DrawEllipse(Dots, null, new(x, y), 1, 1);
+    }
+}
+
 public sealed class SerialWires : Control
 {
     internal IReadOnlyList<Grid> Cards { get; set; } = [];
@@ -35,12 +47,6 @@ public sealed class SerialWires : Control
 
     public override void Render(DrawingContext c)
     {
-        if (!Ribbon)
-        {
-            var dots = Brush.Parse("#40888888");
-            for (int y = 6; y < Bounds.Height; y += 14)
-                for (int x = 6; x < Bounds.Width; x += 14) c.DrawEllipse(dots, null, new(x, y), 1, 1);
-        }
         var pen = new Pen(Brushes.Gray, 1.5);
         for (int i = 0; i + 1 < Cards.Count; i++)
         {

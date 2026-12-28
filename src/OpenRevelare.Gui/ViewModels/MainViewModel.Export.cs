@@ -111,15 +111,15 @@ public partial class MainViewModel
     }
 
     public bool IsSharpPatchLoading => _patchRunning;
-    public void RefreshPrintLuts() => RefreshPrintLuts(Settings.LutDir);
+    public void RefreshPrintLuts() => RefreshPrintLuts(_lutFolder ?? Settings.LutDir);
     internal void RefreshPrintLuts(string folder)
     {
         if (!ShowPrintLutPicker) return;
-        RebuildPrintLutList(_storedPrintLut, true, folder);
+        RebuildPrintLutList(IsCinemaDiWorkflow && !IsFilmPrint ? "" : _storedPrintLut, true, folder);
         if (IsCinemaDiWorkflow)
         {
             ClearGallery();
-            ScheduleGallery();
+            NotifyCreativeLook();
         }
     }
     public bool HasZoomDetailStatus => _patchRunning || (Patch is not null && ShouldPresentSharpPatch(ShowClipping, ShowSprocketMask));

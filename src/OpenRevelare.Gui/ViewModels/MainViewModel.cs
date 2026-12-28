@@ -2500,6 +2500,12 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         OnPropertyChanged(nameof(RenderWorkflowIndex));
         OnPropertyChanged(nameof(CanChooseRenderWorkflow));
         OnPropertyChanged(nameof(IsCinemaDiWorkflow));
+        OnPropertyChanged(nameof(IsFilmPrint));
+        OnPropertyChanged(nameof(ShowDigitalInfo));
+        OnPropertyChanged(nameof(ShowStockCards));
+        OnPropertyChanged(nameof(CinemaBranch));
+        OnPropertyChanged(nameof(ShowLegacyDigitalNotice));
+        NotifyCreativeLook();
         OnPropertyChanged(nameof(ShowPrintLutPicker));
         OnPropertyChanged(nameof(PrintLutHint));
         OnPropertyChanged(nameof(RenderSettingsSummary));
@@ -2641,12 +2647,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
             ColorBalanceHighlights = [.. _modernSettings.ColorBalanceHighlights],
             Finish = LiveFinish(),
         },
-        CinemaDiSettings = IsModernWorkflow || IsDarkroomWorkflow ? _cinemaDiSettings.Clone() : new CinemaDiModeSettings
-        {
-            PrintLut = _storedPrintLut, PrintLutOutput = _storedPrintLutOutput,
-            PrintExposureEv = _printExposureEv, PrinterLights = [.. _printerLights], PrintContrast = _printContrast,
-            Finish = IsCinemaDiWorkflow ? LiveFinish() : _cinemaDiSettings.Finish.Clone(),
-        },
+        CinemaDiSettings = LiveCinemaSettings(),
         DarkroomSettings = LiveDarkroomSettings(),
         CalibrationOverride = _currentCalibrationOverride?.Clone(),
         ChromaChannelScale = [ChromaScaleR, ChromaScaleG, ChromaScaleB],
@@ -3007,7 +3008,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         // differences that are supposed to be the highlight balance are the matrix's instead.
         // On a negative the two paths agree (both apply it), which is why this only showed up
         // after switching a roll to positive.
-        bool decouple = p.DecoupleMatrix is not null && !p.IsPositiveFilm;
+        bool decouple = HighlightEndpointPolicy.DomainOf(p.DecoupleMatrix, p.IsPositiveFilm) == CaptureValueDomain.DecoupledPathA;
         if (lcc is null && p.EmbeddedLens is not { HasVignette: true } && !lensfunVignette && p.VignetteAmount == 0.0 && !decouple && !p.Monochrome) return neg;
 
         var src = new ImageBuffer(neg.Width, neg.Height, (float[])neg.Data.Clone())
@@ -4212,10 +4213,8 @@ public partial class MainViewModel : ViewModelBase, IDisposable
             HighlightEndpointEstimate? highlightEstimate = await Task.Run(
                 () => FilmBase.DetectDMaxPerChannelResolvingBorderInset(
                     values, rollBase, 90.0, masks, cut,
-                    // Path A still needs the bounded no-clip lift: independent extrema are
-                    // collected only from the same high-density endpoint candidates, then one
-                    // uniform factor preserves the co-sited colour ratios.
-                    protectIndependentChannelExtrema: true,
+                    protectIndependentChannelExtrema: HighlightEndpointPolicy.Resolve(
+                        HighlightEndpointPolicy.DomainOf(_decoupleMatrix, IsPositiveFilm), IsPositiveFilm),
                     positiveFilm: IsPositiveFilm && AutoCrop is null), ct);
             if (highlightEstimate is { } indexedHighlight
                 && indexedHighlight.RepresentativeFrame >= 0
@@ -4584,6 +4583,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         _blackEndFromPerforations = blackFromPerforations;
         _calibrationDiagnosticsRollWide = false;
         var (highlight, highlightEstimate) = EstimateFrameHighlight(mask, src, dMin, cut,
+            HighlightEndpointPolicy.DomainOf(_decoupleMatrix, IsPositiveFilm),
             positiveWithBorder: IsPositiveFilm && AutoCrop is null);
 
         // The unexposed edge wins when it is valid: it is the film's true D_max, while the scene
@@ -4609,14 +4609,14 @@ public partial class MainViewModel : ViewModelBase, IDisposable
                 : Loc.T("⚠ 这一帧测不到高光——亮端保持原值，请用【高光采样】手动标定或改用【自动（整卷）】"));
     }
 
-    private static (double[]? Span, HighlightEndpointEstimate? Estimate) EstimateFrameHighlight(
-        ImageBuffer? mask, ImageBuffer values, double[] dMin, double? cut, bool positiveWithBorder)
+    internal static (double[]? Span, HighlightEndpointEstimate? Estimate) EstimateFrameHighlight(
+        ImageBuffer? mask, ImageBuffer values, double[] dMin, double? cut, CaptureValueDomain domain, bool positiveWithBorder)
     {
         if (mask is null) return (null, null);
         double[] tBase = TBaseFromDensity(dMin);
         var estimate = FilmBase.DetectDMaxPerChannelResolvingBorderInset(
             new[] { values }, tBase, 90.0, new[] { mask }, cut,
-            protectIndependentChannelExtrema: true, positiveFilm: positiveWithBorder);
+            protectIndependentChannelExtrema: HighlightEndpointPolicy.Resolve(domain, positiveWithBorder), positiveFilm: positiveWithBorder);
         if (estimate is not null) return (estimate.Density, estimate);
 
         try
@@ -4839,7 +4839,8 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         {
             highlight = FilmBase.DetectDMaxPerChannelResolvingBorderInset(
                 new[] { val }, tBase, 90.0, new[] { raw }, cut,
-                protectIndependentChannelExtrema: true,
+                protectIndependentChannelExtrema: HighlightEndpointPolicy.Resolve(
+                    HighlightEndpointPolicy.DomainOf(_decoupleMatrix, IsPositiveFilm), IsPositiveFilm),
                 positiveFilm: IsPositiveFilm && AutoCrop is null)?.Density;
         }
         catch { /* 逐通道端点弃权——下面的回退还有机会 */ }
@@ -5490,10 +5491,17 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         var current = CurrentParamsForStorage();
         var reset = current.Clone();
         if (IsModernWorkflow) reset.ModernSettings = new();
-        else if (IsCinemaDiWorkflow) reset.CinemaDiSettings = new()
-        { PrintLut = current.PrintLut, PrintLutOutput = current.PrintLutOutput };
+        else if (IsCinemaDiWorkflow)
+        {
+            reset.PrintContrast = reset.PrintExposureEv = 0;
+            reset.PrinterLights = [0, 0, 0];
+            reset.ActiveFinish.Reset();
+        }
         else if (IsDarkroomWorkflow) reset.DarkroomSettings = new()
-        { PaperStock = current.DarkroomSettings.PaperStock, PaperSurfaceMatte = current.DarkroomSettings.PaperSurfaceMatte };
+        {
+            PaperStock = current.DarkroomSettings.PaperStock, PaperSurfaceMatte = current.DarkroomSettings.PaperSurfaceMatte,
+            BlackPointMode = current.DarkroomSettings.BlackPointMode,
+        };
         else StripReconciler.ResetStage2(reset);
         if (PreviewParametersKey.Render(current, _colorPipelineVersion) == PreviewParametersKey.Render(reset, _colorPipelineVersion)) return;
         if (CanChooseRenderWorkflow)
@@ -5633,6 +5641,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         lock (_deepWbGate)
             if (_deepWbUsers == 0) DisposeDeepWb();
         _dragSmall = _dragSource = null;
+        CancelMeter();
         _darkroomTools.Dispose();
         _history.Dispose();
         _scopes.Dispose();
@@ -5820,6 +5829,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         CommitLiveParams(CurrentFrame);
         var data = new Project.Data
         {
+            LoadedFormatVersion = _loadedFormatVersion,
             UseRelativePaths = _useRelativeProjectPaths,
             ColorPipelineVersion = _colorPipelineVersion,
             Meta = new Project.RollMeta

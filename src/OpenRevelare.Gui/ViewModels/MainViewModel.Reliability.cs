@@ -51,12 +51,28 @@ public partial class MainViewModel
             missing.Add(Loc.T("Path A 校正参考不可用"));
         if (LccEnabled && (!LccAvailable || !File.Exists(_lccSourcePath) || !CalibrationSources.IsCurrent(_lccFlatField)))
             missing.Add(Loc.T("已启用的 LCC 平场参考不可用"));
-        foreach (string path in targets.Where(f => intent is { } delivery
-            ? ExportDependencyCheck.RequiresPrintLut(f.Params, _colorPipelineVersion, delivery)
-            : f.Params.AllowsPrintLut(_colorPipelineVersion))
-                     .Select(f => f.Params.PrintLut).Where(p => !string.IsNullOrEmpty(p)).Distinct())
-            if (!PrintLuts.IsCurrent(path))
-                missing.Add(Loc.T("LUT 不可用：") + Path.GetFileName(path));
+        foreach (var p in targets.Select(f => f.Params).Where(p => intent is { } delivery
+            ? ExportDependencyCheck.RequiresPrintLut(p, _colorPipelineVersion, delivery)
+            : p.AllowsPrintLut(_colorPipelineVersion)).DistinctBy(p => (p.PrintLut, p.CinemaDiSettings.ExternalContract)))
+        {
+            if (string.IsNullOrWhiteSpace(p.PrintLut))
+            {
+                if (_colorPipelineVersion == ColorPipelineVersion.DiV3) missing.Add(Loc.T("拷贝片不可用，请重新链接。"));
+                continue;
+            }
+            if (!PrintLuts.IsCurrent(p.PrintLut) || (p.CinemaDiSettings.ExternalContract is { } contract &&
+                PrintLuts.Resolve(p.PrintLut)?.FileSha256 != contract.FileSha256))
+                missing.Add(Loc.T("LUT 不可用：") + Path.GetFileName(p.PrintLut));
+        }
+        if (intent is null or ExportDeliveryIntent.Finished)
+        {
+            foreach (var di in targets.Select(f => f.Params).Where(p => p.UsesCreativeLut(_colorPipelineVersion))
+                .Select(p => p.CinemaDiSettings).DistinctBy(d => (d.DigitalCreativeLut, d.DigitalCreativeContract)))
+            {
+                if (!PrintLuts.IsCreativeCurrent(di.DigitalCreativeLut, di.DigitalCreativeContract))
+                    missing.Add(Loc.T("LUT 不可用：") + Path.GetFileName(di.DigitalCreativeLut));
+            }
+        }
         return string.Join("；", missing);
     }
     public bool HasProjectDependencyWarning => ProjectDependencyWarning.Length > 0;
@@ -107,6 +123,7 @@ public partial class MainViewModel
 
     private void RememberSourceFingerprints(Project.Data data)
     {
+        if (data.LoadedFormatVersion == 7) _loadedFormatVersion = 7;
         var fingerprints = data.Frames.GroupBy(f => f.SourcePath).ToDictionary(g => g.Key, g => g.First().SourceFingerprint);
         foreach (var frame in Frames)
             if (fingerprints.TryGetValue(frame.Path, out string? fingerprint) && fingerprint is not null)
@@ -199,14 +216,22 @@ public partial class MainViewModel
             }
             var recoveredLuts = new HashSet<string>();
             foreach (Project.Frame frame in data.Frames)
-                if (frame.Params.AllowsPrintLut(data.ColorPipelineVersion) && !PrintLuts.IsBuiltin(frame.Params.PrintLut))
+                if (!string.IsNullOrWhiteSpace(frame.Params.PrintLut) && !PrintLuts.IsBuiltin(frame.Params.PrintLut))
                 {
                     string oldPath = frame.Params.PrintLut;
                     bool unavailable = !PrintLuts.IsCurrent(oldPath);
-                    frame.Params.PrintLut = Restore(oldPath, unavailable) ?? "";
+                    frame.Params.CinemaDiSettings.PrintLut = Restore(oldPath, unavailable) ?? "";
                     if (frame.Params.PrintLut.Length > 0 && File.Exists(frame.Params.PrintLut)
                         && (unavailable || frame.Params.PrintLut != oldPath)) recoveredLuts.Add(frame.Params.PrintLut);
                 }
+            foreach (var di in data.Frames.Select(f => f.Params.CinemaDiSettings))
+            {
+                string oldPath = di.DigitalCreativeLut;
+                if (oldPath.Length == 0) continue;
+                if (PrintLuts.IsCreativeCurrent(oldPath, di.DigitalCreativeContract)) continue;
+                di.DigitalCreativeLut = Restore(oldPath, true) ?? "";
+                if (File.Exists(di.DigitalCreativeLut)) recoveredLuts.Add(di.DigitalCreativeLut);
+            }
             if (restored == 0) { StatusText = Loc.T("所选目录中没有找到可恢复的参考文件。"); return; }
             owner.Token.ThrowIfCancellationRequested();
             ReportLongTask(Loc.T("正在校验恢复的参考 …"));
@@ -217,7 +242,19 @@ public partial class MainViewModel
             {
                 if (data.Meta.LccPath is { } lcc && (lcc != originalLccPath || !hadLcc) && File.Exists(lcc))
                     LoadLccField(lcc, data.ColorPipelineVersion, inputAssumption, data.Meta.InputType == "raw");
-                foreach (string lut in recoveredLuts) PrintLuts.ReadDetached(lut);
+                foreach (string path in recoveredLuts)
+                {
+                    var lut = PrintLuts.ReadDetached(path);
+                    foreach (var di in data.Frames.Select(f => f.Params.CinemaDiSettings).Where(d => d.DigitalCreativeLut == path))
+                        di.DigitalCreativeContract?.Verify(lut, path);
+                    foreach (var f in data.Frames.Where(f => f.Params.PrintLut == path))
+                    {
+                        var di = f.Params.CinemaDiSettings;
+                        if (lut.InputEncoding != LutInputEncoding.Cineon)
+                            throw new InvalidDataException(Loc.T("模拟拷贝片仅支持 Cineon 输入，请切至「现代数字电影」使用显示域 LUT。"));
+                        di.ExternalContract?.Verify(lut, path, di.PrintLutOutput);
+                    }
+                }
             });
             owner.Token.ThrowIfCancellationRequested();
             if (_roll != originalRoll || _projectSession.Revision != revision)

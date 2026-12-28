@@ -35,7 +35,7 @@ public sealed class PrintLutPickerTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void External_input_warning_combines_with_target_note_and_clears_for_builtins(bool declared)
+    public void External_input_and_output_must_be_confirmed_before_committing(bool declared)
     {
         var dir = Directory.CreateTempSubdirectory("gui-di-lut-");
         string path = Path.Combine(dir.FullName, "look.cube");
@@ -46,16 +46,24 @@ public sealed class PrintLutPickerTests
             using var vm = new MainViewModel { RenderWorkflowIndex = 1 };
             vm.RefreshPrintLuts(dir.FullName);
             vm.PrintLutIndex = vm.PrintLutNames.IndexOf("DI look");
-            string warning = declared ? "" : "未声明输入编码（按 Cineon 印片密度处理）";
-            Assert.Equal(warning, vm.PrintLutTargetNote);
+            Assert.True(vm.HasLutImport);
+            Assert.Equal(-1, vm.PrintLutOutputIndex);
+            Assert.Equal(!declared, vm.NeedsCineonConfirmation);
             Assert.True(vm.CanEditPrintLutContract);
+            vm.ConfirmLutImport();
+            Assert.Empty(vm.RenderParamsForTest().PrintLut);
+            vm.PrintLutOutputIndex = 2;
+            vm.ConfirmCineonInput = true;
+            vm.ConfirmLutImport();
+            Assert.False(vm.HasLutImport);
+            Assert.Equal("Srgb", vm.RenderParamsForTest().PrintLutOutput);
+            Assert.Empty(vm.PrintLutTargetNote);
             vm.RenderWorkflowIndex = 0;
             Assert.False(vm.CanEditPrintLutContract);
             Assert.Empty(vm.PrintLutTargetNote);
             vm.RenderWorkflowIndex = 1;
-            Assert.Equal(warning, vm.PrintLutTargetNote);
             vm.HdrEnabled = true;
-            Assert.Equal("印片色 · 单调 HDR 影调" + (declared ? "" : " · " + warning), vm.PrintLutTargetNote);
+            Assert.Equal("印片色 · 单调 HDR 影调", vm.PrintLutTargetNote);
             vm.PrintLutIndex = 1;
             Assert.Equal("印片色 · 单调 HDR 影调", vm.PrintLutTargetNote);
         }
@@ -63,12 +71,13 @@ public sealed class PrintLutPickerTests
     }
 
     [Fact]
-    public void Cinema_DI_opens_with_no_LUT_and_six_shipped_stocks()
+    public void Cinema_DI_opens_with_no_LUT_and_paired_plus_legacy_stocks()
     {
         using var vm = new MainViewModel { RenderWorkflowIndex = 1 };
 
-        // 标准 + six shipped stocks + 选择文件…
-        Assert.Equal(8, vm.PrintLutNames.Count);
+        // 标准 + six legacy fixtures + eight paired stocks + 选择文件…
+        Assert.Equal(16, vm.PrintLutNames.Count);
+        Assert.Contains("Kodak EXR 5386 D65", vm.PrintLutNames);
         Assert.Equal(0, vm.PrintLutIndex);
         Assert.False(vm.HasPrintLut);
         Assert.Contains(vm.PrintLutNames, n => n.Contains("Kodak 2383 D65", StringComparison.Ordinal));
@@ -82,12 +91,12 @@ public sealed class PrintLutPickerTests
         Assert.True(vm.HasPrintLut);
 
         vm.HdrEnabled = true;
-        Assert.Equal(8, vm.PrintLutNames.Count);
+        Assert.Equal(16, vm.PrintLutNames.Count);
         Assert.Equal(1, vm.PrintLutIndex);
         Assert.Equal("印片色 · 单调 HDR 影调", vm.PrintLutTargetNote);
 
         vm.HdrEnabled = false;
-        Assert.Equal(8, vm.PrintLutNames.Count);
+        Assert.Equal(16, vm.PrintLutNames.Count);
         Assert.Equal(1, vm.PrintLutIndex);
         Assert.Equal("", vm.PrintLutTargetNote);
 
@@ -127,7 +136,9 @@ public sealed class PrintLutPickerTests
         Assert.Equal("DciP3", vm.RenderParamsForTest().PrintLutOutput);
 
         vm.PrintLutIndex = 0;
-        Assert.Equal("", vm.RenderParamsForTest().PrintLutOutput);
-        Assert.Equal("", vm.RenderParamsForTest().PrintLut);
+        var digital = vm.RenderParamsForTest();
+        Assert.Equal("DciP3", digital.PrintLutOutput);
+        Assert.NotEmpty(digital.PrintLut);
+        Assert.Empty(EffectiveFrameParameters.Resolve(digital, ColorPipelineVersion.DiV3).PrintLut);
     }
 }

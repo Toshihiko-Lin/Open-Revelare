@@ -84,7 +84,8 @@ public partial class MainViewModel
                         double[] dMin = TBaseToDensity(baseTransmittance);
                         ImageBuffer mask = crop is { } c ? Geometry.ApplyCrop(raw, c) : raw;
                         ImageBuffer keptValues = crop is { } r ? Geometry.ApplyCrop(values, r) : values;
-                        var (span, estimate) = EstimateFrameHighlight(mask, keptValues, dMin, cut, positiveWithBorder: false);
+                        var (span, estimate) = EstimateFrameHighlight(mask, keptValues, dMin, cut,
+                            HighlightEndpointPolicy.DomainOf(p.DecoupleMatrix, p.IsPositiveFilm), positiveWithBorder: false);
                         if (span is null) throw new InvalidOperationException(Loc.T("这一帧测不到可用的高光。"));
                         var result = new FrameAutoResult(dMin, AddDMin(span, dMin), physicalBase, estimate);
                         return new PendingFrameAutoResult(frame, entry.Source, referenceSources, p, result);

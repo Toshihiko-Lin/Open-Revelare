@@ -11,6 +11,9 @@ public sealed class DarkroomHdCurveView : Control
 {
     public static readonly StyledProperty<DarkroomHdPlotData?> DataProperty =
         AvaloniaProperty.Register<DarkroomHdCurveView, DarkroomHdPlotData?>(nameof(Data));
+    public static readonly StyledProperty<double[]?> MarkersProperty =
+        AvaloniaProperty.Register<DarkroomHdCurveView, double[]?>(nameof(Markers));
+    public double[]? Markers { get => GetValue(MarkersProperty); set => SetValue(MarkersProperty, value); }
     public static readonly StyledProperty<double> FlashProperty = AvaloniaProperty.Register<DarkroomHdCurveView, double>(nameof(Flash));
     public static readonly StyledProperty<double> MatteProperty = AvaloniaProperty.Register<DarkroomHdCurveView, double>(nameof(Matte));
     public DarkroomHdPlotData? Data { get => GetValue(DataProperty); set => SetValue(DataProperty, value); }
@@ -43,7 +46,7 @@ public sealed class DarkroomHdCurveView : Control
     public FontFamily LabelFontFamily { get => GetValue(LabelFontFamilyProperty); set => SetValue(LabelFontFamilyProperty, value); }
 
     static DarkroomHdCurveView() => AffectsRender<DarkroomHdCurveView>(
-        DataProperty, FlashProperty, MatteProperty, AxisBrushProperty, GridBrushProperty, TextBrushProperty,
+        DataProperty, MarkersProperty, FlashProperty, MatteProperty, AxisBrushProperty, GridBrushProperty, TextBrushProperty,
         CurveLumaBrushProperty, CurveRBrushProperty, CurveGBrushProperty, CurveBBrushProperty, LabelFontFamilyProperty);
 
     public override void Render(DrawingContext context)
@@ -126,7 +129,19 @@ public sealed class DarkroomHdCurveView : Control
             Curve(data.Density[c], new Pen(colors[c], 1.5));
             if (Flash > 0) Curve(data.PreflashedDensity[c], new Pen(colors[c], 1, DashStyle.Dash));
         }
-        double floor = data.MatteFloorDensity.Average();
+        if (Markers is { Length: 2 } markers)
+        {
+            for (int i = 0; i < 2; i++)
+            {
+                double fraction = (markers[i]-data.LogExposure[0])/(data.LogExposure[^1]-data.LogExposure[0]);
+                if (fraction is < 0 or > 1) continue;
+                double x = plot.Left + plot.Width*fraction;
+                context.DrawLine(new Pen(i == 0 ? CurveGBrush ?? ink : CurveBBrush ?? ink, 1.5, DashStyle.Dash),
+                    new(x,plot.Top), new(x,plot.Bottom));
+                context.DrawText(Measure(i == 0 ? "G" : "S"),new(x+2,plot.Top));
+            }
+        }
+        double floor = data.ActualFloorDensity.Average();
         if (Matte > 0)
         {
             double y = plot.Bottom - plot.Height * floor / max;

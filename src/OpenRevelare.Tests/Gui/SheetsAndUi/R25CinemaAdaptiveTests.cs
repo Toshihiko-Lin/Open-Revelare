@@ -149,6 +149,12 @@ public class R25CinemaAdaptiveTests(ITestOutputHelper output)
         output.WriteLine($"slot={w.GraphSlot.Bounds.Size} graph={graph.Bounds} mode={wires.Topology} probe={probe.Bounds} card={w.DiCard00.Bounds}");
         Assert.Equal(expected, wires.Topology);
         Assert.Equal(ribbon, wires.Ribbon);
+        Assert.Equal(!ribbon, w.GraphDotGrid.IsVisible);
+        if (!ribbon)
+        {
+            Assert.True(w.GraphDotGrid.Bounds.Contains(w.GraphSlot.Bounds));
+            Assert.True(w.GraphDotGrid.Bounds.Height > graph.Bounds.Height);
+        }
         if (ribbon) Assert.Equal(46, w.SerialGraph.Bounds.Height);
         Assert.InRange(Math.Abs(graph.Bounds.Center.Y - w.GraphSlot.Bounds.Height / 2), 0, 1);
         Assert.Equal(new Rect(graph.Bounds.Size), wires.Bounds);
@@ -230,7 +236,7 @@ public class R25CinemaAdaptiveTests(ITestOutputHelper output)
         {
             (s.DiGraphWidth, s.DiConsoleHeight, s.DiConsoleLeftWidth, s.DiConsoleRightWidth) = (320, 256, 380, 368);
             (s.DiTimelineHeight, s.DiTimelineResized, s.DiGraphCollapsed, s.DiTimelineCollapsed) = (108, false, false, false);
-            window.Show();
+            V4Wave2CinemaDiTests.ShowCinemaWindow(window);
             Layout(window);
             check(window, vm);
         }

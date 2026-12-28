@@ -18,7 +18,8 @@ public partial class MainViewModel
     private PreparedPreviewKey? PreparedKey(RollFrame? frame, SourceStamp? source, string? region, FrameParams p)
     {
         CalibrationSources.RequireCurrent(p);
-        string? path = p.AllowsPrintLut(_colorPipelineVersion) ? p.PrintLut : null;
+        string? path = p.OutputIntent != OutputIntent.None && p.UsesCreativeLut(_colorPipelineVersion)
+            ? p.CinemaDiSettings.DigitalCreativeLut : p.AllowsPrintLut(_colorPipelineVersion) ? p.PrintLut : null;
         PrintLuts.RequireCurrent(path);
         if (frame is null || source is null || region is null) return null;
         SourceStamp? lut = null;

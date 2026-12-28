@@ -20,6 +20,149 @@ namespace OpenRevelare.Tests;
 
 public class V4Wave2CinemaDiTests
 {
+    [Fact]
+    public async Task Branches_share_lights_and_target_but_keep_independent_trims_and_stock()
+    {
+        using var vm = await PhaseBRoll.Open();
+        vm.EnterDevelop();
+        vm.RenderWorkflow = RenderWorkflowMode.CinemaDi;
+        vm.PrintExposureEv = .45;
+        vm.Saturation = .15;
+        vm.HdrEnabled = true;
+        var digital = vm.RenderParamsForTest();
+        vm.CinemaBranch = CinemaDiRenderBranch.FilmPrint;
+        Assert.Equal("or.vision2383.d65", vm.RenderParamsForTest().PrintLut);
+        Assert.Equal(.15, vm.Saturation);
+        Assert.False(vm.CanBypassDiNode(DiNodeId.PrintFilm));
+        Assert.All(vm.CinemaStocks, s => Assert.NotEmpty(s.Path));
+        Assert.Equal(6 + PrintStockCatalog.Stocks.Count, vm.CinemaStocks.Length);
+        Assert.Contains(vm.CinemaStocks, s => s.Path == "or.kodak5383.d65");
+        vm.Saturation = -.22;
+        vm.CinemaBranch = CinemaDiRenderBranch.DigitalCinema;
+        Assert.Equal(.15, vm.Saturation);
+        Assert.False(vm.HasPrintLut);
+        vm.Saturation = .3;
+        vm.CinemaBranch = CinemaDiRenderBranch.FilmPrint;
+        var print = vm.RenderParamsForTest();
+        Assert.Equal(-.22, vm.Saturation);
+        Assert.Equal(.3, print.CinemaDiSettings.Finish.Saturation);
+        Assert.Equal(digital.PrintExposureEv, print.PrintExposureEv);
+        Assert.Equal(digital.HdrPeakNits, print.HdrPeakNits);
+        Assert.Equal(digital.OutputSpace, print.OutputSpace);
+        Assert.Equal(PreviewParametersKey.Film(digital, ColorPipelineVersion.DiV3),
+            PreviewParametersKey.Film(print, ColorPipelineVersion.DiV3));
+        vm.Undo();
+        Assert.Equal(CinemaDiRenderBranch.DigitalCinema, vm.CinemaBranch);
+        Assert.Equal(.3, vm.Saturation);
+        vm.Redo();
+        Assert.True(vm.IsFilmPrint);
+        Assert.Equal(-.22, vm.Saturation);
+    }
+
+    [Fact]
+    public async Task New_roll_uses_balanced_paper_and_appearance_is_an_undoable_render_only_edit()
+    {
+        using var vm = await PhaseBRoll.Open();
+        vm.RenderWorkflow = RenderWorkflowMode.Darkroom;
+        Assert.True(vm.DisplayBalanced);
+        var before = PreviewParametersKey.Render(vm.RenderParamsForTest(), ColorPipelineVersion.DiV3);
+        vm.SetPaperAppearance(false);
+        var after = PreviewParametersKey.Render(vm.RenderParamsForTest(), ColorPipelineVersion.DiV3);
+        Assert.Equal(before.Film, after.Film);
+        Assert.NotEqual(before, after);
+        vm.Undo();
+        Assert.True(vm.DisplayBalanced);
+    }
+
+    [Fact]
+    public async Task Classic_upgrade_is_one_undoable_edit_and_retains_the_grade()
+    {
+        using var vm = await PhaseBRoll.Open();
+        vm.EnterDevelop();
+        vm.RenderWorkflow = RenderWorkflowMode.CinemaDi;
+        Assert.Equal(DigitalCinemaDrt.Aces2V1, vm.RenderParamsForTest().CinemaDiSettings.DigitalDrt);
+        var p = vm.CurrentFrame!.Params;
+        p.RenderWorkflow = RenderWorkflowMode.CinemaDi;
+        p.CinemaDiSettings.DigitalDrt = DigitalCinemaDrt.ClassicV1;
+        p.CinemaDiSettings.LegacyDigital = true;
+        p.PrintExposureEv = .35;
+        typeof(MainViewModel).GetMethod("LoadParams", Private)!.Invoke(vm, [p]);
+        typeof(MainViewModel).GetMethod("SetUndoBaseline", Private)!.Invoke(vm, null);
+        Assert.True(vm.ShowLegacyDigitalNotice);
+        vm.UpgradeLegacyDigitalToAces2();
+        Assert.False(vm.ShowLegacyDigitalNotice);
+        Assert.Equal(.35, vm.PrintExposureEv);
+        Assert.Equal(DigitalCinemaDrt.Aces2V1, vm.RenderParamsForTest().CinemaDiSettings.DigitalDrt);
+        vm.Undo();
+        Assert.True(vm.ShowLegacyDigitalNotice);
+        Assert.Equal(.35, vm.PrintExposureEv);
+        Assert.Equal(DigitalCinemaDrt.ClassicV1, vm.RenderParamsForTest().CinemaDiSettings.DigitalDrt);
+        vm.Redo();
+        Assert.False(vm.ShowLegacyDigitalNotice);
+    }
+
+    [AvaloniaFact]
+    public async Task Two_point_meter_preserves_the_grey_roi_when_resampling_shadow()
+    {
+        using var vm = await PhaseBRoll.Open();
+        vm.EnterDevelop();
+        vm.RenderWorkflow = RenderWorkflowMode.Darkroom;
+        await PhaseBRoll.Settle(vm);
+        var initial = vm.RenderParamsForTest().DarkroomSettings;
+        vm.StartMeter();
+        vm.SampleMeter((.16,.1,.15,.2),false);
+        Assert.Equal(MainViewModel.MeterStep.Shadow,vm.MeterState);
+        var grey = vm.GreyRoi;
+        Assert.NotNull(grey);
+        vm.SampleMeter((.48,.1,.12,.2),true);
+        Assert.True(vm.ReviewingMeter);
+        Assert.NotNull(vm.ShadowRoi);
+        vm.ReselectMeterShadow();
+        Assert.Same(grey,vm.GreyRoi);
+        Assert.Null(vm.ShadowRoi);
+        Assert.False(vm.MeterCanApply);
+        vm.SampleMeter((.54,.1,.12,.2),true);
+        Assert.True(vm.ReviewingMeter);
+        vm.CancelMeter();
+        Assert.Null(vm.GreyRoi);
+        var unchanged = vm.RenderParamsForTest().DarkroomSettings;
+        Assert.Equal(initial.EnlargerLogExposure,unchanged.EnlargerLogExposure);
+        Assert.Equal(initial.PrePaperContrast,unchanged.PrePaperContrast);
+        Assert.Equal(initial.PaperGrade,unchanged.PaperGrade);
+    }
+
+    [Fact]
+    public async Task Cancelling_meter_is_non_destructive_and_enlarger_reset_includes_slope()
+    {
+        using var vm = await PhaseBRoll.Open();
+        vm.RenderWorkflow = RenderWorkflowMode.Darkroom;
+        vm.PrePaperContrast = 1.4;
+        vm.StartMeter();
+        Assert.Equal(MainViewModel.MeterStep.Grey, vm.MeterState);
+        vm.CancelMeter();
+        Assert.False(vm.IsMeterActive);
+        Assert.Equal(1.4, vm.PrePaperContrast);
+        vm.ResetDarkroomEnlarger();
+        Assert.Equal(1, vm.PrePaperContrast);
+        vm.Undo();
+        Assert.Equal(1.4, vm.PrePaperContrast);
+    }
+
+    // The first-run modal consumes simulated pointer gestures when these tests
+    // happen to run before onboarding tests. Keep the persisted preference intact.
+    internal static void ShowCinemaWindow(MainWindow window)
+    {
+        int previous = Settings.Current.OnboardingVersion;
+        try
+        {
+            Settings.Current.OnboardingVersion = MainViewModel.CurrentOnboardingVersion;
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+        }
+        finally { Settings.Current.OnboardingVersion = previous; }
+    }
+
     private const BindingFlags Private = BindingFlags.Instance | BindingFlags.NonPublic;
 
     [AvaloniaFact]
@@ -69,6 +212,7 @@ public class V4Wave2CinemaDiTests
         using var vm = await PhaseBRoll.Open();
         vm.EnterDevelop();
         vm.RenderWorkflow = RenderWorkflowMode.CinemaDi;
+        vm.CinemaBranch = CinemaDiRenderBranch.FilmPrint;
         vm.SetCinemaStockGalleryVisible(false);
         vm.PrintExposureEv = .75;
         await vm.EnsureCinemaLutPreviewsForTestAsync();
@@ -124,16 +268,19 @@ public class V4Wave2CinemaDiTests
         using var vm = await PhaseBRoll.Open();
         vm.EnterDevelop();
         vm.RenderWorkflow = RenderWorkflowMode.CinemaDi;
-        vm.PrintLutIndex = 0;
+        vm.PrintLutIndex = 1;
         var window = new MainWindow { DataContext = vm, Width = 1280, Height = 800 };
         var folder = Directory.CreateTempSubdirectory("cinema-gallery-");
         string path = Path.Combine(folder.FullName, "gallery.cube");
         try
         {
-            window.Show();
+            ShowCinemaWindow(window);
             vm.SelectedDiNode = 2;
             window.UpdateLayout();
             await vm.EnsureCinemaLutPreviewsForTestAsync();
+            Assert.Null(window.FindControl<Button>("DiPower02"));
+            Assert.NotNull(window.FindControl<RadioButton>("DigitalCinemaBranch"));
+            Assert.NotNull(window.FindControl<RadioButton>("FilmPrintBranch"));
             var deck = window.FindControl<Grid>("StockDeck")!;
             var cst = Assert.Single(deck.GetVisualDescendants().OfType<ComboBox>());
             Assert.False(cst.IsEffectivelyVisible);
@@ -141,8 +288,8 @@ public class V4Wave2CinemaDiTests
             var scroll = cards.FindAncestorOfType<ScrollViewer>();
             Assert.NotNull(scroll);
             Assert.True(scroll.Extent.Height > scroll.Viewport.Height);
-            Assert.Equal(Enumerable.Range(0, vm.PrintLutNames.Count - 1), cards.Children.Cast<Button>().Select(b => (int)b.Tag!));
-            int Index(string stock) => vm.PrintLutNames.IndexOf(vm.PrintLutNames.Single(n => n.Contains(stock, StringComparison.Ordinal)));
+            Assert.Equal(vm.CinemaStocks, cards.Children.Cast<Button>().Select(b => (CinemaStock)b.Tag!));
+            int Index(string stock) => Array.FindIndex(vm.CinemaStocks, s => vm.PrintLutNames[s.PickerIndex].Contains(stock, StringComparison.Ordinal));
             byte[] Pixels(int i)
             {
                 var bitmap = Assert.IsType<Avalonia.Media.Imaging.WriteableBitmap>(vm.CinemaLutPreviews[i]);
@@ -169,14 +316,14 @@ public class V4Wave2CinemaDiTests
             int before = Depth();
             void Click(Control button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Click(cards.Children[kodak]);
-            Assert.Equal(kodak, vm.PrintLutIndex);
+            Assert.Equal(vm.CinemaStocks[kodak].PickerIndex, vm.PrintLutIndex);
             Assert.Equal(before + 1, Depth());
             Assert.Contains("chosen", cards.Children[kodak].Classes);
             Dispatcher.UIThread.RunJobs();
             window.UpdateLayout();
             Assert.True(scroll.Offset.Y > 0);
             vm.Undo();
-            Assert.Equal(0, vm.PrintLutIndex);
+            Assert.Equal(1, vm.PrintLutIndex);
             Dispatcher.UIThread.RunJobs();
             window.UpdateLayout();
             Assert.True(cards.Children[0].TranslatePoint(default, scroll)!.Value.Y >= 0);
@@ -189,9 +336,15 @@ public class V4Wave2CinemaDiTests
             vm.PickFileAsync = () => Task.FromResult<string?>(path);
             Click(window.FindControl<Button>("CinemaImportLutBtn")!);
             window.UpdateLayout();
-            Assert.Equal(path, vm.RenderParamsForTest().PrintLut);
+            Assert.True(vm.HasLutImport);
+            Assert.NotEqual(path, vm.RenderParamsForTest().PrintLut);
             Assert.True(cst.IsEffectivelyVisible);
-            Assert.Equal(vm.PrintLutNames.Count - 1, cards.Children.Count);
+            Assert.Equal(-1, vm.PrintLutOutputIndex);
+            vm.PrintLutOutputIndex = 0;
+            vm.ConfirmCineonInput = true;
+            vm.ConfirmLutImport();
+            Assert.Equal(path, vm.RenderParamsForTest().PrintLut);
+            Assert.Equal(vm.CinemaStocks.Length, cards.Children.Count);
             Click(window.FindControl<Button>("CinemaApplyLutRollBtn")!);
             Assert.Equal(path, vm.Frames[1].Params.PrintLut);
             vm.RenderWorkflow = RenderWorkflowMode.Modern;
@@ -241,7 +394,7 @@ public class V4Wave2CinemaDiTests
             settings.DiConsoleLeftWidth = 380;
             settings.DiConsoleRightWidth = 368;
             settings.DiTimelineHeight = 108;
-            window.Show();
+            ShowCinemaWindow(window);
             var viewport = Get("PreviewViewport");
             var curves = Get("WorkflowCurves");
             var scope = Get("ScopeBezel");
@@ -429,7 +582,7 @@ public class V4Wave2CinemaDiTests
         var window = new MainWindow { DataContext = vm, Width = 1280, Height = 800 };
         try
         {
-            window.Show();
+            ShowCinemaWindow(window);
             window.UpdateLayout();
             AvaloniaHeadlessPlatform.ForceRenderTimerTick();
             var wheel = window.FindControl<PrinterLightWheel>("LightWheel")!;
@@ -481,11 +634,10 @@ public class V4Wave2CinemaDiTests
         vm.PrintExposureEv = 0;
         Assert.False(vm.DiBypassAll);
         vm.HideCineonLogView();
-        Assert.True(vm.CanBypassDiNode(DiNodeId.PrintFilm));
+        Assert.False(vm.CanBypassDiNode(DiNodeId.PrintFilm));
         Assert.True(vm.CanBypassDiNode(DiNodeId.OutputTrim));
-        vm.DiBypassNode02 = true;
-        vm.PrintLutIndex = 0;
-        Assert.False(vm.DiBypassNode02);
+        vm.ToggleDiBypass(2);
+        Assert.True(vm.HasPrintLut);
         vm.DiBypassNode03 = true;
         vm.Black = 0;
         Assert.False(vm.DiBypassNode03);
@@ -510,14 +662,14 @@ public class V4Wave2CinemaDiTests
         var expected = Key(original);
         var version = typeof(MainViewModel).GetField("_editVersion", Private)!;
         var prior = version.GetValue(vm);
-        foreach (int id in new[] { 1, 2, 3, 4 })
+        foreach (int id in new[] { 1, 3, 4 })
         {
             if (id == 4) vm.DiBypassAll = true;
             else vm.ToggleDiBypass(id);
             var preview = vm.PreviewBypass.ApplyPreviewBypass(original);
             Assert.NotEqual(expected, Key(preview));
             Assert.Equal(id is 1 or 4, preview.PrintExposureEv == 0 && preview.PrintContrast == 0 && preview.PrinterLights.All(x => x == 0));
-            Assert.Equal(id is 2 or 4, preview.PrintLut.Length == 0);
+            Assert.Equal(original.PrintLut, preview.PrintLut);
             Assert.Equal(id is 3 or 4, preview.ActiveFinish.IsNeutral);
             Assert.Equal(expected, Key(original));
             Assert.Equal(expected, Key((FrameParams)typeof(MainViewModel).GetMethod("CurrentParamsForStorage", Private)!.Invoke(vm, null)!));

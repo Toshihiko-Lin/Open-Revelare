@@ -40,6 +40,8 @@ public sealed partial class RollFrame : ObservableObject
     {
         get
         {
+            if (Params.RenderWorkflow == RenderWorkflowMode.CinemaDi &&
+                Params.CinemaDiSettings.RenderBranch == CinemaDiRenderBranch.DigitalCinema) return Loc.T("现代数字电影");
             string stock = System.IO.Path.GetFileNameWithoutExtension(Params.PrintLut) ?? "";
             var number = System.Text.RegularExpressions.Regex.Match(stock, "[0-9]{4}");
             return number.Success ? number.Value : stock.Length == 0 ? Loc.T("中性") : stock;
@@ -91,6 +93,7 @@ public sealed partial class RollFrame : ObservableObject
         || Math.Abs(Params.ExposureEv) > 1e-6
         || Math.Abs(Params.Contrast) > 1e-6
         || HasFinish(Params.ModernSettings.Finish) || HasFinish(Params.CinemaDiSettings.Finish)
+        || Params.CinemaDiSettings.PrintFinish is { } trim && HasFinish(trim)
         || (Params.RenderWorkflow == RenderWorkflowMode.Darkroom && HasDarkroomEdits(Params.DarkroomSettings));
 
     public bool HasEdits => Params.RenderWorkflow == RenderWorkflowMode.Darkroom && !Params.IsPositiveFilm

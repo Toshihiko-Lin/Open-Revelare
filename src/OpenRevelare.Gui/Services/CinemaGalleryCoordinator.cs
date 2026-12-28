@@ -2,8 +2,11 @@ using Avalonia.Media.Imaging;
 using OpenRevelare.ColorManagement;
 using OpenRevelare.Core;
 using OpenRevelare.Gui.Models;
+using OpenRevelare.Gui.ViewModels;
 
 namespace OpenRevelare.Gui.Services;
+
+internal readonly record struct CinemaStock(string Path, int PickerIndex, string Name, LutAvailability Availability);
 
 /// <summary>Debounce the visible stock gallery and share one physical preparation across stocks.</summary>
 internal sealed class CinemaGalleryCoordinator(Lazy<IColorManagementEngine> colorManagement,
@@ -59,20 +62,22 @@ internal sealed class CinemaGalleryCoordinator(Lazy<IColorManagementEngine> colo
     }
 
     internal void Schedule(WorkingFrame source, RollFrame? frame, FrameParams p,
-        ColorPipelineVersion version, IReadOnlyList<string> paths, int custom)
+        ColorPipelineVersion version, CinemaStock[] paths)
     {
         if (_disposed || !IsVisible) return;
-        var key = new GalleryKey(source, frame, PreviewParametersKey.Render(p, version), string.Join(char.MinValue, paths));
+        var key = new GalleryKey(source, frame, PreviewParametersKey.Render(p, version),
+            string.Join(char.MinValue, paths.Select(stock =>
+                $"{stock.Path}:{stock.Availability.IsAvailable}:{stock.Availability.NeedsConfirmation}")));
         if (_galleryKey == key) return;
         if (_galleryKey?.Source != source || _galleryKey.Paths != key.Paths) Clear();
         _galleryRender?.Cancel();
         _galleryKey = key;
         _galleryRender = new CancellationTokenSource();
-        CurrentTask = RenderGalleryAsync(source, p, version, paths.Take(paths.Count - 1).ToArray(), custom, _galleryRender);
+        CurrentTask = RenderGalleryAsync(source, p, version, paths, _galleryRender);
     }
 
     private async Task RenderGalleryAsync(WorkingFrame source, FrameParams p, ColorPipelineVersion version,
-        string[] paths, int custom, CancellationTokenSource generation)
+        CinemaStock[] paths, CancellationTokenSource generation)
     {
         var token = generation.Token;
         Bitmap?[] images = [];
@@ -93,9 +98,39 @@ internal sealed class CinemaGalleryCoordinator(Lazy<IColorManagementEngine> colo
                     token.ThrowIfCancellationRequested();
                     try
                     {
-                        grade.PrintLut = paths[i];
-                        if (i != 0 && PrintLuts.Resolve(paths[i]) is null) continue;
-                        grade.PrintLutOutput = i == 0 ? string.Empty : i == custom ? declared : prefillOutput(paths[i]).ToString();
+                        var availability = paths[i].Availability;
+                        if (!availability.IsAvailable || availability.NeedsConfirmation) continue;
+                        string path = paths[i].Path;
+                        if (p.CinemaDiSettings.RenderBranch == CinemaDiRenderBranch.DigitalCinema)
+                        {
+                            var di = grade.CinemaDiSettings;
+                            di.DigitalCreativeLut = path;
+                            di.DigitalCreativeContract = null;
+                            di.DigitalCreativeLutStrength = 1;
+                            if (path.Length > 0)
+                            {
+                                if (path == p.CinemaDiSettings.DigitalCreativeLut)
+                                {
+                                    di.DigitalCreativeContract = p.CinemaDiSettings.DigitalCreativeContract;
+                                    di.DigitalCreativeLutStrength = p.CinemaDiSettings.DigitalCreativeLutStrength;
+                                }
+                                else
+                                {
+                                    di.DigitalCreativeContract = PrintLuts.DeclaredCreativeContract(path);
+                                    if (di.DigitalCreativeContract == null) continue;
+                                }
+                            }
+                            images[i] = buildBitmap(RenderStock(film, grade, version, colorManagement.Value));
+                            continue;
+                        }
+                        var lut = PrintLuts.Resolve(path);
+                        bool active = path == p.PrintLut;
+                        if (lut == null || !active && !PrintLuts.IsBuiltin(path) &&
+                            (!lut.HasDeclaredInput || lut.OutputEncoding == LutOutputEncoding.Unknown || lut.ImportError != null)) continue;
+                        grade.CinemaDiSettings.SwitchBranch(CinemaDiRenderBranch.FilmPrint);
+                        grade.PrintLut = path;
+                        grade.CinemaDiSettings.ExternalContract = active ? p.CinemaDiSettings.ExternalContract : null;
+                        grade.PrintLutOutput = active ? declared : prefillOutput(path).ToString();
                         images[i] = buildBitmap(RenderStock(film, grade, version, colorManagement.Value));
                     }
                     catch (Exception ex) when (ex is not OutOfMemoryException and not OperationCanceledException)

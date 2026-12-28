@@ -15,6 +15,28 @@ public sealed class DiWorkflowTests
     private readonly string _dir = Directory.CreateDirectory(
         Path.Combine(TestDataIsolation.Root, "di-" + Guid.NewGuid().ToString("N"))).FullName;
 
+    [Theory]
+    [InlineData(CaptureValueDomain.DecoupledPathA, 2.6)]
+    [InlineData(CaptureValueDomain.BroadSpectrum, 2.9)]
+    public void Frame_highlight_matches_roll_diagnostic_with_isolated_red_extrema(CaptureValueDomain domain, double expected)
+    {
+        var values = new ImageBuffer(200, 200);
+        Array.Fill(values.Data, (float)Math.Pow(10, -1.2));
+        // Keep both patches below the plateau rejection threshold after the border crop.
+        for (int x = 40; x < 100; x++)
+        {
+            int index = (100 * values.Width + x) * 3;
+            values.Data[index] = (float)Math.Pow(10, x < 80 ? -2.6 : -2.9);
+            values.Data[index + 1] = (float)Math.Pow(10, x < 80 ? -2.6 : -2.3);
+            values.Data[index + 2] = (float)Math.Pow(10, x < 80 ? -2.6 : -2.2);
+        }
+        var (span, _) = MainViewModel.EstimateFrameHighlight(values, values, [0, 0, 0], null, domain, false);
+        var roll = FilmBase.DetectDMaxPerChannelResolvingBorderInset([values], [1, 1, 1], masks: [values],
+            protectIndependentChannelExtrema: HighlightEndpointPolicy.Resolve(domain, false));
+        Assert.Equal(expected, span![0], 6);
+        Assert.Equal(roll!.Density, span);
+    }
+
     private string Source(string name)
     {
         var image = new ImageBuffer(64, 48);
@@ -112,7 +134,7 @@ public sealed class DiWorkflowTests
         await Settle(vm);
         Assert.True(vm.ShowPrintLutPicker && vm.HasDiPreLutControls && vm.HasDiPrinterLights);
         Assert.Contains("电影 DI", vm.RenderSettingsSummary);
-        Assert.Contains("无 LUT", vm.RenderSettingsSummary);
+        Assert.Contains("现代数字电影", vm.RenderSettingsSummary);
         Assert.Contains("cinema DI", vm.ColorPipelineDiagnostic);
         Assert.Equal(0, vm.PrintLutIndex);
         Assert.True(cache.Hits > hits);

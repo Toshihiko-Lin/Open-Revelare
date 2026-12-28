@@ -25,6 +25,150 @@ public partial class MainViewModel
     [ObservableProperty] private DarkroomHdPlotData? _hdPlotData;
     public bool HasAnyDarkroomFloatingWindow => IsDarkroomWorkflow &&
         (IsRingAroundOpen || IsTestStripOpen || IsGradeStripOpen || IsHdCurveOpen);
+    public enum MeterStep { Idle, Grey, Shadow, Review }
+    [ObservableProperty] private MeterStep _meterState;
+    [ObservableProperty] private int _meterTargetIndex = 1;
+    [ObservableProperty] private bool _allowMeterSlope;
+    [ObservableProperty] private bool _filterMeterGrey;
+    [ObservableProperty] private bool _extendMeterSlope;
+    [ObservableProperty] private string _meterReport = "";
+    [ObservableProperty] private bool _meterCanApply;
+    [ObservableProperty] private double[]? _meterMarkers;
+    [ObservableProperty] private Bitmap? _meterBefore, _meterAfter, _greyRoi, _shadowRoi;
+    private MeterPatch _meterGrey, _meterShadow;
+    private PaperFitResult? _meterFit;
+    private RenderCacheKey _meterKey;
+    private int _meterFrame;
+    public bool ReviewingMeter => MeterState == MeterStep.Review;
+    public bool IsMeterActive => MeterState != MeterStep.Idle;
+    partial void OnMeterStateChanged(MeterStep value)
+    {
+        OnPropertyChanged(nameof(ReviewingMeter));
+        OnPropertyChanged(nameof(IsMeterActive));
+    }
+    partial void OnMeterTargetIndexChanged(int value) => ReviewMeter();
+    partial void OnAllowMeterSlopeChanged(bool value) => ReviewMeter();
+    partial void OnExtendMeterSlopeChanged(bool value) => ReviewMeter();
+    partial void OnFilterMeterGreyChanged(bool value) => ReviewMeter();
+
+    public void CancelMeter()
+    {
+        if (MeterState == MeterStep.Idle) return;
+        MeterState = MeterStep.Idle;
+        MeterCanApply = false;
+        _meterFit = null;
+        MeterReport = "";
+        MeterMarkers = null;
+        Retire(MeterBefore); Retire(MeterAfter); Retire(GreyRoi); Retire(ShadowRoi);
+        MeterBefore = MeterAfter = GreyRoi = ShadowRoi = null;
+        AllowMeterSlope = FilterMeterGrey = ExtendMeterSlope = false;
+        if (IsHdCurveOpen && !_disposed) HdPlotData = DarkroomPreviewHelpers.SampleHdCurve(_darkroomSettings, Monochrome);
+    }
+
+    public void StartMeter()
+    {
+        CancelMeter();
+        if (!IsDarkroomWorkflow || !_paramsLoaded) return;
+        CancelRingAroundSession();
+        _meterFrame = _switchToken;
+        _meterKey = PreviewParametersKey.Render(ForPreview(BuildParams()), _colorPipelineVersion);
+        MeterState = MeterStep.Grey;
+        MeterReport = Loc.T("框选中性灰");
+    }
+
+    private bool CheckMeter()
+    {
+        if (IsDarkroomWorkflow && _meterFrame == _switchToken && _previewStamp?.IsCurrent != false &&
+            _meterKey == PreviewParametersKey.Render(ForPreview(BuildParams()), _colorPipelineVersion)) return true;
+        CancelMeter();
+        StatusText = Loc.T("画面已更改，请重新测光。");
+        return false;
+    }
+
+    public void SampleMeter((double X,double Y,double W,double H) rect, bool shadow)
+    {
+        if (!CheckMeter() || MeterState != (shadow ? MeterStep.Shadow : MeterStep.Grey)) return;
+        var p = ForPreview(BuildParams());
+        if (CurrentFilm(p) is not { } film) return;
+        var patch = CineonPlacement.Meter(film, rect, ActivePaper.IsMonochrome, Monochrome);
+        if (patch.Count < 25) { MeterReport = Loc.T("至少需要 25 个有效像素"); return; }
+        var tile = BuildFallbackBitmap(DarkroomPreviewHelpers.RenderPreparedTile(film,p,ColorManagement,rect,80));
+        if (!shadow)
+        {
+            _meterGrey = patch;
+            GreyRoi = tile;
+            MeterState = MeterStep.Shadow;
+            MeterReport = Loc.T("框选接近黑色的暗部");
+            return;
+        }
+        _meterShadow = patch;
+        ShadowRoi = tile;
+        MeterState = MeterStep.Review;
+        ReviewMeter();
+    }
+
+    public void ReselectMeterShadow()
+    {
+        if (!ReviewingMeter || !CheckMeter()) return;
+        Retire(MeterBefore); Retire(MeterAfter); Retire(ShadowRoi);
+        MeterBefore = MeterAfter = ShadowRoi = null;
+        MeterCanApply = false;
+        MeterMarkers = null;
+        _meterFit = null;
+        MeterState = MeterStep.Shadow;
+        MeterReport = Loc.T("框选接近黑色的暗部");
+        if (IsHdCurveOpen) HdPlotData = DarkroomPreviewHelpers.SampleHdCurve(_darkroomSettings, Monochrome);
+    }
+
+    private void ReviewMeter()
+    {
+        if (!ReviewingMeter || !CheckMeter()) return;
+        MeterCanApply = false;
+        var p = ForPreview(BuildParams());
+        if (CurrentFilm(p) is not { } film) return;
+        var policy = AllowMeterSlope ? PaperFitPolicy.AllowDigitalSlope : PaperFitPolicy.PreferPhysicalGrade;
+        var request = new PaperFitRequest(_meterGrey,_meterShadow,.18,
+            MeterTargetIndex switch { 0 => .90, 2 => .99, _ => .95 }, policy, Monochrome, ExtendMeterSlope ? 3 : 2)
+            { ProofSamples = CineonPlacement.ProofSamples(film), FilterNeutral = FilterMeterGrey };
+        var fit = _meterFit = DarkroomEnlargerMath.SolveGreyShadow(request,ActivePaper,_darkroomSettings);
+        Retire(MeterBefore); Retire(MeterAfter);
+        MeterBefore = MeterAfter = null;
+        MeterMarkers = null;
+        MeterReport = string.Join(" · ",fit.Warnings.Select(w => Loc.T(w)));
+        if (fit.GreyRgb.Length == 0) return;
+        var head = DarkroomEnlargerMath.ToSubtractiveYmc(fit.U);
+        MeterCanApply = fit.CanApply && Math.Abs(head.ExposureStops) <= 4 &&
+            Math.Max(Math.Abs(head.YellowCc),Math.Max(Math.Abs(head.MagentaCc),Math.Abs(head.CyanCc))) <= 100;
+        if (fit.CanApply && !MeterCanApply) MeterReport += Loc.T("超出范围");
+        MeterReport = $"{ActivePaper.Info.DisplayName} · {fit.Grade:0.#} · {head.TimerSeconds:F2} s\n" +
+            $"log H {_meterGrey.G:F3} → {_meterShadow.G:F3} · Δ {_meterShadow.G-_meterGrey.G:F3}\n" +
+            $"C {1023-500*_meterGrey.G:F1} → {1023-500*_meterShadow.G:F1} · Y/M/C {head.YellowCc:F1}/{head.MagentaCc:F1}/{head.CyanCc:F1}\n" +
+            $"MAD {_meterGrey.Mad:F3} / {_meterShadow.Mad:F3} · n {_meterGrey.Count} / {_meterShadow.Count}\n" +
+            $"K {fit.Slope:F3} / {Loc.T("所需")} {fit.RequiredSlope:F3} · D/Dmax " +
+            string.Join(" / ",fit.ShadowDensityFraction.Select(x => $"{x:P2}")) +
+            $"\n{Loc.T("高光裁切")} ≈ {fit.HighlightBefore:P2} → {fit.HighlightAfter:P2}\n" + MeterReport;
+        MeterBefore = BuildFallbackBitmap(DarkroomPreviewHelpers.RenderPreparedTile(film,p,ColorManagement,maxLongEdge:180));
+        SetFit(p.DarkroomSettings,fit);
+        MeterAfter = BuildFallbackBitmap(DarkroomPreviewHelpers.RenderPreparedTile(film,p,ColorManagement,maxLongEdge:180));
+        const double pivot = (1023-470)*.002;
+        double Mark(double h) => pivot + fit.Slope*(h-pivot) + fit.U[1];
+        MeterMarkers = [Mark(_meterGrey.G),Mark(_meterShadow.G)];
+        if (IsHdCurveOpen) HdPlotData = DarkroomPreviewHelpers.SampleHdCurve(p.DarkroomSettings,Monochrome);
+    }
+
+    private static void SetFit(DarkroomModeSettings settings, PaperFitResult fit)
+    {
+        settings.PaperGrade = fit.Grade;
+        settings.PrePaperContrast = fit.Slope;
+        settings.EnlargerLogExposure = [.. fit.U];
+    }
+
+    public void ApplyMeter()
+    {
+        if (!ReviewingMeter || !MeterCanApply || !CheckMeter() || _meterFit is not { } fit) return;
+        DarkroomAction(() => ChangePaper(s => SetFit(s,fit)));
+    }
+
     private double[]? _ringAroundOriginalU;
     private readonly DarkroomToolsCoordinator _darkroomTools;
     internal Task DarkroomToolsTask => _darkroomTools.CurrentTask;
@@ -153,7 +297,11 @@ public partial class MainViewModel
         if (!IsTestStripOpen && TestStripTiles.Count > 0) _darkroomTools.ClearStrip(TestStripTiles);
         if (!IsGradeStripOpen && GradeStripTiles.Count > 0) _darkroomTools.ClearStrip(GradeStripTiles);
         if (IsHdCurveOpen && IsDarkroomWorkflow && !_suppressRender && !_disposed)
-            HdPlotData = DarkroomPreviewHelpers.SampleHdCurve(_darkroomSettings, Monochrome);
+        {
+            var settings = _darkroomSettings.Clone();
+            if (ReviewingMeter && _meterFit is { GreyRgb.Length: 3 } fit) SetFit(settings,fit);
+            HdPlotData = DarkroomPreviewHelpers.SampleHdCurve(settings, Monochrome);
+        }
         if (!HasAnyDarkroomFloatingWindow || _suppressRender || _disposed || _interacting || !_paramsLoaded ||
             _previewWorking is not { } source || !(IsRingAroundOpen || IsTestStripOpen || IsGradeStripOpen))
         {

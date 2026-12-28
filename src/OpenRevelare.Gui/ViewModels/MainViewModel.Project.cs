@@ -384,6 +384,7 @@ public partial class MainViewModel
         _projectSession.Reset();
 
         SetColorPipelineVersion(incomingPipelineVersion);
+        _loadedFormatVersion = data.LoadedFormatVersion;
         _useRelativeProjectPaths = data.UseRelativePaths;
         SetTiffInputAssumption(incomingTiffInputAssumption);
         _captureWorkflow = data.Meta.CaptureWorkflow;
@@ -454,7 +455,7 @@ public partial class MainViewModel
         {
             // Reopening is an explicit reload of external colour references. A normal frame
             // switch never does this: it must keep the last admitted LUT until the user acts.
-            foreach (string lut in data.Frames.Select(f => f.Params.PrintLut).Distinct())
+            foreach (string lut in data.Frames.SelectMany(f => new[] { f.Params.PrintLut, f.Params.CinemaDiSettings.DigitalCreativeLut }).Distinct())
                 if (!string.IsNullOrEmpty(lut) && !PrintLuts.IsBuiltin(lut)) PrintLuts.Forget(lut);
             Frames.Clear();
             _renderWorkflow = data.Meta.RollWorkflow ?? data.Frames[0].Params.RenderWorkflow;
@@ -887,6 +888,7 @@ public partial class MainViewModel
         NotifyCalibrationState();
         _renderWorkflow = RenderWorkflowMode.Native;
         SetColorPipelineVersion(NewRollPipeline);
+        _loadedFormatVersion = isPositiveFilm ? 0 : 7;
         _useRelativeProjectPaths = false;
         _projectSession.Reset();
         // Startup/automation can call this lower-level entry without the import dialog. It may
@@ -944,6 +946,11 @@ public partial class MainViewModel
         // Film type must precede frame selection: selection starts the first render and analysis.
         foreach (RollFrame frame in Frames)
         {
+            if (!isPositiveFilm && NewRollPipeline == ColorPipelineVersion.DiV3)
+            {
+                frame.Params.DarkroomSettings = DarkroomModeSettings.ForNewRoll();
+                frame.Params.CinemaDiSettings = new();
+            }
             frame.Params.IsPositiveFilm = isPositiveFilm;
             frame.Params.Monochrome = monochrome;
         }
@@ -1034,6 +1041,8 @@ public partial class MainViewModel
     private static (double X, double Y, double W, double H) InitialCrop(FrameParams p) =>
         OrientRect(p.SplitCell, p)!.Value;
 
+    private int _loadedFormatVersion;
+
     private IEnumerable<RollFrame> FramesForPath(string path, FrameParams? template = null)
     {
         if (!_splitPlans.TryGetValue(path, out var specs) || specs.Count == 0)
@@ -1109,8 +1118,10 @@ public partial class MainViewModel
     /// <summary>Push a frame's stored FrameParams into all the UI controls (suppressing renders).</summary>
     private void LoadParams(FrameParams p)
     {
+        CancelMeter();
         using var batch = BeginUiBatch();
         CancelRingAroundSession();
+        CancelLutImport();
         _modernSettings = p.ModernSettings.Clone();
         _cinemaDiSettings = p.CinemaDiSettings.Clone();
         _darkroomSettings = p.DarkroomSettings.Clone();

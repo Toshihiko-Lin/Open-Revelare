@@ -75,7 +75,7 @@ public sealed class PerFrameLutAndModeIsolationTests
         using var vm = await PhaseBRoll.Open();
         vm.RenderWorkflow = RenderWorkflowMode.CinemaDi;
         string cube = Path.ChangeExtension(vm.Frames[0].Path, "cube");
-        File.WriteAllLines(cube, ["LUT_3D_SIZE 2", "0 0 0", "1 0 0", "0 1 0", "1 1 0", "0 0 1", "1 0 1", "0 1 1", "1 1 1"]);
+        File.WriteAllLines(cube, ["# Input: Cineon", "# Display: sRGB", "LUT_3D_SIZE 2", "0 0 0", "1 0 0", "0 1 0", "1 1 0", "0 0 1", "1 0 1", "0 1 1", "1 1 1"]);
         var picker = new TaskCompletionSource<string?>();
         vm.PickFileAsync = () => picker.Task;
         var pending = vm.PickPrintLutAsync();

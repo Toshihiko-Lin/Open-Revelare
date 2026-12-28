@@ -779,6 +779,12 @@
         <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
         <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
     </Style>
+    <Style Selector="Grid#GradingConsole Button.stockCard.unavailable">
+        <Setter Property="Opacity" Value="0.45" />
+        <Setter Property="Foreground" Value="{DynamicResource TextDimBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush2}" />
+        <Setter Property="Cursor" Value="Arrow" />
+    </Style>
     <Style Selector="Rectangle.diFrame">
         <Setter Property="Fill" Value="{DynamicResource PanelBrush}" />
         <Setter Property="Stroke" Value="{DynamicResource BorderBrush2}" />

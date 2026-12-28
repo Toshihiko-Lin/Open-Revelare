@@ -379,6 +379,7 @@ public partial class MainViewModel
             if (IsDarkroomWorkflow) return;
             if (UsesLegacyColorPipeline) value = false;
             if (_hdrEnabled == value) return;
+            CancelLutImport();
             _hdrEnabled = value;
             OnPropertyChanged(nameof(HdrEnabled));
             OnPropertyChanged(nameof(IsEffectiveHdrEnabled));
@@ -403,8 +404,9 @@ public partial class MainViewModel
                 StatusText = Loc.T("HDR 关闭：本卷的 LUT 渲染到 HDR，SDR 渲染下让位给标准显示渲染；开启 HDR 即恢复。");
             // The picker's rows depend on the state (SDR stocks vs HDR LUTs), so rebuild them
             // around whatever the roll currently names.
-            if (ShowPrintLutPicker) RebuildPrintLutList(_storedPrintLut);
+            if (ShowPrintLutPicker) RebuildPrintLutList(IsCinemaDiWorkflow && !IsFilmPrint ? "" : _storedPrintLut);
             NotifyPrintLutContract();
+            NotifyCreativeLook();
             ApplyHdrToRoll(rebuildThumbnails: true);
         }
     }
@@ -713,6 +715,9 @@ public partial class MainViewModel
     /// <summary>Cubes the picker offers, in order:
     /// 标准渲染 → 随程序发行的 → LUT 文件夹里的 → 选择文件…</summary>
     public ObservableCollection<string> PrintLutNames { get; } = new();
+    public IReadOnlyList<PrintLutPickerItem> PrintLutItems { get; private set; } = [];
+    private string? _lutFolder;
+    private string[] _dropIns = [];
 
     /// <summary>
     /// The picker's shape: row 0 is the standard display rendering, then the built-in print
@@ -758,7 +763,18 @@ public partial class MainViewModel
                 return;
             }
 
+            if (IsCinemaDiWorkflow)
+            {
+                if (value == 0) CinemaBranch = CinemaDiRenderBranch.DigitalCinema;
+                else if (!IsFilmPrint || value != _printLutIndex) SelectStock(_printLutPaths[value], CurrentFrame?.FrameId);
+                return;
+            }
             if (_printLutIndex == value) return;
+            if (value >= PrintLutItems.Count || !PrintLutItems[value].IsAvailable)
+            {
+                OnPropertyChanged(nameof(PrintLutIndex));
+                return;
+            }
             _printLutIndex = value;
             ApplyPrintLut(_printLutPaths[value]);
         }
@@ -823,7 +839,7 @@ public partial class MainViewModel
             {
                 string target = HdrEnabled ? range : space;
                 if (!IsCinemaDiWorkflow) return Loc.F($"标准 · {target}");
-                string stock = HasPrintLut ? PrintLutNames[PrintLutIndex] : Loc.T("无 LUT");
+                string stock = HasPrintLut ? PrintLutNames[PrintLutIndex] : Loc.T("现代数字电影");
                 return Loc.F($"电影 DI · {stock} · {target}");
             }
             string look = IsPositiveFilm ? Loc.T("中性正片")
@@ -862,11 +878,6 @@ public partial class MainViewModel
     // 编码：Rec.709 2.4 / DCI-P3 2.6 / sRGB（SDR 印片，两种状态下都能用：SDR 下就是渲染本身，
     // HDR 下取它的颜色、影调由解析肩部打开，D-034）或 Rec.2100 PQ（HDR LUT，只在 HDR 下能用）。
     //
-    // 选片器按状态过滤：SDR 下不列 PQ 输出的 cube（它在 SDR 下只会让位）；HDR 下全列。输出
-    // 下拉里 PQ 那一项也只在 HDR 下可见。没有声明的 cube（Resolve 生成的一律不写）按 Rec.709
-    // 2.4 预填并在状态栏说明——世上绝大多数 cube 是 SDR 的；真是 HDR LUT 的在下拉里改成 PQ。
-    // 卷载入时若它的 cube 与状态不匹配（带着 PQ LUT 关了 HDR），仍列出来并注明让位。
-
     private static readonly LutOutputEncoding[] LutOutputs =
     {
         LutOutputEncoding.Rec709,
@@ -881,14 +892,13 @@ public partial class MainViewModel
         LutOutputEncoding.DciP3 => "DCI-P3 2.6",
         LutOutputEncoding.Srgb => "sRGB",
         LutOutputEncoding.Rec2020Pq => "Rec.2100 PQ",
-        _ => "?",
+        _ => Loc.T("请选择输出编码"),
     };
 
-    /// <summary>The output the roll's cube is declared with; Rec709 when there is no cube.</summary>
-    private LutOutputEncoding _printLutOutput = LutOutputEncoding.Rec709;
+    private LutOutputEncoding _printLutOutput = LutOutputEncoding.Unknown;
 
     /// <summary>Whether a cube (not the standard rendering, not the "choose a file" verb) is selected.</summary>
-    public bool HasPrintLut => _printLutIndex > 0 && _printLutIndex < PrintLutNames.Count - 1;
+    public bool HasPrintLut => (!IsCinemaDiWorkflow || IsFilmPrint) && _printLutIndex > 0 && _printLutIndex < PrintLutNames.Count - 1;
 
     /// <summary>
     /// Whether the output declaration is offered at all. Only for a cube whose header declares
@@ -899,6 +909,7 @@ public partial class MainViewModel
     /// legacy roll: the frozen v1 exit only ever knew Rec709 out (D-013).
     /// </summary>
     public bool CanEditPrintLutContract =>
+        HasLutImport ? _lutDraft!.Lut.OutputEncoding == LutOutputEncoding.Unknown :
         ShowPrintLutPicker && HasPrintLut && !UsesLegacyColorPipeline
         && HeaderOutput(_printLutPaths[_printLutIndex]) == LutOutputEncoding.Unknown;
 
@@ -908,12 +919,21 @@ public partial class MainViewModel
     /// <summary>The declared output, as an index into the flyout's rows.</summary>
     public int PrintLutOutputIndex
     {
-        get => Math.Max(0, Array.IndexOf(LutOutputs, _printLutOutput));
+        get => Array.IndexOf(LutOutputs, _lutDraft?.Output ?? _printLutOutput);
         set
         {
             // The selector can report -1 while its selection is being reset.
             if (!ShowPrintLutPicker || value < 0 || value >= LutOutputs.Length) return;
             var output = LutOutputs[value];
+            if (_lutDraft != null)
+            {
+                if (_lutDraft.Lut.OutputEncoding != LutOutputEncoding.Unknown) return;
+                _lutDraft = _lutDraft with { Output = output };
+                OnPropertyChanged(nameof(IsPqDraft));
+                OnPropertyChanged(nameof(LutImportTitle));
+                OnPropertyChanged(nameof(PrintLutOutputIndex));
+                return;
+            }
             if (output == _printLutOutput) return;
             _printLutOutput = output;
             WritePrintLutContract();
@@ -933,15 +953,24 @@ public partial class MainViewModel
     {
         get
         {
+            if (IsFilmPrint && !HasPrintLut && !HasLutImport) return Loc.T("拷贝片不可用，请重新链接。");
+            if (HasLutImport) return Loc.T("请确认输入和输出编码，应用前保留当前成像。");
+            if (HasCreativeLook && CreativeBypassed) return Loc.T("LUT 不适用于当前模式");
             if (!ShowPrintLutPicker || !HasPrintLut) return "";
             bool hdrLut = _printLutOutput == LutOutputEncoding.Rec2020Pq;
             CubeLut? lut = PrintLuts.Resolve(_printLutPaths[_printLutIndex]);
             var notes = new List<string>();
+            if (IsFilmPrint && PrintStockCatalog.Find(_storedPrintLut) != null)
+                return Loc.T("配对 HDR") + " · Rec.709 / BT.2020 PQ 1000";
+            if (IsFilmPrint && hdrLut && _cinemaDiSettings.ExternalContract is { } pq)
+                return _hdrEnabled ? Loc.T("原生 HDR") : pq.DeriveSdr ? Loc.T("派生 SDR") : Loc.T("需要派生 SDR");
             if (!_hdrEnabled && hdrLut) notes.Add(Loc.T("让位：HDR LUT 不参与 SDR 渲染"));
             else if (_hdrEnabled && !hdrLut)
                 notes.Add(_colorPipelineVersion == ColorPipelineVersion.DiV3
                     ? Loc.T("印片色 · 单调 HDR 影调") : Loc.T("印片色 · HDR 影调"));
-            if (lut is { HasDeclaredInput: false })
+            if (IsFilmPrint && !PrintLuts.IsBuiltin(_storedPrintLut) && _cinemaDiSettings.ExternalContract == null &&
+                !string.IsNullOrEmpty(_storedPrintLutOutput)) notes.Add(Loc.T("旧版输出声明，请核对"));
+            if (lut is { HasDeclaredInput: false } && _cinemaDiSettings.ExternalContract == null)
                 notes.Add(Loc.T("未声明输入编码（按 Cineon 印片密度处理）"));
             return string.Join(" · ", notes);
         }
@@ -951,25 +980,14 @@ public partial class MainViewModel
     private LutContract? ActivePrintLutContract() =>
         ShowPrintLutPicker && HasPrintLut ? new LutContract(LutInputEncoding.Cineon, _printLutOutput, _colorPipelineVersion) : null;
 
-    /// <summary>
-    /// The output a cube that declares nothing is taken to have. Rec709 regardless of state:
-    /// nearly every cube in existence is SDR, and a print stock is usable under HDR too
-    /// (D-034), so this is the guess that is right most often and wrong most visibly.
-    /// </summary>
-    private static LutOutputEncoding DefaultOutputForState() => LutOutputEncoding.Rec709;
-
-    /// <summary>
-    /// The output to show and store for <paramref name="path"/>: the roll's own declaration
-    /// where it has one, else what the file's header prefilled, else the convention
-    /// (<see cref="DefaultOutputForState"/>).
-    /// </summary>
+    // Never infer a transfer function from the display target or the previous stock.
     private LutOutputEncoding PrefillOutput(string path, FrameParams? roll)
     {
         CubeLut? lut = PrintLuts.Resolve(path);
         LutOutputEncoding o = lut is null
             ? LutOutputEncoding.Unknown
             : roll?.LutContractFor(lut).Output ?? lut.OutputEncoding;
-        return o == LutOutputEncoding.Unknown ? DefaultOutputForState() : o;
+        return o;
     }
 
     /// <summary>What the cube's own header says, or Unknown — used to decide which state's list it belongs in.</summary>
@@ -997,6 +1015,7 @@ public partial class MainViewModel
         OnPropertyChanged(nameof(PrintLutTargetNote));
         OnPropertyChanged(nameof(HasPrintLut));
         OnPropertyChanged(nameof(CanEditPrintLutContract));
+        OnPropertyChanged(nameof(ShowLutOutput));
     }
 
     /// <summary>
@@ -1010,6 +1029,8 @@ public partial class MainViewModel
         if (IsCinemaDiWorkflow)
         {
             CommitUndo();
+            if (_cinemaDiSettings.ExternalContract is { } contract)
+                _cinemaDiSettings.ExternalContract = contract with { Output = PrintLutOutputName };
             _storedPrintLutOutput = PrintLutOutputName;
             StoreCurrentLut();
             NotifyPrintLutContract();
@@ -1082,7 +1103,8 @@ public partial class MainViewModel
         _cinemaDiSettings.PrintLut = _storedPrintLut;
         _cinemaDiSettings.PrintLutOutput = _storedPrintLutOutput;
         if (CurrentFrame is not { } frame) return;
-        frame.Params.PrintLut = _storedPrintLut;
+        frame.Params.CinemaDiSettings.ExternalContract = _cinemaDiSettings.ExternalContract;
+        frame.Params.CinemaDiSettings.PrintLut = _storedPrintLut;
         frame.Params.PrintLutOutput = _storedPrintLutOutput;
         frame.RefreshText();
         InvalidatePositiveThumbnail(frame);
@@ -1098,12 +1120,17 @@ public partial class MainViewModel
     {
         if (!IsCinemaDiWorkflow || CurrentFrame is null) return;
         var targets = FrameScope.OtherFrames(Frames, CurrentFrame, selected)
-            .Where(f => f.Params.PrintLut != _storedPrintLut || f.Params.PrintLutOutput != _storedPrintLutOutput).ToArray();
+            .Where(f => f.Params.CinemaDiSettings.RenderBranch != CinemaBranch ||
+                (IsFilmPrint ? f.Params.PrintLut != _storedPrintLut || f.Params.PrintLutOutput != _storedPrintLutOutput
+                    || f.Params.CinemaDiSettings.ExternalContract != _cinemaDiSettings.ExternalContract
+                    : f.Params.CinemaDiSettings.DigitalDrt != _cinemaDiSettings.DigitalDrt
+                    || f.Params.CinemaDiSettings.DigitalCreativeContract != _cinemaDiSettings.DigitalCreativeContract
+                    || f.Params.CinemaDiSettings.DigitalCreativeLut != _cinemaDiSettings.DigitalCreativeLut
+                    || f.Params.CinemaDiSettings.DigitalCreativeLutStrength != DigitalCreativeLutStrength)).ToArray();
         if (targets.Length == 0) { StatusText = Loc.T("没有需要更新的 LUT。"); return; }
         if (!TryApplyBatch(targets, p =>
         {
-            p.PrintLut = _storedPrintLut;
-            p.PrintLutOutput = _storedPrintLutOutput;
+            CopyBranch(_cinemaDiSettings, p.CinemaDiSettings);
         }, CurrentFrame)) return;
         RestartThumbnails();
         StatusText = Loc.F($"已同步 LUT 到 {targets.Length} 帧。");
@@ -1113,11 +1140,6 @@ public partial class MainViewModel
     private bool? _printLutListForHdr;
     private bool _printLutListForCinemaDi;
 
-    /// <summary>
-    /// Rebuilds the picker from settings, selecting <paramref name="active"/>. Rows are filtered
-    /// to the roll's SDR/HDR state (see the section comment above): a list that offered an SDR
-    /// print stock under HDR would offer something the render will stand aside from.
-    /// </summary>
     private void RebuildPrintLutList(string active, bool refresh = false, string? folder = null)
     {
         // Selecting an EXISTING entry must not touch the collection. Clearing an ObservableCollection
@@ -1151,38 +1173,28 @@ public partial class MainViewModel
         var names = new List<string>();
         var ids = new List<string>();
 
-        names.Add(IsCinemaDiWorkflow ? Loc.T("无 LUT（Cineon 解析渲染）") : Loc.T("标准显示渲染（CST + 显示渲染）"));
+        names.Add(IsCinemaDiWorkflow ? Loc.T("现代数字电影") : Loc.T("标准显示渲染（CST + 显示渲染）"));
         ids.Add("");
 
         // The shipped folder first — Resolve's film looks. Stored as :luts/ sentinels, so they
         // are as portable as the old embedded pair was.
         foreach ((string id, string name) in PrintLuts.Bundled())
         {
-            if (!OfferedInCurrentState(HeaderOutput(id))) continue;
             names.Add(name);
-            ids.Add(id);
+            // The legacy sentinel and its bundled filename denote the same embedded stock.
+            ids.Add(PrintLuts.Builtins.FirstOrDefault(b => b.Id == active && b.Name == name).Id ?? id);
         }
 
-        // The drop-in folder (Settings.LutDir), and nothing else: a deliberate library rather than
-        // a history.
-        //
-        // NO "RECENTLY USED" ROWS. The picker used to append every cube ever chosen through the
-        // file dialog. That made sense when the app shipped no stocks at all, but it now carries
-        // two built-ins and offers a drop-in folder, and the history had become actively
-        // confusing: a cube downloaded to ~/Downloads and picked once sat in the list forever,
-        // labelled by its filename — which for the very stocks we bundle is the SAME text as the
-        // built-in row, so the picker showed what looked like duplicated entries with no way to
-        // tell which was which. A file worth keeping belongs in the LUT folder, which is one copy
-        // away and says so in the menu.
-        var paths = new List<string>();
-        foreach (string p in PrintLuts.InFolder(folder ?? Settings.LutDir))
-            if (OfferedInCurrentState(PrintLutMetadata.Read(p)?.OutputEncoding ?? LutOutputEncoding.Unknown)) paths.Add(p);
+        if (IsCinemaDiWorkflow)
+            foreach (var stock in PrintStockCatalog.Stocks)
+            {
+                names.Add(stock.Name);
+                ids.Add(stock.Id);
+            }
 
-        // A roll can still name a cube that is in neither place — a project from another machine,
-        // a file picked before it was moved, a pre-D-033 project's :kodak-2383 sentinel, or a
-        // cube the current state filtered out (a print stock on a roll that then turned HDR on).
-        // It goes in at the top so the picker shows what the render is actually using rather
-        // than 无, labelled by the cube's own title; PrintLutTargetNote says if it stands aside.
+        _lutFolder = folder ?? _lutFolder ?? Settings.LutDir;
+        _dropIns = PrintLuts.InFolder(_lutFolder).ToArray();
+        var paths = _dropIns.ToList();
         if (!string.IsNullOrWhiteSpace(active)
             && !ids.Contains(active, StringComparer.OrdinalIgnoreCase)
             && !paths.Contains(active, StringComparer.OrdinalIgnoreCase))
@@ -1190,18 +1202,22 @@ public partial class MainViewModel
 
         foreach (string p in paths)
         {
-            // The cube's own TITLE when it loads, so the vendor name on screen is the user's file
-            // describing itself. A file that has gone missing is still listed, marked, so the user
-            // can see WHY the roll stopped looking right instead of finding 无 selected.
-            string label = PrintLutMetadata.Read(p)?.Title
-                ?? Loc.F($"{Path.GetFileNameWithoutExtension(p)}（文件缺失）");
-            names.Add(label);
+            names.Add(PrintLutMetadata.Read(p).Title);
             ids.Add(p);
         }
 
         names.Add(Loc.T("选择 .cube 文件…"));
         ids.Add("");
 
+        var items = ids.Select((path, index) =>
+        {
+            var state = path.Length == 0 || IsCinemaDiWorkflow ? LutAvailability.Ready :
+                PrintLutMetadata.EvaluateLutAvailability(PrintLutMetadata.Read(path), RenderWorkflowMode.Modern,
+                    CinemaDiRenderBranch.FilmPrint, HdrEnabled);
+            return new PrintLutPickerItem(names[index] + (state.IsAvailable ? "" : " · " + state.ShortBadge),
+                state.IsAvailable, state.DetailReason);
+        }).ToArray();
+        bool itemsChanged = !items.SequenceEqual(PrintLutItems);
         int i = ids.FindIndex(1, ids.Count - 2, p => p.Equals(active, StringComparison.OrdinalIgnoreCase));
         int index = string.IsNullOrWhiteSpace(active) ? 0 : (i < 0 ? 0 : i);
 
@@ -1209,7 +1225,7 @@ public partial class MainViewModel
         // the ComboBox's SelectedIndex to -1 and the box goes blank until the posted
         // notification below lands; the HDR toggle rebuilds on every flip and, with no HDR LUT
         // installed, produces the very same rows — so it must not clear anything.
-        if (ids.SequenceEqual(_printLutPaths, StringComparer.OrdinalIgnoreCase)
+        if (!itemsChanged && ids.SequenceEqual(_printLutPaths, StringComparer.OrdinalIgnoreCase)
             && names.SequenceEqual(PrintLutNames, StringComparer.Ordinal))
         {
             if (_printLutIndex != index)
@@ -1226,6 +1242,8 @@ public partial class MainViewModel
         foreach (string n in names) PrintLutNames.Add(n);
         _printLutPaths.AddRange(ids);
         _printLutIndex = index;
+        PrintLutItems = items;
+        OnPropertyChanged(nameof(PrintLutItems));
 
         // Posted rather than raised inline. The collection change above reaches the ComboBox
         // first and resets its selection to -1; a notification raised in the same turn is
@@ -1240,35 +1258,19 @@ public partial class MainViewModel
         }, DispatcherPriority.Loaded);
     }
 
-    /// <summary>
-    /// Adopt a roll's saved cube and its output declaration into the picker. Loading, not
-    /// choosing — not dirty, with one exception: a roll whose cube declares no output anywhere
-    /// (a project from before D-033 that named an external file) is given the convention for
-    /// its state and told so, the same way <see cref="SyncOutputSpace"/> migrates a space the
-    /// picker no longer offers. Left alone, that roll could not render at all.
-    /// </summary>
+    // Merely loading a frame never changes its declaration.
     private void SyncPrintLut(FrameParams? parameters = null)
     {
-        string path = _storedPrintLut;
+        string path = IsCinemaDiWorkflow && !IsFilmPrint ? "" : _storedPrintLut;
         RebuildPrintLutList(path);
         if (string.IsNullOrWhiteSpace(path))
         {
-            SetContractOutput(LutOutputEncoding.Rec709);
+            SetContractOutput(LutOutputEncoding.Unknown);
             return;
         }
 
         var p = parameters ?? CurrentFrame?.Params ?? new FrameParams { PrintLutOutput = _storedPrintLutOutput };
         LutOutputEncoding o = PrefillOutput(path, p);
-        if (_colorPipelineVersion == ColorPipelineVersion.DiV3) { SetContractOutput(o); return; }
-        bool undeclared = PrintLuts.Resolve(path) is { } lut
-                          && p.LutContractFor(lut).Output == LutOutputEncoding.Unknown;
-        if (undeclared && Frames.Count > 0)
-        {
-            _storedPrintLutOutput = o.ToString();
-            foreach (RollFrame f in Frames) f.Params.PrintLutOutput = _storedPrintLutOutput;
-            MarkRollDirty();
-            StatusText = Loc.F($"本卷的 LUT 没有声明输出色彩空间，已按 {ShortName(o)} 采用；可在「输出」按钮里改。");
-        }
         SetContractOutput(o);
     }
 
@@ -1277,10 +1279,14 @@ public partial class MainViewModel
     /// the render path silently degrades to pass-through, which is right for rendering and wrong
     /// for the moment someone hands us a file.
     /// </summary>
-    public async Task PickPrintLutAsync()
+    public Task PickPrintLutAsync() => PickLutAsync(creative: false);
+    public Task PickCinemaLutAsync() => PickLutAsync(creative: !IsFilmPrint);
+
+    private async Task PickLutAsync(bool creative)
     {
         if (!ShowPrintLutPicker || PickFileAsync is null) return;
         var targetFrameId = CurrentFrame?.FrameId;
+        var branchBefore = CinemaBranch;
         var rollBefore = _roll;
         var workflowBefore = _renderWorkflow;
         var pipelineBefore = _colorPipelineVersion;
@@ -1292,56 +1298,158 @@ public partial class MainViewModel
         }
         if (!ShowPrintLutPicker || string.IsNullOrWhiteSpace(path)) return;
 
-        CubeLut lut;
+        if (IsCinemaDiWorkflow)
+        {
+            if (CurrentFrame?.FrameId == targetFrameId && CinemaBranch != branchBefore) return;
+            SelectStock(path, targetFrameId, creative);
+            return;
+        }
         try
         {
-            lut = PrintLuts.Validate(path);
+            var lut = PrintLuts.Validate(path);
+            if (!OfferedInCurrentState(lut.OutputEncoding)) throw new InvalidDataException("HDR LUT requires HDR.");
+            RebuildPrintLutList(path);
+            ApplyPrintLut(path);
         }
-        catch (Exception ex)
-        {
-            StatusText = Loc.F($"无法载入 LUT：{ex.Message}");
-            return;
-        }
+        catch (Exception ex) { StatusText = Loc.F($"无法载入 LUT：{ex.Message}"); }
+    }
 
-        // A cube that declares nothing is the normal case for a LUT generated from a Resolve
-        // grade — the .cube format has no field for it. It is adopted under the convention for
-        // the roll's state and the status line says which, so the person who chose the file
-        // knows what to correct if the file was made for something else (D-033). A cube whose
-        // header names the OTHER state's output is refused here, where there is someone to tell:
-        // the render would only stand aside from it.
-        LutOutputEncoding header = lut.OutputEncoding;
-        if (!OfferedInCurrentState(header))
+    private sealed record LutDraft(string Path, CubeLut Lut, Guid? FrameId, LutOutputEncoding Output,
+        bool Creative, LutInputEncoding? Input);
+    private LutDraft? _lutDraft;
+    public bool HasLutImport => _lutDraft != null;
+    public bool ShowDigitalInfo => !IsFilmPrint && !HasLutImport;
+    public bool ShowStockCards => !HasLutImport;
+    public bool IsCreativeDraft => _lutDraft is { Creative: true };
+    public bool ShowLutOutput => HasLutImport || CanEditPrintLutContract;
+    public bool NeedsCreativeInput => _lutDraft is { Creative: true, Lut.HasDeclaredInput: false };
+    public bool NeedsCineonConfirmation => _lutDraft is { Creative: false, Lut.HasDeclaredInput: false };
+    public int CreativeInputIndex
+    {
+        get => _lutDraft?.Input is { } input ? (int)input - 1 : -1;
+        set
         {
-            StatusText = Loc.F($"「{lut.Title}」是 HDR LUT（输出 {ShortName(header)}），HDR 关闭时不参与渲染；开启 HDR 再选它。");
-            return;
+            if (!NeedsCreativeInput || value is < 0 or > 2 || (value == 2) != HdrEnabled) return;
+            _lutDraft = _lutDraft! with { Input = (LutInputEncoding)(value + 1) };
+            OnPropertyChanged();
         }
-        LutOutputEncoding prefill = PrefillOutput(path, roll: null);
-        if (IsCinemaDiWorkflow && (targetFrameId != CurrentFrame?.FrameId || !Frames.Any(f => f.FrameId == targetFrameId)))
-        {
-            var target = Frames.FirstOrDefault(f => f.FrameId == targetFrameId);
-            if (target is null) { StatusText = Loc.T("目标帧已移除，未应用 LUT。"); return; }
-            CommitUndo();
-            target.Params.PrintLut = path;
-            target.Params.PrintLutOutput = prefill.ToString();
-            InvalidatePositiveThumbnail(target);
-            MarkEdit();
-            CommitUndo();
-            NotifyProjectDependencies();
-            RestartThumbnails();
-            StatusText = Loc.F($"已将 LUT 应用到原帧 {target.FileName}。");
-            return;
-        }
-        StatusText = header == LutOutputEncoding.Unknown
-            ? (_hdrEnabled
-                ? Loc.F($"已载入胶片风格：{lut.Title}（{lut.Size}³）。文件头未声明输出，已按 Rec.709 2.4 采用——若它是 Resolve 以 Rec.2100 ST2084 输出生成的 HDR LUT，请在「输出」按钮里改成 Rec.2100 PQ。")
-                : Loc.F($"已载入胶片风格：{lut.Title}（{lut.Size}³）。文件头未声明输出，已按 Rec.709 2.4 采用——Resolve 生成 LUT 时的输出若是 DCI-P3 或 sRGB，请在「输出」按钮里改。"))
-            : Loc.F($"已载入胶片风格：{lut.Title}（{lut.Size}³），文件头声明输出 {ShortName(prefill)}。");
+    }
+    public bool ConfirmCineonInput { get; set; }
+    public bool IsPqDraft => _lutDraft?.Output == LutOutputEncoding.Rec2020Pq;
+    public bool ConfirmDerivedSdr { get; set; }
+    public double LutMasterPeak { get; set; } = 1000;
+    public string LutImportTitle => _lutDraft is { } draft
+        ? $"{draft.Lut.Title} · {draft.Lut.Size}³ · {ShortName(draft.Output)}" : "";
 
-        // Not remembered anywhere: the picker lists the built-ins and the LUT folder, and a
-        // one-off pick is exactly that. The roll itself stores the path it uses, so this cube
-        // stays selected for this roll and reappears when the roll is reopened.
-        RebuildPrintLutList(path);
-        ApplyPrintLut(path);
+    private void NotifyLutDraft()
+    {
+        OnPropertyChanged(nameof(HasLutImport));
+        OnPropertyChanged(nameof(IsCreativeDraft));
+        OnPropertyChanged(nameof(NeedsCreativeInput));
+        OnPropertyChanged(nameof(CreativeInputIndex));
+        OnPropertyChanged(nameof(ShowCreativeStrength));
+        OnPropertyChanged(nameof(ShowDigitalInfo));
+        OnPropertyChanged(nameof(ShowStockCards));
+        OnPropertyChanged(nameof(NeedsCineonConfirmation));
+        OnPropertyChanged(nameof(ConfirmCineonInput));
+        OnPropertyChanged(nameof(IsPqDraft));
+        OnPropertyChanged(nameof(ConfirmDerivedSdr));
+        OnPropertyChanged(nameof(LutMasterPeak));
+        OnPropertyChanged(nameof(LutImportTitle));
+        NotifyPrintLutContract();
+    }
+
+    public void CancelLutImport()
+    {
+        if (_lutDraft == null) return;
+        _lutDraft = null;
+        ConfirmCineonInput = ConfirmDerivedSdr = false;
+        LutMasterPeak = 1000;
+        NotifyLutDraft();
+    }
+
+    private void SelectStock(string path, Guid? frameId, bool creative = false)
+    {
+        try
+        {
+            CancelLutImport();
+            if (PrintLuts.IsBuiltin(path))
+            {
+                if (creative) throw new InvalidDataException(Loc.T("Cineon 拷贝片 LUT，请切至「模拟拷贝片」分支使用"));
+                var stock = PrintLuts.Resolve(path) ?? throw new InvalidDataException("Stock unavailable.");
+                ChangeCinemaBranch(CinemaDiRenderBranch.FilmPrint, path, stock.OutputEncoding.ToString());
+                return;
+            }
+            var availability = PrintLutMetadata.EvaluateLutAvailability(PrintLutMetadata.Read(path),
+                RenderWorkflowMode.CinemaDi, creative ? CinemaDiRenderBranch.DigitalCinema : CinemaDiRenderBranch.FilmPrint,
+                HdrEnabled);
+            if (!availability.IsAvailable) throw new InvalidDataException(availability.DetailReason);
+            var lut = PrintLuts.ReadDetached(path);
+            if (lut.ImportError is { } error) throw new InvalidDataException(error);
+            _lutDraft = new(path, lut, frameId, lut.OutputEncoding, creative,
+                creative && lut.HasDeclaredInput ? lut.InputEncoding : null);
+            ConfirmCineonInput = lut.HasDeclaredInput;
+            if (lut.HasDeclaredInput && !IsPqDraft && lut.OutputEncoding != LutOutputEncoding.Unknown)
+                ConfirmLutImport();
+            if (HasLutImport) NotifyLutDraft();
+        }
+        catch (Exception ex) { StatusText = Loc.F($"无法载入 LUT：{ex.Message}"); }
+    }
+
+    public void ConfirmLutImport()
+    {
+        if (_lutDraft is not { } draft || !IsCinemaDiWorkflow) return;
+        try
+        {
+            ExternalCreativeLutContract? look = null;
+            ExternalPrintContract? contract = null;
+            if (draft.Creative)
+            {
+                if (draft.Input is not { } input || (input == LutInputEncoding.Rec2020Pq) != HdrEnabled)
+                    throw new InvalidDataException(Loc.T("请选择与当前输出模式匹配的输入编码。"));
+                look = PrintLuts.ConfirmCreativeImport(draft.Lut, input, draft.Output, LutMasterPeak);
+            }
+            else contract = PrintLuts.ConfirmImport(draft.Lut, ConfirmCineonInput, draft.Output);
+            if (IsPqDraft && contract != null)
+            {
+                if (!ConfirmDerivedSdr) throw new InvalidDataException(Loc.T("需要派生 SDR"));
+                if (LutMasterPeak is not (> 203 and <= 10000)) throw new InvalidDataException("203 < PQ ≤ 10000 nits");
+                contract = contract with { DeriveSdr = true, MasterPeakNits = LutMasterPeak };
+            }
+            contract?.Verify(draft.Lut, draft.Path, contract.Output);
+            look?.Verify(draft.Lut, draft.Path);
+            var target = Frames.FirstOrDefault(f => f.FrameId == draft.FrameId);
+            if (draft.FrameId != null && target == null) { CancelLutImport(); StatusText = Loc.T("目标帧已移除，未应用 LUT。"); return; }
+            PrintLuts.PublishImport(draft.Path, draft.Lut);
+            CancelLutImport();
+            var branch = draft.Creative ? CinemaDiRenderBranch.DigitalCinema : CinemaDiRenderBranch.FilmPrint;
+            if (target == CurrentFrame)
+                ChangeCinemaBranch(branch, draft.Path, contract?.Output, contract, look);
+            else if (target != null)
+            {
+                CommitUndo();
+                var cinema = target.Params.CinemaDiSettings;
+                cinema.SwitchBranch(branch);
+                if (look != null)
+                {
+                    cinema.DigitalCreativeLut = draft.Path;
+                    cinema.DigitalCreativeContract = look;
+                    cinema.DigitalCreativeLutStrength = 1;
+                }
+                else
+                {
+                    cinema.PrintLut = draft.Path;
+                    cinema.PrintLutOutput = contract!.Output;
+                    cinema.ExternalContract = contract;
+                }
+                InvalidatePositiveThumbnail(target);
+                MarkEdit();
+                CommitUndo();
+                NotifyProjectDependencies();
+                RestartThumbnails();
+            }
+        }
+        catch (Exception ex) { StatusText = Loc.F($"无法载入 LUT：{ex.Message}"); }
     }
 
     /// <summary>Supplied by the view: shows a .cube open dialog, null if cancelled.</summary>
@@ -1849,6 +1957,10 @@ public partial class MainViewModel
         return p;
     }
 
+    private static string? DeliveryLut(FrameParams p, ColorPipelineVersion version, ExportDeliveryIntent intent) =>
+        intent == ExportDeliveryIntent.Finished && p.UsesCreativeLut(version) ? p.CinemaDiSettings.DigitalCreativeLut :
+        ExportDependencyCheck.RequiresPrintLut(p, version, intent) ? p.PrintLut : null;
+
     private JpegIO.JpegFit? RenderAndWriteExport(
         WorkingFrame working,
         FrameParams ep,
@@ -1864,7 +1976,7 @@ public partial class MainViewModel
         sourceStamp.RequireCurrent();
         CalibrationSources.RequireCurrent(ep);
         var intent = opt.ResolveIntent(pipelineVersion, ep);
-        if (ExportDependencyCheck.RequiresPrintLut(ep, pipelineVersion, intent)) PrintLuts.RequireCurrent(ep.PrintLut);
+        PrintLuts.RequireCurrent(DeliveryLut(ep, pipelineVersion, intent));
         SourceExif? inputExif = opt.KeepSourceExif ? SourceExif.Read(sourcePath) : null;
         SourceExif? sourceExif = SourceExif.ForExport(inputExif, opt.KeepSourceExif, opt.FilmCapture);
         string? cameraModel = opt.PhotoLabCompatibleDng ? inputExif?.CameraModel?.Trim() : null;
@@ -2017,8 +2129,9 @@ public partial class MainViewModel
                     string? output = ExportFile.Reserve(folder, name, opt.Extension.TrimStart('.'), opt.Conflict, reserved);
                     var frameOptions = opt.ForFrame(frame.Index);
                     FrameParams ep = ForExport(frame.Params, frameOptions);
-                    SourceStamp? lutSource = !ExportDependencyCheck.RequiresPrintLut(ep, pipelineVersion, frameOptions.ResolveIntent(pipelineVersion, ep)) || PrintLuts.IsBuiltin(ep.PrintLut) || string.IsNullOrEmpty(ep.PrintLut)
-                        ? null : SourceStamp.TryCapture(ep.PrintLut);
+                    string? lutPath = DeliveryLut(ep, pipelineVersion, frameOptions.ResolveIntent(pipelineVersion, ep));
+                    SourceStamp? lutSource = PrintLuts.IsBuiltin(lutPath) || string.IsNullOrEmpty(lutPath)
+                        ? null : SourceStamp.TryCapture(lutPath);
                     planned.Add(CreateBatchItem(frame.Path, output, frame.Box, ep, frameOptions,
                         pipelineVersion, tiffInputAssumption, lutSource));
                 }
@@ -2084,8 +2197,9 @@ public partial class MainViewModel
                 : ((double, double, double, double)?)null;
             var frameOptions = opt.ForFrame(i);
             var ep = ForExport(fp, frameOptions);
-            SourceStamp? lutSource = !ExportDependencyCheck.RequiresPrintLut(ep, saved.PipelineVersion, frameOptions.ResolveIntent(saved.PipelineVersion, ep)) || PrintLuts.IsBuiltin(ep.PrintLut) || string.IsNullOrEmpty(ep.PrintLut)
-                ? null : SourceStamp.TryCapture(ep.PrintLut);
+            string? lutPath = DeliveryLut(ep, saved.PipelineVersion, frameOptions.ResolveIntent(saved.PipelineVersion, ep));
+            SourceStamp? lutSource = PrintLuts.IsBuiltin(lutPath) || string.IsNullOrEmpty(lutPath)
+                ? null : SourceStamp.TryCapture(lutPath);
             var item = CreateBatchItem(source.SourcePath, source.OutputPath, box, ep, frameOptions,
                 saved.PipelineVersion, saved.TiffAssumption, lutSource);
             item.State = source.State; item.Error = source.Error; item.Detail = source.Detail;
@@ -2219,13 +2333,15 @@ public partial class MainViewModel
                     CalibrationSources.RequireCurrent(cellParams[i]);
                     WorkingFrame source = sources[i].WithPixels(
                         Resample.Box(sources[i].Pixels, 900));
-                    RenderedFrame master = Pipeline.Render(source, cellParams[i], pipelineVersion, ColorManagement);
-                    RenderedFrame companion = extended
-                        ? HdrGainMap.ColourMatchedSdrBase(Pipeline.Render(source, cellParams[i].SdrRendition(),
-                            pipelineVersion, ColorManagement), master, ColorSpaces.Srgb)
-                        : master;
-                    sdr.Add(companion.Pixels);
-                    hdr?.Add(master.Pixels);
+                    if (hdr is null)
+                        sdr.Add(Pipeline.Render(source, cellParams[i], pipelineVersion, ColorManagement).Pixels);
+                    else
+                    {
+                        var pair = Pipeline.RenderHdrWithSdrBase(source, cellParams[i], pipelineVersion,
+                            ColorManagement, ColorSpaces.Srgb, ct);
+                        sdr.Add(pair.SdrBase.Pixels);
+                        hdr.Add(pair.Master.Pixels);
+                    }
                 }
                 return new ContactThumbs(sdr, hdr, target);
             });

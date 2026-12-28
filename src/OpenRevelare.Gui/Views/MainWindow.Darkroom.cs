@@ -620,6 +620,9 @@ public partial class MainWindow
         FocusManager?.ClearFocus();
     }
 
+    private void OnPaperAppearance(object? sender, RoutedEventArgs e) =>
+        Vm?.SetPaperAppearance(sender == DisplayBalancedPaper);
+
     private void OnBwToning(object? sender, RoutedEventArgs e)
     {
         if (Vm is { } vm) vm.DarkroomBwToningIndex = (int)ToolValue(sender);
@@ -655,6 +658,28 @@ public partial class MainWindow
 
     private void OnResetDarkroomEnlarger(object? sender, RoutedEventArgs e) => Vm?.ResetDarkroomEnlarger();
     private void OnGradeClick(object? sender, RoutedEventArgs e) => Vm?.SelectGradeStripGrade(ToolValue(sender));
+    private void OnMeterStart(object? sender, RoutedEventArgs e)
+    {
+        Vm?.StartMeter();
+        if (Vm?.MeterState == MainViewModel.MeterStep.Grey)
+            EnterMode(SampleMode.MeterGrey, Loc.T("框选中性灰"), false);
+    }
+
+    private void OnMeterCancel(object? sender, RoutedEventArgs e)
+    {
+        if (_mode is SampleMode.MeterGrey or SampleMode.MeterShadow) ExitMode();
+        Vm?.CancelMeter();
+    }
+
+    private void OnReselectMeterShadow(object? sender, RoutedEventArgs e)
+    {
+        Vm?.ReselectMeterShadow();
+        if (Vm?.MeterState == MainViewModel.MeterStep.Shadow)
+            EnterMode(SampleMode.MeterShadow, Vm.MeterReport, false);
+    }
+
+    private void OnMeterApply(object? sender, RoutedEventArgs e) => Vm?.ApplyMeter();
+
     private void OnSampleDarkroomGreyClick(object? sender, RoutedEventArgs e) => ToggleSampling(sender, SampleMode.DisplayNeutral,
         Loc.T("框选灰条或中性区域以调整滤色。Esc 取消。"), useNegative: false);
     private async void OnAutoDarkroomFilterClick(object? sender, RoutedEventArgs e)

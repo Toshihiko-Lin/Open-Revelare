@@ -36,6 +36,20 @@ public partial class MainViewModel
         get => AvailableDarkroomPapers.ToList().FindIndex(p => p.Id == DarkroomPaperStock);
         set { if ((uint)value < AvailableDarkroomPapers.Count) DarkroomPaperStock = AvailableDarkroomPapers[value].Id; }
     }
+    public bool DisplayBalanced => _darkroomSettings.BlackPointMode == DarkroomBlackPointMode.DisplayBalanced;
+    public void SetPaperAppearance(bool balanced)
+    {
+        if (balanced != DisplayBalanced)
+            DarkroomAction(() => ChangePaper(p => p.BlackPointMode = balanced
+                ? DarkroomBlackPointMode.DisplayBalanced : DarkroomBlackPointMode.PaperProof));
+    }
+
+    public double PrePaperContrast
+    {
+        get => _darkroomSettings.PrePaperContrast;
+        set => PaperValue(value, PrePaperContrast, .5, 3, v => _darkroomSettings.PrePaperContrast = v);
+    }
+
     public double DarkroomPaperMatte
     {
         get => _darkroomSettings.PaperSurfaceMatte;
@@ -85,6 +99,7 @@ public partial class MainViewModel
     {
         if (!IsDarkroomWorkflow || !_paramsLoaded || _suppressRender || _notifyingPaper) return;
         CancelRingAroundSession();
+        CancelMeter();
         change(_darkroomSettings);
         if (exposureOnly) NotifyExposure();
         else
@@ -97,6 +112,7 @@ public partial class MainViewModel
 
     private static void CopyPaper(DarkroomModeSettings source, DarkroomModeSettings target)
     {
+        target.BlackPointMode = source.BlackPointMode;
         target.PaperBorderPercent = source.PaperBorderPercent;
         target.PaperStock = source.PaperStock;
         target.PaperGrade = source.PaperGrade;
@@ -111,7 +127,8 @@ public partial class MainViewModel
         var targets = FrameScope.OtherFrames(Frames, CurrentFrame, HasFrameSelection).Where(f =>
         {
             var p = f.Params.DarkroomSettings;
-            return p.PaperBorderPercent != DarkroomBorderPercent || p.PaperStock != _darkroomSettings.PaperStock || p.PaperSurfaceMatte != DarkroomPaperMatte ||
+            return p.BlackPointMode != _darkroomSettings.BlackPointMode ||
+                p.PaperBorderPercent != DarkroomBorderPercent || p.PaperStock != _darkroomSettings.PaperStock || p.PaperSurfaceMatte != DarkroomPaperMatte ||
                 p.PaperGrade != DarkroomPaperGrade || p.PaperPreflash != DarkroomPaperPreflash || p.BwToning != DarkroomBwToning;
         }).ToArray();
         if (targets.Length == 0 || !TryApplyBatch(targets, p => CopyPaper(_darkroomSettings, p.DarkroomSettings), CurrentFrame)) return;
@@ -230,8 +247,8 @@ public partial class MainViewModel
 
     public void ResetDarkroomEnlarger() => DarkroomAction(() =>
     {
-        if (ExposureU.Any(v => v != 0) || DarkroomPaperPreflash != 0)
-            ChangePaper(p => { p.EnlargerLogExposure = [0, 0, 0]; p.PaperPreflash = 0; });
+        if (ExposureU.Any(v => v != 0) || DarkroomPaperPreflash != 0 || PrePaperContrast != 1)
+            ChangePaper(p => { p.EnlargerLogExposure = [0, 0, 0]; p.PaperPreflash = 0; p.PrePaperContrast = 1; });
     });
 
     private void NotifyDarkroomWorkflow()
@@ -272,6 +289,8 @@ public partial class MainViewModel
                 OnPropertyChanged(nameof(ActiveDarkroomPaperName));
                 OnPropertyChanged(nameof(IsDarkroomColorPaper));
                 OnPropertyChanged(nameof(IsDarkroomMonochromePaper));
+                OnPropertyChanged(nameof(DisplayBalanced));
+                OnPropertyChanged(nameof(PrePaperContrast));
                 OnPropertyChanged(nameof(DarkroomPaperMatte));
                 OnPropertyChanged(nameof(DarkroomPaperGrade));
                 OnPropertyChanged(nameof(DarkroomPaperGradeText));

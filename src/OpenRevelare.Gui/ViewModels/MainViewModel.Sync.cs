@@ -339,12 +339,15 @@ public partial class MainViewModel
             if (IsDarkroomWorkflow)
             {
                 if (Sync.DarkroomPaper) CopyPaper(s.DarkroomSettings, d.DarkroomSettings);
-                if (Sync.DarkroomEnlarger) d.DarkroomSettings.EnlargerLogExposure = [.. s.DarkroomSettings.EnlargerLogExposure];
+                if (Sync.DarkroomEnlarger)
+                {
+                    d.DarkroomSettings.EnlargerLogExposure = [.. s.DarkroomSettings.EnlargerLogExposure];
+                    d.DarkroomSettings.PrePaperContrast = s.DarkroomSettings.PrePaperContrast;
+                }
             }
             if (IsCinemaDiWorkflow && Sync.DiPrintLut)
             {
-                d.PrintLut = s.PrintLut;
-                d.PrintLutOutput = s.PrintLutOutput;
+                CopyBranch(s.CinemaDiSettings, d.CinemaDiSettings);
             }
             if (ShowStandardFinish && Sync.SceneWb) d.WbGains = [.. s.WbGains];
             if (ShowStandardFinish && Sync.SceneExposure) d.ExposureEv = s.ExposureEv;

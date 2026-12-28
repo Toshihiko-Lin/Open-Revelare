@@ -333,7 +333,7 @@ public partial class MainWindow : Window
                     if (args.PropertyName is nameof(MainViewModel.DiSignalStatusText) or nameof(MainViewModel.SelectedDiNode))
                         UpdateDiNodes(vm);
                     if (args.PropertyName == nameof(MainViewModel.CinemaLutPreviews) ||
-                        vm.IsCinemaDiWorkflow && args.PropertyName == nameof(MainViewModel.PrintLutIndex)) UpdateStockCards(vm);
+                        vm.IsCinemaDiWorkflow && args.PropertyName is nameof(MainViewModel.PrintLutIndex) or nameof(MainViewModel.CinemaStocks)) UpdateStockCards(vm);
                     if (args.PropertyName is nameof(MainViewModel.PrintLutIndex) or nameof(MainViewModel.CurrentFramePosition))
                         RefreshTimeline();
                     if (args.PropertyName is nameof(MainViewModel.IsOnboardingActive) or nameof(MainViewModel.OnboardingStep))
@@ -548,6 +548,7 @@ public partial class MainWindow : Window
     internal enum SampleMode
     {
         None, FilmBase, DMax, NeutralGrey, DisplayNeutral, Black, White, Crop, DustAdd, DustErase,
+        MeterGrey, MeterShadow, Place470, Place445, MatchPrint,
         StraightenH, StraightenV, DarkroomCrop,
     }
 
@@ -1162,6 +1163,7 @@ public partial class MainWindow : Window
     private void EnterMode(SampleMode mode, string banner, bool useNegative, bool manual = false)
     {
         EndOverlayGesture();
+        if (mode is not (SampleMode.MeterGrey or SampleMode.MeterShadow)) Vm?.CancelMeter();
         if (mode is not (SampleMode.DustAdd or SampleMode.DustErase)) CloseDustToolbar();
         // Arming another tool straight from the crop tool goes through here WITHOUT passing
         // ExitMode, so the crop-editing state had nothing to tear it down: CropEditing stayed
@@ -1612,6 +1614,12 @@ public partial class MainWindow : Window
             if (action == EscapeAction.Tour) { Vm?.CompleteOnboarding(); e.Handled = true; return; }
             if (action == EscapeAction.Flyout) { flyout?.Hide(); e.Handled = true; return; }
             if (action == EscapeAction.Loupe) { IsLoupeActive = false; e.Handled = true; return; }
+            if (Vm?.IsMeterActive == true)
+            {
+                OnMeterCancel(null, e);
+                e.Handled = true;
+                return;
+            }
             if (action == EscapeAction.Sample) { ExitMode(); e.Handled = true; return; }
             if (action == EscapeAction.Calibration) { Vm?.ExitFilmCalibration(false); e.Handled = true; return; }
         }
@@ -2774,7 +2782,12 @@ public partial class MainWindow : Window
         // turn is silently skipped.
         if (rect is { } r && Vm is not null) rect = Vm.UnorientNegativeSampleRect(r);
         ExitMode();
-        if (rect is null || Vm is null) return;
+        if (rect is null || Vm is null)
+        {
+            if (mode is SampleMode.MeterGrey or SampleMode.MeterShadow && Vm?.IsMeterActive == true)
+                EnterMode(mode, Vm.MeterReport, false);
+            return;
+        }
 
         // Backstop. This runs inside Avalonia's pointer dispatch: anything that escapes here
         // unwinds past the message loop and kills the process, taking every unsaved edit in the
@@ -2787,6 +2800,18 @@ public partial class MainWindow : Window
                 case SampleMode.FilmBase: Vm.SampleFilmBase(rect.Value); break;
                 case SampleMode.DMax: Vm.SampleDMax(rect.Value); break;
                 case SampleMode.NeutralGrey: Vm.SampleNeutralGrey(rect.Value); break;
+                case SampleMode.MeterGrey:
+                case SampleMode.MeterShadow:
+                    Vm.SampleMeter(rect.Value, mode == SampleMode.MeterShadow);
+                    if (Vm.MeterState is MainViewModel.MeterStep.Shadow or MainViewModel.MeterStep.Grey)
+                        EnterMode(Vm.MeterState == MainViewModel.MeterStep.Shadow ? SampleMode.MeterShadow : SampleMode.MeterGrey,
+                            Vm.MeterReport, false);
+                    break;
+                case SampleMode.Place470:
+                case SampleMode.Place445:
+                case SampleMode.MatchPrint:
+                    Vm.PlaceCinemaPatch(rect.Value, mode == SampleMode.Place470 ? 470 : mode == SampleMode.Place445 ? 445 : 0);
+                    break;
                 case SampleMode.DisplayNeutral:
                     if (Vm.IsCinemaDiWorkflow) Vm.SampleDiNeutral(rect.Value);
                     else Vm.SampleDisplayNeutral(rect.Value);
