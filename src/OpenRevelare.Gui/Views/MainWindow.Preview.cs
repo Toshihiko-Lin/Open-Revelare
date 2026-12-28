@@ -69,7 +69,6 @@ public partial class MainWindow
     private void SyncLoupe()
     {
         LoupeToggleBtn.IsEnabled = CanInspect;
-        LoupeToggleBtn.IsVisible = !DustToolbar.IsVisible;
         if (!CanInspect) _loupePinned = _loupeAltHeld = false;
         bool active = _loupePinned || _loupeAltHeld;
         bool changed = IsLoupeActive != active;

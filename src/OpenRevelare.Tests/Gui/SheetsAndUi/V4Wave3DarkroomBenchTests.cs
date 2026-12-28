@@ -159,6 +159,10 @@ public sealed class V4Wave3DarkroomBenchTests
             window.MouseUp(end, MouseButton.Left);
             Assert.Equal(0, vm.Rotation);
             Assert.False(window.PrintComposition.IsVisible);
+            window.QuickCropBtn.IsChecked = true;
+            window.QuickCropBtn.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            window.UpdateLayout();
+            Assert.True(window.DarkroomCropInteractiveHint.IsEffectivelyVisible);
             window.MouseDown(start, MouseButton.Left);
             window.MouseMove(end, RawInputModifiers.LeftMouseButton);
             window.MouseUp(end, MouseButton.Left);
@@ -166,6 +170,8 @@ public sealed class V4Wave3DarkroomBenchTests
             Assert.False(window.PrintComposition.IsVisible);
             vm.Undo();
             Assert.Equal(0, vm.Rotation);
+            Assert.True(window.CropDoneBtn.IsEffectivelyVisible);
+            window.CropDoneBtn.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             window.Zoom100Btn.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             start += new Vector(0, 65);
             window.MouseDown(start, MouseButton.Left);
@@ -431,8 +437,8 @@ public sealed class V4Wave3DarkroomBenchTests
                     button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                     Check(bench);
                 }
-                Toggle(window.QuickCropBtn, false);
-                window.CropCancelBtn.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Check(true);
+                Toggle(window.QuickCropBtn, true);
+                window.CropDoneBtn.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Check(true);
                 Toggle(window.DustToolBtn, true);
                 window.DustApplyBtn.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Check(true);
             }

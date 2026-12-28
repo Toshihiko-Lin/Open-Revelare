@@ -73,6 +73,12 @@ public static class Settings
             get => _darkroomBenchWidth;
             set => _darkroomBenchWidth = double.IsFinite(value) ? Math.Clamp(value, 320, 520) : 388;
         }
+        private double? _cinemaToolWidth;
+        public double? CinemaToolWidth
+        {
+            get => _cinemaToolWidth;
+            set => _cinemaToolWidth = PaneSize(value, 260, 440);
+        }
         private double _diGraphWidth = 320;
         public double DiGraphWidth
         {

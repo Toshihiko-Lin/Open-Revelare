@@ -498,17 +498,8 @@
                                           StrokeThickness="2" Foreground="{DynamicResource TextMuteBrush}" />
                                 <TextBlock Grid.Column="1" Text="{i18n:T '除尘修复'}" FontWeight="SemiBold"
                                            VerticalAlignment="Center" Margin="6,0" />
-                                <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="2" Cursor="Arrow">
-                                    <StackPanel.Styles>
-                                        <Style Selector="Button">
-                                            <Setter Property="Width" Value="24" />
-                                            <Setter Property="Height" Value="24" />
-                                            <Setter Property="MinWidth" Value="0" />
-                                            <Setter Property="MinHeight" Value="0" />
-                                            <Setter Property="Padding" Value="0" />
-                                        </Style>
-                                    </StackPanel.Styles>
-                                    <Button Name="DustPaletteCollapseBtn" Classes="ghost" Click="OnToggleDustPalette">
+                                <StackPanel Grid.Column="2" Classes="toolHeaderActions" Orientation="Horizontal" Spacing="2" Cursor="Arrow">
+                                    <Button Name="DustPaletteCollapseBtn" Classes="ghost">
                                         <Panel>
                                             <ctl:Icon Data="{StaticResource IcoChevronUp}" IsVisible="{Binding #DustPaletteBody.IsVisible}" />
                                             <ctl:Icon Data="{StaticResource IcoChevronDown}" IsVisible="{Binding !#DustPaletteBody.IsVisible}" />
@@ -530,6 +521,38 @@
                                     Content="{i18n:T '停回工作区'}" Click="OnDockDust" />
                         </Border>
                         <Border Name="DustPaletteBody" Grid.Row="1" Background="{DynamicResource PanelBrush}">
+                            <DockPanel>
+                                <StackPanel Name="DustToolbar" DockPanel.Dock="Top" IsVisible="False" Margin="10,8,10,4" Spacing="4">
+                                    <Grid ColumnDefinitions="*,*">
+                                        <ToggleButton Name="DustAddBtn" Classes="dustView" Click="OnDustAddClick"
+                                            ToolTip.Tip="{i18n:T '添加除尘：涂画需要修补的灰尘或漏检区域。[ 缩小、] 放大笔刷。'}"
+                                            AutomationProperties.Name="{i18n:T '添加除尘'}">
+                                            <StackPanel Orientation="Horizontal" Spacing="4">
+                                                <ctl:Icon Data="{StaticResource IcoBrush}" HorizontalAlignment="Center" />
+                                                <TextBlock Classes="toolCaption" Text="{i18n:T '补画'}" />
+                                            </StackPanel>
+                                        </ToggleButton>
+                                        <ToggleButton Name="DustEraseBtn" Grid.Column="1" Classes="dustView" Click="OnDustEraseClick"
+                                            ToolTip.Tip="{i18n:T '恢复原图：从除尘蒙版中减去涂画部分，保留原有细节。'}"
+                                            AutomationProperties.Name="{i18n:T '恢复原图'}">
+                                            <StackPanel Orientation="Horizontal" Spacing="4">
+                                                <ctl:Icon Data="{StaticResource IcoEraser}" HorizontalAlignment="Center" />
+                                                <TextBlock Classes="toolCaption" Text="{i18n:T '恢复'}" />
+                                            </StackPanel>
+                                        </ToggleButton>
+                                    </Grid>
+                                    <Border Name="DustViewSelector">
+                                        <Grid ColumnDefinitions="*,*">
+                                            <ToggleButton Name="DustMaskViewBtn" Classes="dustView" Click="OnDustReviewViewClick"
+                                                          Content="{i18n:T '蒙版'}" ToolTip.Tip="{i18n:T '显示并编辑除尘范围'}" />
+                                            <Button Name="DustCompareBtn" Grid.Column="1" Classes="dustView"
+                                                    ToolTip.Tip="{i18n:T '按住显示除尘前，松开预览修复（K）'}"
+                                                    AutomationProperties.Name="{i18n:T '除尘前后'}">
+                                                <TextBlock Name="DustCompareLabel" Text="{i18n:T '按住对比 (K)'}" TextTrimming="CharacterEllipsis" />
+                                            </Button>
+                                        </Grid>
+                                    </Border>
+                                </StackPanel>
                             <ScrollViewer Name="DustInspectorPanel" IsVisible="False" HorizontalScrollBarVisibility="Disabled">
                                 <StackPanel Grid.IsSharedSizeScope="True" Margin="0,2,0,6" Spacing="2">
                                     <Expander Classes="inspectorSection" Margin="0" Header="{i18n:T '自动检测'}" IsExpanded="True">
@@ -653,6 +676,7 @@
                                     </WrapPanel>
                                 </StackPanel>
                             </ScrollViewer>
+                            </DockPanel>
                         </Border>
                         <Border Name="DustPaletteFooter" Grid.Row="2" Padding="12,8,12,10" CornerRadius="0,0,7,7"
                                 BorderBrush="{DynamicResource BorderSoftBrush}" BorderThickness="0,1,0,0"
@@ -668,6 +692,152 @@
                                             IsVisible="False" Classes="primary" Click="OnApplyDustReviewClick" Content="{i18n:T '应用'}" />
                                 </Grid>
                             </StackPanel>
+                        </Border>
+                    </Grid>
+                </Border>
+                <Border Name="CropFloatingPalette" Width="300" CornerRadius="8" IsVisible="False"
+                        Background="{DynamicResource PanelBrush}" BorderBrush="{DynamicResource BorderBrush2}"
+                        BorderThickness="1" BoxShadow="0 8 24 0 #66000000">
+                    <Grid Name="CropPaletteContent" RowDefinitions="Auto,*,Auto">
+                        <Border Name="CropPaletteHeader" Height="34" Background="{DynamicResource ChromeBrush}"
+                                CornerRadius="7,7,0,0" Cursor="SizeAll" Padding="8,0,5,0">
+                            <Grid ColumnDefinitions="Auto,*,Auto">
+                                <ctl:Icon Data="M5 4h.5 M10 4h.5 M5 8h.5 M10 8h.5 M5 12h.5 M10 12h.5"
+                                          StrokeThickness="2" Foreground="{DynamicResource TextMuteBrush}" />
+                                <TextBlock Grid.Column="1" Name="CropPaletteTitle" Text="{i18n:T '裁切与构图'}" FontWeight="SemiBold"
+                                           VerticalAlignment="Center" Margin="6,0" />
+                                <StackPanel Grid.Column="2" Classes="toolHeaderActions" Orientation="Horizontal" Spacing="2" Cursor="Arrow">
+                                    <Button Name="CropPaletteCollapseBtn" Classes="ghost">
+                                        <Panel>
+                                            <ctl:Icon Data="{StaticResource IcoChevronUp}" IsVisible="{Binding #CropPaletteBody.IsVisible}" />
+                                            <ctl:Icon Data="{StaticResource IcoChevronDown}" IsVisible="{Binding !#CropPaletteBody.IsVisible}" />
+                                        </Panel>
+                                    </Button>
+                                    <Button Name="DetachCropBtn" Classes="ghost" Click="OnDetachCrop"
+                                            ToolTip.Tip="{i18n:T '弹出独立窗口（可拖至副屏）'}" AutomationProperties.Name="{i18n:T '弹出独立窗口'}">
+                                        <ctl:Icon Data="{StaticResource IcoScopeExpand}" />
+                                    </Button>
+                                    <Button Name="CropPaletteCloseBtn" Classes="ghost" Click="OnCloseCropPalette"
+                                            ToolTip.Tip="{i18n:T '关闭'}" AutomationProperties.Name="{i18n:T '关闭'}">
+                                        <ctl:Icon Data="{StaticResource IcoClose}" />
+                                    </Button>
+                                </StackPanel>
+                            </Grid>
+                        </Border>
+                        <Border Name="CropDockHeader" Height="34" Background="{DynamicResource ChromeBrush}" IsVisible="False">
+                            <Button Name="DockCropBtn" Classes="ghost" HorizontalAlignment="Right" Margin="6,0"
+                                    Content="{i18n:T '停回工作区'}" Click="OnDockCrop" />
+                        </Border>
+                        <Border Name="CropPaletteBody" Grid.Row="1" Background="{DynamicResource PanelBrush}">
+                            <ScrollViewer Name="CropInspectorPanel" IsVisible="False" HorizontalScrollBarVisibility="Disabled">
+                                <StackPanel Margin="12,6" Spacing="4">
+                                    <Grid ColumnDefinitions="Auto,*">
+                                        <TextBlock Classes="fieldLabel" Text="{i18n:T '方向'}" VerticalAlignment="Center" Margin="0,0,8,0" />
+                                        <StackPanel Name="CropOrientationTools" HorizontalAlignment="Right" Grid.Column="1" Orientation="Horizontal" Spacing="2" IsEnabled="{Binding HasImage}">
+                                            <Button Classes="icon" Click="OnRotateCcwClick"
+                                                    AutomationProperties.Name="{i18n:T '逆时针 90°'}" ToolTip.Tip="{i18n:T '逆时针 90°'}">
+                                                <ctl:Icon Data="{StaticResource IcoRotateCcw}" />
+                                            </Button>
+                                            <Button Classes="icon" Click="OnRotateCwClick"
+                                                    AutomationProperties.Name="{i18n:T '顺时针 90°'}" ToolTip.Tip="{i18n:T '顺时针 90°'}">
+                                                <ctl:Icon Data="{StaticResource IcoRotateCw}" />
+                                            </Button>
+                                            <Button Classes="icon" Click="OnFlipHClick"
+                                                    AutomationProperties.Name="{i18n:T '水平翻转'}" ToolTip.Tip="{i18n:T '水平翻转'}">
+                                                <ctl:Icon Data="{StaticResource IcoFlipH}" />
+                                            </Button>
+                                            <Button Classes="icon" Click="OnFlipVClick"
+                                                    AutomationProperties.Name="{i18n:T '竖直翻转'}" ToolTip.Tip="{i18n:T '竖直翻转'}">
+                                                <ctl:Icon Data="{StaticResource IcoFlipV}" />
+                                            </Button>
+                                        </StackPanel>
+                                    </Grid>
+                                    <Grid Name="CropAspectPresetSection" ColumnDefinitions="Auto,*">
+                                        <TextBlock Grid.Column="0" Classes="fieldLabel spine" Margin="0,0,6,0" Text="{i18n:T '比例预设'}" />
+                                        <ComboBox Grid.Column="1" Name="CropPresetCombo" HorizontalAlignment="Stretch"
+                                                  SelectedIndex="0" SelectionChanged="OnCropPresetChanged" IsEnabled="{Binding CanAutoCrop}"
+                                                  ToolTip.Tip="{i18n:T '选择拖框比例；自由不锁定比例。'}">
+                                            <ComboBoxItem Content="{i18n:T '自由'}" />
+                                            <ComboBoxItem Content="{i18n:T '135 全幅 — 内容 (3:2)'}" />
+                                            <ComboBoxItem Content="{i18n:T '135 全幅 — 含边框 (37:35)'}" />
+                                            <ComboBoxItem Content="{i18n:T '半格 — 内容 (3:4)'}" />
+                                            <ComboBoxItem Content="{i18n:T 'XPan 全幅 (65:24)'}" />
+                                            <ComboBoxItem Content="{i18n:T '645 — 内容 (4:3)'}" />
+                                            <ComboBoxItem Content="{i18n:T '6x6 — 内容 (1:1)'}" />
+                                            <ComboBoxItem Content="{i18n:T '6x7 — 内容 (7:6)'}" />
+                                            <ComboBoxItem Content="{i18n:T '6x9 — 内容 (3:2)'}" />
+                                            <ComboBoxItem Content="{i18n:T '6x12 全景 (2:1)'}" />
+                                        </ComboBox>
+                                    </Grid>
+                                    <Border Name="CropRotationSliderSection">
+                                        <ctl:SliderRow Label="{i18n:T '拉直'}" Minimum="-15" Maximum="15" Decimals="1" Increment="0.5" DefaultValue="0" Value="{Binding Rotation}" Bipolar="True" />
+                                    </Border>
+                                    <TextBlock Name="DarkroomCropInteractiveHint" IsVisible="False" Classes="groupHint" FontSize="11"
+                                               Text="{i18n:T '倍率、平移与微倾可直接在相纸尺框上拖动调整'}" TextTrimming="CharacterEllipsis" />
+                                    <Grid Classes="pairedActions" ColumnDefinitions="*,*">
+                                        <ToggleButton Name="StraightenHBtn" Grid.Column="0" Classes="sampling"
+                                                      Click="OnStraightenHClick" IsEnabled="{Binding HasImage}"
+                                                      ToolTip.Tip="{i18n:T '在预览上拖一条应当水平的参考线，松开即转正'}">
+                                            <Grid ColumnDefinitions="Auto,*">
+                                                <ctl:Icon Grid.Column="0" Margin="0,0,6,0" VerticalAlignment="Center" Data="{StaticResource IcoLevelH}" />
+                                                <TextBlock Grid.Column="1" TextWrapping="Wrap" Text="{i18n:T '取水平'}" VerticalAlignment="Center" />
+                                            </Grid>
+                                        </ToggleButton>
+                                        <ToggleButton Name="StraightenVBtn" Grid.Column="1" Classes="sampling"
+                                                      Margin="6,0,0,0"
+                                                      Click="OnStraightenVClick" IsEnabled="{Binding HasImage}"
+                                                      ToolTip.Tip="{i18n:T '在预览上拖一条应当垂直的参考线，松开即转正'}">
+                                            <Grid ColumnDefinitions="Auto,*">
+                                                <ctl:Icon Grid.Column="0" Margin="0,0,6,0" VerticalAlignment="Center" Data="{StaticResource IcoLevelV}" />
+                                                <TextBlock Grid.Column="1" TextWrapping="Wrap" Text="{i18n:T '取垂直'}" VerticalAlignment="Center" />
+                                            </Grid>
+                                        </ToggleButton>
+                                    </Grid>
+                                    <Expander Name="AutoCrop135Expander" Header="{i18n:T '135 辅助识别'}"
+                                              Theme="{StaticResource SubExpander}" IsExpanded="False" Margin="0,4,0,0">
+                                        <StackPanel Spacing="6">
+                                            <TextBlock Classes="groupHint" Text="{i18n:T '仅适用于 135 全幅；其他片幅请手动裁切。'}" TextWrapping="Wrap" />
+                                            <TextBlock Classes="groupHint" TextWrapping="Wrap"
+                                                       Text="{Binding AutoCropSplitHintText}" IsVisible="{Binding ShowAutoCropSplitHint}" />
+                                            <Grid ColumnDefinitions="*,*">
+                                                <RadioButton Grid.Column="0" GroupName="AutoCropOutput" IsChecked="{Binding AutoCropContentMode}" IsEnabled="{Binding CanAutoCrop}">
+                                                    <TextBlock TextWrapping="Wrap" Text="{i18n:T '仅画面 3:2'}" />
+                                                </RadioButton>
+                                                <RadioButton Grid.Column="1" GroupName="AutoCropOutput" IsChecked="{Binding AutoCropIncludeSprockets}" IsEnabled="{Binding CanAutoCrop}">
+                                                    <TextBlock TextWrapping="Wrap" Text="{i18n:T '含齿孔 35:37'}" />
+                                                </RadioButton>
+                                            </Grid>
+                                            <Grid ColumnDefinitions="*,*">
+                                                <Button Grid.Column="0" Name="Find135BoundaryButton" Content="{i18n:T '识别本帧'}" Click="OnAutoCropCurrentClick"
+                                                        IsEnabled="{Binding CanAutoCropCurrent}" HorizontalAlignment="Stretch" />
+                                                <Button Grid.Column="1" Content="{Binding CropBatchDetectionLabel}" Click="OnAutoCropRollClick" Margin="6,0,0,0"
+                                                        IsEnabled="{Binding CanAutoCropBatch}" HorizontalAlignment="Stretch"
+                                                        ToolTip.Tip="{i18n:T '逐帧定位，可靠帧辅助校验尺寸；有勾选只处理勾选帧，否则处理整卷。'}" />
+                                            </Grid>
+                                            <TextBlock Classes="groupHint" TextWrapping="Wrap" Text="{Binding AutoCropOutputHint}" />
+                                            <TextBlock Classes="groupHint" TextWrapping="Wrap" Text="{Binding AutoCropFailureText}" IsVisible="{Binding HasAutoCropFailure}" />
+                                            <Button Content="{i18n:T '恢复识别前'}" Click="OnRestoreAutoCropRecoveryClick"
+                                                    IsVisible="{Binding HasAutoCropRecovery}" IsEnabled="{Binding CanAutoCrop}"
+                                                    ToolTip.Tip="{i18n:T '恢复上次识别前的裁切、方向和拉直，不改变镜头与成片设置。'}" />
+                                            <Button Content="{i18n:T '取消识别'}" Click="OnCancelAutoCropClick" IsVisible="{Binding IsAutoCropping}" />
+                                        </StackPanel>
+                                    </Expander>
+                                    <Grid ColumnDefinitions="*,Auto,Auto">
+                                        <Button Grid.Column="1" Content="{i18n:T '清除'}" Click="OnClearCropClick"
+                                                Margin="6,0,0,0" IsEnabled="{Binding HasImage}" />
+                                        <Button Grid.Column="2" Content="{i18n:T '恢复分割格'}" Click="OnResetCropToSplitCellClick"
+                                                Margin="6,0,0,0" IsVisible="{Binding HasSplitCell}" IsEnabled="{Binding CanResetCropToSplitCell}"
+                                                ToolTip.Tip="{i18n:T '恢复自动分割时的原始画格。「清除」可显示整张扫描。'}" />
+                                    </Grid>
+                                    <Button HorizontalAlignment="Stretch" Content="{Binding CropSyncLabel}" IsVisible="{Binding CanSyncReferenceCrop}" Click="OnApplyCropClick" />
+                                </StackPanel>
+                            </ScrollViewer>
+                        </Border>
+                        <Border Name="CropPaletteFooter" Grid.Row="2" Padding="12,8,12,10" CornerRadius="0,0,7,7"
+                                BorderBrush="{DynamicResource BorderSoftBrush}" BorderThickness="0,1,0,0"
+                                Background="{DynamicResource ChromeBrush}">
+                            <Button Name="CropDoneBtn" Classes="primary" MinHeight="28" HorizontalAlignment="Stretch"
+                                    Content="{i18n:T '完成'}" Click="OnCropApplyClick" />
                         </Border>
                     </Grid>
                 </Border>
@@ -1246,7 +1416,7 @@
                     </Border>
                 </Grid>
             </Grid>
-            <Grid Name="CinemaWorkspace" Grid.Column="2" RowDefinitions="0,*,0,0,0,0" ColumnDefinitions="*,0,0">
+            <Grid Name="CinemaWorkspace" Grid.Column="2" RowDefinitions="0,*,0,0,0,0" ColumnDefinitions="*,0,0,0,0">
                 <Grid Name="SerialGraph" ColumnDefinitions="Auto,*,Auto" Grid.Column="2" Grid.Row="1" RowDefinitions="Auto,*" Background="{DynamicResource Panel2Brush}" IsVisible="False">
                     <TextBlock Name="GraphTitle" Margin="6,0" Text="{i18n:T '串行节点'}" FontWeight="SemiBold" VerticalAlignment="Center" />
                     <Grid Name="GraphHeader" VerticalAlignment="Center" Grid.Column="1" Grid.ColumnSpan="2" ColumnDefinitions="*,Auto,Auto" Height="28" Margin="6,0">
@@ -1326,15 +1496,37 @@
                         ToolTip.Tip="{i18n:T '拖动调整，双击或回车复位'}">
                     <Border Width="2" />
                 </Border>
-                <Border Name="DiTimelineSplitter" Grid.ColumnSpan="3" Grid.Row="2" Classes="diGrip" Height="6" Focusable="True" Cursor="SizeNorthSouth"
+                <Border Name="CinemaToolSplitter" Grid.Column="3" Grid.Row="1" Classes="diGrip" Width="6" Focusable="True"
+                        IsVisible="False" Cursor="SizeWestEast" AutomationProperties.Name="{i18n:T '工具面板宽度'}"
+                        ToolTip.Tip="{i18n:T '拖动调整，双击或回车复位'}">
+                    <Border Width="2" />
+                </Border>
+                <Grid Name="CinemaToolPane" Grid.Column="4" Grid.Row="1" RowDefinitions="34,*"
+                      Background="{DynamicResource Panel2Brush}" IsVisible="False">
+                    <Grid ColumnDefinitions="*,Auto" Margin="12,0,6,0">
+                        <TextBlock Name="CinemaToolTitle" FontWeight="SemiBold" VerticalAlignment="Center" />
+                        <StackPanel Grid.Column="1" Classes="toolHeaderActions" Orientation="Horizontal" Spacing="2">
+                            <Button Name="CinemaToolDetachBtn" Classes="ghost" Click="OnDetachCinemaTool"
+                                    ToolTip.Tip="{i18n:T '弹出独立窗口（可拖至副屏）'}" AutomationProperties.Name="{i18n:T '弹出独立窗口'}">
+                                <ctl:Icon Data="{StaticResource IcoScopeExpand}" />
+                            </Button>
+                            <Button Name="CinemaToolCloseBtn" Classes="ghost" Click="OnCloseCinemaTool"
+                                    ToolTip.Tip="{i18n:T '关闭'}" AutomationProperties.Name="{i18n:T '关闭'}">
+                                <ctl:Icon Data="{StaticResource IcoClose}" />
+                            </Button>
+                        </StackPanel>
+                    </Grid>
+                    <Border Name="CinemaToolHost" Grid.Row="1" />
+                </Grid>
+                <Border Name="DiTimelineSplitter" Grid.ColumnSpan="5" Grid.Row="2" Classes="diGrip" Height="6" Focusable="True" Cursor="SizeNorthSouth"
                         ToolTip.Tip="{i18n:T '拖动调整，双击或回车复位'}">
                     <Border Height="2" />
                 </Border>
-                <Border Name="DiConsoleSplitter" Grid.ColumnSpan="3" Grid.Row="4" Classes="diGrip" Height="6" Focusable="True" Cursor="SizeNorthSouth"
+                <Border Name="DiConsoleSplitter" Grid.ColumnSpan="5" Grid.Row="4" Classes="diGrip" Height="6" Focusable="True" Cursor="SizeNorthSouth"
                         ToolTip.Tip="{i18n:T '拖动调整，双击或回车复位'}">
                     <Border Height="2" />
                 </Border>
-                <LayoutTransformControl Name="ConsoleScale" Grid.ColumnSpan="3" Grid.Row="5">
+                <LayoutTransformControl Name="ConsoleScale" Grid.ColumnSpan="5" Grid.Row="5">
                 <Grid Name="GradingConsole" ColumnDefinitions="380,6,*,6,368" Background="{DynamicResource PanelBrush}" IsVisible="False">
                     <Grid Name="PrinterLightDeck" RowDefinitions="28,*,Auto,Auto,28" Grid.IsSharedSizeScope="True" Margin="8,0">
                         <Grid ColumnDefinitions="*,Auto,Auto">
@@ -1486,7 +1678,7 @@
                                             <TextBlock Classes="toolCaption" Text="{i18n:T '裁切'}" VerticalAlignment="Center" />
                                         </StackPanel>
                                     </ToggleButton>
-                                    <ToggleButton IsVisible="{Binding !IsFilmCalibrationOpen}" Name="DustToolBtn" Classes="viewMode" Click="OnDustToolClick" IsEnabled="{Binding HasImage}"
+                                    <ToggleButton Name="DustToolBtn" Classes="viewMode" Click="OnDustToolClick" IsEnabled="{Binding HasImage}"
                                                   AutomationProperties.Name="{i18n:T '除尘'}" ToolTip.Tip="{i18n:T '除尘'}">
                                         <StackPanel Orientation="Horizontal" Spacing="4">
                                             <ctl:Icon Data="{StaticResource IcoBrush}" />
@@ -1544,38 +1736,6 @@
                                         </Button>
                                         <Button Name="ResetOpticalCrop" Classes="btnTool" Padding="5,0" Click="OnOpticalReset" IsVisible="{Binding HasDarkroomOpticalCrop}" />
                                     </StackPanel>
-                                </StackPanel>
-                                <StackPanel Name="DustToolbar" Classes="previewTools" IsVisible="False" Orientation="Horizontal" Spacing="4">
-                                    <ToggleButton Name="DustAddBtn" Classes="viewMode" Click="OnDustAddClick"
-                                        ToolTip.Tip="{i18n:T '添加除尘：涂画需要修补的灰尘或漏检区域。[ 缩小、] 放大笔刷。'}"
-                                        AutomationProperties.Name="{i18n:T '添加除尘'}">
-                                        <StackPanel Orientation="Horizontal" Spacing="4">
-                                            <ctl:Icon Data="{StaticResource IcoBrush}" HorizontalAlignment="Center" />
-                                            <TextBlock Classes="toolCaption" Text="{i18n:T '补画'}" />
-                                        </StackPanel>
-                                    </ToggleButton>
-                                    <ToggleButton Name="DustEraseBtn" Classes="viewMode" Click="OnDustEraseClick"
-                                        ToolTip.Tip="{i18n:T '恢复原图：从除尘蒙版中减去涂画部分，保留原有细节。'}"
-                                        AutomationProperties.Name="{i18n:T '恢复原图'}">
-                                        <StackPanel Orientation="Horizontal" Spacing="4">
-                                            <ctl:Icon Data="{StaticResource IcoEraser}" HorizontalAlignment="Center" />
-                                            <TextBlock Classes="toolCaption" Text="{i18n:T '恢复'}" />
-                                        </StackPanel>
-                                    </ToggleButton>
-                                    <Border Name="DustViewSelector">
-                                        <StackPanel Orientation="Horizontal" Spacing="1">
-                                            <ToggleButton Name="DustMaskViewBtn" Classes="dustView" Click="OnDustReviewViewClick"
-                                                          Content="{i18n:T '蒙版'}" ToolTip.Tip="{i18n:T '显示并编辑除尘范围'}" />
-                                            <Button Name="DustCompareBtn" Classes="ghost"
-                                                    ToolTip.Tip="{i18n:T '按住显示除尘前，松开预览修复（K）'}"
-                                                    AutomationProperties.Name="{i18n:T '除尘前后'}">
-                                                <StackPanel Orientation="Horizontal" Spacing="5">
-                                                    <ctl:Icon Data="{StaticResource IcoCompare}" />
-                                                    <TextBlock Name="DustCompareLabel" Text="{i18n:T '对比'}" TextWrapping="NoWrap" />
-                                                </StackPanel>
-                                            </Button>
-                                        </StackPanel>
-                                    </Border>
                                 </StackPanel>
                             </Panel>
                         </ScrollViewer>
@@ -1992,7 +2152,7 @@
                         </Grid>
                     </Grid>
                 </Border>
-                <Border Name="DiTimelineContainer" Grid.Row="4" IsVisible="False" Background="{DynamicResource Panel2Brush}" ClipToBounds="True">
+                <Border Name="DiTimelineContainer" Grid.ColumnSpan="5" Grid.Row="4" IsVisible="False" Background="{DynamicResource Panel2Brush}" ClipToBounds="True">
                     <Grid RowDefinitions="28,*">
                         <Border Name="DiTimelineBar" Height="28" Padding="6,0">
                             <Grid ColumnDefinitions="Auto,4,Auto,8,Auto,*,Auto,Auto">
@@ -2140,105 +2300,6 @@
                                        ToolTip.Tip="{i18n:T '在观片映射前整体增减曝光。'}" />
                     </StackPanel>
                 </Border>
-                <ScrollViewer Name="CropInspectorPanel" Grid.Row="2" IsVisible="False" HorizontalScrollBarVisibility="Disabled">
-                    <StackPanel Margin="12" Spacing="6">
-                        <Grid ColumnDefinitions="Auto,*">
-                            <TextBlock Classes="fieldLabel" Text="{i18n:T '方向'}" VerticalAlignment="Center" Margin="0,0,8,0" />
-                            <StackPanel Name="CropOrientationTools" Grid.Column="1" Orientation="Horizontal" Spacing="2" IsEnabled="{Binding HasImage}">
-                                <Button Classes="icon" Click="OnRotateCcwClick"
-                                        AutomationProperties.Name="{i18n:T '逆时针 90°'}" ToolTip.Tip="{i18n:T '逆时针 90°'}">
-                                    <ctl:Icon Data="{StaticResource IcoRotateCcw}" />
-                                </Button>
-                                <Button Classes="icon" Click="OnRotateCwClick"
-                                        AutomationProperties.Name="{i18n:T '顺时针 90°'}" ToolTip.Tip="{i18n:T '顺时针 90°'}">
-                                    <ctl:Icon Data="{StaticResource IcoRotateCw}" />
-                                </Button>
-                                <Button Classes="icon" Click="OnFlipHClick"
-                                        AutomationProperties.Name="{i18n:T '水平翻转'}" ToolTip.Tip="{i18n:T '水平翻转'}">
-                                    <ctl:Icon Data="{StaticResource IcoFlipH}" />
-                                </Button>
-                                <Button Classes="icon" Click="OnFlipVClick"
-                                        AutomationProperties.Name="{i18n:T '竖直翻转'}" ToolTip.Tip="{i18n:T '竖直翻转'}">
-                                    <ctl:Icon Data="{StaticResource IcoFlipV}" />
-                                </Button>
-                            </StackPanel>
-                        </Grid>
-                        <Grid ColumnDefinitions="Auto,*">
-                            <TextBlock Grid.Column="0" Classes="fieldLabel spine" Text="{i18n:T '比例预设'}" />
-                            <ComboBox Grid.Column="1" Name="CropPresetCombo" HorizontalAlignment="Stretch"
-                                      SelectedIndex="0" SelectionChanged="OnCropPresetChanged" IsEnabled="{Binding CanAutoCrop}"
-                                      ToolTip.Tip="{i18n:T '选择拖框比例；自由不锁定比例。'}">
-                                <ComboBoxItem Content="{i18n:T '自由'}" />
-                                <ComboBoxItem Content="{i18n:T '135 全幅 — 内容 (3:2)'}" />
-                                <ComboBoxItem Content="{i18n:T '135 全幅 — 含边框 (37:35)'}" />
-                                <ComboBoxItem Content="{i18n:T '半格 — 内容 (3:4)'}" />
-                                <ComboBoxItem Content="{i18n:T 'XPan 全幅 (65:24)'}" />
-                                <ComboBoxItem Content="{i18n:T '645 — 内容 (4:3)'}" />
-                                <ComboBoxItem Content="{i18n:T '6x6 — 内容 (1:1)'}" />
-                                <ComboBoxItem Content="{i18n:T '6x7 — 内容 (7:6)'}" />
-                                <ComboBoxItem Content="{i18n:T '6x9 — 内容 (3:2)'}" />
-                                <ComboBoxItem Content="{i18n:T '6x12 全景 (2:1)'}" />
-                            </ComboBox>
-                        </Grid>
-                        <ctl:SliderRow Label="{i18n:T '拉直'}" Minimum="-15" Maximum="15" Decimals="1" Increment="0.5" DefaultValue="0" Value="{Binding Rotation}" Bipolar="True" />
-                        <Grid Classes="pairedActions" ColumnDefinitions="*,*">
-                            <ToggleButton Name="StraightenHBtn" Grid.Column="0" Classes="sampling"
-                                          Click="OnStraightenHClick" IsEnabled="{Binding HasImage}"
-                                          ToolTip.Tip="{i18n:T '在预览上拖一条应当水平的参考线，松开即转正'}">
-                                <Grid ColumnDefinitions="Auto,*">
-                                    <ctl:Icon Grid.Column="0" Margin="0,0,6,0" VerticalAlignment="Center" Data="{StaticResource IcoLevelH}" />
-                                    <TextBlock Grid.Column="1" TextWrapping="Wrap" Text="{i18n:T '取水平'}" VerticalAlignment="Center" />
-                                </Grid>
-                            </ToggleButton>
-                            <ToggleButton Name="StraightenVBtn" Grid.Column="1" Classes="sampling"
-                                          Margin="6,0,0,0"
-                                          Click="OnStraightenVClick" IsEnabled="{Binding HasImage}"
-                                          ToolTip.Tip="{i18n:T '在预览上拖一条应当垂直的参考线，松开即转正'}">
-                                <Grid ColumnDefinitions="Auto,*">
-                                    <ctl:Icon Grid.Column="0" Margin="0,0,6,0" VerticalAlignment="Center" Data="{StaticResource IcoLevelV}" />
-                                    <TextBlock Grid.Column="1" TextWrapping="Wrap" Text="{i18n:T '取垂直'}" VerticalAlignment="Center" />
-                                </Grid>
-                            </ToggleButton>
-                        </Grid>
-                        <Grid ColumnDefinitions="*,Auto,Auto">
-                            <Button Grid.Column="1" Content="{i18n:T '清除'}" Click="OnClearCropClick"
-                                    Margin="6,0,0,0" IsEnabled="{Binding HasImage}" />
-                            <Button Grid.Column="2" Content="{i18n:T '恢复分割格'}" Click="OnResetCropToSplitCellClick"
-                                    Margin="6,0,0,0" IsVisible="{Binding HasSplitCell}" IsEnabled="{Binding CanResetCropToSplitCell}"
-                                    ToolTip.Tip="{i18n:T '恢复自动分割时的原始画格。「清除」可显示整张扫描。'}" />
-                        </Grid>
-                        <Expander Name="AutoCrop135Expander" Header="{i18n:T '135 辅助识别'}"
-                                  Theme="{StaticResource SubExpander}" IsExpanded="False" Margin="0,8,0,0">
-                            <StackPanel Spacing="6">
-                                <TextBlock Classes="groupHint" Text="{i18n:T '仅适用于 135 全幅；其它片幅请使用上方手动裁切。'}" TextWrapping="Wrap" />
-                                <TextBlock Classes="groupHint" TextWrapping="Wrap"
-                                           Text="{Binding AutoCropSplitHintText}" IsVisible="{Binding ShowAutoCropSplitHint}" />
-                                <Grid ColumnDefinitions="*,*">
-                                    <RadioButton Grid.Column="0" GroupName="AutoCropOutput" IsChecked="{Binding AutoCropContentMode}" IsEnabled="{Binding CanAutoCrop}">
-                                        <TextBlock TextWrapping="Wrap" Text="{i18n:T '仅画面 3:2'}" />
-                                    </RadioButton>
-                                    <RadioButton Grid.Column="1" GroupName="AutoCropOutput" IsChecked="{Binding AutoCropIncludeSprockets}" IsEnabled="{Binding CanAutoCrop}">
-                                        <TextBlock TextWrapping="Wrap" Text="{i18n:T '含齿孔 35:37'}" />
-                                    </RadioButton>
-                                </Grid>
-                                <Grid ColumnDefinitions="*,*">
-                                    <Button Grid.Column="0" Name="Find135BoundaryButton" Content="{i18n:T '识别本帧'}" Click="OnAutoCropCurrentClick"
-                                            IsEnabled="{Binding CanAutoCropCurrent}" HorizontalAlignment="Stretch" />
-                                    <Button Grid.Column="1" Content="{Binding CropBatchDetectionLabel}" Click="OnAutoCropRollClick" Margin="6,0,0,0"
-                                            IsEnabled="{Binding CanAutoCropBatch}" HorizontalAlignment="Stretch"
-                                            ToolTip.Tip="{i18n:T '逐帧定位，可靠帧辅助校验尺寸；有勾选只处理勾选帧，否则处理整卷。'}" />
-                                </Grid>
-                                <TextBlock Classes="groupHint" TextWrapping="Wrap" Text="{Binding AutoCropOutputHint}" />
-                                <TextBlock Classes="groupHint" TextWrapping="Wrap" Text="{Binding AutoCropFailureText}" IsVisible="{Binding HasAutoCropFailure}" />
-                                <Button Content="{i18n:T '恢复识别前'}" Click="OnRestoreAutoCropRecoveryClick"
-                                        IsVisible="{Binding HasAutoCropRecovery}" IsEnabled="{Binding CanAutoCrop}"
-                                        ToolTip.Tip="{i18n:T '恢复上次识别前的裁切、方向和拉直，不改变镜头与成片设置。'}" />
-                                <Button Content="{i18n:T '取消识别'}" Click="OnCancelAutoCropClick" IsVisible="{Binding IsAutoCropping}" />
-                            </StackPanel>
-                        </Expander>
-                        <Button Content="{Binding CropSyncLabel}" IsVisible="{Binding CanSyncReferenceCrop}" Click="OnApplyCropClick" />
-                    </StackPanel>
-                </ScrollViewer>
                 <Border Name="FilmCalibrationPanel" DataContextChanged="OnStationContextChanged" Grid.IsSharedSizeScope="True" Grid.Row="2" Background="{DynamicResource PanelBrush}" IsVisible="False">
                     <Grid RowDefinitions="Auto,*">
                         <Border Name="CalibrationScopeBar" Height="48" Padding="12,0" BorderThickness="0,1"

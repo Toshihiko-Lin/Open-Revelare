@@ -90,6 +90,7 @@ public partial class MainWindow
     {
         FoldGraph.Content = ribbon ? Loc.T("展开节点图") : Loc.T("收起节点图");
         Grid.SetColumn(SerialGraph, ribbon ? 0 : 2);
+        Grid.SetColumnSpan(SerialGraph, ribbon ? 5 : 1);
         Grid.SetRow(SerialGraph, ribbon ? 0 : 1);
         if (GraphWires.Ribbon == ribbon && GraphNetwork.ColumnDefinitions.Count > 0) return;
         GraphWires.Ribbon = ribbon;

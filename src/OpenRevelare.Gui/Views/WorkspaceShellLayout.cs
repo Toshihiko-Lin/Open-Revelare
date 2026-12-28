@@ -3,7 +3,7 @@ using OpenRevelare.Core;
 
 namespace OpenRevelare.Gui.Views;
 
-internal enum ContextToolKind { None, FilmCalibration, Crop }
+internal enum ContextToolKind { None, FilmCalibration }
 
 internal readonly record struct WorkspaceLayoutKey(int Breakpoint, RenderWorkflowMode Workflow,
     ContextToolKind ContextTool, bool ContactsOpen, bool TimelineCollapsed, bool CompactFilmRail);
@@ -25,7 +25,7 @@ internal static class WorkspaceControlHost
         targetHost.Children.Insert(index ?? targetHost.Children.Count, child);
     }
 
-    private static void Detach(Control child)
+    public static void Detach(Control child)
     {
         switch (child.Parent)
         {

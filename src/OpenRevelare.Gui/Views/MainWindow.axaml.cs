@@ -114,6 +114,9 @@ public partial class MainWindow : Window
             () => Settings.Current.DustTrainingRetentionEnabled, UpdateDustToolbar,
             status => { if (Vm is { } vm) vm.StatusText = status; });
         InitializeComponent();
+        _dustPalette = new(this, DustFloatingPalette, DustPaletteHeader, DustPaletteBody, DustDockHeader, DustPaletteCollapseBtn);
+        _cropPalette = new(this, CropFloatingPalette, CropPaletteHeader, CropPaletteBody, CropDockHeader, CropPaletteCollapseBtn);
+        InitializeToolPalettes();
         FinishingColourSection.PropertyChanged += TrackStandardSection;
         WorkflowCurves.PropertyChanged += TrackStandardSection;
         AddHandler(KeyUpEvent, OnCompareKeyUp, RoutingStrategies.Tunnel, handledEventsToo: true);
@@ -156,6 +159,7 @@ public partial class MainWindow : Window
         ActualThemeVariantChanged += (_, _) =>
         {
             if (_dustWindow != null) _dustWindow.RequestedThemeVariant = ActualThemeVariant;
+            if (_cropWindow != null) _cropWindow.RequestedThemeVariant = ActualThemeVariant;
             UpdateWorkbench();
             QueueWindowsPresentation();
         };
@@ -274,6 +278,8 @@ public partial class MainWindow : Window
                     if (DustToolbar.IsVisible && args.PropertyName is nameof(MainViewModel.PreviewScene) or nameof(MainViewModel.Patch))
                         _manualDust.UpdateDetail();
                     if (args.PropertyName == nameof(MainViewModel.ActiveWorkbenchView) && _mode != SampleMode.None) ExitMode();
+                    if (args.PropertyName == nameof(MainViewModel.RenderWorkflow) && IsCropPanelOpen &&
+                        (_mode == SampleMode.DarkroomCrop) != vm.IsDarkroomWorkflow) ExitMode();
                     if (args.PropertyName is nameof(MainViewModel.HasImage) or nameof(MainViewModel.ActiveWorkbenchView)
                         or nameof(MainViewModel.CanChooseRenderWorkflow) or nameof(MainViewModel.IsCinemaDiWorkflow)
                         or nameof(MainViewModel.RenderWorkflow) or nameof(MainViewModel.IsFilmCalibrationOpen)
@@ -305,6 +311,9 @@ public partial class MainWindow : Window
                     if (args.PropertyName == nameof(MainViewModel.IsLibraryMode) ||
                         (args.PropertyName == nameof(MainViewModel.CurrentFrame) && !vm.IsReorderingFrames))
                     {
+                        // A crop draft belongs to this frame. Same-frame undo/redo also reloads
+                        // parameters, so close on a frame switch, not on every parameter reload.
+                        if (IsCropPanelOpen) ExitMode();
                         CloseDustToolbar(stashDraft: true);
                         UpdateOutputToolbar();
                         _stashedDustDrafts.RetainOnly(vm.Frames);
@@ -353,12 +362,13 @@ public partial class MainWindow : Window
                 {
                     Curves.SetAll(p.CurvePointsM, p.CurvePointsR, p.CurvePointsG, p.CurvePointsB, p.CurvePreserveHue);
                     UpdateDiNodes(vm);
-                    // The crop frame belongs to the picture it was placed on. Carrying it to the
-                    // next frame leaves a box sitting over a composition nobody chose it for, and
-                    // the arriving frame's own crop stays suppressed while it does.
-                    if (_mode == SampleMode.Crop) ExitMode();
                     SyncCropPreset(vm);
-                    ResetZoom();   // a new frame to back to fit
+                    if (_mode == SampleMode.Crop)
+                    {
+                        _cropDraft = vm.CurrentCrop ?? CropDraftGeometry.CreateInitialDraft(_cropAspect, vm.CropFrameSize);
+                        RenderCropFrame();
+                    }
+                    else if (!IsCropPanelOpen) ResetZoom();
                 };
                 vm.RollImported += OnRollImported;
                 // macOS 顶端菜单栏（P4）。挂在这里而不是构造函数里：菜单项的 IsEnabled 直接
@@ -495,7 +505,7 @@ public partial class MainWindow : Window
     internal enum SampleMode
     {
         None, FilmBase, DMax, NeutralGrey, DisplayNeutral, Black, White, Crop, DustAdd, DustErase,
-        StraightenH, StraightenV,
+        StraightenH, StraightenV, DarkroomCrop,
     }
 
     /// <summary>The straighten tools drag a LINE, not a rect — they read an angle, not a region.</summary>
@@ -1092,6 +1102,7 @@ public partial class MainWindow : Window
         DarkroomGreyBtn.IsChecked = DiNeutralBtn.IsChecked = NeutralBtn.IsChecked = _mode == SampleMode.DisplayNeutral;
         BlackBtn.IsChecked = _mode == SampleMode.Black;
         WhiteBtn.IsChecked = _mode == SampleMode.White;
+        if (!IsCropPanelOpen) _cropWindow?.Close();
         CalibrationCropBtn.IsChecked = QuickCropBtn.IsChecked = IsCropPanelOpen;
         UpdateInspectorPanels();
         DustAddBtn.IsChecked = _mode == SampleMode.DustAdd;
@@ -1132,14 +1143,22 @@ public partial class MainWindow : Window
             DustBrushRing.IsVisible = false;
             QueueDustPresentation();
         }
+        if (mode == SampleMode.DarkroomCrop)
+        {
+            // Keep the optical crop and easel gestures live. There is no rectangle to commit.
+            Banner.IsVisible = BannerCloseBtn.IsVisible = false;
+            UpdateNoticeStrip();
+            ToolTip.SetTip(CropDoneBtn, null);
+            Overlay.ClearValue(CursorProperty);
+            return;
+        }
         Overlay.Cursor = CropCross;
         BannerText.Text = banner;
 
         bool crop = mode == SampleMode.Crop;
-        // A dismissal applies to the banner the user dismissed, not to every future one: arming a
-        // tool is a fresh request for its instructions, and in crop mode the hint is now the only
-        // place 回车/Esc are stated. ApplyBannerVisibility owns the buttons.
-        _bannerHintDismissed = IsDustMode;
+        // A docked native notice would resize the viewer. Keep the crop hint with its action.
+        if (crop) ToolTip.SetTip(CropDoneBtn, banner);
+        _bannerHintDismissed = IsDustMode || crop;
         ApplyBannerVisibility(crop);
         if (IsDustMode)
         {
@@ -1324,7 +1343,7 @@ public partial class MainWindow : Window
     {
         if (Vm?.HasImage != true || (Vm.IsFilmCalibrationOpen &&
             (!Vm.CanEditCalibration || mode is not (SampleMode.FilmBase or SampleMode.DMax or SampleMode.NeutralGrey
-                or SampleMode.Crop or SampleMode.StraightenH or SampleMode.StraightenV))))
+                or SampleMode.Crop or SampleMode.StraightenH or SampleMode.StraightenV or SampleMode.DustAdd or SampleMode.DustErase))))
         {
             UpdateModeButtons();
             return;
@@ -1540,8 +1559,8 @@ public partial class MainWindow : Window
         {
             var flyout = owner.GetVisualDescendants().OfType<Button>().Select(b => b.Flyout).FirstOrDefault(f => f?.IsOpen == true);
             var action = ResolveEscape(Vm?.IsOnboardingActive == true, flyout != null,
-                _mode != SampleMode.None && _mode != SampleMode.Crop && !IsDustMode,
-                _mode == SampleMode.Crop || DustToolbar.IsVisible || IsDustMode || _panning, Vm?.IsFilmCalibrationOpen == true, IsLoupeActive);
+                _mode != SampleMode.None && !IsCropPanelOpen && !IsDustMode,
+                IsCropPanelOpen || DustToolbar.IsVisible || IsDustMode || _panning, Vm?.IsFilmCalibrationOpen == true, IsLoupeActive);
             if (action == EscapeAction.Tour) { Vm?.CompleteOnboarding(); e.Handled = true; return; }
             if (action == EscapeAction.Flyout) { flyout?.Hide(); e.Handled = true; return; }
             if (action == EscapeAction.Loupe) { IsLoupeActive = false; e.Handled = true; return; }
@@ -1557,7 +1576,7 @@ public partial class MainWindow : Window
         { EndOverlayGesture(); UpdatePanCursor(); e.Handled = true; }
         else if (e.Key == Key.Escape && DustToolbar.IsVisible) { CloseDustToolbar(); e.Handled = true; }
         else if (e.Key == Key.Escape && _mode != SampleMode.None) { ExitMode(); e.Handled = true; }
-        else if (!typing && (e.Key == Key.Enter || e.Key == Key.Return) && _mode == SampleMode.Crop)
+        else if (!typing && (e.Key == Key.Enter || e.Key == Key.Return) && IsCropPanelOpen)
         { CommitCrop(); e.Handled = true; }
         else if (bare && !typing && e.Key == Key.G) { OnLibraryModeClick(this, e); e.Handled = true; }
         else if (bare && !typing && e.Key == Key.D && img) { Vm?.EnterDevelop(); e.Handled = true; }
@@ -1576,7 +1595,7 @@ public partial class MainWindow : Window
             di.ToggleDiBypass(di.SelectedDiNode);
             e.Handled = true;
         }
-        else if (bare && !typing && e.Key == Key.L && img && ViewLogBtn.IsVisible && Vm is { CanToggleLogView: true } logVm)
+        else if (bare && !typing && e.Key == Key.L && img && ViewLogBtn.IsVisible && ViewLogBtn.IsEnabled && Vm is { CanToggleLogView: true } logVm)
         {
             ViewNegBtn.IsChecked = false;
             _negativeShown = false;
@@ -1712,7 +1731,7 @@ public partial class MainWindow : Window
             useNegative: false);
 
     private void OnCropClick(object? sender, RoutedEventArgs e) =>
-        ToggleSampling(sender, SampleMode.Crop, Loc.T("裁切：拖动框内移动位置，拖角/拖边改变大小（选了预设则锁定比例）。回车应用，Esc 取消。"),
+        ToggleSampling(sender, IsDarkroomCropLayout ? SampleMode.DarkroomCrop : SampleMode.Crop, Loc.T("裁切：拖动框内移动位置，拖角/拖边改变大小（选了预设则锁定比例）。回车应用，Esc 取消。"),
             useNegative: false);
 
     private void OnStraightenHClick(object? sender, RoutedEventArgs e) =>
@@ -1856,7 +1875,7 @@ public partial class MainWindow : Window
 
     private void OnViewNegToggle(object? sender, RoutedEventArgs e)
     {
-        if (DarkroomWorkspace.IsVisible && _mode == SampleMode.None)
+        if (DarkroomWorkspace.IsVisible && !DustToolbar.IsVisible && _mode == SampleMode.None)
         {
             Shutter(sender is ToggleButton { IsChecked: true });
             return;
@@ -2240,7 +2259,7 @@ public partial class MainWindow : Window
     }
     private void OnClearCropClick(object? sender, RoutedEventArgs e)
     {
-        if (_mode == SampleMode.Crop) ExitMode();
+        if (IsCropPanelOpen) ExitMode();
         Vm?.ClearCrop();
         // Reset the preset too. Leaving it showing "6x6" with no crop applied means the next
         // free-hand drag is still locked to 1:1 for a ratio the user can no longer see.
@@ -2254,7 +2273,7 @@ public partial class MainWindow : Window
     private void OnResetCropToSplitCellClick(object? sender, RoutedEventArgs e)
     {
         if (Vm is not { CanResetCropToSplitCell: true } vm) return;
-        if (_mode == SampleMode.Crop) ExitMode();
+        if (IsCropPanelOpen) ExitMode();
         vm.ResetCropToSplitCell();
         CropPresetCombo.SelectedIndex = 0;
         ResetZoom();
@@ -2496,7 +2515,7 @@ public partial class MainWindow : Window
         // Right-drag used to pan too; that is now the preview's context menu (适合窗口 / 负片 /
         // 裁切 / 背景色 …) and left-drag already covers the gesture.
         bool panGesture = props.IsMiddleButtonPressed
-                          || (props.IsLeftButtonPressed && (_mode == SampleMode.None || (_spaceHeld && CanPan())));
+                          || (props.IsLeftButtonPressed && (_mode is SampleMode.None or SampleMode.DarkroomCrop || (_spaceHeld && CanPan())));
         if (panGesture)
         {
             if (_panning || _dragging) EndOverlayGesture();
@@ -2512,7 +2531,7 @@ public partial class MainWindow : Window
             e.Handled = true;
             return;
         }
-        if (_mode == SampleMode.None || Vm is null || PreviewBitmap is null) return;
+        if (_mode is SampleMode.None or SampleMode.DarkroomCrop || Vm is null || PreviewBitmap is null) return;
         _dragStart = e.GetPosition(Overlay);
 
         if (_mode == SampleMode.Crop)

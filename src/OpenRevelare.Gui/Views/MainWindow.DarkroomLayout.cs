@@ -271,7 +271,7 @@ public partial class MainWindow
         DarkroomOpticalCropMath.HitTestEasel(point, box, ViewPort.Margin.Left + 24);
 
     private bool CanCompose => CanEdgeRotate && Vm is { HasDarkroomOpticalCrop: true };
-    private bool CanEdgeRotate => DarkroomWorkspace.IsVisible && _zoom <= 1.001 && CanInspect && !IsLoupeActive &&
+    private bool CanEdgeRotate => DarkroomWorkspace.IsVisible && _zoom <= 1.001 && (CanInspect || _mode == SampleMode.DarkroomCrop) && !IsLoupeActive &&
         Vm is { HasImage: true, ObservationMode: PreviewObservationMode.Normal } && _shutterTarget == null;
 
     private bool BeginComposition(PointerPressedEventArgs e)

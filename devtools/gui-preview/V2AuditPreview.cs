@@ -119,6 +119,8 @@ internal static class V2AuditPreview
             if (Get<Expander>("CapturePrep").IsExpanded || Get<TextBlock>("DMinLevelReadout").Text != vm.DMinLevel.ToString("F3") ||
                 Get<TextBlock>("DMaxLevelReadout").Text != vm.DMaxLevel.ToString("F3"))
                 throw new Exception("Unexpected calibration drawer or endpoint precision");
+            CaptureTool("crop-calibration", window.FilmCalibrationPanel, false);
+            CaptureTool("dust-calibration", window.FilmCalibrationPanel, true);
             vm.EnterDevelop();
             Workflow(RenderWorkflowMode.Modern);
             Capture("standard", "PreviewViewport", "FilmRail", "InspectorWorkspace");
@@ -138,43 +140,51 @@ internal static class V2AuditPreview
             if (Get<Button>("ExportButton").Classes.Contains("primary") || !Get<Button>("SyncControllerButton").IsEffectivelyVisible ||
                 Get<Border>("FilmSelectionBar").IsVisible != vm.HasFrameSelection)
                 throw new Exception("Invalid develop actions or selection footer");
-            Get<Avalonia.Controls.Primitives.ToggleButton>("QuickCropBtn").IsChecked = true;
-            Click("QuickCropBtn");
-            Capture("crop", "CropInspectorPanel", "CropApplyBtn", "CropOrientationTools");
-            if (Get<Grid>("WorkflowInspectorBody").IsVisible || Get<Border>("InspectorSyncFooter").IsVisible)
-                throw new Exception("Crop must replace the workflow inspector");
-            Click("CropCancelBtn");
-            void CaptureDust(string name, Control workflow)
+            void CaptureTool(string name, Control workflow, bool dust)
             {
                 Settle(window);
                 Rect CanvasBounds() => new(window.ViewPort.TranslatePoint(default, window)!.Value, window.ViewPort.Bounds.Size);
                 var before = CanvasBounds();
-                window.DustToolBtn.IsChecked = true;
-                Click("DustToolBtn");
-                Capture(name, "DustFloatingPalette", "DustInspectorPanel", "DustToolbar", "DustPaletteFooter");
-                Inside(window.DustFloatingPalette, window.WorkspaceGrid);
-                Inside(window.DustApplyBtn, window.DustPaletteFooter);
-                Inside(window.DustCancelBtn, window.DustPaletteFooter);
+                bool cinema = workflow == window.GradingConsole;
+                bool lean = !dust && workflow == window.DarkroomBench;
+                var toggle = dust ? window.DustToolBtn : vm.IsFilmCalibrationOpen ? window.CalibrationCropBtn : window.QuickCropBtn;
+                var content = dust ? window.DustPaletteContent : window.CropPaletteContent;
+                var floating = dust ? window.DustFloatingPalette : window.CropFloatingPalette;
+                var footer = dust ? window.DustPaletteFooter : window.CropPaletteFooter;
+                toggle.IsChecked = true;
+                Click(toggle.Name!);
+                Capture(name, cinema ? "CinemaToolPane" : floating.Name!, content.Name!, footer.Name!, "PreviewViewport");
+                WorkspacePreview.VerifyTool(window, dust, cinema, lean);
                 if (!workflow.IsEffectivelyVisible || !workflow.IsEffectivelyEnabled ||
-                    window.DevelopExportGroup.IsEnabled || CanvasBounds() != before)
-                    throw new Exception("Dust changed the preview, workflow or export safety state");
-                if (name == "dust")
+                    window.DevelopExportGroup.IsEnabled || (!cinema && CanvasBounds() != before))
+                    throw new Exception($"{name} changed the preview, workflow or export safety state");
+                if (cinema)
                 {
-                    Click("DetachDustBtn");
-                    var detached = window.OwnedWindows.Single(w => w.Content == window.DustPaletteContent);
-                    Settle(detached);
-                    Inside(window.DockDustBtn, detached);
-                    Inside(window.DustPaletteFooter, detached);
-                    Save(detached, output, $"dust-detached-{language}-{theme}-{width}x{height}", []);
-                    Click("DockDustBtn");
-                    Settle(window);
-                    Inside(window.DustFloatingPalette, window.WorkspaceGrid);
+                    Inside(window.CinemaToolPane, window.CinemaWorkspace);
+                    Inside(window.CinemaToolSplitter, window.CinemaWorkspace);
+                    Inside(window.ScopePlotHost, window.GradingConsole);
                 }
-                Click("DustApplyBtn");
+                else Inside(floating, window.WorkspaceGrid);
+                Console.WriteLine($"{name} {window.Width}x{window.Height} viewer={CanvasBounds()} tool={(cinema ? window.CinemaToolPane.Bounds : floating.Bounds)} graph={window.SerialGraph.Bounds}");
+                if (workflow == window.WorkflowInspectorBody)
+                {
+                    Click(dust ? "DetachDustBtn" : "DetachCropBtn");
+                    var detached = window.OwnedWindows.Single(w => w.Content == content);
+                    Settle(detached);
+                    Inside(dust ? window.DockDustBtn : window.DockCropBtn, detached);
+                    Inside(footer, detached);
+                    Inside(dust ? window.DustToolbar : window.CropOrientationTools, detached);
+                    Save(detached, output, $"{name}-detached-{language}-{theme}-{width}x{height}", []);
+                    Click(dust ? "DockDustBtn" : "DockCropBtn");
+                    Settle(window);
+                    Inside(floating, window.WorkspaceGrid);
+                }
+                Click(cinema ? "CinemaToolCloseBtn" : dust ? "DustApplyBtn" : "CropPaletteCloseBtn");
                 Settle(window);
-                if (CanvasBounds() != before) throw new Exception("Dust exit changed the preview bounds");
+                if (CanvasBounds() != before) throw new Exception($"{name} exit changed the preview bounds");
             }
-            CaptureDust("dust", window.WorkflowInspectorBody);
+            CaptureTool("crop", window.WorkflowInspectorBody, false);
+            CaptureTool("dust", window.WorkflowInspectorBody, true);
             var status = Get<Border>("StatusBar");
             var diagnostic = Get<Border>("ColorDiagnosticStatus");
             diagnostic.IsVisible = true;
@@ -231,7 +241,7 @@ internal static class V2AuditPreview
                 previews.GetAwaiter().GetResult();
                 if (vm.CinemaLutPreviews.Length != vm.PrintLutNames.Count - 1 || vm.CinemaLutPreviews.Any(image => image is null))
                     throw new Exception($"Missing Cinema DI samples for {language} {theme}");
-                foreach (var (w, h) in new[] { (1000, 700), (1280, 800), (1440, 900) })
+                foreach (var (w, h) in new[] { (1000, 700), (1280, 800), (1440, 900), (1920, 1080) })
                 {
                     window.Width = w;
                     window.Height = h;
@@ -241,7 +251,8 @@ internal static class V2AuditPreview
                     if (window.InspectorWorkspace.IsEffectivelyVisible) throw new Exception("DI inspector leaked");
                     Inside(window.LightWheel, window.GradingConsole);
                     Inside(window.ScopePlotHost, window.GradingConsole);
-                    if (w == 1000) CaptureDust("dust-cinema-di", window.GradingConsole);
+                    CaptureTool("dust-cinema-di", window.GradingConsole, true);
+                    CaptureTool("crop-cinema-di", window.GradingConsole, false);
                     vm.SelectedDiNode = 3;
                     vm.ShowCineonLogView();
                     Save(window, output, $"cinema-di-log-{language}-{theme}-{w}x{h}", ["LogProbe", "TrimDeck", "Curves"]);
@@ -268,7 +279,8 @@ internal static class V2AuditPreview
             RenderPrint();
             Capture("darkroom", "ProofingDock", "PreviewToolbar", "PreviewViewport", "TimerWellBorder", "CarrierStack");
             Inside(window.CarrierStack, window.DarkroomBench);
-            CaptureDust("dust-darkroom", window.DarkroomBench);
+            CaptureTool("dust-darkroom", window.DarkroomBench, true);
+            CaptureTool("crop-darkroom", window.DarkroomBench, false);
             window.CarrierStack.SetFanPreview(true);
             Capture("darkroom-carrier-fanned", "CarrierStack");
             window.CarrierStack.SetFanPreview(false);

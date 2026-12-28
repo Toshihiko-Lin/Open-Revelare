@@ -16,7 +16,7 @@ public partial class MainWindow
     private bool ClipboardUsesCalibration => Vm is { CanChooseRenderWorkflow: true } vm
         ? vm.ActiveEditScope == EditScope.Calibration : _legacyCalibration;
 
-    private bool IsCropPanelOpen => _mode == SampleMode.Crop;
+    private bool IsCropPanelOpen => _mode is SampleMode.Crop or SampleMode.DarkroomCrop;
 
     private void UpdateInspectorPanels()
     {
@@ -24,13 +24,13 @@ public partial class MainWindow
         bool dust = DustToolbar.IsVisible;
         DustInspectorPanel.IsVisible = dust;
         CropInspectorPanel.IsVisible = !dust && IsCropPanelOpen;
-        FilmCalibrationPanel.IsVisible = vm.IsFilmCalibrationOpen && !IsCropPanelOpen && !dust;
-        CalibrationFooter.IsVisible = FilmCalibrationPanel.IsVisible && !DustToolbar.IsVisible;
-        WorkflowInspectorBody.IsVisible = !vm.IsFilmCalibrationOpen && !IsCropPanelOpen;
+        FilmCalibrationPanel.IsVisible = vm.IsFilmCalibrationOpen;
+        CalibrationFooter.IsVisible = FilmCalibrationPanel.IsVisible;
+        WorkflowInspectorBody.IsVisible = !vm.IsFilmCalibrationOpen;
         InspectorSyncFooter.IsVisible = WorkflowInspectorBody.IsVisible && PanelTabs.SelectedItem != InfoPage;
         UpdateWorkspaceLayout();
         ApplyScopeHeight();
-        DevelopExportGroup.IsEnabled = WorkflowInspectorBody.IsVisible && !DustToolbar.IsVisible;
+        DevelopExportGroup.IsEnabled = WorkflowInspectorBody.IsVisible && !dust && !IsCropPanelOpen;
     }
 
     private void OnResetBalance(object? sender, RoutedEventArgs e) =>

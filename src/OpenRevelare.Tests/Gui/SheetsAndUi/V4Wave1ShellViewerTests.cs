@@ -129,8 +129,9 @@ public sealed class V4Wave1ShellViewerTests
             Assert.Equal(mode == RenderWorkflowMode.Darkroom, view.Get<PreviewLoupeOverlay>("PreviewLoupe").IsDarkroomMode);
             view.Click("QuickCropBtn");
             Assert.False(view.Window.IsLoupeActive);
-            Assert.True(vm.CropEditing, $"Crop {mode} {pass}");
-            view.Click("CropCancelBtn");
+            Assert.Equal(mode != RenderWorkflowMode.Darkroom, vm.CropEditing);
+            Assert.True(view.Window.CropDoneBtn.IsEffectivelyVisible);
+            view.Click(mode == RenderWorkflowMode.CinemaDi ? "CinemaToolCloseBtn" : "CropPaletteCloseBtn");
             view.Click("DustToolBtn");
             Assert.True(view.Get<StackPanel>("DustToolbar").IsVisible, $"Dust {mode} {pass}");
             view.Click("DustApplyBtn");

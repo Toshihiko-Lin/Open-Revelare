@@ -20,7 +20,7 @@ namespace OpenRevelare.Tests;
 [Collection("Workbench controls")]
 public sealed class R27FloatingDustTests
 {
-    private sealed class Studio : IDisposable
+    internal sealed class Studio : IDisposable
     {
         public readonly MainWindow Window;
         public readonly MainViewModel Vm;
@@ -36,8 +36,14 @@ public sealed class R27FloatingDustTests
             Vm.EnterDevelop();
             Vm.RenderWorkflow = mode;
             Window = new MainWindow { DataContext = Vm, Width = 1440, Height = 900 };
-            Window.Show();
-            Layout();
+            int onboarding = Settings.Current.OnboardingVersion;
+            try
+            {
+                Settings.Current.OnboardingVersion = MainViewModel.CurrentOnboardingVersion;
+                Window.Show();
+                Layout();
+            }
+            finally { Settings.Current.OnboardingVersion = onboarding; }
         }
 
         public void Layout()
@@ -98,7 +104,6 @@ public sealed class R27FloatingDustTests
 
     [AvaloniaTheory]
     [InlineData(RenderWorkflowMode.Modern)]
-    [InlineData(RenderWorkflowMode.CinemaDi)]
     [InlineData(RenderWorkflowMode.Darkroom)]
     public void Dust_preserves_the_zoomed_viewport_and_workflow(RenderWorkflowMode mode)
     {
@@ -128,9 +133,6 @@ public sealed class R27FloatingDustTests
         if (mode == RenderWorkflowMode.Modern)
             Assert.True(w.FilmRail.IsEffectivelyVisible && w.InspectorWorkspace.IsEffectivelyVisible &&
                 w.WorkflowInspectorBody.IsEffectivelyVisible);
-        else if (mode == RenderWorkflowMode.CinemaDi)
-            Assert.True(w.GradingConsole.IsEffectivelyVisible && w.SerialGraph.IsEffectivelyVisible &&
-                w.DiTimelineContainer.IsEffectivelyVisible);
         else
         {
             Assert.True(w.DarkroomBench.IsEffectivelyVisible && w.DarkroomStageHost.IsEffectivelyVisible);

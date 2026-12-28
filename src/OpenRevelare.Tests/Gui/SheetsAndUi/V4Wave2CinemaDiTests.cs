@@ -185,7 +185,7 @@ public class V4Wave2CinemaDiTests
             vm.SelectedDiNode = 2;
             vm.EnterFilmCalibration(); Hosts(false);
             vm.ExitFilmCalibration(); Hosts(true);
-            Click("QuickCropBtn"); Hosts(false);
+            Click("QuickCropBtn"); Hosts(true);
             Click("CropCancelBtn"); Hosts(true);
             Click("DustToolBtn"); Hosts(true);
             Click("DustApplyBtn"); Hosts(true);
