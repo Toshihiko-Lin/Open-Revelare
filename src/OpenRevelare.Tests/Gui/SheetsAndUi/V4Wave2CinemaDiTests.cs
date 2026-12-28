@@ -187,7 +187,7 @@ public class V4Wave2CinemaDiTests
             vm.ExitFilmCalibration(); Hosts(true);
             Click("QuickCropBtn"); Hosts(false);
             Click("CropCancelBtn"); Hosts(true);
-            Click("DustToolBtn"); Hosts(false);
+            Click("DustToolBtn"); Hosts(true);
             Click("DustApplyBtn"); Hosts(true);
             foreach (var (name, read, vertical) in new (string, Func<double>, bool)[]
             {

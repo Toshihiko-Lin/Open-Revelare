@@ -117,6 +117,7 @@ public partial class MainWindow
 
     private void InitializeDustToolbar()
     {
+        InitializeDustPalette();
         DustTrainingRetentionCheck.IsChecked = Settings.Current.DustTrainingRetentionEnabled;
         _ = _dustTraining.StartRestoreAsync();
         Closed += (_, _) =>
@@ -152,24 +153,26 @@ public partial class MainWindow
         }, RoutingStrategies.Tunnel);
         // Consume the matching release before its new focus target sees it. Otherwise
         // Space-up can click a different tool after focus leaves the comparison button.
-        AddHandler(InputElement.KeyUpEvent, (_, e) =>
-        {
-            if (e.Key == Key.K && _dustComparisonKeyDown) _dustComparisonKeyDown = false;
-            else if (e.Key == _dustComparisonReleaseKey)
-            {
-                _dustComparisonReleaseKey = null;
-                _dustComparisonButtonKeyDown = false;
-            }
-            else return;
-            UpdateDustReviewDisplay();
-            e.Handled = true;
-        }, RoutingStrategies.Tunnel, handledEventsToo: true);
+        AddHandler(InputElement.KeyUpEvent, OnDustKeyUp, RoutingStrategies.Tunnel, handledEventsToo: true);
         DustCompareBtn.LostFocus += (_, _) =>
         {
             if (!_dustComparisonButtonKeyDown) return;
             _dustComparisonButtonKeyDown = false;
             UpdateDustReviewDisplay();
         };
+    }
+
+    private void OnDustKeyUp(object? sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.K && _dustComparisonKeyDown) _dustComparisonKeyDown = false;
+        else if (e.Key == _dustComparisonReleaseKey)
+        {
+            _dustComparisonReleaseKey = null;
+            _dustComparisonButtonKeyDown = false;
+        }
+        else return;
+        UpdateDustReviewDisplay();
+        e.Handled = true;
     }
 
     private void OnDustToolClick(object? sender, RoutedEventArgs e)
@@ -226,6 +229,7 @@ public partial class MainWindow
         DustToolBtn.IsChecked = false;
         DustConsent.IsVisible = false;
         DustToolbar.IsVisible = false;
+        _dustWindow?.Close();
         EndDustComparison(refresh: false);
         EndOverlayGesture();
         if (IsDustMode) ExitMode();
@@ -303,10 +307,8 @@ public partial class MainWindow
         DustDetectText.Text = infrared ? Loc.T("红外除尘") : !installed ? Loc.T("下载 PURENeg…")
             : reviewing ? Loc.T("重新检测") : Loc.T("PURENeg 自动检测");
         PreviewNormalTools.IsVisible = !open;
-        if (open) CloseContactSheet();
         UpdateOutputToolbar();
         UpdateInspectorPanels();
-        UpdateProofingDock();
         if (Vm is { } vm)
             vm.DustHistory = !idle ? (false, false) : _dustReviewDraft is { } draft
                 ? (draft.Editor.CanUndo, draft.Editor.CanRedo) : null;
@@ -338,7 +340,7 @@ public partial class MainWindow
         DustCompareLabel.Text = Loc.T(IsDustComparing ? "除尘前" : "按住对比 (K)");
         DustCompareBtn.Classes.Set("comparing", IsDustComparing);
         DustApplyBtn.IsEnabled = idle && !_dustTraining.IsSyncingPreferences;
-        DustApplyBtn.Content = reviewing ? Loc.T("应用修复") : Loc.T("完成");
+        DustApplyBtn.Content = reviewing ? Loc.T("应用修复") : Loc.T("应用");
         DustCancelBtn.Content = idle ? Loc.T(reviewing ? "放弃修改" : "取消") : DustCancelLabel(_dustOperationKind);
         ToolTip.SetTip(DustCancelBtn, !idle || !HasDustReview ? null : _dustReviewDraft is { Detected: false }
             ? Loc.T("放弃修改") : Loc.T("放弃本次检测"));
@@ -743,6 +745,7 @@ public partial class MainWindow
         if (_dustReviewOperation is not { } operation) { ResetDustReview(stashDraft: false); return; }
         _dustReviewOperation = null;
         operation.Cancel();
+        _dustWindow?.Close();
         DustReviewStatus.Text = null;
         if (_dustReviewDraft is not null) UpdateDustReviewDisplay();
         else UpdateDustToolbar();

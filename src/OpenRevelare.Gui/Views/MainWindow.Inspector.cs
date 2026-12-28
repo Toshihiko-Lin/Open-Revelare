@@ -26,7 +26,7 @@ public partial class MainWindow
         CropInspectorPanel.IsVisible = !dust && IsCropPanelOpen;
         FilmCalibrationPanel.IsVisible = vm.IsFilmCalibrationOpen && !IsCropPanelOpen && !dust;
         CalibrationFooter.IsVisible = FilmCalibrationPanel.IsVisible && !DustToolbar.IsVisible;
-        WorkflowInspectorBody.IsVisible = !vm.IsFilmCalibrationOpen && !IsCropPanelOpen && !dust;
+        WorkflowInspectorBody.IsVisible = !vm.IsFilmCalibrationOpen && !IsCropPanelOpen;
         InspectorSyncFooter.IsVisible = WorkflowInspectorBody.IsVisible && PanelTabs.SelectedItem != InfoPage;
         UpdateWorkspaceLayout();
         ApplyScopeHeight();

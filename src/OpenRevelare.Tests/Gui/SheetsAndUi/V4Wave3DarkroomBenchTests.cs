@@ -425,15 +425,15 @@ public sealed class V4Wave3DarkroomBenchTests
                 vm.RenderWorkflow = RenderWorkflowMode.Darkroom; Check(true);
                 vm.EnterFilmCalibration(); Check(false);
                 vm.ExitFilmCalibration(); Check(true);
-                void Toggle(ToggleButton button)
+                void Toggle(ToggleButton button, bool bench)
                 {
                     button.IsChecked = true;
                     button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                    Check(false);
+                    Check(bench);
                 }
-                Toggle(window.QuickCropBtn);
+                Toggle(window.QuickCropBtn, false);
                 window.CropCancelBtn.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Check(true);
-                Toggle(window.DustToolBtn);
+                Toggle(window.DustToolBtn, true);
                 window.DustApplyBtn.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Check(true);
             }
         }

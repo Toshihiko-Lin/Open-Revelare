@@ -435,9 +435,10 @@ public sealed class DarkroomWorkbenchControlTests
         dust.IsChecked = true;
         Click(dust);
         Assert.True(Get<TextBlock>("DustReviewStatus").IsVisible);
-        Assert.False(dock.IsVisible);
-        Assert.True(Get<ScrollViewer>("DustInspectorPanel").IsVisible);
-        Assert.False(Get<Grid>("WorkflowInspectorBody").IsVisible);
+        Assert.True(dock.IsVisible);
+        Assert.False(window.ProofingContent.IsEnabled);
+        Assert.True(Get<ScrollViewer>("DustInspectorPanel").IsEffectivelyVisible);
+        Assert.False(window.InspectorWorkspace.IsEffectivelyVisible);
         var mask = Get<ToggleButton>("DustMaskViewBtn");
         mask.IsChecked = true;
         Click(mask);

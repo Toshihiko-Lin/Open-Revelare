@@ -98,7 +98,7 @@ public partial class MainWindow
 
     internal bool RequiresManagedOverlay => IsLoupeActive || _managedCropOverlay || _contactsOpen || _contactsTransitioning ||
         EaselPaper.IsVisible || EaselBladesOverlay.IsVisible || PrintComposition.IsVisible || _shutterTarget != null ||
-        Vm?.IsOnboardingActive == true;
+        Vm?.IsOnboardingActive == true || DustFloatingPalette.IsVisible || Vm?.IsDustReviewActive == true;
 
     private void UpdateManagedOverlay()
     {
@@ -164,9 +164,12 @@ public partial class MainWindow
     private void UpdateProofingDock()
     {
         bool available = Vm is { IsDarkroomWorkflow: true, IsDevelopOpen: true, HasImage: true }
-            && DarkroomWorkspace.IsVisible && !_contactsOpen && !DustToolbar.IsVisible;
+            && DarkroomWorkspace.IsVisible && !_contactsOpen;
         if (!available || Vm?.HasAnyDarkroomFloatingWindow != true) _proofWindow?.Close();
-        ProofingDock.IsVisible = available && _proofWindow == null;
+        // Pause proofing in place. Collapsing its auto-sized row would change the zoomed viewport.
+        bool paused = DustToolbar.IsVisible;
+        ProofingContent.IsEnabled = DarkroomProofSplitter.IsEnabled = !paused;
+        ProofingDock.IsVisible = available && _proofWindow == null && (!paused || ProofingDock.IsVisible);
         DarkroomCarrierBar.IsVisible = DarkroomWorkspace.IsVisible && Vm is { IsDarkroomWorkflow: true, IsDevelopOpen: true };
         SizeProofingDock();
     }

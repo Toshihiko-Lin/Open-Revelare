@@ -100,7 +100,7 @@ public partial class MainWindow
         int mode = width < 1040 ? 0 : width < 1400 ? 1 : 2;
         NavigationBar.Classes.Set("compactNav", mode == 0);
         var workflow = cinema ? RenderWorkflowMode.CinemaDi : darkroom ? RenderWorkflowMode.Darkroom : RenderWorkflowMode.Modern;
-        var tool = DustToolbar.IsVisible ? ContextToolKind.Dust : IsCropPanelOpen ? ContextToolKind.Crop :
+        var tool = IsCropPanelOpen ? ContextToolKind.Crop :
             Vm?.IsFilmCalibrationOpen == true ? ContextToolKind.FilmCalibration : ContextToolKind.None;
         bool console = cinema && tool == ContextToolKind.None;
         // Cinema moves the same curves expander and restores its previous state on exit.

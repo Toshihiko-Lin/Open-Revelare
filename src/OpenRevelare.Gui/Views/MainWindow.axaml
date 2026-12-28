@@ -364,10 +364,6 @@
                              IsVisible="{Binding ShowProgress}" VerticalAlignment="Center" />
                 <TextBlock Grid.Column="2" Name="ContextStatus" Text="{Binding DisplayStatus}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
                            ToolTip.Tip="{Binding DisplayStatus}" FontSize="11" Foreground="{DynamicResource TextDimBrush}" />
-                <TextBlock Name="DustReviewStatus" Grid.Column="2" Margin="0,0,8,0" IsVisible="False"
-                           VerticalAlignment="Center" FontSize="11" Foreground="{DynamicResource TextDimBrush}"
-                           TextTrimming="CharacterEllipsis" TextWrapping="NoWrap"
-                           ToolTip.Tip="{Binding Text, RelativeSource={RelativeSource Self}}" />
                 <StackPanel Name="DarkroomOutputSummary" Grid.Column="3" MaxWidth="240" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center" IsVisible="False">
                     <TextBlock Name="DarkroomOutputSummaryText" MaxWidth="240" FontSize="11" Foreground="{DynamicResource TextDimBrush}" TextTrimming="CharacterEllipsis" />
                 </StackPanel>
@@ -473,8 +469,6 @@
                     </Button.Flyout>
                 </Button>
                 <StackPanel Name="ContextCompletionBar" Grid.Column="6" HorizontalAlignment="Right" Orientation="Horizontal" Spacing="6">
-                    <Button Name="DustCancelBtn" MinHeight="24" Padding="8,2" IsVisible="False" Classes="quiet" Click="OnCancelDustReviewClick" Content="{i18n:T '取消'}" />
-                    <Button Name="DustApplyBtn" MinHeight="24" Padding="12,2" IsVisible="False" Classes="primary" Click="OnApplyDustReviewClick" Content="{i18n:T '完成'}" />
                     <Button Name="CropCancelBtn" MinHeight="24" Padding="8,2" IsVisible="False" Classes="quiet" Click="OnCropCancelClick" Content="{i18n:T '取消'}" />
                     <Button Name="CropApplyBtn" MinHeight="24" Padding="12,2" IsVisible="False" Classes="primary" Click="OnCropApplyClick" Content="{i18n:T '应用裁切'}" />
                 </StackPanel>
@@ -491,6 +485,193 @@
         <ScrollViewer Name="WorkspaceScroll" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Disabled"
                       IsVisible="{Binding !IsLibraryMode}">
         <Grid Name="WorkspaceGrid" ColumnDefinitions="132,Auto,*,Auto,348" RowDefinitions="*,Auto" Margin="0">
+            <!-- No canvas background: only the palette itself participates in hit testing. -->
+            <Canvas Name="DustFloatingHost" Grid.ColumnSpan="5" Grid.RowSpan="2" ZIndex="42">
+                <Border Name="DustFloatingPalette" Width="300" CornerRadius="8" IsVisible="False"
+                        Background="{DynamicResource PanelBrush}" BorderBrush="{DynamicResource BorderBrush2}"
+                        BorderThickness="1" BoxShadow="0 8 24 0 #66000000">
+                    <Grid Name="DustPaletteContent" RowDefinitions="Auto,*,Auto">
+                        <Border Name="DustPaletteHeader" Height="34" Background="{DynamicResource ChromeBrush}"
+                                CornerRadius="7,7,0,0" Cursor="SizeAll" Padding="8,0,5,0">
+                            <Grid ColumnDefinitions="Auto,*,Auto">
+                                <ctl:Icon Data="M5 4h.5 M10 4h.5 M5 8h.5 M10 8h.5 M5 12h.5 M10 12h.5"
+                                          StrokeThickness="2" Foreground="{DynamicResource TextMuteBrush}" />
+                                <TextBlock Grid.Column="1" Text="{i18n:T '除尘修复'}" FontWeight="SemiBold"
+                                           VerticalAlignment="Center" Margin="6,0" />
+                                <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="2" Cursor="Arrow">
+                                    <StackPanel.Styles>
+                                        <Style Selector="Button">
+                                            <Setter Property="Width" Value="24" />
+                                            <Setter Property="Height" Value="24" />
+                                            <Setter Property="MinWidth" Value="0" />
+                                            <Setter Property="MinHeight" Value="0" />
+                                            <Setter Property="Padding" Value="0" />
+                                        </Style>
+                                    </StackPanel.Styles>
+                                    <Button Name="DustPaletteCollapseBtn" Classes="ghost" Click="OnToggleDustPalette">
+                                        <Panel>
+                                            <ctl:Icon Data="{StaticResource IcoChevronUp}" IsVisible="{Binding #DustPaletteBody.IsVisible}" />
+                                            <ctl:Icon Data="{StaticResource IcoChevronDown}" IsVisible="{Binding !#DustPaletteBody.IsVisible}" />
+                                        </Panel>
+                                    </Button>
+                                    <Button Name="DetachDustBtn" Classes="ghost" Click="OnDetachDust"
+                                            ToolTip.Tip="{i18n:T '弹出独立窗口（可拖至副屏）'}" AutomationProperties.Name="{i18n:T '弹出独立窗口'}">
+                                        <ctl:Icon Data="{StaticResource IcoScopeExpand}" />
+                                    </Button>
+                                    <Button Name="DustPaletteCloseBtn" Classes="ghost" Click="OnCloseDustPalette"
+                                            ToolTip.Tip="{i18n:T '关闭'}" AutomationProperties.Name="{i18n:T '关闭'}">
+                                        <ctl:Icon Data="{StaticResource IcoClose}" />
+                                    </Button>
+                                </StackPanel>
+                            </Grid>
+                        </Border>
+                        <Border Name="DustDockHeader" Height="34" Background="{DynamicResource ChromeBrush}" IsVisible="False">
+                            <Button Name="DockDustBtn" Classes="ghost" HorizontalAlignment="Right" Margin="6,0"
+                                    Content="{i18n:T '停回工作区'}" Click="OnDockDust" />
+                        </Border>
+                        <Border Name="DustPaletteBody" Grid.Row="1" Background="{DynamicResource PanelBrush}">
+                            <ScrollViewer Name="DustInspectorPanel" IsVisible="False" HorizontalScrollBarVisibility="Disabled">
+                                <StackPanel Grid.IsSharedSizeScope="True" Margin="0,2,0,6" Spacing="2">
+                                    <Expander Classes="inspectorSection" Margin="0" Header="{i18n:T '自动检测'}" IsExpanded="True">
+                                        <StackPanel Spacing="6">
+                                            <Grid ColumnDefinitions="*,*">
+                                                <RadioButton Classes="segment" GroupName="dustMethod" HorizontalAlignment="Stretch" Name="PureNegMethod" IsChecked="True" Click="OnDustMethod" Content="PURENeg" />
+                                                <RadioButton Grid.Column="1" Classes="segment" GroupName="dustMethod" HorizontalAlignment="Stretch" Name="InfraredDustButton" Click="OnDustMethod" Content="{i18n:T '红外通道'}" />
+                                            </Grid>
+                                            <TextBlock Name="InfraredReason" Classes="groupHint" TextWrapping="Wrap" />
+                                            <Grid Name="DustDetectEntry">
+                                                <Button Name="DustDetectBtn" Classes="tonal" HorizontalAlignment="Stretch" Click="OnDetectDust">
+                                                    <StackPanel Orientation="Horizontal" Spacing="5">
+                                                        <Viewbox Name="PureNegButtonLogo" Width="17" Height="17" Stretch="Uniform" VerticalAlignment="Center">
+                                                            <Grid Width="208" Height="208" ClipToBounds="True">
+                                                                <Grid.Clip>
+                                                                    <RectangleGeometry Rect="0,0,208,208" RadiusX="68" RadiusY="68" />
+                                                                </Grid.Clip>
+                                                                <Image Source="/Assets/pureneg/icon.png" Width="256" Height="256"
+                                                                       Margin="-24" Stretch="Uniform" />
+                                                            </Grid>
+                                                        </Viewbox>
+                                                        <TextBlock Name="DustDetectText" Text="{i18n:T 'PURENeg 自动除尘'}" TextWrapping="NoWrap" VerticalAlignment="Center" />
+                                                        <ctl:Icon Name="PureNegDownloadIcon" Data="{StaticResource IcoDownload}" Width="14" Height="14" />
+                                                    </StackPanel>
+                                                </Button>
+                                            </Grid>
+                                            <StackPanel Name="DustConsent" IsVisible="False" Spacing="4">
+                                                <TextBlock TextWrapping="Wrap" Classes="groupHint" Text="{i18n:T '将下载当前平台的 PURENeg 除尘引擎、模型和运行库。GitHub 不可用时自动尝试 Gitee 国内镜像。组件保存在用户数据目录，升级后保留。'}" />
+                                                <Button Classes="ghost" Content="{i18n:T '来源与许可…'}" Click="OnPureNegAttributionClick" />
+                                                <ComboBox Name="DustMirror" SelectedIndex="0" HorizontalAlignment="Stretch">
+                                                    <ComboBoxItem Content="{i18n:T '从 GitHub 下载'}" />
+                                                    <ComboBoxItem Content="{i18n:T '从 Gitee 国内镜像下载'}" />
+                                                </ComboBox>
+                                                <StackPanel Orientation="Horizontal">
+                                                    <Button Classes="ghost" Content="{i18n:T '取消'}" Click="OnDismissConsent" />
+                                                    <Button Classes="tonal" Content="{i18n:T '确认下载'}" Click="OnInstallPureNegClick" />
+                                                </StackPanel>
+                                            </StackPanel>
+                                            <Expander Name="DetectionSettings" Margin="0,4,0,0" Theme="{StaticResource SubExpander}" Header="{i18n:T '自动检测灵敏度'}">
+                                                <StackPanel Name="DustDetectionOptions" Spacing="4">
+                                                    <WrapPanel Orientation="Horizontal">
+                                                        <CheckBox Name="DetectDustKind" Content="{i18n:T '灰尘'}" IsChecked="True" Margin="0,0,12,0" />
+                                                        <CheckBox Name="DetectFiberKind" Content="{i18n:T '毛发 / 纤维'}" IsChecked="True" Margin="0,0,12,0" />
+                                                        <CheckBox Name="DetectScratchKind" Content="{i18n:T '划痕'}" IsChecked="True" />
+                                                    </WrapPanel>
+                                                    <Grid ColumnDefinitions="80,*">
+                                                        <TextBlock Text="{i18n:T '灰尘亮暗'}" VerticalAlignment="Center" />
+                                                        <ComboBox Name="DustPolarity" Grid.Column="1" SelectedIndex="0"
+                                                            HorizontalAlignment="Stretch" AutomationProperties.Name="{i18n:T '灰尘亮暗'}">
+                                                        <ComboBoxItem Content="{i18n:T '自动'}" />
+                                                        <ComboBoxItem Content="{i18n:T '亮尘'}" />
+                                                        <ComboBoxItem Content="{i18n:T '暗尘'}" />
+                                                        </ComboBox>
+                                                    </Grid>
+                                                    <ctl:SliderRow Name="DustSensitivity" Label="{i18n:T '自动检测灵敏度'}" Minimum="0.5" Maximum="2" Value="1" DefaultValue="1" Increment="0.05" />
+                                                </StackPanel>
+                                            </Expander>
+                                        </StackPanel>
+                                    </Expander>
+                                    <Expander Classes="inspectorSection" Header="{i18n:T '画笔'}" IsExpanded="True" Margin="0"
+                                              BorderBrush="{DynamicResource BorderSoftBrush}" BorderThickness="0,1,0,0">
+                                        <StackPanel Name="DustRadiusControl">
+                                            <ctl:SliderRow Name="DustRadiusSlider" Label="{i18n:T '大小'}" Minimum="0.001" Maximum="0.03" Increment="0.001" DefaultValue="0.006" Decimals="3" FormatString="0.0%" Value="{Binding DustBrushSize}" />
+                                            <StackPanel Name="ManualOptions">
+                                                <ctl:SliderRow Name="DustFeather" Label="{i18n:T '羽化'}" Minimum="0.05" Maximum="1" Value="0.22" DefaultValue="0.22" Increment="0.01" FormatString="0%" ToolTip.Tip="{i18n:T '羽化（Shift + [ / ]）'}" />
+                                                <ctl:SliderRow Name="DustOpacity" Label="{i18n:T '不透明度'}" Minimum="0.05" Maximum="1" Value="1" DefaultValue="1" Increment="0.01" FormatString="0%" />
+                                            </StackPanel>
+                                        </StackPanel>
+                                    </Expander>
+                                    <StackPanel Margin="4,0">
+                                        <ToggleButton Name="DustVisualizeBtn" Classes="ghost" Content="{i18n:T '污点检视（A）'}" />
+                                        <ctl:SliderRow Name="DustThreshold" Label="{i18n:T '污点检视阈值'}" Minimum="0" Maximum="1" Value="0.5" DefaultValue="0.5" Increment="0.01" FormatString="0%" />
+                                    </StackPanel>
+                                    <WrapPanel Margin="4,0">
+                                        <Button Name="DustClearActions" Classes="quiet" Content="{i18n:T '清除…'}">
+                                            <Button.Flyout>
+                                                <MenuFlyout>
+                                                    <MenuItem Header="{i18n:T '清除自动检测'}" Click="OnClearAutomaticDustClick" IsEnabled="{Binding HasAutomaticDust}" />
+                                                    <MenuItem Header="{i18n:T '清除全部（含手工）'}" Click="OnClearAllDustClick" />
+                                                </MenuFlyout>
+                                            </Button.Flyout>
+                                        </Button>
+                                        <Button Name="DustOptionsBtn" Classes="ghost" Content="{i18n:T '训练数据与许可…'}">
+                                            <Button.Flyout>
+                                                <Flyout Placement="BottomEdgeAlignedRight">
+                                                    <ScrollViewer MaxHeight="420" HorizontalScrollBarVisibility="Disabled">
+                                                        <StackPanel Name="DustSettingsPanel" Width="300" Spacing="6">
+                                                            <Grid ColumnDefinitions="*,Auto" Margin="0,0,0,4">
+                                                                <Border Background="#1B1D20" CornerRadius="{DynamicResource RadiusMd}"
+                                                                        Padding="6,4" HorizontalAlignment="Left" VerticalAlignment="Center"
+                                                                        BorderBrush="{DynamicResource BorderSoftBrush}" BorderThickness="1">
+                                                                    <Image Source="/Assets/pureneg/lockup.png" Height="26" Stretch="Uniform" />
+                                                                </Border>
+                                                                <Button Grid.Column="1" Classes="quiet" Padding="8,3" VerticalAlignment="Center"
+                                                                        Content="{i18n:T '来源与许可…'}" Click="OnPureNegAttributionClick" />
+                                                            </Grid>
+                                                            <StackPanel Spacing="6">
+                                                                <TextBlock Classes="groupHint" TextWrapping="Wrap"
+                                                                    Text="{i18n:T '自愿分享除尘与修正样本，帮助 PURE Neg 改进识别；不会自动上传。'}" />
+                                                                <CheckBox Name="DustTrainingRetentionCheck" Click="OnDustTrainingRetentionChanged"
+                                                                    ToolTip.Tip="{i18n:T '在本机保存全分辨率副本，供后续导出。可在偏好设置 / 存储更改位置和上限。'}">
+                                                                    <TextBlock Text="{i18n:T '应用修复后保留训练样本'}" TextWrapping="Wrap" />
+                                                                </CheckBox>
+                                                                <Button Classes="quiet" Content="{i18n:T '存储设置…'}" Click="OnDustTrainingStorageClick" />
+                                                                <Grid ColumnDefinitions="*,8,*">
+                                                                    <Button Name="DustTrainingExportButton" HorizontalAlignment="Stretch" Click="OnExportDustTrainingClick"
+                                                                        ToolTip.ShowOnDisabled="True"
+                                                                        ToolTip.Tip="{i18n:T '先运行 PURE Neg 检测并检查修复结果，即可选择训练样本。'}">
+                                                                        <TextBlock Text="{i18n:T '导出训练包…'}" TextWrapping="Wrap" />
+                                                                    </Button>
+                                                                    <Button Grid.Column="2" Click="OnPureNegFeedbackClick" HorizontalAlignment="Stretch">
+                                                                        <TextBlock Text="{i18n:T '反馈渠道…'}" TextWrapping="Wrap" />
+                                                                    </Button>
+                                                                </Grid>
+                                                            </StackPanel>
+                                                        </StackPanel>
+                                                    </ScrollViewer>
+                                                </Flyout>
+                                            </Button.Flyout>
+                                        </Button>
+                                    </WrapPanel>
+                                </StackPanel>
+                            </ScrollViewer>
+                        </Border>
+                        <Border Name="DustPaletteFooter" Grid.Row="2" Padding="12,8,12,10" CornerRadius="0,0,7,7"
+                                BorderBrush="{DynamicResource BorderSoftBrush}" BorderThickness="0,1,0,0"
+                                Background="{DynamicResource ChromeBrush}">
+                            <StackPanel Spacing="6">
+                                <TextBlock Name="DustReviewStatus" IsVisible="False" FontSize="11" LineHeight="16"
+                                           Foreground="{DynamicResource TextDimBrush}" TextWrapping="Wrap" MaxLines="2"
+                                           TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Text, RelativeSource={RelativeSource Self}}" />
+                                <Grid ColumnDefinitions="*,8,*">
+                                    <Button Name="DustCancelBtn" HorizontalAlignment="Stretch" MinHeight="28" Padding="6,2"
+                                            IsVisible="False" Classes="quiet" Click="OnCancelDustReviewClick" Content="{i18n:T '取消'}" />
+                                    <Button Name="DustApplyBtn" Grid.Column="2" HorizontalAlignment="Stretch" MinHeight="28" Padding="6,2"
+                                            IsVisible="False" Classes="primary" Click="OnApplyDustReviewClick" Content="{i18n:T '应用'}" />
+                                </Grid>
+                            </StackPanel>
+                        </Border>
+                    </Grid>
+                </Border>
+            </Canvas>
             <Grid Name="ContactSheetLayer" KeyboardNavigation.TabNavigation="Cycle" Grid.ColumnSpan="5" Grid.RowSpan="2" ZIndex="45" IsVisible="False" PointerWheelChanged="OnContactWheel">
                 <Border Name="ContactSheetBackdrop" />
                 <Border Name="ContactLightTable" HorizontalAlignment="Center" VerticalAlignment="Center" Padding="12"
@@ -1959,128 +2140,6 @@
                                        ToolTip.Tip="{i18n:T '在观片映射前整体增减曝光。'}" />
                     </StackPanel>
                 </Border>
-                <ScrollViewer Name="DustInspectorPanel" Grid.Row="2" IsVisible="False" HorizontalScrollBarVisibility="Disabled">
-                    <StackPanel Grid.IsSharedSizeScope="True" Margin="10,4" Spacing="6">
-                        <Expander Classes="inspectorSection" Header="{i18n:T '自动检测'}" IsExpanded="True">
-                            <StackPanel Spacing="6">
-                                <Grid ColumnDefinitions="*,*">
-                                    <RadioButton Classes="segment" GroupName="dustMethod" HorizontalAlignment="Stretch" Name="PureNegMethod" IsChecked="True" Click="OnDustMethod" Content="PURENeg" />
-                                    <RadioButton Grid.Column="1" Classes="segment" GroupName="dustMethod" HorizontalAlignment="Stretch" Name="InfraredDustButton" Click="OnDustMethod" Content="{i18n:T '红外通道'}" />
-                                </Grid>
-                                <TextBlock Name="InfraredReason" Classes="groupHint" TextWrapping="Wrap" />
-                                <Grid Name="DustDetectEntry">
-                                    <Button Name="DustDetectBtn" Classes="tonal" HorizontalAlignment="Stretch" Click="OnDetectDust">
-                                        <StackPanel Orientation="Horizontal" Spacing="5">
-                                            <Viewbox Name="PureNegButtonLogo" Width="17" Height="17" Stretch="Uniform" VerticalAlignment="Center">
-                                                <Grid Width="208" Height="208" ClipToBounds="True">
-                                                    <Grid.Clip>
-                                                        <RectangleGeometry Rect="0,0,208,208" RadiusX="68" RadiusY="68" />
-                                                    </Grid.Clip>
-                                                    <Image Source="/Assets/pureneg/icon.png" Width="256" Height="256"
-                                                           Margin="-24" Stretch="Uniform" />
-                                                </Grid>
-                                            </Viewbox>
-                                            <TextBlock Name="DustDetectText" Text="{i18n:T 'PURENeg 自动除尘'}" TextWrapping="NoWrap" VerticalAlignment="Center" />
-                                            <ctl:Icon Name="PureNegDownloadIcon" Data="{StaticResource IcoDownload}" Width="14" Height="14" />
-                                        </StackPanel>
-                                    </Button>
-                                </Grid>
-                                <StackPanel Name="DustConsent" IsVisible="False" Spacing="4">
-                                    <TextBlock TextWrapping="Wrap" Classes="groupHint" Text="{i18n:T '将下载当前平台的 PURENeg 除尘引擎、模型和运行库。GitHub 不可用时自动尝试 Gitee 国内镜像。组件保存在用户数据目录，升级后保留。'}" />
-                                    <Button Classes="ghost" Content="{i18n:T '来源与许可…'}" Click="OnPureNegAttributionClick" />
-                                    <ComboBox Name="DustMirror" SelectedIndex="0" HorizontalAlignment="Stretch">
-                                        <ComboBoxItem Content="{i18n:T '从 GitHub 下载'}" />
-                                        <ComboBoxItem Content="{i18n:T '从 Gitee 国内镜像下载'}" />
-                                    </ComboBox>
-                                    <StackPanel Orientation="Horizontal">
-                                        <Button Classes="ghost" Content="{i18n:T '取消'}" Click="OnDismissConsent" />
-                                        <Button Classes="tonal" Content="{i18n:T '确认下载'}" Click="OnInstallPureNegClick" />
-                                    </StackPanel>
-                                </StackPanel>
-                                <Expander Name="DetectionSettings" Theme="{StaticResource SubExpander}" Header="{i18n:T '自动检测灵敏度'}">
-                                    <StackPanel Name="DustDetectionOptions" Spacing="4">
-                                        <WrapPanel Orientation="Horizontal">
-                                            <CheckBox Name="DetectDustKind" Content="{i18n:T '灰尘'}" IsChecked="True" Margin="0,0,12,0" />
-                                            <CheckBox Name="DetectFiberKind" Content="{i18n:T '毛发 / 纤维'}" IsChecked="True" Margin="0,0,12,0" />
-                                            <CheckBox Name="DetectScratchKind" Content="{i18n:T '划痕'}" IsChecked="True" />
-                                        </WrapPanel>
-                                        <Grid ColumnDefinitions="80,*">
-                                            <TextBlock Text="{i18n:T '灰尘亮暗'}" VerticalAlignment="Center" />
-                                            <ComboBox Name="DustPolarity" Grid.Column="1" SelectedIndex="0"
-                                                HorizontalAlignment="Stretch" AutomationProperties.Name="{i18n:T '灰尘亮暗'}">
-                                            <ComboBoxItem Content="{i18n:T '自动'}" />
-                                            <ComboBoxItem Content="{i18n:T '亮尘'}" />
-                                            <ComboBoxItem Content="{i18n:T '暗尘'}" />
-                                            </ComboBox>
-                                        </Grid>
-                                        <ctl:SliderRow Name="DustSensitivity" Label="{i18n:T '自动检测灵敏度'}" Minimum="0.5" Maximum="2" Value="1" DefaultValue="1" Increment="0.05" />
-                                    </StackPanel>
-                                </Expander>
-                            </StackPanel>
-                        </Expander>
-                        <Expander Classes="inspectorSection" Header="{i18n:T '画笔'}" IsExpanded="True">
-                            <StackPanel Name="DustRadiusControl">
-                                <ctl:SliderRow Name="DustRadiusSlider" Label="{i18n:T '大小'}" Minimum="0.001" Maximum="0.03" Increment="0.001" DefaultValue="0.006" Decimals="3" FormatString="0.0%" Value="{Binding DustBrushSize}" />
-                                <StackPanel Name="ManualOptions">
-                                    <ctl:SliderRow Name="DustFeather" Label="{i18n:T '羽化'}" Minimum="0.05" Maximum="1" Value="0.22" DefaultValue="0.22" Increment="0.01" FormatString="0%" ToolTip.Tip="{i18n:T '羽化（Shift + [ / ]）'}" />
-                                    <ctl:SliderRow Name="DustOpacity" Label="{i18n:T '不透明度'}" Minimum="0.05" Maximum="1" Value="1" DefaultValue="1" Increment="0.01" FormatString="0%" />
-                                </StackPanel>
-                            </StackPanel>
-                        </Expander>
-                        <StackPanel>
-                            <ToggleButton Name="DustVisualizeBtn" Classes="ghost" Content="{i18n:T '污点检视（A）'}" />
-                            <ctl:SliderRow Name="DustThreshold" Label="{i18n:T '污点检视阈值'}" Minimum="0" Maximum="1" Value="0.5" DefaultValue="0.5" Increment="0.01" FormatString="0%" />
-                        </StackPanel>
-                        <WrapPanel>
-                            <Button Name="DustClearActions" Classes="quiet" Content="{i18n:T '清除…'}">
-                                <Button.Flyout>
-                                    <MenuFlyout>
-                                        <MenuItem Header="{i18n:T '清除自动检测'}" Click="OnClearAutomaticDustClick" IsEnabled="{Binding HasAutomaticDust}" />
-                                        <MenuItem Header="{i18n:T '清除全部（含手工）'}" Click="OnClearAllDustClick" />
-                                    </MenuFlyout>
-                                </Button.Flyout>
-                            </Button>
-                            <Button Name="DustOptionsBtn" Classes="ghost" Content="{i18n:T '训练数据与许可…'}">
-                                <Button.Flyout>
-                                    <Flyout Placement="BottomEdgeAlignedRight">
-                                        <ScrollViewer MaxHeight="420" HorizontalScrollBarVisibility="Disabled">
-                                            <StackPanel Name="DustSettingsPanel" Width="300" Spacing="6">
-                                                <Grid ColumnDefinitions="*,Auto" Margin="0,0,0,4">
-                                                    <Border Background="#1B1D20" CornerRadius="{DynamicResource RadiusMd}"
-                                                            Padding="6,4" HorizontalAlignment="Left" VerticalAlignment="Center"
-                                                            BorderBrush="{DynamicResource BorderSoftBrush}" BorderThickness="1">
-                                                        <Image Source="/Assets/pureneg/lockup.png" Height="26" Stretch="Uniform" />
-                                                    </Border>
-                                                    <Button Grid.Column="1" Classes="quiet" Padding="8,3" VerticalAlignment="Center"
-                                                            Content="{i18n:T '来源与许可…'}" Click="OnPureNegAttributionClick" />
-                                                </Grid>
-                                                <StackPanel Spacing="6">
-                                                    <TextBlock Classes="groupHint" TextWrapping="Wrap"
-                                                        Text="{i18n:T '自愿分享除尘与修正样本，帮助 PURE Neg 改进识别；不会自动上传。'}" />
-                                                    <CheckBox Name="DustTrainingRetentionCheck" Click="OnDustTrainingRetentionChanged"
-                                                        ToolTip.Tip="{i18n:T '在本机保存全分辨率副本，供后续导出。可在偏好设置 / 存储更改位置和上限。'}">
-                                                        <TextBlock Text="{i18n:T '应用修复后保留训练样本'}" TextWrapping="Wrap" />
-                                                    </CheckBox>
-                                                    <Button Classes="quiet" Content="{i18n:T '存储设置…'}" Click="OnDustTrainingStorageClick" />
-                                                    <Grid ColumnDefinitions="*,8,*">
-                                                        <Button Name="DustTrainingExportButton" HorizontalAlignment="Stretch" Click="OnExportDustTrainingClick"
-                                                            ToolTip.ShowOnDisabled="True"
-                                                            ToolTip.Tip="{i18n:T '先运行 PURE Neg 检测并检查修复结果，即可选择训练样本。'}">
-                                                            <TextBlock Text="{i18n:T '导出训练包…'}" TextWrapping="Wrap" />
-                                                        </Button>
-                                                        <Button Grid.Column="2" Click="OnPureNegFeedbackClick" HorizontalAlignment="Stretch">
-                                                            <TextBlock Text="{i18n:T '反馈渠道…'}" TextWrapping="Wrap" />
-                                                        </Button>
-                                                    </Grid>
-                                                </StackPanel>
-                                                </StackPanel>
-                                            </ScrollViewer>
-                                        </Flyout>
-                                    </Button.Flyout>
-                                </Button>
-                        </WrapPanel>
-                    </StackPanel>
-                </ScrollViewer>
                 <ScrollViewer Name="CropInspectorPanel" Grid.Row="2" IsVisible="False" HorizontalScrollBarVisibility="Disabled">
                     <StackPanel Margin="12" Spacing="6">
                         <Grid ColumnDefinitions="Auto,*">

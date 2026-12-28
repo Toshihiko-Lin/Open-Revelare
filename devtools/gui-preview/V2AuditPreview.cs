@@ -143,16 +143,38 @@ internal static class V2AuditPreview
             Capture("crop", "CropInspectorPanel", "CropApplyBtn", "CropOrientationTools");
             if (Get<Grid>("WorkflowInspectorBody").IsVisible || Get<Border>("InspectorSyncFooter").IsVisible)
                 throw new Exception("Crop must replace the workflow inspector");
-            var cropEdge = window.CropApplyBtn.TranslatePoint(new Point(window.CropApplyBtn.Bounds.Width, 0), window);
             Click("CropCancelBtn");
-            window.DustToolBtn.IsChecked = true;
-            Click("DustToolBtn");
-            Capture("dust", "DustInspectorPanel", "DustToolbar", "ContextCompletionBar");
-            if (!window.DustInspectorPanel.IsEffectivelyVisible || !window.InspectorWorkspace.IsEnabled ||
-                window.InspectorWorkspace.Opacity != 1 || window.WorkflowInspectorBody.IsVisible ||
-                window.DustApplyBtn.TranslatePoint(new Point(window.DustApplyBtn.Bounds.Width, 0), window) != cropEdge)
-                throw new Exception("Dust inspector or completion position invalid");
-            Click("DustApplyBtn");
+            void CaptureDust(string name, Control workflow)
+            {
+                Settle(window);
+                Rect CanvasBounds() => new(window.ViewPort.TranslatePoint(default, window)!.Value, window.ViewPort.Bounds.Size);
+                var before = CanvasBounds();
+                window.DustToolBtn.IsChecked = true;
+                Click("DustToolBtn");
+                Capture(name, "DustFloatingPalette", "DustInspectorPanel", "DustToolbar", "DustPaletteFooter");
+                Inside(window.DustFloatingPalette, window.WorkspaceGrid);
+                Inside(window.DustApplyBtn, window.DustPaletteFooter);
+                Inside(window.DustCancelBtn, window.DustPaletteFooter);
+                if (!workflow.IsEffectivelyVisible || !workflow.IsEffectivelyEnabled ||
+                    window.DevelopExportGroup.IsEnabled || CanvasBounds() != before)
+                    throw new Exception("Dust changed the preview, workflow or export safety state");
+                if (name == "dust")
+                {
+                    Click("DetachDustBtn");
+                    var detached = window.OwnedWindows.Single(w => w.Content == window.DustPaletteContent);
+                    Settle(detached);
+                    Inside(window.DockDustBtn, detached);
+                    Inside(window.DustPaletteFooter, detached);
+                    Save(detached, output, $"dust-detached-{language}-{theme}-{width}x{height}", []);
+                    Click("DockDustBtn");
+                    Settle(window);
+                    Inside(window.DustFloatingPalette, window.WorkspaceGrid);
+                }
+                Click("DustApplyBtn");
+                Settle(window);
+                if (CanvasBounds() != before) throw new Exception("Dust exit changed the preview bounds");
+            }
+            CaptureDust("dust", window.WorkflowInspectorBody);
             var status = Get<Border>("StatusBar");
             var diagnostic = Get<Border>("ColorDiagnosticStatus");
             diagnostic.IsVisible = true;
@@ -219,6 +241,7 @@ internal static class V2AuditPreview
                     if (window.InspectorWorkspace.IsEffectivelyVisible) throw new Exception("DI inspector leaked");
                     Inside(window.LightWheel, window.GradingConsole);
                     Inside(window.ScopePlotHost, window.GradingConsole);
+                    if (w == 1000) CaptureDust("dust-cinema-di", window.GradingConsole);
                     vm.SelectedDiNode = 3;
                     vm.ShowCineonLogView();
                     Save(window, output, $"cinema-di-log-{language}-{theme}-{w}x{h}", ["LogProbe", "TrimDeck", "Curves"]);
@@ -245,6 +268,7 @@ internal static class V2AuditPreview
             RenderPrint();
             Capture("darkroom", "ProofingDock", "PreviewToolbar", "PreviewViewport", "TimerWellBorder", "CarrierStack");
             Inside(window.CarrierStack, window.DarkroomBench);
+            CaptureDust("dust-darkroom", window.DarkroomBench);
             window.CarrierStack.SetFanPreview(true);
             Capture("darkroom-carrier-fanned", "CarrierStack");
             window.CarrierStack.SetFanPreview(false);
