@@ -40,7 +40,6 @@ public partial class ContactSheetDialog : Window
     private const int MatInset = 16;
 
     /// <summary>The look the user settled on — read by the caller to export with.</summary>
-    public SheetTemplate SelectedTemplate { get; private set; } = Settings.Current.SheetTemplate;
     public SheetStyle Style { get; private set; } = Settings.Current.SheetStyle;
 
     /// <summary>The page proportion the user settled on — likewise read back for the export.</summary>
@@ -76,7 +75,7 @@ public partial class ContactSheetDialog : Window
         {
             _footerTimer.Stop();
             if (_notes is null || _layout is null || Disp.Source is not RenderTargetBitmap page) return;
-            SheetComposer.RedrawMetadata(page, _layout, _notes, Options);
+            SheetComposer.RedrawFooter(page, _layout, _notes, Options);
             Disp.InvalidateVisual();
         };
     }
@@ -122,8 +121,6 @@ public partial class ContactSheetDialog : Window
         WriteHdr = hdrAvailable;
         HdrBox.IsChecked = WriteHdr;
 
-        if (!Enum.IsDefined(SelectedTemplate)) SelectedTemplate = SheetTemplate.ClassicArchival;
-        ((RadioButton)TemplatePanel.Children[(int)SelectedTemplate]).IsChecked = true;
         if (Style == SheetStyle.Light) StyleLight.IsChecked = true; else StyleDark.IsChecked = true;
         if (!Enum.IsDefined(Aspect)) Aspect = SheetAspect.Auto;
         ((RadioButton)AspectPanel.Children[(int)Aspect]).IsChecked = true;
@@ -142,15 +139,6 @@ public partial class ContactSheetDialog : Window
     {
         _footerTimer.Stop();
         _footerTimer.Start();
-    }
-
-    private void OnTemplateChanged(object? sender, RoutedEventArgs e)
-    {
-        if (!_ready || sender is not RadioButton { IsChecked: true } choice) return;
-        SelectedTemplate = (SheetTemplate)TemplatePanel.Children.IndexOf(choice);
-        Settings.Current.SheetTemplate = SelectedTemplate;
-        Settings.Save();
-        Recompose();
     }
 
     private void OnStyleChanged(object? sender, RoutedEventArgs e)
@@ -266,7 +254,7 @@ public partial class ContactSheetDialog : Window
 
     private SheetComposer.Options Options => new()
     {
-        Template = SelectedTemplate, Style = Style, Aspect = Aspect, Orientation = Orientation,
+        Style = Style, Aspect = Aspect, Orientation = Orientation,
     };
 
     private void Recompose()

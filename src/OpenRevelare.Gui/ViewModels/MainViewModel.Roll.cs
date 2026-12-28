@@ -2259,8 +2259,7 @@ public partial class MainViewModel
     /// <paramref name="thumbs"/> carries no extended set.</param>
     public async Task ExportContactSheetAsync(ContactThumbs thumbs, bool hdr, SheetStyle style,
                                               SheetAspect aspect, SheetOrientation orient,
-                                              SheetExportSize size, string path,
-                                              SheetTemplate template = SheetTemplate.ClassicArchival)
+                                              SheetExportSize size, string path)
     {
         if (!CanExportProject()) return;
         if (!TryBeginLongTask(Loc.T("正在导出印样 …"), out var owner)) return;
@@ -2270,7 +2269,7 @@ public partial class MainViewModel
             var notes = Notes.Clone();
             var opt = new SheetComposer.Options
             {
-                Template = template, Style = style, Aspect = aspect, Orientation = orient,
+                Style = style, Aspect = aspect, Orientation = orient,
             };
             int gridLimit = SheetComposer.ExportGridLimit(thumbs.Sdr, opt, size);
             // Laid out at full width so the header, frame numbers and strip are rendered at

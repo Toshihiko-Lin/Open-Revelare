@@ -3261,7 +3261,6 @@ public partial class MainWindow : Window
         // so the filename prompt has no business coming first.
         if (await Vm.BuildContactThumbsAsync() is not { } thumbs) return;
         var dlg = new ContactSheetDialog(thumbs.Sdr, Vm.Notes, hdrAvailable: thumbs.HasExtended);
-        SheetTemplate templateBefore = dlg.SelectedTemplate;
         SheetStyle styleBefore = dlg.Style;
         SheetAspect aspectBefore = dlg.Aspect;
         SheetOrientation orientBefore = dlg.Orientation;
@@ -3270,7 +3269,7 @@ public partial class MainWindow : Window
         // changed, and the catalog cover is drawn from all three — so it has to be redrawn whether
         // or not an export followed. (Notes already dirty the roll on their own; the other two
         // do not.)
-        if (dlg.SelectedTemplate != templateBefore || dlg.Style != styleBefore ||
+        if (dlg.Style != styleBefore ||
             dlg.Aspect != aspectBefore || dlg.Orientation != orientBefore)
             Vm.OnSheetLayoutChanged();
         if (!confirmed) return;
@@ -3290,7 +3289,7 @@ public partial class MainWindow : Window
         string? path = file?.TryGetLocalPath();
         if (path != null)
             await Vm.ExportContactSheetAsync(thumbs, dlg.WriteHdr, dlg.Style, dlg.Aspect, dlg.Orientation,
-                dlg.ExportSize, path, dlg.SelectedTemplate);
+                dlg.ExportSize, path);
     }
 
     private void OnResetClick(object? sender, RoutedEventArgs e)

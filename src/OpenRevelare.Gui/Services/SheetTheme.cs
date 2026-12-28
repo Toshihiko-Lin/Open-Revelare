@@ -3,17 +3,10 @@ using Avalonia.Media;
 
 namespace OpenRevelare.Gui.Services;
 
-public enum SheetTemplate
-{
-    ClassicArchival,
-    DarkroomStrip,
-    GalleryEditorial,
-}
-
-/// <summary>Paper palette, independent of the selected template.</summary>
+/// <summary>Paper palette for the archival contact print.</summary>
 public enum SheetStyle
 {
-    /// <summary>Graphite paper, black rebate — matches the app and shows on a screen.</summary>
+    /// <summary>Neutral charcoal for judging colour on screen.</summary>
     Dark,
 
     /// <summary>Warm off-white paper — the lab print.</summary>
@@ -108,34 +101,32 @@ public sealed record SheetTheme
     private static IBrush Brush(uint rgb) => Brushes.GetOrAdd(rgb, static v =>
         new SolidColorBrush(Color.FromRgb((byte)(v >> 16), (byte)(v >> 8), (byte)v)));
 
-    /// <summary>Graphite. Gaps are the paper colour, not black — the same construction as the
-    /// light look, so the two are one design in two palettes rather than two designs.</summary>
+    /// <summary>Neutral silver-gelatin dark print.</summary>
     public static readonly SheetTheme Dark = new()
     {
-        PaperRgb = 0x1A1C1E,
-        GapRgb = new[] { 0.102f, 0.110f, 0.118f },   // == Paper
-        KeylineRgb = 0x34373C,
-        FrameNumberRgb = 0x8A9098,
-        RuleRgb = 0x34373C,
-        BarBgRgb = 0x212327,
-        BarLabelRgb = 0x7E848B,
-        BarValueRgb = 0xDCE0E4,
-        WordmarkRgb = 0xA8AEB5,
+        PaperRgb = 0x181818,
+        GapRgb = [0x18 / 255f, 0x18 / 255f, 0x18 / 255f],
+        KeylineRgb = 0x333333,
+        FrameNumberRgb = 0x929292,
+        RuleRgb = 0x383838,
+        BarBgRgb = 0x202020,
+        BarLabelRgb = 0x929292,
+        BarValueRgb = 0xE6E6E6,
+        WordmarkRgb = 0xB8B8B8,
     };
 
-    /// <summary>Warm off-white — photographic paper is never pure #FFF, and a neutral white
-    /// reads as a screenshot rather than as a print.</summary>
+    /// <summary>Warm cotton rag with deep archival ink.</summary>
     public static readonly SheetTheme Light = new()
     {
-        PaperRgb = 0xF4F2ED,
-        GapRgb = new[] { 0.957f, 0.949f, 0.929f },   // == Paper
-        KeylineRgb = 0xD3CFC6,
-        FrameNumberRgb = 0x6B6862,
-        RuleRgb = 0xD3CFC6,
-        BarBgRgb = 0xE9E6DF,
-        BarLabelRgb = 0x86827A,
-        BarValueRgb = 0x23211E,
-        WordmarkRgb = 0x5C594F,
+        PaperRgb = 0xF5F3EE,
+        GapRgb = [0xF5 / 255f, 0xF3 / 255f, 0xEE / 255f],
+        KeylineRgb = 0xD4CFC4,
+        FrameNumberRgb = 0x615D56,
+        RuleRgb = 0xC9C3B7,
+        BarBgRgb = 0xECE8E0,
+        BarLabelRgb = 0x6B665D,
+        BarValueRgb = 0x1F1D1A,
+        WordmarkRgb = 0x4E4A43,
     };
 
     public static SheetTheme For(SheetStyle style) => style == SheetStyle.Light ? Light : Dark;

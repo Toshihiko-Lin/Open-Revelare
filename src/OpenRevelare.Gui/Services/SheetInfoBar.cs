@@ -7,14 +7,7 @@ using OpenRevelare.Gui.Models;
 namespace OpenRevelare.Gui.Services;
 
 /// <summary>
-/// The roll record printed below the frames.
-///
-/// It follows a physical contact-print convention: a substantial lab record paired with
-/// the roll identity, large enough to anchor a print while remaining secondary to the negatives.
-/// Empty fields disappear and the remaining fields close up rather than reserving blank cells.
-///
-/// The left lock-up contains only the dedicated wordmark. Metadata keeps its semantic row groups,
-/// but each row is packed from only the values that exist; completely empty rows disappear too.
+/// A fixed-height lab record. Editing the roll changes only the ink inside this bar.
 /// </summary>
 public static class SheetInfoBar
 {
@@ -28,152 +21,144 @@ public static class SheetInfoBar
         new FontFamily("Bahnschrift, DIN Alternate, Avenir Next Condensed, Inter, sans-serif"),
         FontStyle.Normal, FontWeight.SemiBold, FontStretch.SemiCondensed);
 
-    private static Bitmap? _wordmark;
-    private static Bitmap? _wordmarkInverted;
+    private static ImageBrush? _wordmark;
 
-    /// <summary>Height the footer will occupy for a given sheet width.</summary>
-    public static int HeightFor(int width) => (int)Math.Round(Metrics.Of(width).BarHeight);
+    public static int HeightFor(int width) => (int)Math.Round(248 * width / RefWidth);
 
-    /// <summary>Render the footer at <paramref name="width"/> px. Must run on the UI thread.</summary>
-    public static RenderTargetBitmap Render(RollNotes n, int width, SheetTheme theme)
+    public static RenderTargetBitmap Render(RollNotes n, int width, SheetTheme theme,
+                                            int frameCount = 0, string? gridSummary = null)
     {
         var rtb = new RenderTargetBitmap(new PixelSize(width, HeightFor(width)), new Vector(96, 96));
         using (DrawingContext ctx = rtb.CreateDrawingContext())
-            Draw(ctx, n, width, 0, theme);
+            Draw(ctx, n, width, 0, theme, frameCount, gridSummary);
         return rtb;
     }
 
-    /// <summary>Draw the footer into an existing context at vertical offset
-    /// <paramref name="top"/>.</summary>
-    public static void Draw(DrawingContext ctx, RollNotes n, int width, double top, SheetTheme theme)
+    private readonly record struct Field(string Label, string Value);
+
+    public static void Draw(DrawingContext ctx, RollNotes n, int width, double top, SheetTheme theme,
+                            int frameCount = 0, string? gridSummary = null)
     {
-        Metrics m = Metrics.Of(width);
-        ctx.FillRectangle(theme.BarBg, new Rect(0, top, width, m.BarHeight));
-        ctx.FillRectangle(theme.Rule, new Rect(0, top, width, m.Hairline));
+        double s = width / RefWidth;
+        int height = HeightFor(width);
+        var bounds = new Rect(0, top, width, height);
+        // LCD subpixel antialiasing would bake coloured fringes into the print.
+        using var ink = ctx.PushRenderOptions(new RenderOptions { TextRenderingMode = TextRenderingMode.Antialias });
+        using var clip = ctx.PushClip(bounds);
+        // Cover the same integer rectangle on every edit, including the last scanline.
+        ctx.FillRectangle(theme.BarBg, bounds);
+        double rule = Math.Max(1, Math.Round(2 * s));
+        ctx.FillRectangle(theme.Rule, new Rect(0, top, width, rule));
 
-        DrawBrandLockup(ctx, m, top, theme);
+        Field[][] rows =
+        [
+            Filled(new(Loc.T("卷号"), n.RollNumber), new(Loc.T("胶卷"), n.FilmStock),
+                   new(Loc.T("画幅"), n.Format)),
+            Filled(new(Loc.T("相机"), n.CameraBody), new("ISO / EI", n.FilmIso), new(Loc.T("日期"), n.DevDate)),
+            Filled(new(Loc.T("冲洗店"), n.DevLab), new(Loc.T("工艺"), n.DevProcess), new(Loc.T("地点"), n.Location)),
+        ];
+        rows = rows.Where(row => row.Length > 0).ToArray();
+        bool hasNote = !string.IsNullOrWhiteSpace(n.RollNote);
+        int count = rows.Sum(row => row.Length) + (hasNote ? 1 : 0);
+        string spec = string.Join("  ·  ", new[] { frameCount > 0 ? $"{frameCount} EXP" : null, gridSummary }
+            .Where(part => !string.IsNullOrWhiteSpace(part)));
+        double mid = top + height / 2.0;
+        double pad = SheetDesign.PaperInset * s;
+        double divider = 456 * s;
+        double left = divider + 40 * s;
+        double available = width - left - pad;
+        DrawBrandLockup(ctx, theme, count == 0 ? width / 2.0 : divider / 2, mid, s, spec);
+        if (count == 0) return;
+        ctx.FillRectangle(theme.Rule, new Rect(divider, top + 36 * s, rule, 176 * s));
 
-        double fieldsW = width - m.BrandReserveW - m.Pad;
-        var rows = new[]
+        const double gap = 32;
+        double noteOffset = 0;
+        if (count <= 4)
         {
-            Filled((Loc.T("卷号"), n.RollNumber), (Loc.T("胶卷"), n.FilmStock)),
-            Filled((Loc.T("相机"), n.CameraBody), ("ISO / EI", n.FilmIso),
-                   (Loc.T("日期"), n.DevDate)),
-            Filled((Loc.T("冲洗店"), n.DevLab), (Loc.T("工艺"), n.DevProcess),
-                   (Loc.T("地点"), n.Location)),
-            Filled((Loc.T("备注"), n.RollNote)),
-        };
-        var visibleRows = rows.Where(row => row.Length > 0).ToArray();
-        double[] tracks = ColumnTracks(fieldsW, m.ItemGap);
-        double[] labelCols = new double[3];
-        foreach ((string Label, string Value)[] row in visibleRows)
-        for (int col = 0; col < row.Length; col++)
-        {
-            double measured = Text(row[col].Label, m.MetadataSize,
-                                   theme.BarLabel, FontWeight.Medium).Width + m.LabelValueGap;
-            labelCols[col] = Math.Max(labelCols[col], Math.Min(measured, tracks[col] * 0.68));
+            double track = (available + gap * s) / Math.Max(1, count - (hasNote ? 1 : 0));
+            double center = mid - (hasNote ? 35 * s : 0);
+            int col = 0;
+            foreach (var field in rows.SelectMany(row => row))
+            {
+                double x = left + col++ * track;
+                Line(ctx, Label(field, s, theme), x, center - 25 * s, track - gap * s);
+                Line(ctx, Value(field.Value, 36 * s, theme), x, center + 21 * s, track - gap * s);
+            }
         }
-        double firstY = top + (m.BarHeight - m.RowH * Math.Max(0, visibleRows.Length - 1)) / 2;
-
-        for (int row = 0; row < visibleRows.Length; row++)
-            DrawRow(ctx, m, m.BrandReserveW, firstY + row * m.RowH,
-                    tracks, labelCols, visibleRows[row], theme);
-    }
-
-    private static (string Label, string Value)[] Filled(
-        params (string Label, string Value)[] fields) =>
-        fields.Where(field => !string.IsNullOrWhiteSpace(field.Value)).ToArray();
-
-    private static double[] ColumnTracks(double width, double gap)
-    {
-        double usable = width - gap * 2;
-        return [usable * 0.38, usable * 0.24, usable * 0.38];
-    }
-
-    private static void DrawRow(DrawingContext ctx, Metrics m, double x, double midY,
-                                double[] tracks, double[] labelCols,
-                                (string Label, string Value)[] fields,
-                                SheetTheme theme)
-    {
-        // Every row shares three tracks: broad / compact / broad. ISO and process use the compact
-        // centre because their values are short; camera/lab and date/location keep the room that
-        // long real-world entries need. Missing fields move left, and the final value spans the
-        // tracks that remain instead of leaving a placeholder cell behind.
-        const int columns = 3;
-        double[] starts = [x, x + tracks[0] + m.ItemGap,
-                           x + tracks[0] + m.ItemGap + tracks[1] + m.ItemGap];
-        for (int i = 0; i < fields.Length; i++)
+        else
         {
-            int span = i == fields.Length - 1 ? columns - i : 1;
-            double cellW = tracks.Skip(i).Take(span).Sum() + m.ItemGap * (span - 1);
-            DrawPair(ctx, m, starts[i], midY, cellW, labelCols[i],
-                     fields[i].Label, fields[i].Value, theme);
+            // Align values under the widest label in each column. A short row's last
+            // entry inherits the unused tracks, without reserving any empty fields.
+            double track = (available + gap * s) / 3;
+            double[] offsets = new double[3];
+            foreach (var row in rows)
+            for (int i = 0; i < row.Length; i++)
+                offsets[i] = Math.Max(offsets[i], Label(row[i], s, theme).Width + 16 * s);
+
+            noteOffset = offsets[0];
+            double first = mid - (rows.Length - 1 + (hasNote ? 1 : 0)) * 28 * s;
+            for (int r = 0; r < rows.Length; r++)
+            for (int i = 0; i < rows[r].Length; i++)
+            {
+                double x = left + i * track;
+                double w = i == rows[r].Length - 1 ? available - i * track : track - gap * s;
+                Pair(rows[r][i], x, first + r * 56 * s, w, offsets[i]);
+            }
+        }
+        if (hasNote)
+        {
+            double y = count == 1 ? mid : mid + (count <= 4 ? 62 : rows.Length * 28) * s;
+            var note = new Field(Loc.T("备注"), n.RollNote);
+            Pair(note, left, y, available, Math.Max(noteOffset, Label(note, s, theme).Width + 16 * s));
+        }
+
+        void Pair(Field field, double x, double y, double w, double offset)
+        {
+            offset = Math.Min(offset, w * .44);
+            Line(ctx, Label(field, s, theme), x, y, offset - 16 * s);
+            Line(ctx, Value(field.Value, 31 * s, theme), x + offset, y, w - offset);
         }
     }
 
-    internal static Bitmap Wordmark(SheetTheme theme)
-    {
-        _wordmark ??= new Bitmap(AssetLoader.Open(
-            new Uri("avares://OpenRevelare/Assets/branding/contact-sheet-wordmark.png")));
-        _wordmarkInverted ??= new Bitmap(AssetLoader.Open(
-            new Uri("avares://OpenRevelare/Assets/branding/contact-sheet-wordmark-inverted.png")));
+    private static Field[] Filled(params Field[] fields) =>
+        fields.Where(f => !string.IsNullOrWhiteSpace(f.Value)).ToArray();
 
-        return theme.PaperRgb == SheetTheme.Dark.PaperRgb ? _wordmarkInverted : _wordmark;
+    private static FormattedText Label(Field field, double s, SheetTheme theme) =>
+        Text(field.Label.ToUpperInvariant(), ProvenanceTypeface, 22 * s, theme.BarLabel);
+
+    private static FormattedText Value(string value, double size, SheetTheme theme) =>
+        Text(value.Trim().ReplaceLineEndings(" "), new Typeface(Face, FontStyle.Normal, FontWeight.Bold),
+             size, theme.BarValue);
+
+    private static void Line(DrawingContext ctx, FormattedText text, double x, double mid, double width)
+    {
+        text.MaxTextHeight = text.Height;
+        text.MaxTextWidth = width;
+        text.Trimming = TextTrimming.CharacterEllipsis;
+        ctx.DrawText(text, new Point(x, mid - text.Height / 2));
     }
 
-    private static void DrawBrandLockup(DrawingContext ctx, Metrics m, double top, SheetTheme theme)
+    private static void DrawBrandLockup(DrawingContext ctx, SheetTheme theme, double center,
+                                        double mid, double s, string spec)
     {
-        Bitmap mark = Wordmark(theme);
-        double wordmarkX = m.Pad;
-        double wordmarkMaxW = m.BrandReserveW - m.BrandRuleGap - wordmarkX;
-        double aspect = (double)mark.PixelSize.Width / mark.PixelSize.Height;
-        double wordmarkW = Math.Min(wordmarkMaxW, m.WordmarkMaxH * aspect);
-        double wordmarkH = wordmarkW / aspect;
-        const string provenanceText = "NEGATIVE CONVERSION BY";
-        FormattedText provenance = Text(provenanceText, ProvenanceTypeface,
-                                        m.ProvenanceSize, theme.BarValue);
-        double lockupH = provenance.Height + m.ProvenanceGap + wordmarkH;
-        double provenanceY = top + (m.BarHeight - lockupH) / 2;
-        double wordmarkY = provenanceY + provenance.Height + m.ProvenanceGap;
-        double provenanceW = TrackedWidth(provenanceText, m.ProvenanceSize,
-                                          theme.BarValue, m.ProvenanceTracking);
-        double provenanceX = wordmarkX + (wordmarkW - provenanceW) / 2;
-        DrawTrackedText(ctx, provenanceText, provenanceX, provenanceY, m.ProvenanceSize,
-                        theme.BarValue, m.ProvenanceTracking);
-        ctx.DrawImage(mark, new Rect(wordmarkX, wordmarkY, wordmarkW, wordmarkH));
-
-        ctx.FillRectangle(theme.Rule,
-            new Rect(m.BrandReserveW - m.BrandRuleGap, top + m.BrandRuleInset,
-                     m.Hairline, m.BarHeight - m.BrandRuleInset * 2));
+        // Use only the original artwork's alpha. The embedded colour ramp would
+        // otherwise introduce chroma into the neutral print.
+        _wordmark ??= new ImageBrush(new Bitmap(AssetLoader.Open(
+            new Uri("avares://OpenRevelare/Assets/branding/contact-sheet-wordmark.png"))));
+        double w = 336 * s, h = w / 3;
+        const string provenance = "NEGATIVE CONVERSION BY";
+        double size = 19 * s, tracking = 1.8 * s;
+        double captionW = TrackedWidth(provenance, size, theme.Wordmark, tracking);
+        double y = mid - h / 2 + (spec.Length == 0 ? 17 : -2) * s;
+        DrawTrackedText(ctx, provenance, center - captionW / 2, y - 28 * s, size, theme.Wordmark, tracking);
+        var mark = new Rect(center - w / 2, y, w, h);
+        using (ctx.PushOpacityMask(_wordmark, mark))
+            ctx.FillRectangle(theme.Wordmark, mark);
+        if (spec.Length == 0) return;
+        var text = Text(spec, ProvenanceTypeface, 23 * s, theme.BarLabel);
+        text.TextAlignment = TextAlignment.Center;
+        Line(ctx, text, center - 200 * s, y + h + 25 * s, 400 * s);
     }
-
-    private static void DrawPair(DrawingContext ctx, Metrics m, double x, double midY,
-                                 double width, double labelColW,
-                                 string labelText, string valueText,
-                                 SheetTheme theme)
-    {
-        if (string.IsNullOrWhiteSpace(valueText)) return;
-
-        FormattedText label = Text(labelText, m.MetadataSize, theme.BarLabel, FontWeight.Medium);
-        FormattedText value = Text(valueText.Trim(), m.MetadataSize,
-                                   theme.BarValue, FontWeight.Bold);
-        double labelLineH = label.Height;
-        double valueLineH = value.Height;
-        label.MaxTextHeight = labelLineH;
-        label.MaxTextWidth = Math.Max(m.MetadataSize, labelColW - m.LabelValueGap);
-        label.Trimming = TextTrimming.CharacterEllipsis;
-        double valueX = x + labelColW;
-        value.MaxTextHeight = valueLineH;
-        value.MaxTextWidth = Math.Max(m.MetadataSize, width - labelColW);
-        value.Trimming = TextTrimming.CharacterEllipsis;
-
-        ctx.DrawText(label, new Point(x, midY - label.Height / 2));
-        ctx.DrawText(value, new Point(valueX, midY - value.Height / 2));
-    }
-
-    private static FormattedText Text(string s, double size, IBrush brush, FontWeight weight) =>
-        new(s, System.Globalization.CultureInfo.CurrentUICulture, FlowDirection.LeftToRight,
-            new Typeface(Face, FontStyle.Normal, weight), size, brush);
 
     private static FormattedText Text(string s, Typeface typeface, double size, IBrush brush) =>
         new(s, System.Globalization.CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
@@ -208,36 +193,5 @@ public static class SheetInfoBar
             }
             if (i < text.Length - 1) cursor += tracking;
         }
-    }
-
-    private readonly struct Metrics
-    {
-        public readonly double Pad, Hairline, BarHeight, RowH;
-        public readonly double BrandReserveW, BrandRuleGap, BrandRuleInset;
-        public readonly double WordmarkMaxH, ProvenanceSize, ProvenanceGap, ProvenanceTracking;
-        public readonly double MetadataSize, LabelValueGap, ItemGap;
-
-        private Metrics(double s)
-        {
-            Pad = SheetDesign.PaperInset * s;
-            Hairline = Math.Max(1, Math.Round(2 * s));
-            BarHeight = 248 * s;
-            RowH = 60 * s;
-
-            // Stable wordmark lock-up; no separate image mark is printed on the sheet.
-            BrandReserveW = 590 * s;
-            BrandRuleGap = 28 * s;
-            BrandRuleInset = 36 * s;
-            WordmarkMaxH = 118 * s;
-            ProvenanceSize = 20 * s;
-            ProvenanceGap = 14 * s;
-            ProvenanceTracking = 1.8 * s;
-
-            MetadataSize = 35 * s;
-            LabelValueGap = 16 * s;
-            ItemGap = 36 * s;
-        }
-
-        public static Metrics Of(int width) => new(width / RefWidth);
     }
 }
