@@ -82,9 +82,7 @@ const float* srgb_table() {
     return table.get();
 }
 
-void refine_modern(float* rgb, const FilmParams& p) {
-    float light[3];
-    for (int c = 0; c < 3; ++c) light[c] = modern_light(c ? rgb[c] : -rgb[c], p.gain[c], p);
+void encode_sdr(float* rgb, const float* light, const FilmParams& p) {
     for (int c = 0; c < 3; ++c) {
         auto m = p.matrix + 3*c;
         rgb[c] = p.convert ? m[0]*light[0] + m[1]*light[1] + m[2]*light[2] : light[c];
@@ -107,15 +105,81 @@ void refine_modern(float* rgb, const FilmParams& p) {
     }
 }
 
+void refine_modern(float* rgb, const FilmParams& p) {
+    float light[3];
+    for (int c = 0; c < 3; ++c) light[c] = modern_light(c ? rgb[c] : -rgb[c], p.gain[c], p);
+    encode_sdr(rgb, light, p);
+}
+
+// Match FastColorMath.FastLog10, including its float rounding before exposure.
+float paper_exposure(float d) {
+    if (!(d > .0001f)) return 4;
+    if (std::isinf(d)) return -d;
+    int32_t bits;
+    std::memcpy(&bits, &d, sizeof(bits));
+    int e = (bits - 0x3f3504f3) >> 23;
+    bits -= e * 8388608;
+    float m;
+    std::memcpy(&m, &bits, sizeof(m));
+    float t = (m - 1) / (m + 1), z = t*t;
+    float poly = 1 + z*(1.f/3 + z*(1.f/5 + z*(1.f/7 + z*(1.f/9))));
+    return -(e*.30078125f + (e*.000248745664f + .868588964f*t*poly));
+}
+
+void refine_paper(float* rgb, const FilmParamsV2& v, PaperPrecision precision, const float* const* tables) {
+    const auto& p = v.base;
+    float light[3];
+    double k = precision.contrast;
+    for (int c = 0; c < 3; ++c) {
+        double h = paper_exposure(c ? rgb[c] : -rgb[c]);
+        if (k != 1) h = 1.106 + k * (h - 1.106);
+        double index = (h + (double(p.offset[c]) + p.offset_lo[c])) * (double(p.scale[c]) + p.scale_lo[c]);
+        index = std::clamp(index, 0., double(FilmCache::samples - 1));
+        int i = int(index);
+        const float* table = tables[c];
+        light[c] = i == FilmCache::samples - 1 ? table[i] : table[i] + float(index-i)*(table[i+1]-table[i]);
+    }
+    double black = precision.black;
+    double pivot = v.pivot == .18f ? .18 : v.pivot, delta = v.delta == .001f ? .001 : v.delta;
+    if (v.appearance_mode == 1 && black > 0 && black < pivot) {
+        double y = .2126*light[0] + .7152*light[1] + .0722*light[2];
+        if (y <= black) std::fill_n(light, 3, 0.f);
+        else if (y < pivot) {
+            double t = (y-black)/(pivot-black), q = std::max(0., y-black*(1-t)*(1-t));
+            double a = std::min(1., q/delta), scale = q*a*(2-a)/y;
+            for (auto& value : light) value = float(value * scale);
+        }
+    }
+    encode_sdr(rgb, light, p);
+}
+
+template<class Refine>
+void refine_flagged(float* output, int pixels, Refine correct) {
+    // Disjoint contiguous blocks. All work completes before the ABI returns.
+    int blocks = std::min(8, (pixels + 65535) / 65536);
+    auto refine = [=](int block) {
+        int end = pixels * (block + 1) / blocks;
+        for (int i = pixels * block / blocks; i < end; ++i)
+            if (std::signbit(output[3*i])) correct(output + 3*i);
+    };
+    if (blocks == 1) return refine(0);
+#ifdef _WIN32
+    const int indices[] = {0, 1, 2, 3, 4, 5, 6, 7};
+    std::for_each(std::execution::par, indices, indices + blocks, refine);
+#else
+    dispatch_apply(blocks, DISPATCH_APPLY_AUTO, ^(size_t i) { refine(int(i)); });
+#endif
+}
+
 void finish_film(Session& s, uint64_t id, float* output, int pixels, const FilmParams* params,
-                 const float* const* tables) {
+                 const float* const* tables, const FilmParamsV2* v2 = nullptr) {
     int slot = s.cache.find(id, pixels);
     if (slot < 0) throw resource_unavailable("Film is no longer resident");
     if (!params || !output) throw std::invalid_argument("Missing film parameters or output");
     size_t bytes = size_t(pixels) * 12;
     BufferPlan plan{};
     plan[2] = bytes;
-    plan[3] = sizeof(FilmParams);
+    plan[3] = sizeof(FilmParamsV2);
     bool srgb = !params->extended && params->gamma < 0;
     if (srgb) plan[12] = 65536 * sizeof(float);
     plan[8] = s.staging_required ? bytes : 0;
@@ -138,14 +202,15 @@ void finish_film(Session& s, uint64_t id, float* output, int pixels, const FilmP
         }
     }
     s.buffer(2, size_t(pixels) * 3);
-    s.buffer(3, sizeof(FilmParams) / sizeof(float), params);
     if (srgb && !s.cache.srgb_valid) {
         s.buffer(11, 65536, srgb_table());
         s.cache.srgb_valid = true;
     }
     int width = std::min(pixels, 1024);
-    Params p{width, (pixels + width - 1) / width, pixels, 1, tables ? 1 : 0, FilmCache::samples, 0, 0, 0};
-    s.render(p, 8 + slot, tables ? 10 : 8 + slot, srgb ? 11 : 3, output);
+    Params p{width, (pixels + width - 1) / width, pixels, 1, v2 ? 2 : tables ? 1 : 0, FilmCache::samples, 0, 0, 0};
+    // Never read past a v1 caller's 37 words. Both backends bind a complete buffer.
+    const FilmParamsV2 weights = v2 ? *v2 : FilmParamsV2{*params, 0, 0, .18f, .001f, 1};
+    s.render(p, 8 + slot, tables ? 10 : 8 + slot, srgb ? 11 : 3, weights, output);
 }
 }
 
@@ -187,20 +252,7 @@ OR_GPU int or_gpu_render_modern(void* session, uint64_t id, float* output, int p
     return film_call(session, error, cap, [&](Session& s) {
         finish_film(s, id, output, pixels, params, nullptr);
         if (params->extended) return;
-        // Disjoint contiguous blocks. All work completes before the ABI returns.
-        int blocks = std::min(8, (pixels + 65535) / 65536);
-        auto refine = [=](int block) {
-            int end = pixels * (block + 1) / blocks;
-            for (int i = pixels * block / blocks; i < end; ++i)
-                if (std::signbit(output[3*i])) refine_modern(output + 3*i, *params);
-        };
-        if (blocks == 1) return refine(0);
-#ifdef _WIN32
-        const int indices[] = {0, 1, 2, 3, 4, 5, 6, 7};
-        std::for_each(std::execution::par, indices, indices + blocks, refine);
-#else
-        dispatch_apply(blocks, DISPATCH_APPLY_AUTO, ^(size_t i) { refine(int(i)); });
-#endif
+        refine_flagged(output, pixels, [=](float* rgb) { refine_modern(rgb, *params); });
     });
 }
 
@@ -211,5 +263,25 @@ OR_GPU int or_gpu_render_darkroom_color(void* session, uint64_t id, float* outpu
             throw std::invalid_argument("Invalid paper reflectance tables");
         const float* tables[] = {r, g, b};
         finish_film(s, id, output, pixels, params, tables);
+    });
+}
+
+OR_GPU void or_gpu_set_paper_precision(void* session, double black, double contrast) {
+    if (session) static_cast<Session*>(session)->cache.paper_precision = {black, contrast};
+}
+
+OR_GPU int or_gpu_render_darkroom_color_v2(void* session, uint64_t id, float* output, int pixels,
+    const float* r, const float* g, const float* b, int length, const FilmParamsV2* params, char* error, int cap) {
+    return film_call(session, error, cap, [&](Session& s) {
+        auto precision = s.cache.paper_precision;
+        s.cache.paper_precision = {};
+        if (!params || length != FilmCache::samples || !r || !g || !b)
+            throw std::invalid_argument("Invalid paper parameters or reflectance tables");
+        if (float(precision.black) != params->black_floor || float(precision.contrast) != params->pre_paper_contrast)
+            precision = {params->black_floor, params->pre_paper_contrast};
+        const float* tables[] = {r, g, b};
+        finish_film(s, id, output, pixels, &params->base, tables, params);
+        if (!params->base.extended)
+            refine_flagged(output, pixels, [&](float* rgb) { refine_paper(rgb, *params, precision, tables); });
     });
 }

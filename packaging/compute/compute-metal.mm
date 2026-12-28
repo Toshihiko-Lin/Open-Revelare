@@ -127,7 +127,8 @@ struct Session {
         for (auto b : buffers) if (b) retained += b.length;
         if (!resident && retained > 128 * 1024 * 1024) clear_scratch();
     }
-    void render(Params p, int src, int aux, int trc, float* output) {
+    void render(Params p, int src, int aux, int trc, const FilmParamsV2& weights, float* output) {
+        buffer(3, sizeof(weights) / sizeof(float), &weights);
         id<MTLCommandBuffer> command = [queue commandBuffer];
         if (!command) throw resource_unavailable("Cannot create Metal command buffer");
         encode(command, finish, p, src, aux, 3, trc, 2);

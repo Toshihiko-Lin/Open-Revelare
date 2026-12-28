@@ -104,6 +104,20 @@ paper, flash and matte adjustments use the CPU because their curves can need loc
 refinements or toning. Stage 2, final bounds, layout fill and recipe generation are
 shared with the CPU route.
 
+Darkroom proof at unit contrast keeps the 37-float v1 call. For Display Balanced
+or non-unit pre-paper contrast, `or_gpu_render_darkroom_color_v2` takes that
+unchanged prefix followed by mode, media black, pivot, smoothing width and
+contrast. Contrast pivots at 1.106 before enlarger offsets. Black compensation
+uses linear sRGB luminance after paper sampling and before the output matrix.
+An older library falls back to the CPU for these settings alone.
+
+For v2 pixels near an sRGB table boundary or the power-law toe, the same readback
+flag as Modern requests host refinement. On serialized sessions the optional
+`or_gpu_set_paper_precision` supplies unrounded black and contrast for the next
+v2 call only. The host ignores mismatched values and otherwise uses the 42-word
+buffer when no precision hint is present. This preserves the shader layout and
+avoids a second readback.
+
 Modern SDR is a hybrid. GPU log and power functions can move a sample across a
 quantization boundary, particularly after gamut compression. For over-range inputs
 and sensitive toe pixels the shader returns the original density in the same RGB

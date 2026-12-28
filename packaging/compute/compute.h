@@ -61,11 +61,25 @@ struct FilmParams {
 };
 static_assert(sizeof(FilmParams) == 37 * sizeof(float));
 
+struct FilmParamsV2 {
+    FilmParams base;
+    float appearance_mode, black_floor, pivot, delta, pre_paper_contrast; // 37..41
+};
+static_assert(sizeof(FilmParamsV2) == 42 * sizeof(float));
+
+OR_GPU int or_gpu_render_darkroom_color_v2(void* session, uint64_t id, float* output, int pixels,
+    const float* r, const float* g, const float* b, int length, const FilmParamsV2* params, char* error, int cap);
+
+// Optional host precision for the next v2 dispatch. The shader ABI stays 42 floats.
+struct PaperPrecision { double black, contrast; };
+OR_GPU void or_gpu_set_paper_precision(void* session, double black, double contrast);
+
 struct FilmCache {
     struct Slot { uint64_t id = 0; int pixels = 0; };
     Slot slots[2]{};
     int oldest = 0;
     uint64_t uploads = 0;
+    PaperPrecision paper_precision{};
     static constexpr int samples = 4096;
     std::array<float, 3 * samples> paper{};
     bool paper_valid = false, srgb_valid = false;
@@ -275,11 +289,14 @@ KERNEL(film_finish) {
     int pixel = int(tid.y) * p.sw + int(tid.x);
     if (int(tid.x) >= p.sw || pixel >= p.dw) return;
     PRECISE float3 rgb;
+    bool paper_v2 = p.vertical == 2;
     bool over = false, toe_used = false, compressed = false;
     for (int c = 0; c < 3; ++c) {
         float d = input[pixel * 3 + c];
         if (p.vertical != 0) {
             PRECISE float h = negative_exposure(d);
+            if (weights[41] != 1.0f)
+                h = 1.106f + weights[41] * (h - 1.106f);
             // Split the double table coordinates into high/low float pairs.
             // Discarding the low bits changes the final sRGB code near ties.
             PRECISE float offset = weights[25+c], scale = weights[28+c];
@@ -321,6 +338,19 @@ KERNEL(film_finish) {
             rgb[c] = light;
         }
     }
+    // Balance the paper in linear sRGB, before conversion to the destination.
+    float black = weights[38], pivot = weights[39];
+    if (weights[37] == 1.0f && black > 0.0f && black < pivot) {
+        PRECISE float y = 0.2126f * rgb.x + 0.7152f * rgb.y + 0.0722f * rgb.z;
+        if (y <= black) rgb = float3(0.0f, 0.0f, 0.0f);
+        else if (y < pivot) {
+            PRECISE float t = quotient(y - black, pivot - black);
+            PRECISE float q = max(0.0f, y - black * (1.0f - t) * (1.0f - t));
+            PRECISE float v = min(1.0f, quotient(q, weights[40]));
+            PRECISE float scale = quotient(q * v * (2.0f - v), y);
+            rgb *= scale;
+        }
+    }
     if (weights[14] != 0.0f) {
         PRECISE float3 mapped;
         for (int c = 0; c < 3; ++c)
@@ -342,10 +372,13 @@ KERNEL(film_finish) {
             v = clamp(v, 0.0f, 1.0f);
             if (weights[12] < 0.0f) {
                 PRECISE float code = v * 65535.0f + 0.5f;
+                // Paper contrast can magnify exposure rounding on steep curves.
+                // Refine bright ties too so settled previews match CPU renders.
                 if (toe_used && abs(code - round(code)) <= 0.016f) refine = true;
+                if (paper_v2 && abs(code - round(code)) <= 0.0625f) refine = true;
                 v = FROM_BITS(metadata[int(code)]);
             } else if (weights[12] > 0.0f) {
-                if (toe_used && v < 0.001f) refine = true;
+                if ((toe_used || paper_v2) && v < 0.001f) refine = true;
                 if (v > 0.0f) v = pow(v, weights[12]);
             }
         }

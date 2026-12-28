@@ -175,7 +175,8 @@ struct Session {
         // Cache modest preview buffers, but do not retain gigabytes after an export.
         if (!resident && retained > 128 * 1024 * 1024) clear_scratch();
     }
-    void render(Params p, int src, int aux, int trc, float* output) {
+    void render(Params p, int src, int aux, int trc, const FilmParamsV2& weights, float* output) {
+        buffer(3, sizeof(weights) / sizeof(float), &weights);
         dispatch(finish.Get(), p, src, aux, 3, trc, 2);
         read(2, output, size_t(p.dw) * 3, true);
     }
