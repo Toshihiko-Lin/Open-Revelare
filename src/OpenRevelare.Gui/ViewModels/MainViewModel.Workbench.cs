@@ -164,6 +164,7 @@ public partial class MainViewModel
     private void SetBaseline(FilmCalibrationSnapshot calibration, string source)
     {
         if (source != "deep_wb_roll_slope") _rollCalibration.HealthSummary = "";
+        _history.InvalidateSharing();
         calibration.Source = source;
         _rollCalibration.Baseline = calibration;
         _rollCalibration.Revision++;

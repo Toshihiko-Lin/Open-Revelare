@@ -89,7 +89,9 @@ public partial class MainViewModel
         NotifyProjectDependencies();
     }
 
-    private void ScheduleRender(bool markEdit = true)
+    // Opt in only for controls that edit the live frame exclusively. Commands and
+    // calibration setters may broadcast in place, so the default is a full snapshot.
+    private void ScheduleRender(bool markEdit = true, bool singleFrameEdit = false)
     {
         CancelPreviewWarmup();
         if (_suppressRender || _previewLinear is null) return;
@@ -98,7 +100,7 @@ public partial class MainViewModel
         // The sprocket overlay is drawn in the FINISHED preview's geometry, so a rotation, a flip
         // or a crop moves it too. Refreshing here catches all of them at once — they each land in
         // this method, and hooking them individually is how one gets missed.
-        if (markEdit && !_restoring) MarkEdit();
+        if (markEdit && !_restoring) _history.MarkEdit(_interacting, singleFrameEdit ? CurrentFrame : null);
         // The negative view owns the screen while it is up, so a render must not push a positive
         // into it — rotating mid-sampling did exactly that, replacing the negative being sampled
         // with the finished picture. It is re-derived rather than skipped because the view follows
@@ -261,7 +263,7 @@ public partial class MainViewModel
                     ? BuildClippingPresentationScene(outImg, sceneMasks)
                     : null;
                 ct.ThrowIfCancellationRequested();
-                var scopes = PrepareScopes(rendered, scene, monitor?.Raw, plot);
+                var scopes = ScopeAnalysisCoordinator.Prepare(rendered, scene, monitor?.Raw, plot);
                 ct.ThrowIfCancellationRequested();
                 if (needsBitmap) bitmap = RenderTrace.Measure("preview.fallback", () => BuildFallbackBitmap(rendered, scene));
                 sourceStamp?.RequireCurrent();

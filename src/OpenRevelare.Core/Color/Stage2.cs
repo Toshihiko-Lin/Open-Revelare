@@ -66,7 +66,7 @@ public static class Stage2
             return;
         }
 
-        ApplyOperationChain(d, cal, output, encodeExit, curvesAlreadyEncoded: false,
+        ApplyOperationChain(d, cal, output, encodeExit, curvesAlreadyEncoded: false, lightAlreadyApplied: false,
                             preserveColourHeadroom: false);
     }
 
@@ -82,6 +82,7 @@ public static class Stage2
         ColorSpaceDef output,
         bool encodeExit,
         bool curvesAlreadyEncoded,
+        bool lightAlreadyApplied,
         float rangeTop = 1f,
         bool preserveColourHeadroom = true,
         ColorPipelineVersion version = ColorPipelineVersion.ManagedV2)
@@ -100,7 +101,7 @@ public static class Stage2
         Stage2Luma luma = Stage2Luma.For(output);
 
         bool di = version == ColorPipelineVersion.DiV3 && !cal.IsPositiveFilm;
-        Stage2OpPlan plan = Stage2OpPlan.From(cal, version);
+        Stage2OpPlan plan = Stage2OpPlan.From(cal, version, lightAlreadyApplied);
         var vibrance = plan.Vibrance == 0 ? null : new OkLabVibrance(output, extended, plan.Vibrance);
         Stage2LightScaling light = plan.LightScaling;
 
@@ -512,14 +513,12 @@ public static class Stage2
                 d[index] = Srgb.LinearToSrgbExtended(d[index]);
         });
 
-        FrameParams perceptual = version == ColorPipelineVersion.DiV3 && !cal.IsPositiveFilm
-            ? cal : Stage2LightScaling.WithoutLightScaling(cal);
         ApplyOperationChain(
             d,
-            perceptual,
+            cal,
             ColorSpaces.LinearExtendedSrgb,
             encodeExit: false,
-            curvesAlreadyEncoded: true,
+            curvesAlreadyEncoded: true, lightAlreadyApplied: true,
             rangeTop: Srgb.LinearToSrgbExtended(headroom),
             preserveColourHeadroom: true, version: version);
 
@@ -580,14 +579,12 @@ public static class Stage2
 
         if (version != ColorPipelineVersion.DiV3 || cal.IsPositiveFilm || HasDisplayReferredAdjustments(cal, version))
         {
-            FrameParams perceptual = version == ColorPipelineVersion.DiV3 && !cal.IsPositiveFilm
-                ? cal : Stage2LightScaling.WithoutLightScaling(cal);
             ApplyOperationChain(
                 d,
-                perceptual,
+                cal,
                 output,
                 encodeExit: false,
-                curvesAlreadyEncoded: true,
+                curvesAlreadyEncoded: true, lightAlreadyApplied: true,
                 // SDR ManagedV2 deliberately keeps the carrier open during all Display operations.
                 // The final presentation bound below is the first place that resolves overshoot.
                 preserveColourHeadroom: false, version: version);
@@ -704,8 +701,9 @@ public static class Stage2
         }
 
         // ── Stage B: output space ────────────────────────────────────────────────
-        FrameParams perceptual = Stage2LightScaling.WithoutLightScaling(cal);
-        ApplyChain(d, perceptual, output, encodeExit: false);   // already encoded; no exit TRC
+        // Keep legacy curve companding even though these samples are already encoded.
+        ApplyOperationChain(d, cal, output, encodeExit: false, curvesAlreadyEncoded: false,
+            lightAlreadyApplied: true, preserveColourHeadroom: false);
 
         // Final clamp. In the old chain the sRGB exit TRC came LAST and quietly bounded
         // everything; here the encoding happens before the perceptual ops, so an op that

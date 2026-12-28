@@ -105,10 +105,10 @@ internal readonly struct Stage2OpPlan
     internal float Vibrance { get; }
     internal float SoftContrastAmount { get; }
 
-    private Stage2OpPlan(FrameParams cal, ColorPipelineVersion version)
+    private Stage2OpPlan(FrameParams cal, ColorPipelineVersion version, bool lightAlreadyApplied)
     {
         // ── Hoisted enables + per-op constants ───────────────────────────────────
-        LightScaling = Stage2LightScaling.From(cal, version);
+        LightScaling = lightAlreadyApplied ? Stage2LightScaling.Empty : Stage2LightScaling.From(cal, version);
         var display = EffectiveFrameParameters.Display(cal, version);
         var finish = display.Finish;
         Vibrance = (float)display.Vibrance;
@@ -156,8 +156,8 @@ internal readonly struct Stage2OpPlan
         SaturationFactor = 1.0f + (float)finish.Saturation;
     }
 
-    internal static Stage2OpPlan From(FrameParams cal, ColorPipelineVersion version = ColorPipelineVersion.ManagedV2) =>
-        new(cal, version);
+    internal static Stage2OpPlan From(FrameParams cal, ColorPipelineVersion version = ColorPipelineVersion.ManagedV2,
+        bool lightAlreadyApplied = false) => new(cal, version, lightAlreadyApplied);
 }
 
 internal static class Stage2CurveLut

@@ -385,7 +385,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
             : StripReconciler.Reconcile(old, specs, margin, InitialCrop);
         int anchor = previous.Min(Frames.IndexOf);
         BeginStructuralEdit();
-        _thumbCts?.Cancel(); _warmCts?.Cancel(); CancelRollAnalysis();
+        _thumbnails.CancelPasses(); CancelRollAnalysis();
         _renderCts?.Cancel(); _patchCts?.Cancel(); _switchToken++;
         _prevFrame = null;
         _paramsLoaded = false;
@@ -416,7 +416,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         CurrentFrame = Frames[anchor];
         ResetUndoAfterStructural();
         RestartThumbnails();
-        if (!_rollWarm) StartRollWarmUp();
+        if (!_thumbnails.IsRollWarm) StartRollWarmUp();
     }
 
     private void RefreshSplitPaths()
@@ -773,27 +773,8 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         if (!ReferenceEquals(oldValue, newValue)) Retire(oldValue);
     }
 
-    private void SetPositiveThumbnail(RollFrame frame, Bitmap? bitmap, string? key = null)
-    {
-        var old = frame.Thumbnail;
-        frame.PositiveThumbnailKey = key;
-        frame.Thumbnail = bitmap;
-        if (!ReferenceEquals(old, bitmap)) Retire(old);
-    }
-
-    private void SetNegativeThumbnail(RollFrame frame, Bitmap? bitmap, string? key = null)
-    {
-        var old = frame.NegativeThumbnail;
-        frame.NegativeThumbnailKey = key;
-        frame.NegativeThumbnail = bitmap;
-        if (!ReferenceEquals(old, bitmap)) Retire(old);
-    }
-
-    private void InvalidatePositiveThumbnail(RollFrame frame)
-    {
-        CancelThumbnail(frame);
-        SetPositiveThumbnail(frame, null);
-    }
+    private void InvalidatePositiveThumbnail(RollFrame frame) => _thumbnails.InvalidatePositive(frame);
+    private void ClearThumbnail(RollFrame frame) => _thumbnails.Clear(frame);
 
     // Batch paste and auto-crop can change the grade alone, or also reorient
     // the negative. An ordinary inner crop does not affect the negative.
@@ -807,12 +788,6 @@ public partial class MainViewModel : ViewModelBase, IDisposable
             || margin != SplitCropOf(frame))
             ClearThumbnail(frame);
         else InvalidatePositiveThumbnail(frame);
-    }
-
-    private void ClearThumbnail(RollFrame frame)
-    {
-        InvalidatePositiveThumbnail(frame);
-        SetNegativeThumbnail(frame, null);
     }
 
     /// <summary>Reclaim bulk-operation buffers without forcing a compacting, stop-the-world GC
@@ -920,14 +895,6 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     private int _switchToken;
     private bool _suppressRender;
     private bool _configLoad;   // true while LoadRollWithConfigAsync drives LoadRollAsync (keeps roll ops)
-    private CancellationTokenSource? _thumbCts;
-    private CancellationTokenSource? _warmCts;   // roll warm-up; must outlive thumbnail restarts
-
-    /// <summary>True once the open roll's warm-up has walked every frame — i.e. the tile cache is
-    /// as complete as it is ever going to get. Reopening a roll starts this over at false: tiles
-    /// live in RAM only, so an untouched old project still decodes from scratch. The cover writer
-    /// reads this to know whether a redraw would be a downgrade (see <see cref="MayWriteCover"/>).</summary>
-    private bool _rollWarm;
 
     /// <summary>Raised after a frame's params load into the UI, so the view can sync the curve editor.</summary>
     public event Action<FrameParams>? FrameParamsLoaded;
@@ -967,7 +934,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         {
             CommitLiveParams(_prevFrame);
             CommitUndo(_prevFrame);   // flush any pending edit on the outgoing frame
-            OutgoingThumbnailTask = EnqueueOutgoingThumbnailRefresh(_prevFrame);
+            _thumbnails.OutgoingTask = EnqueueOutgoingThumbnailRefresh(_prevFrame);
         }
         _prevFrame = value;
         NotifyCalibrationInfo();
@@ -982,17 +949,12 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     private bool _reordering;
     internal bool IsReorderingFrames => _reordering;
 
-    // ══ Undo / redo (full-roll snapshots, coalesced) ════════════════════════════
-    private sealed record RollSnapshot(RollFrame[] Frames, FrameParams[] Params, bool[] Selection,
-        int Index, bool LccEnabled, ImageBuffer? LccField, string? LccPath, double Margin,
-        RollCalibration? RollCalibration, RenderWorkflowMode RollWorkflow, string[] PhysicalFrameIds);
-    private readonly List<RollSnapshot> _undo = new();
-    private readonly List<RollSnapshot> _redo = new();
-    private RollSnapshot? _committed;
-    private int _editVersion, _committedVersion;
+    // ══ Undo / redo ═══════════════════════════════════════════════════════════
+    private readonly RollUndoHistory _history;
+    // Read-only depth view for existing diagnostics. Async tools also observe the edit generation.
+    private readonly IReadOnlyCollection<RollSnapshot> _undo;
+    private int _editVersion;
     private bool _restoring;
-    private CancellationTokenSource? _undoCts;
-    private const int UndoDepth = 80;
     [ObservableProperty, NotifyPropertyChangedFor(nameof(CanUndoActiveEdit))] private bool _canUndo;
     [ObservableProperty, NotifyPropertyChangedFor(nameof(CanRedoActiveEdit))] private bool _canRedo;
 
@@ -1002,89 +964,35 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     public bool CanUndoActiveEdit => DustHistory?.CanUndo ?? CanUndo;
     public bool CanRedoActiveEdit => DustHistory?.CanRedo ?? CanRedo;
 
-    /// <summary>Snapshot every frame's params (folding current UI into the owning frame) + index.</summary>
-    private RollSnapshot CaptureSnapshot(RollFrame? liveOwner = null)
-    {
-        RollFrame? owner = liveOwner ?? CurrentFrame;
-        CommitLiveParams(owner);
-        var arr = new FrameParams[Frames.Count];
-        for (int i = 0; i < Frames.Count; i++) arr[i] = Frames[i].Params.Clone();
-        return new RollSnapshot(Frames.ToArray(), arr, Frames.Select(f => f.IsSelected).ToArray(),
-            owner is null ? 0 : Frames.IndexOf(owner), LccEnabled, _lccFlatField, _lccSourcePath, SplitMargin,
-            _rollCalibration.Clone(), _renderWorkflow, Frames.Select(f => f.PhysicalFrameId).ToArray());
-    }
-
-    /// <summary>Establish the current state as the undo baseline (no history entry).</summary>
-    private void SetUndoBaseline()
-    {
-        _undoCts?.Cancel();
-        _committed = CaptureSnapshot();
-        _committedVersion = _editVersion;
-    }
-
-    private void MarkEdit() { _editVersion++; ScheduleUndoCommit(); MarkRollDirty(); }
-
-    private async void ScheduleUndoCommit()
-    {
-        _undoCts?.Cancel();
-        if (_interacting) return; // EndInteractive commits the entire drag, including pauses.
-        var cts = new CancellationTokenSource();
-        _undoCts = cts;
-        try { await Task.Delay(500, cts.Token); } catch (OperationCanceledException) { return; }
-        CommitUndo();
-    }
-
-    /// <summary>Deposit the previous committed state as one undo step (if the roll changed).</summary>
+    private void SetUndoBaseline() => _history.SetUndoBaseline();
+    private void MarkEdit() => _history.MarkEdit(_interacting);
     private void CommitUndo(RollFrame? liveOwner = null)
     {
-        if (_restoring) return;
-        if (_committed is null) { SetUndoBaseline(); return; }
-        if (_editVersion == _committedVersion) return;
-        _undo.Add(_committed);
-        if (_undo.Count > UndoDepth) _undo.RemoveAt(0);
-        _redo.Clear();
-        _committed = CaptureSnapshot(liveOwner);
-        _committedVersion = _editVersion;
-        UpdateUndoState();
+        if (!_restoring) _history.CommitUndo(liveOwner);
     }
-
-    private void UpdateUndoState() { CanUndo = _undo.Count > 0; CanRedo = _redo.Count > 0; }
 
     public void Undo()
     {
         CancelRingAroundSession();
-        CommitUndo();
-        if (_undo.Count == 0) { StatusText = Loc.T("没有可撤销的操作"); return; }
-        _redo.Add(CaptureSnapshot());
-        RollSnapshot snap = _undo[^1];
-        _undo.RemoveAt(_undo.Count - 1);
-        RestoreSnapshot(snap);
-        StatusText = Loc.F($"已撤销（剩余 {_undo.Count} 步）");
+        StatusText = _history.Undo() ? Loc.F($"已撤销（剩余 {_history.UndoCount} 步）") : Loc.T("没有可撤销的操作");
     }
 
-    public void Redo()
-    {
-        if (_redo.Count == 0) { StatusText = Loc.T("没有可重做的操作"); return; }
-        _undo.Add(CaptureSnapshot());
-        RollSnapshot snap = _redo[^1];
-        _redo.RemoveAt(_redo.Count - 1);
-        RestoreSnapshot(snap);
-        StatusText = Loc.F($"已重做（剩余 {_redo.Count} 步）");
-    }
+    public void Redo() =>
+        StatusText = _history.Redo() ? Loc.F($"已重做（剩余 {_history.RedoCount} 步）") : Loc.T("没有可重做的操作");
 
     private void RestoreSnapshot(RollSnapshot snap)
     {
         _restoring = true;
         try
         {
-            _rollCalibration = snap.RollCalibration?.Clone() ?? new();
-            if (_renderWorkflow != snap.RollWorkflow) CloseAllDarkroomFloatingWindows();
-            _renderWorkflow = snap.RollWorkflow;
-            _editVersion++;
+            var state = snap.State;
+            _rollCalibration = state.Calibration.Clone();
+            if (_renderWorkflow != state.Workflow) CloseAllDarkroomFloatingWindows();
+            _renderWorkflow = state.Workflow;
             bool structureChanged = !Frames.SequenceEqual(snap.Frames);
             if (structureChanged)
             {
-                _thumbCts?.Cancel(); _warmCts?.Cancel(); CancelRollAnalysis();
+                _thumbnails.CancelPasses(); CancelRollAnalysis();
                 _renderCts?.Cancel(); _patchCts?.Cancel(); _switchToken++;
                 _reordering = true;
                 try
@@ -1098,20 +1006,15 @@ public partial class MainViewModel : ViewModelBase, IDisposable
                 _prevFrame = null;
                 _paramsLoaded = false;
             }
-            for (int i = 0; i < snap.Params.Length && i < Frames.Count; i++)
-            {
-                Frames[i].PhysicalFrameId = snap.PhysicalFrameIds[i];
-                Frames[i].Params = snap.Params[i].Clone();
-                Frames[i].IsSelected = snap.Selection[i];
-            }
+            snap.RestoreFrames();
             NotifyCalibrationState();
             RefreshSplitPaths();
-            SplitMargin = snap.Margin;
+            SplitMargin = state.Margin;
             int idx = Math.Clamp(snap.Index, 0, Math.Max(0, Frames.Count - 1));
-            _lccFlatField = snap.LccField;
-            _lccSourcePath = snap.LccPath;
-            LccAvailable = snap.LccField is not null;
-            LccEnabled = snap.LccEnabled;
+            _lccFlatField = state.LccField;
+            _lccSourcePath = state.LccPath;
+            LccAvailable = state.LccField is not null;
+            LccEnabled = state.LccEnabled;
             NotifyProjectDependencies();
             if (idx < Frames.Count && ReferenceEquals(Frames[idx], CurrentFrame))
                 LoadParams(CurrentFrame!.Params);   // same frame → reload UI from restored params
@@ -1120,10 +1023,6 @@ public partial class MainViewModel : ViewModelBase, IDisposable
             RestartThumbnails();
         }
         finally { _restoring = false; }
-        _committed = snap;
-        _committedVersion = _editVersion;
-        MarkRollDirty();
-        UpdateUndoState();
     }
 
     // ══ Stage 1 — 整卷校准 (FilmBase, density domain) ═══════════════════════════
@@ -1346,7 +1245,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         OnPropertyChanged(nameof(DustSpotCount));
         OnPropertyChanged(nameof(HasAutomaticDust));
         UpdateDustOverlay();
-        if (render) ScheduleRender();
+        if (render) ScheduleRender(singleFrameEdit: true);
     }
 
     public void AddDustSpot(double displayedX, double displayedY)
@@ -1830,15 +1729,15 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     [ObservableProperty] private double _highlights;               // 高光（±1）
     [ObservableProperty] private double _shadows;                  // 阴影（±1）
     [ObservableProperty] private double _saturation;               // 饱和度（±1）
-    partial void OnTempChanged(double value) { _loadedWbGains = null; ScheduleRender(); }
-    partial void OnTintChanged(double value) { _loadedWbGains = null; ScheduleRender(); }
-    partial void OnExposureEvChanged(double value) => ScheduleRender();
-    partial void OnBlackChanged(double value) => ScheduleRender();
-    partial void OnWhiteChanged(double value) => ScheduleRender();
-    partial void OnContrastChanged(double value) => ScheduleRender();
-    partial void OnHighlightsChanged(double value) => ScheduleRender();
-    partial void OnShadowsChanged(double value) => ScheduleRender();
-    partial void OnSaturationChanged(double value) => ScheduleRender();
+    partial void OnTempChanged(double value) { _loadedWbGains = null; ScheduleRender(singleFrameEdit: true); }
+    partial void OnTintChanged(double value) { _loadedWbGains = null; ScheduleRender(singleFrameEdit: true); }
+    partial void OnExposureEvChanged(double value) => ScheduleRender(singleFrameEdit: true);
+    partial void OnBlackChanged(double value) => ScheduleRender(singleFrameEdit: true);
+    partial void OnWhiteChanged(double value) => ScheduleRender(singleFrameEdit: true);
+    partial void OnContrastChanged(double value) => ScheduleRender(singleFrameEdit: true);
+    partial void OnHighlightsChanged(double value) => ScheduleRender(singleFrameEdit: true);
+    partial void OnShadowsChanged(double value) => ScheduleRender(singleFrameEdit: true);
+    partial void OnSaturationChanged(double value) => ScheduleRender(singleFrameEdit: true);
 
     // ── 过曝/欠曝指示（纯视图诊断，不存工程） ──────────────────────────────────
     [ObservableProperty] private bool _showClipping;
@@ -1942,7 +1841,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     partial void OnRotationChanged(double value)
     {
         _sprocketOverlayDirty = true;
-        ScheduleRender(markEdit: !_rotationEditing);
+        ScheduleRender(markEdit: !_rotationEditing, singleFrameEdit: true);
     }
 
     // ── Orientation, and the crop that has to travel with it ────────────────────
@@ -2017,7 +1916,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         SyncPreviewFrameRect();
         var rotatedDraft = storedDraft is { } r ? ToDisplay(Turn(r)) : null;
         StatusText = OrientationStatus(Loc.T(clockwise ? "顺时针 90°" : "逆时针 90°"));
-        ScheduleRender();
+        ScheduleRender(singleFrameEdit: true);
         return rotatedDraft;
     }
 
@@ -2051,7 +1950,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         finally { _suppressRender = wasSuppressed; }
         var mirroredDraft = storedDraft is { } r ? ToDisplay(Mirror(r)) : null;
         StatusText = OrientationStatus(Loc.T(horizontal ? "水平翻转" : "竖直翻转"));
-        ScheduleRender();
+        ScheduleRender(singleFrameEdit: true);
         return mirroredDraft;
     }
     /// <summary>
@@ -2549,7 +2448,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         _curveB = new List<(double, double)>(b);
         _curvePreserveHue = preserveHue;
         OnPropertyChanged(nameof(HasDiCurveEdits));
-        ScheduleRender();
+        ScheduleRender(singleFrameEdit: true);
     }
 
     /// <summary>
@@ -2626,7 +2525,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     public double Vibrance
     {
         get => _vibrance;
-        set { if (double.IsFinite(value) && SetProperty(ref _vibrance, Math.Clamp(value, -1, 1))) ScheduleRender(); }
+        set { if (double.IsFinite(value) && SetProperty(ref _vibrance, Math.Clamp(value, -1, 1))) ScheduleRender(singleFrameEdit: true); }
     }
     public double PrintContrast
     {
@@ -2643,7 +2542,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         OnPropertyChanged(nameof(PrinterLightG));
         OnPropertyChanged(nameof(PrinterLightB));
         OnPropertyChanged(nameof(HasNonNeutralDiPrintGrade));
-        ScheduleRender();
+        ScheduleRender(singleFrameEdit: true);
     }
 
     public void StepPrinterLight(int channel, double deltaPts)
@@ -2687,7 +2586,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     {
         if (!double.IsFinite(value) || !SetProperty(ref field, Math.Clamp(value, -limit, limit), property)) return;
         OnPropertyChanged(nameof(HasNonNeutralDiPrintGrade));
-        ScheduleRender();
+        ScheduleRender(singleFrameEdit: true);
     }
 
     // Preserve stored precision and values outside the interactive slider range on load.
@@ -2709,7 +2608,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         if (!HasNonNeutralDiPrintGrade) return;
         CommitUndo();
         LoadDiPrintGrade(0, [0, 0, 0], 0);
-        ScheduleRender();
+        ScheduleRender(singleFrameEdit: true);
         CommitUndo();
     }
 
@@ -3419,9 +3318,9 @@ public partial class MainViewModel : ViewModelBase, IDisposable
 
             if (!warmupStarted)
             {
-                _warmCts?.Cancel();
+                _thumbnails.CancelWarmup();
                 WarmupProgress = "";
-                _rollWarm = false;
+                _thumbnails.IsRollWarm = false;
             }
             AutoInvertOnImportRun(new BoardCutResult(threshold), warmPreviews: !warmupStarted);
             UpdateSprocketOverlay();
@@ -3941,7 +3840,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
             {
                 _rollProgressOwner = null;
                 RollAnalysisProgress = "";
-                if (warmPreviews && !_rollWarm && !_disposed) StartRollWarmUp();
+                if (warmPreviews && !_thumbnails.IsRollWarm && !_disposed) StartRollWarmUp();
             }
             ReleaseBulkBuffers();
         }
@@ -4038,7 +3937,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         List<RollFrame> frames = Frames.ToList();
         if (frames.Count <= 1)
         {
-            if (warmPreviews) _rollWarm = true;
+            if (warmPreviews) _thumbnails.IsRollWarm = true;
             FinishAutoInvert(cts);
             return;
         }
@@ -4133,7 +4032,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
 
                     if (thumbnailTargets is not null)
                     {
-                        await PublishWarmThumbnailsAsync(working, thumbnailTargets[key], pre, token);
+                        await _thumbnails.PublishWarmThumbnailsAsync(working, thumbnailTargets[key], pre, token);
                         token.ThrowIfCancellationRequested();
                         RenderTrace.Count("import.analysis.preview-reused");
                     }
@@ -4195,7 +4094,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
             ct.ThrowIfCancellationRequested();
             if (warmPreviews)
             {
-                _rollWarm = true;
+                _thumbnails.IsRollWarm = true;
                 MarkSheetDirty();
             }
             completed.Sort((a, b) => a.RollIndex.CompareTo(b.RollIndex));
@@ -5638,6 +5537,21 @@ public partial class MainViewModel : ViewModelBase, IDisposable
 
     internal MainViewModel(Func<long?>? previewAvailableBytes)
     {
+        _history = new(Frames, () => CurrentFrame, CommitLiveParams,
+            () => new(LccEnabled, _lccFlatField, _lccSourcePath, SplitMargin, _rollCalibration, _renderWorkflow),
+            RestoreSnapshot, (undo, redo) => (CanUndo, CanRedo) = (undo, redo),
+            () => ref _editVersion, MarkProjectDirty);
+        _undo = _history.UndoSteps;
+        _thumbnails = new(_colorManagement, BuildFallbackBitmap, CreateNegativeThumbnail, Retire,
+            RenderThumbnailAsync, (text, warmup) =>
+            {
+                if (warmup) WarmupProgress = text;
+                else ThumbnailProgress = text;
+            }, ReportBackground);
+        _scopes = new(() => ShowLogView, PublishScopes, ReportRenderFailure);
+        _cinemaGallery = new(_colorManagement, BuildFallbackBitmap, path => PrefillOutput(path, null),
+            source => !_disposed && !_interacting && ReferenceEquals(source, _previewWorking),
+            () => OnPropertyChanged(nameof(CinemaLutPreviews)));
         PropertyChanged += TrackDiSignal;
         PropertyChanged += (_, e) =>
         {
@@ -5695,7 +5609,9 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         _disposed = true;
         _dragSmall = _dragSource = null;
         CancelDarkroomTools();
-        ClearGallery();
+        _history.Dispose();
+        _scopes.Dispose();
+        _cinemaGallery.Dispose();
         ClearRing();
         ClearStrip(TestStripTiles);
         ClearStrip(GradeStripTiles);
@@ -5707,9 +5623,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         _filmPreviews.Clear();
         RenderTrace.SaveSummary();
         _renderCts?.Cancel();
-        _thumbCts?.Cancel();
-        _warmCts?.Cancel();
-        CancelAllThumbnails();
+        _thumbnails.Dispose();
         ClearThumbnails();
         while (_retired.TryDequeue(out var retired)) retired.Bmp.Dispose();
         ImageIo.ClearParentDecode();
@@ -5808,6 +5722,12 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     /// <summary>Something about the open roll changed — schedule the write. The cover is derived
     /// from the same state, so it goes with it.</summary>
     private void MarkRollDirty()
+    {
+        _history.InvalidateSharing();
+        MarkProjectDirty();
+    }
+
+    private void MarkProjectDirty()
     {
         if (_roll is null) return;
         _projectSession.MarkProjectDirty();
@@ -6027,7 +5947,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     /// Refusing here costs nothing: the warm-up marks the sheet dirty when it finishes, so an edit
     /// made mid-decode still reaches the cover — just at the end of the decode instead of during it.
     /// </summary>
-    private bool MayWriteCover(string rollId) => _rollWarm || !SheetStore.Exists(rollId);
+    private bool MayWriteCover(string rollId) => _thumbnails.IsRollWarm || !SheetStore.Exists(rollId);
 
     /// <summary>Snapshot tile keys and params on the UI thread. The render loads one tile at a time.</summary>
     private (List<(string? Key, FrameParams Params)> Cells, long Generation)? BuildSheetCells()

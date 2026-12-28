@@ -1,6 +1,6 @@
-using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
-using OpenRevelare.Core;
+using OpenRevelare.Gui.Services;
+using static OpenRevelare.Gui.Services.ScopeAnalysisCoordinator;
 using OpenRevelare.Gui.Controls;
 using OpenRevelare.Presentation;
 
@@ -8,10 +8,7 @@ namespace OpenRevelare.Gui.ViewModels;
 
 public partial class MainViewModel
 {
-    private const int HistogramPlot = 0;
-    private const int WaveformPlot = 1;
-    private const int ScopePlot = 2;
-    private const int VectorscopePlot = 3;
+    private readonly ScopeAnalysisCoordinator _scopes;
     private int _analysisPlotIndex;
 
     [ObservableProperty] private WaveformData? _waveform;
@@ -53,54 +50,22 @@ public partial class MainViewModel
         OnPropertyChanged(nameof(LogSignalSummaryText));
     }
 
-    private sealed record PreparedScopes(int Plot, WaveformData? Waveform, VectorscopeData? Vectorscope);
-
-    private static PreparedScopes PrepareScopes(RenderedFrame frame, PresentationScene scene, ImageBuffer? raw, int plot)
-    {
-        WaveformData? waveform = null;
-        if (plot is WaveformPlot or ScopePlot)
-            waveform = raw is null
-                ? WaveformData.FromBuffer(frame.Pixels, includeLuma: plot == ScopePlot)
-                : WaveformData.FromCineonLog(raw, includeLuma: plot == ScopePlot);
-        return new(plot, waveform, plot == VectorscopePlot ? VectorscopeData.FromScene(scene) : null);
-    }
-
-    internal Task AnalysisScopesTask { get; private set; } = Task.CompletedTask;
-    private int _scopeGeneration;
+    internal Task AnalysisScopesTask => _scopes.CurrentTask;
 
     private void UpdateAnalysisScopes(PresentationScene? scene, PreparedScopes? prepared = null)
     {
-        int generation = ++_scopeGeneration;
+        _scopes.Cancel();
         if (prepared?.Plot != AnalysisPlotIndex) prepared = null;
         Waveform = prepared?.Waveform;
         Vectorscope = prepared?.Vectorscope;
         NotifyLogSignal();
-        // A tab switch can race publication. Reuse the exact published pixels, never
-        // re-encode the negative or let an old tab overwrite a newer result.
-        AnalysisScopesTask = prepared is null && !ShowHistogram && scene is not null &&
-            _previewRenderedFrame is { } frame && (!ShowLogView || _previewLogRaw is not null)
-            ? AnalyzeAsync(frame, scene, _previewLogRaw, AnalysisPlotIndex, generation)
-            : Task.CompletedTask;
+        if (prepared is null) _scopes.Analyze(_previewRenderedFrame, scene, _previewLogRaw, AnalysisPlotIndex);
     }
 
-    private async Task AnalyzeAsync(RenderedFrame frame, PresentationScene scene, ImageBuffer? raw, int plot, int generation)
+    private void PublishScopes(PreparedScopes result) => UpdatePresentation(() =>
     {
-        try
-        {
-            var result = await Task.Run(() => PrepareScopes(frame, scene, raw, plot));
-            void Publish()
-            {
-                if (_disposed || generation != _scopeGeneration || ShowLogView != (raw is not null)) return;
-                UpdatePresentation(() =>
-                {
-                    Waveform = result.Waveform;
-                    Vectorscope = result.Vectorscope;
-                    InvalidatePresentation();
-                });
-            }
-            if (Avalonia.Application.Current is null || Dispatcher.UIThread.CheckAccess()) Publish();
-            else await Dispatcher.UIThread.InvokeAsync(Publish);
-        }
-        catch (Exception ex) { if (!_disposed && generation == _scopeGeneration) ReportRenderFailure(ex); }
-    }
+        Waveform = result.Waveform;
+        Vectorscope = result.Vectorscope;
+        InvalidatePresentation();
+    });
 }

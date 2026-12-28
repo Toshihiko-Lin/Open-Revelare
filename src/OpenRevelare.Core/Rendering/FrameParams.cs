@@ -354,19 +354,26 @@ public sealed class FrameParams
     {
         if (!ResolvedOutputTarget.IsExtended) return this;
         FrameParams q = Clone();
-        q.HdrPeakNits = 0d;
-        q.OutputSpace = (baseSpace ?? ColorSpaces.Srgb).Name;
-        if (!AllowsPrintLut(version)) return q;
+        q.ApplySdrRendition(baseSpace ?? ColorSpaces.Srgb, version);
+        return q;
+    }
+
+    // For a render-owned projection only, once the master has been finished.
+    internal void ApplySdrRendition(ColorSpaceDef baseSpace, ColorPipelineVersion version)
+    {
+        if (!ResolvedOutputTarget.IsExtended) return;
+        HdrPeakNits = 0d;
+        OutputSpace = baseSpace.Name;
+        if (!AllowsPrintLut(version)) return;
         // Resolve rather than parse: whether the cube is an HDR LUT is a fact about the file
         // (or the roll's declaration), and an unloadable cube is dropped exactly as before so
         // the SDR surfaces still render.
         CubeLut? lut = PrintLuts.Resolve(PrintLut);
         if (lut is null || LutContractFor(lut).IsExtendedOutput)
         {
-            q.PrintLut = "";
-            q.PrintLutOutput = "";
+            PrintLut = "";
+            PrintLutOutput = "";
         }
-        return q;
     }
 
     /// <summary>

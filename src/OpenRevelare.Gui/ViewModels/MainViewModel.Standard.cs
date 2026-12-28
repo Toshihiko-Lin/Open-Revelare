@@ -75,7 +75,7 @@ public partial class MainViewModel
         if (ActiveBalance[axis] == amount) return;
         ActiveBalance[axis] = amount;
         NotifyBalance();
-        ScheduleRender();
+        ScheduleRender(singleFrameEdit: true);
     }
 
     public void ResetColorBalance(bool activeOnly = false)
@@ -85,7 +85,7 @@ public partial class MainViewModel
         if (activeOnly) Array.Clear(ActiveBalance);
         else _modernSettings.ResetColorBalance();
         NotifyBalance();
-        ScheduleRender();
+        ScheduleRender(singleFrameEdit: true);
         CommitUndo();
     }
 }

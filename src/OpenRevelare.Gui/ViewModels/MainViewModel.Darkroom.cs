@@ -93,7 +93,7 @@ public partial class MainViewModel
             if (!IsDarkroomMonochromePaper) IsGradeStripOpen = false;
             NotifyPaper();
         }
-        ScheduleRender();
+        ScheduleRender(singleFrameEdit: true);
     }
 
     private static void CopyPaper(DarkroomModeSettings source, DarkroomModeSettings target)

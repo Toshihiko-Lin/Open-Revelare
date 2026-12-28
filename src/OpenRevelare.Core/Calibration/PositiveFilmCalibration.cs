@@ -66,9 +66,14 @@ public static class PositiveFilmCalibration
         });
     }
 
-    public static void Apply(float[] data, FrameParams cal)
+    public static void Apply(float[] data, FrameParams cal) => Apply(data, cal, collapseWhite: false);
+
+    // Monochrome slides use the green reference during capture correction. The managed
+    // viewing map still needs the original per-channel references for the film base.
+    internal static void Apply(float[] data, FrameParams cal, bool collapseWhite)
     {
         float[] whiteGains = cal.DMinPerChannel.Select(d => (float)Math.Pow(10.0, d)).ToArray();
+        if (collapseWhite) Array.Fill(whiteGains, whiteGains[1]);
         void ToWorking(float[] values)
         {
             if (cal.PositiveWhiteReferenceSet)

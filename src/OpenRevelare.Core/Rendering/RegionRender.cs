@@ -121,8 +121,8 @@ public static class RegionRender
     }
 
     /// <summary>
-    /// Versioned sharp-patch boundary. LegacyV1 delegates to the frozen ImageBuffer overload
-    /// above. ManagedV2 carries the characterized working frame through the same regional Stage 1
+    /// Versioned sharp-patch boundary. LegacyV1 shares the frozen output path.
+    /// ManagedV2 carries the characterized working frame through the same regional Stage 1
     /// and geometry, then uses the versioned step-4/CMM boundary followed by target-encoded Stage 2.
     /// The negative viewer is deliberately version-independent and never invokes the CMM.
     /// </summary>
@@ -141,20 +141,8 @@ public static class RegionRender
             throw new ArgumentOutOfRangeException(
                 nameof(pipelineVersion), pipelineVersion, "Unknown colour pipeline version.");
 
-        // The negative is a viewer transform over un-inverted source pixels, not a print/output
-        // render. Keep the exact old route and do not even require a CMM instance.
-        if (negative)
-        {
-            var raw = Render(full.Pixels, cal, roi, negative: true, negativeWb: negativeWb);
-            return DescribeRegion(raw, cal, pipelineVersion, negative: true);
-        }
-
-        if (pipelineVersion == ColorPipelineVersion.LegacyV1)
-        {
-            var raw = Render(full.Pixels, cal, roi, negative: false, negativeWb: negativeWb);
-            return DescribeRegion(raw, cal, pipelineVersion, negative: false);
-        }
-        ArgumentNullException.ThrowIfNull(colorManagement);
+        if (!negative && pipelineVersion != ColorPipelineVersion.LegacyV1)
+            ArgumentNullException.ThrowIfNull(colorManagement);
 
         var bounds = RequiredSourceBounds(full.Pixels.Width, full.Pixels.Height, cal, roi);
         int sliceWidth = bounds.X1 - bounds.X0;
@@ -179,7 +167,7 @@ public static class RegionRender
             cal,
             roi,
             pipelineVersion,
-            colorManagement);
+            colorManagement, negative, negativeWb);
     }
 
     /// <summary>
@@ -206,8 +194,13 @@ public static class RegionRender
     public static (ImageBuffer Image, Roi Realised) RenderFromSlice(
         ImageBuffer source, int sourceX0, int sourceY0, int frameW, int frameH,
         FrameParams cal, Roi roi, bool negative = false, double[]? negativeWb = null)
-        => RenderFromSlice(source, sourceX0, sourceY0, frameW, frameH, cal, roi, negative,
-                           negativeWb, trackFill: !negative && cal.OutputIntent == OutputIntent.Basic, out _);
+    {
+        if (negative)
+            return RenderPhysical(source, sourceX0, sourceY0, frameW, frameH, cal, roi,
+                true, negativeWb, false, out _);
+        var plan = ResolveRegionPlan(cal, ColorPipelineVersion.LegacyV1);
+        return RenderPositive(source, sourceX0, sourceY0, frameW, frameH, plan, roi, null);
+    }
 
     /// <summary>
     /// <see cref="RenderFromSlice(ImageBuffer,int,int,int,int,FrameParams,Roi,bool,double[]?)"/>,
@@ -217,15 +210,12 @@ public static class RegionRender
     /// than through a second copy of its arithmetic. Null when not tracked or when the frame has
     /// neither a sprocket mask nor a rotation.
     /// </summary>
-    private static (ImageBuffer Image, Roi Realised) RenderFromSlice(
+    private static (ImageBuffer Image, Roi Realised) RenderPhysical(
         ImageBuffer source, int sourceX0, int sourceY0, int frameW, int frameH,
         FrameParams cal, Roi roi, bool negative, double[]? negativeWb,
         bool trackFill, out bool[]? fill, ColorPipelineVersion pipelineVersion = ColorPipelineVersion.ManagedV2)
     {
         fill = null;
-        // Same collapse as Pipeline.ProcessFrame, for the same reason: the patch must predict the
-        // frame it sits on top of. A colour roll is handed back untouched.
-        cal = Monochrome.Collapse(cal);
         var (rect, realised) = Realise(frameW, frameH, cal, roi);
         var b = SourceBounds(frameW, frameH, cal, rect);
 
@@ -295,7 +285,7 @@ public static class RegionRender
         if (!cal.IsPositiveFilm && cal.SprocketEnabled && cal.SprocketThreshold is double thr)
             mask = Sprocket.MakeMask(slice.Data, slice.PixelCount, (float)thr);
 
-        if (cal.IsPositiveFilm) PositiveFilmCalibration.Apply(slice.Data, cal);
+        if (cal.IsPositiveFilm) PositiveFilmCalibration.Apply(slice.Data, cal, collapseWhite: cal.Monochrome);
 
         // Mirrors Pipeline.ProcessFrame — the preview must predict the export.
         if (InputTransform.ToWorking(cal.InputPrimaries, cal.InputWhitePoint) is double[,] inputM)
@@ -334,19 +324,12 @@ public static class RegionRender
             fill = outFill;
         }
 
-        // ── Step 4 + Stage 2 (pointwise; no region dependence) ───────────────────
-        if (cal.OutputIntent == OutputIntent.Basic)
-        {
-            Stage2.ApplyChain(outImg.Data, cal, cal.ResolvedOutputSpace, encodeExit: true);
-            if (fill is not null) Sprocket.ApplyMask(outImg.Data, fill);
-        }
         return (outImg, realised);
     }
 
     /// <summary>
     /// Versioned counterpart of <see cref="RenderFromSlice(ImageBuffer,int,int,int,int,FrameParams,Roi,bool,double[]?)"/>.
-    /// The supplied working-frame identity survives a region decode; only its pixel storage is the
-    /// source slice. LegacyV1 and the negative viewer delegate exactly to the frozen overload.
+    /// The working frame provides a source slice in full-frame coordinates.
     /// </summary>
     public static RenderedRegion RenderFromSlice(
         WorkingFrame source,
@@ -367,60 +350,18 @@ public static class RegionRender
             throw new ArgumentOutOfRangeException(
                 nameof(pipelineVersion), pipelineVersion, "Unknown colour pipeline version.");
 
+        // The negative viewer bypasses film processing and does not need a plan or CMM.
         if (negative)
         {
-            var raw = RenderFromSlice(
-                source.Pixels,
-                sourceX0,
-                sourceY0,
-                frameW,
-                frameH,
-                cal,
-                roi,
-                negative: true,
-                negativeWb: negativeWb);
-            return DescribeRegion(raw, cal, pipelineVersion, negative: true);
+            var raw = RenderPhysical(source.Pixels, sourceX0, sourceY0, frameW, frameH, cal, roi,
+                true, negativeWb, false, out _);
+            return new(DescribeNegativeViewerPixels(raw.Image, cal, pipelineVersion), raw.Realised);
         }
 
-        if (pipelineVersion == ColorPipelineVersion.LegacyV1)
-        {
-            var raw = RenderFromSlice(
-                source.Pixels,
-                sourceX0,
-                sourceY0,
-                frameW,
-                frameH,
-                cal,
-                roi,
-                negative: false,
-                negativeWb: negativeWb);
-            return DescribeRegion(raw, cal, pipelineVersion, negative: false);
-        }
-        ArgumentNullException.ThrowIfNull(colorManagement);
-
-        var managed = RenderManagedPositiveFromSlice(
-            source.Pixels,
-            sourceX0,
-            sourceY0,
-            frameW,
-            frameH,
-            cal,
-            roi,
-            pipelineVersion,
-            colorManagement);
-        return DescribeRegion(managed, cal, pipelineVersion, negative: false);
-    }
-
-    private static RenderedRegion DescribeRegion(
-        (ImageBuffer Image, Roi Realised) raw,
-        FrameParams cal,
-        ColorPipelineVersion pipelineVersion,
-        bool negative)
-    {
-        RenderedFrame frame = negative
-            ? DescribeNegativeViewerPixels(raw.Image, cal, pipelineVersion)
-            : Pipeline.DescribeRenderedPixels(raw.Image, cal, pipelineVersion);
-        return new RenderedRegion(frame, raw.Realised);
+        if (pipelineVersion != ColorPipelineVersion.LegacyV1) ArgumentNullException.ThrowIfNull(colorManagement);
+        var plan = ResolveRegionPlan(cal, pipelineVersion);
+        var result = RenderPositive(source.Pixels, sourceX0, sourceY0, frameW, frameH, plan, roi, colorManagement);
+        return new(Pipeline.DescribeRenderedPixels(result.Image, plan), result.Realised);
     }
 
     /// <summary>
@@ -456,46 +397,31 @@ public static class RegionRender
             new RenderFingerprint.Unavailable(FingerprintUnavailableReason.TransientPreview));
     }
 
-    /// <summary>
-    /// The managed sharp patch, built on the frozen regional renderer rather than a second copy
-    /// of it.
-    ///
-    /// <para>
-    /// Everything up to step 4 — slice narrowing, lens corrections, the sprocket mask, the input
-    /// transform, decouple, the versioned inversion and the geometry map — follows the same
-    /// operator sequence as a full frame. Running the regional path through its existing
-    /// <see cref="OutputIntent.None"/> gate and then taking the managed exit is exactly what
-    /// <c>Pipeline.Render</c> does for the whole frame. Re-implementing the operator sequence here
-    /// would leave the patch with a private copy that has to be kept in step by hand: add a
-    /// Stage 1 operator and forget this file, and the sharp patch silently stops matching the
-    /// preview it is composited onto.
-    /// </para>
-    /// </summary>
-    private static (ImageBuffer Image, Roi Realised) RenderManagedPositiveFromSlice(
-        ImageBuffer source,
-        int sourceX0,
-        int sourceY0,
-        int frameW,
-        int frameH,
-        FrameParams cal,
-        Roi roi,
-        ColorPipelineVersion pipelineVersion,
-        IColorManagementEngine colorManagement)
+    private static ResolvedRenderPlan ResolveRegionPlan(FrameParams cal, ColorPipelineVersion version)
     {
-        // The geometry helpers never read OutputIntent, so the realised ROI is unaffected by the
-        // gate being closed here.
-        cal = EffectiveFrameParameters.Resolve(cal, pipelineVersion);
-        FrameParams scene = cal.Clone();
-        scene.OutputIntent = OutputIntent.None;
-        var (pixels, realised) = RenderFromSlice(
-            source, sourceX0, sourceY0, frameW, frameH, scene, roi,
-            negative: false, negativeWb: null, trackFill: true, out bool[]? fill, pipelineVersion);
+        var plan = EffectiveFrameParameters.ResolvePlan(cal, version);
+        // The frozen patch renderer gated colour balance on the stored workflow.
+        // Legacy resolution normalizes that workflow to Modern for the full frame.
+        if (version == ColorPipelineVersion.LegacyV1 && cal.RenderWorkflow != RenderWorkflowMode.Modern)
+            plan.Parameters.ModernSettings.ResetColorBalance();
+        return plan;
+    }
 
-        Pipeline.FinishManaged(pixels, fill, cal, pipelineVersion, colorManagement);
+    private static (ImageBuffer Image, Roi Realised) RenderPositive(
+        ImageBuffer source, int sourceX0, int sourceY0, int frameW, int frameH,
+        ResolvedRenderPlan plan, Roi roi, IColorManagementEngine? colorManagement)
+    {
+        var cal = plan.Parameters;
+        var (pixels, realised) = RenderPhysical(source, sourceX0, sourceY0, frameW, frameH, cal, roi,
+            negative: false, negativeWb: null, trackFill: cal.OutputIntent == OutputIntent.Basic,
+            out var fill, plan.Version);
+        if (plan.Version != ColorPipelineVersion.LegacyV1)
+            Pipeline.FinishManaged(pixels, fill, plan, colorManagement!);
+        else if (cal.OutputIntent == OutputIntent.Basic)
+            Pipeline.ApplyLegacyOutput(pixels, fill, cal);
         return (pixels, realised);
     }
 
-    // ── request → whole displayed pixels ─────────────────────────────────────────
     private static ((int X0, int Y0, int X1, int Y1) Rect, Roi Realised) Realise(
         int srcW, int srcH, FrameParams cal, Roi roi)
     {

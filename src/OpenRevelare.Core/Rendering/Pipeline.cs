@@ -22,15 +22,17 @@ public static class Pipeline
         ColorPipelineVersion version, IColorManagementEngine colorManagement, ColorSpaceDef? baseSpace = null)
     {
         ColorSpaceDef space = baseSpace ?? ColorSpaces.Srgb;
-        parameters = EffectiveFrameParameters.Resolve(parameters, version);
+        var plan = EffectiveFrameParameters.ResolvePlan(parameters, version);
+        parameters = plan.Parameters;
         if (version is ColorPipelineVersion.ManagedV2 or ColorPipelineVersion.DiV3
             && parameters.OutputIntent != OutputIntent.None
             && parameters.ResolvedOutputTarget.IsExtended)
-            return RenderHdrWithSdrBase(source, parameters, version, colorManagement, space).SdrBase;
-        RenderedFrame master = Render(source, parameters, version, colorManagement);
+            return RenderHdrWithSdrBase(source, plan, colorManagement, space, default).SdrBase;
+        RenderedFrame master = Render(source, plan, colorManagement);
         if (master.Encoding.Range != NumericRange.Extended ||
             (version == ColorPipelineVersion.DiV3 && parameters.OutputIntent == OutputIntent.None)) return master;
-        RenderedFrame template = Render(source, parameters.SdrRendition(space, version), version, colorManagement);
+        parameters.ApplySdrRendition(space, version);
+        RenderedFrame template = Render(source, plan, colorManagement);
         return HdrGainMap.ColourMatchedSdrBase(template, master, space);
     }
 
@@ -47,16 +49,25 @@ public static class Pipeline
         if (version is not (ColorPipelineVersion.ManagedV2 or ColorPipelineVersion.DiV3))
             throw new ArgumentOutOfRangeException(nameof(version));
         ct.ThrowIfCancellationRequested();
-        parameters = EffectiveFrameParameters.Resolve(parameters, version);
-        FrameParams sdr = parameters.SdrRendition(baseSpace, version);
-        PreparedFilmFrame physical = PrepareFilm(source, parameters, version);
+        return RenderHdrWithSdrBase(source, EffectiveFrameParameters.ResolvePlan(parameters, version),
+            colorManagement, baseSpace, ct);
+    }
+
+    private static (RenderedFrame Master, RenderedFrame SdrBase) RenderHdrWithSdrBase(
+        WorkingFrame source, ResolvedRenderPlan plan, IColorManagementEngine colorManagement,
+        ColorSpaceDef baseSpace, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(colorManagement);
+        PreparedFilmFrame physical = PrepareFilm(source, plan);
         ct.ThrowIfCancellationRequested();
-        RenderedFrame master = RenderPreparedFilm(physical, parameters, version, colorManagement);
+        RenderedFrame master = RenderPreparedFilm(physical, plan, colorManagement);
         ct.ThrowIfCancellationRequested();
         // The preparation is local to this call. Once the master owns its copy, finish
         // the preparation's buffer in place for the SDR template.
-        FinishManaged(physical.Pixels, physical.Fill, sdr, version, colorManagement);
-        var template = DescribeRenderedPixels(physical.Pixels, sdr, version);
+        plan.Parameters.ApplySdrRendition(baseSpace, plan.Version);
+        FinishManaged(physical.Pixels, physical.Fill, plan, colorManagement);
+        var template = DescribeRenderedPixels(physical.Pixels, plan);
         ct.ThrowIfCancellationRequested();
         return (master, HdrGainMap.ColourMatchedSdrBase(template, master, baseSpace));
     }
@@ -71,25 +82,21 @@ public static class Pipeline
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(cal);
 
-        cal = EffectiveFrameParameters.Resolve(cal, ColorPipelineVersion.LegacyV1);
-        ImageBuffer pixels = ProcessFrame(source.Pixels, cal);
-        return DescribeRenderedPixels(pixels, cal, ColorPipelineVersion.LegacyV1);
+        return RenderLegacy(source, EffectiveFrameParameters.ResolvePlan(cal, ColorPipelineVersion.LegacyV1));
     }
+
+    private static RenderedFrame RenderLegacy(WorkingFrame source, ResolvedRenderPlan plan) =>
+        DescribeRenderedPixels(ProcessFrame(source.Pixels, plan), plan);
 
     /// <summary>
     /// Attaches the canonical output semantics to pixels already produced by the named pipeline.
     /// Full-frame and regional renderers share this boundary so compatibility profiles, effective
     /// LUT identity, mismatch diagnostics and fingerprint availability cannot drift apart.
     /// </summary>
-    internal static RenderedFrame DescribeRenderedPixels(
-        ImageBuffer pixels,
-        FrameParams cal,
-        ColorPipelineVersion pipelineVersion)
+    internal static RenderedFrame DescribeRenderedPixels(ImageBuffer pixels, ResolvedRenderPlan plan)
     {
-        ArgumentNullException.ThrowIfNull(pixels);
-        ArgumentNullException.ThrowIfNull(cal);
-
-        cal = EffectiveFrameParameters.Resolve(cal, pipelineVersion);
+        var cal = plan.Parameters;
+        var pipelineVersion = plan.Version;
         return pipelineVersion switch
         {
             ColorPipelineVersion.LegacyV1 => DescribeLegacyPixels(pixels, cal),
@@ -309,11 +316,12 @@ public static class Pipeline
     {
         ArgumentNullException.ThrowIfNull(colorManagement);
         if (!Enum.IsDefined(deliveryIntent)) throw new ArgumentOutOfRangeException(nameof(deliveryIntent));
-        var effective = EffectiveFrameParameters.Resolve(cal, version);
+        var plan = EffectiveFrameParameters.ResolvePlan(cal, version);
+        var effective = plan.Parameters;
         if (deliveryIntent == ExportDeliveryIntent.Finished)
         {
             effective.OutputIntent = OutputIntent.Basic;
-            return Render(source, effective, version, colorManagement);
+            return Render(source, plan, colorManagement);
         }
         if (version != ColorPipelineVersion.DiV3 || cal.IsPositiveFilm)
             throw new ArgumentException("Scientific delivery requires a DiV3 negative.");
@@ -323,11 +331,15 @@ public static class Pipeline
         {
             effective.OutputIntent = OutputIntent.None;
             if (deliveryIntent == ExportDeliveryIntent.CineonBase)
+            {
                 effective.RenderWorkflow = RenderWorkflowMode.Modern;
-            return Render(source, effective, version, colorManagement);
+                effective.CinemaDiSettings = new();
+            }
+            return Render(source, plan, colorManagement);
         }
 
-        var physical = PrepareFilm(source, effective, version);
+        ArgumentNullException.ThrowIfNull(source);
+        var physical = PrepareFilm(source, plan);
         ImageBuffer pixels = physical.Pixels;
         ColorPipeline.DecodeSceneLinearFromPrepared(pixels.Data);
         if (physical.Fill is { } fill)
@@ -367,18 +379,22 @@ public static class Pipeline
         ArgumentNullException.ThrowIfNull(cal);
         ArgumentNullException.ThrowIfNull(colorManagement);
 
-        cal = EffectiveFrameParameters.Resolve(cal, pipelineVersion);
-        if (cal.OutputIntent == OutputIntent.None)
-        {
-            // A handoff needs neither a separate layout mask nor a prepared-film snapshot.
-            ImageBuffer pixels = ProcessFrame(source.Pixels, cal, pipelineVersion);
-            FinishManaged(pixels, null, cal, pipelineVersion, colorManagement);
-            return DescribeRenderedPixels(pixels, cal, pipelineVersion);
-        }
+        return Render(source, EffectiveFrameParameters.ResolvePlan(cal, pipelineVersion), colorManagement);
+    }
 
-        PreparedFilmFrame physical = PrepareFilm(source, cal, pipelineVersion);
-        FinishManaged(physical.Pixels, physical.Fill, cal, pipelineVersion, colorManagement);
-        return DescribeRenderedPixels(physical.Pixels, cal, pipelineVersion);
+    private static RenderedFrame Render(WorkingFrame source, ResolvedRenderPlan plan,
+        IColorManagementEngine colorManagement)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        if (plan.Version == ColorPipelineVersion.LegacyV1) return RenderLegacy(source, plan);
+        if (plan.Version is not (ColorPipelineVersion.ManagedV2 or ColorPipelineVersion.DiV3))
+            throw new ArgumentOutOfRangeException(nameof(plan));
+        ArgumentNullException.ThrowIfNull(colorManagement);
+        // A handoff needs neither a layout mask nor a prepared-film snapshot.
+        bool trackFill = plan.Parameters.OutputIntent != OutputIntent.None;
+        var pixels = ProcessPhysical(source.Pixels, plan, trackFill, out var fill);
+        FinishManaged(pixels, fill, plan, colorManagement);
+        return DescribeRenderedPixels(pixels, plan);
     }
 
     /// <summary>Prepare the physical and geometric stage. No output look or creative controls
@@ -391,10 +407,13 @@ public static class Pipeline
         if (!Enum.IsDefined(version)) throw new ArgumentOutOfRangeException(nameof(version));
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(cal);
-        FrameParams physical = cal.Clone();
-        physical.OutputIntent = OutputIntent.None;
-        ImageBuffer pixels = ProcessFrame(source.Pixels, physical, trackFill: true, out bool[]? fill, version);
-        return new(pixels, fill, version);
+        return PrepareFilm(source, EffectiveFrameParameters.ResolvePlan(cal, version));
+    }
+
+    internal static PreparedFilmFrame PrepareFilm(WorkingFrame source, ResolvedRenderPlan plan)
+    {
+        var pixels = ProcessPhysical(source.Pixels, plan, trackFill: true, out var fill);
+        return new(pixels, fill, plan.Version);
     }
 
     /// <summary>Finish a fixed preparation with output/creative parameters only. Upstream fields
@@ -410,24 +429,30 @@ public static class Pipeline
         // LegacyV1 and ManagedV2 share the same frozen physical calibration.
         if (FrameParams.OutputRangeFor(prepared.PipelineVersion) != FrameParams.OutputRangeFor(version))
             throw new ArgumentException("Prepared film uses a different density range.", nameof(prepared));
-        cal = EffectiveFrameParameters.Resolve(cal, version);
+        return RenderPreparedFilm(prepared, EffectiveFrameParameters.ResolvePlan(cal, version), colorManagement);
+    }
+
+    internal static RenderedFrame RenderPreparedFilm(PreparedFilmFrame prepared, ResolvedRenderPlan plan,
+        IColorManagementEngine colorManagement)
+    {
+        var cal = plan.Parameters;
         ImageBuffer original = prepared.Pixels;
         var pixels = new ImageBuffer(original.Width, original.Height, (float[])original.Data.Clone())
             .InheritSourceFrom(original);
-        if (version != ColorPipelineVersion.LegacyV1)
-            FinishManaged(pixels, prepared.Fill, cal, version, colorManagement);
+        if (plan.Version != ColorPipelineVersion.LegacyV1)
+            FinishManaged(pixels, prepared.Fill, plan, colorManagement);
         else if (cal.OutputIntent != OutputIntent.None)
         {
-            FrameParams collapsed = Monochrome.Collapse(cal);
-            Stage2.ApplyChain(pixels.Data, collapsed, collapsed.ResolvedOutputSpace, encodeExit: true);
-            if (prepared.Fill is not null) Sprocket.ApplyMask(pixels.Data, prepared.Fill);
+            ApplyLegacyOutput(pixels, prepared.Fill, cal);
         }
-        return DescribeRenderedPixels(pixels, cal, version);
+        return DescribeRenderedPixels(pixels, plan);
     }
 
-    internal static void FinishManaged(ImageBuffer pixels, bool[]? fill, FrameParams cal,
-        ColorPipelineVersion version, IColorManagementEngine colorManagement)
+    internal static void FinishManaged(ImageBuffer pixels, bool[]? fill, ResolvedRenderPlan plan,
+        IColorManagementEngine colorManagement)
     {
+        var cal = plan.Parameters;
+        var version = plan.Version;
         if (cal.OutputIntent == OutputIntent.None)
         {
             if (version == ColorPipelineVersion.DiV3 && !cal.IsPositiveFilm)
@@ -435,12 +460,7 @@ public static class Pipeline
             return;
         }
         OutputTarget target = cal.ResolvedOutputTarget;
-        ColorPipeline.ToOutputTargetFor(
-            pixels.Data,
-            cal,
-            target,
-            version,
-            colorManagement);
+        ColorPipeline.ApplyManagedOutput(pixels.Data, plan, target, colorManagement);
 
         if (target.IsExtended)
         {
@@ -478,27 +498,46 @@ public static class Pipeline
         ColorPipelineVersion pipelineVersion = ColorPipelineVersion.ManagedV2)
     {
         if (!Enum.IsDefined(pipelineVersion)) throw new ArgumentOutOfRangeException(nameof(pipelineVersion));
-        return ProcessFrame(img, cal, trackFill: cal.OutputIntent == OutputIntent.Basic, out _, pipelineVersion);
+        return ProcessFrame(img, EffectiveFrameParameters.ResolvePlan(cal, pipelineVersion));
     }
 
-    /// <summary>
-    /// <see cref="ProcessFrame(ImageBuffer, FrameParams, ColorPipelineVersion)"/>, optionally reporting which OUTPUT
-    /// pixels are fill rather than picture: the sprocket/light-board mask and the corners the
-    /// straighten rotation uncovers, both carried through the same orientation → rotation → crop
-    /// the pixels go through. Null when not tracked or when the frame has neither.
-    ///
-    /// A pixel the rotation's bilinear blends with fill counts as fill: in the linear domain the
-    /// fill is far above every picture value, so any share of it dominates the blend.
-    /// </summary>
-    private static ImageBuffer ProcessFrame(ImageBuffer img, FrameParams cal, bool trackFill, out bool[]? fill,
-        ColorPipelineVersion pipelineVersion)
+    internal static ImageBuffer ProcessFrame(ImageBuffer img, ResolvedRenderPlan plan)
     {
+        var cal = plan.Parameters;
+        var result = ProcessPhysical(img, plan, cal.OutputIntent == OutputIntent.Basic, out var fill);
+        if (cal.OutputIntent == OutputIntent.None) return result;
+        if (plan.Version == ColorPipelineVersion.DiV3)
+        {
+            if (cal.Monochrome && cal.IsPositiveFilm)
+            {
+                Monochrome.CollapseEndpoints(cal);
+                Monochrome.CollapseColourControls(cal);
+            }
+            using var engine = new LittleCmsEngine();
+            FinishManaged(result, fill, plan, engine);
+        }
+        else ApplyLegacyOutput(result, fill, cal);
+        return result;
+    }
+
+    internal static void ApplyLegacyOutput(ImageBuffer pixels, bool[]? fill, FrameParams cal)
+    {
+        if (cal.Monochrome)
+        {
+            if (cal.IsPositiveFilm) Monochrome.CollapseEndpoints(cal);
+            Monochrome.CollapseColourControls(cal);
+        }
+        Stage2.ApplyChain(pixels.Data, cal, cal.ResolvedOutputSpace, encodeExit: true);
+        if (fill is not null) Sprocket.ApplyMask(pixels.Data, fill);
+    }
+
+    // Preparation stops after geometry, without changing the plan's output intent.
+    private static ImageBuffer ProcessPhysical(ImageBuffer img, ResolvedRenderPlan plan, bool trackFill,
+        out bool[]? fill)
+    {
+        var cal = plan.Parameters;
+        var pipelineVersion = plan.Version;
         fill = null;
-        // Black-and-white rolls run the whole rest of this method on COLLAPSED parameters: one pair
-        // of endpoints, no white balance, no channel curves. Monochrome.Collapse returns the input
-        // untouched for a colour roll, and works on a copy for a black-and-white one, so the user's
-        // stored grade survives switching the roll back.
-        cal = Monochrome.Collapse(EffectiveFrameParameters.Resolve(cal, pipelineVersion));
 
         // ── Pre-inversion linear-domain corrections (distortion → vignette) ───────
         // Order mirrors pipeline.py: (lensfun) → distortion → (lcc) → vignette → (decouple).
@@ -571,7 +610,7 @@ public static class Pipeline
         // IccRead.ReadMatrix at load; RAW and unprofiled TIFF are not, and are treated as
         // working-space data without being converted. That gap does not affect the density
         // inversion (which is self-referential through t_base) but it does affect step 4.
-        if (cal.IsPositiveFilm) PositiveFilmCalibration.Apply(src.Data, cal);
+        if (cal.IsPositiveFilm) PositiveFilmCalibration.Apply(src.Data, cal, collapseWhite: cal.Monochrome);
 
         if (inputMatrix != null)
             InputTransform.Apply(src.Data, inputMatrix);
@@ -622,26 +661,6 @@ public static class Pipeline
         if (trackFill && (sprocketMask != null || cal.Rotation != 0.0))
             fill = MapFillThroughGeometry(sprocketMask, src.Width, src.Height, cal);
 
-
-        // ── Output intent gate ────────────────────────────────────────────────
-        if (cal.OutputIntent == OutputIntent.None)
-            return result;
-
-        if (pipelineVersion == ColorPipelineVersion.DiV3)
-        {
-            using var engine = new LittleCmsEngine();
-            FinishManaged(result, fill, cal, pipelineVersion, engine);
-            return result;
-        }
-
-        // ── Step 4 + Stage 2 (BASIC) ──────────────────────────────────────────────
-        //    Stage2.ApplyChain performs the step-4 conversion (ACEScg → the roll's output
-        //    space, primaries and gamma together) and then runs WB → exposure → levels →
-        //    contrast → hi/sh → curves → saturation IN that space, as one fused pass.
-        //    The result is display-encoded in cal.ResolvedOutputSpace — which is what both
-        //    the preview and the exported file use, so the two agree by construction.
-        Stage2.ApplyChain(result.Data, cal, cal.ResolvedOutputSpace, encodeExit: true);
-        if (fill is not null) Sprocket.ApplyMask(result.Data, fill);
         return result;
     }
 

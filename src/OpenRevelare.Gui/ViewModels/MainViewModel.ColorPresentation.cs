@@ -5,6 +5,7 @@ using OpenRevelare.ColorManagement;
 using OpenRevelare.Core;
 using OpenRevelare.Gui.Controls;
 using OpenRevelare.Gui.Interop;
+using OpenRevelare.Gui.Services;
 using OpenRevelare.Presentation;
 
 namespace OpenRevelare.Gui.ViewModels;

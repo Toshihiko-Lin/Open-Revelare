@@ -75,9 +75,20 @@ public static class Monochrome
         if (!cal.Monochrome) return cal;
 
         FrameParams mono = cal.Clone();
-        mono.TBase = Triple(cal.TBase);
-        mono.DMinPerChannel = Triple(cal.DMinPerChannel);
-        mono.DMaxPerChannel = Triple(cal.DMaxPerChannel);
+        CollapseEndpoints(mono);
+        CollapseColourControls(mono);
+        return mono;
+    }
+
+    internal static void CollapseEndpoints(FrameParams mono)
+    {
+        mono.TBase = Triple(mono.TBase);
+        mono.DMinPerChannel = Triple(mono.DMinPerChannel);
+        mono.DMaxPerChannel = Triple(mono.DMaxPerChannel);
+    }
+
+    internal static void CollapseColourControls(FrameParams mono)
+    {
         // Stage 2's colour controls are levers over a picture with no colour. Left in, a pair of
         // slider values or a channel curve set before the roll was switched would tint a neutral
         // frame with nothing on screen to explain it. Dropped HERE and not in the stored
@@ -86,9 +97,9 @@ public static class Monochrome
         mono.PrinterLights = new double[3];
         mono.WbGains = new[] { 1.0, 1.0, 1.0 };
         mono.Vibrance = 0;
-        foreach (var finish in new[] { mono.ModernSettings.Finish, mono.CinemaDiSettings.Finish, mono.DarkroomSettings.Finish })
-            finish.ClearChannelCurves();
-        return mono;
+        mono.ModernSettings.Finish.ClearChannelCurves();
+        mono.CinemaDiSettings.Finish.ClearChannelCurves();
+        mono.DarkroomSettings.Finish.ClearChannelCurves();
     }
 
     /// <summary>The green reading, on all three channels.</summary>

@@ -27,20 +27,6 @@ public partial class MainViewModel
 
     public string RollProgressDecodeDetail => WarmupProgress.Length > 0 ? WarmupProgress : ThumbnailProgress;
 
-    private void ReportPreviewProgress(CancellationToken ct, string text, bool warmup = false)
-    {
-        if (_disposed || ct.IsCancellationRequested) return;
-        void Publish()
-        {
-            var owner = warmup ? _warmCts : _thumbCts;
-            if (owner is null || owner.Token != ct || ct.IsCancellationRequested) return;
-            if (warmup) WarmupProgress = text;
-            else ThumbnailProgress = text;
-        }
-        if (Avalonia.Threading.Dispatcher.UIThread.CheckAccess()) Publish();
-        else Avalonia.Threading.Dispatcher.UIThread.Post(Publish);
-    }
-
     private object? _rollProgressOwner;
     public bool ShowRollProgressBanner => !RollAnalysisNoticeDismissed
         && (ImportStageCount > 0 || LoadingImportedPreview || RollAnalysisProgress.Length > 0);

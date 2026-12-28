@@ -222,8 +222,7 @@ public partial class MainViewModel
     private async Task InvalidateColourStateAndReloadAsync()
     {
         _renderCts?.Cancel();
-        _thumbCts?.Cancel();
-        _warmCts?.Cancel();
+        _thumbnails.CancelPasses();
         _patchCts?.Cancel();
         _switchToken++;
         ClearSharpPatch();
@@ -370,8 +369,7 @@ public partial class MainViewModel
         // the outgoing roll during that interval while all of its own state is still installed.
         if (!await FlushBeforeSwitchAsync()) { IsBusy = false; return; }
 
-        _thumbCts?.Cancel();
-        _warmCts?.Cancel();
+        _thumbnails.CancelPasses();
         CancelRollAnalysis();
         ClearPreviewCaches(); _negativeWb.Clear(); _fullSlot = null; _regionSlot = null;
         lock (_decoding) _decoding.Clear();
@@ -428,7 +426,7 @@ public partial class MainViewModel
         // is ever applied. This flag is the half of the guard that covers it (see CommitLiveParams).
         _paramsLoaded = false;
         _pendingSprocketPrompt = false;
-        _undo.Clear(); _redo.Clear(); _committed = null; UpdateUndoState();
+        _history.Clear();
         ClearThumbnails();
         ClearGreyCard();   // and its grey card — a measurement of that roll under that light
         FilmBaseText = "";
@@ -897,8 +895,7 @@ public partial class MainViewModel
         // previous roll's choice. LoadRollWithConfigAsync sets the deliberate choice first.
         if (!_configLoad) SetTiffInputAssumption(TiffInputAssumption.Unspecified);
         Notes.Reset();            // notes are per-roll; a new roll starts blank
-        _thumbCts?.Cancel();
-        _warmCts?.Cancel();
+        _thumbnails.CancelPasses();
         CancelRollAnalysis();
         _prevFrame = null;
         // The controls still show the OUTGOING roll, and they stay that way until the incoming
@@ -919,7 +916,7 @@ public partial class MainViewModel
             AdoptLensfun(null, false);
             NotifyCalibrationInfo();
         }
-        _undo.Clear(); _redo.Clear(); _committed = null; UpdateUndoState();
+        _history.Clear();
         if (!_configLoad)   // the config path already cleared, and has since cached real work
         {
             ClearPreviewCaches(); _negativeWb.Clear(); _fullSlot = null; _regionSlot = null;   // never serve the previous roll's pixels

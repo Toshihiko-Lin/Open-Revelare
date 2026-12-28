@@ -142,8 +142,7 @@ public partial class MainViewModel
     {
         CancelRollAnalysis();
         CancelPreviewWarmup();
-        _warmCts?.Cancel();
-        _thumbCts?.Cancel();
+        _thumbnails.CancelPasses();
         CancelLongTask();
         await WaitForLongTaskAsync();
         while (IsBusy) await Task.Delay(25);

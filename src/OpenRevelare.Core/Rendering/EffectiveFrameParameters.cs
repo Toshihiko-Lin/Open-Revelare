@@ -3,6 +3,9 @@ namespace OpenRevelare.Core;
 /// <summary>Project stored settings into the single set of controls consumed by this render.</summary>
 public static class EffectiveFrameParameters
 {
+    internal static ResolvedRenderPlan ResolvePlan(FrameParams cal, ColorPipelineVersion version,
+        RollCalibration? rollCalibration = null) => new(cal, version, rollCalibration);
+
     // Stage 2 probes this view on every preview. It borrows curves without copying the
     // frame, its dust repairs or its dormant grades.
     internal readonly record struct DisplayControls(FinishAdjustments Finish, double Contrast,
@@ -65,6 +68,23 @@ public static class EffectiveFrameParameters
             result.ActiveFinish.ClearChannelCurves();
         }
         return result;
+    }
+}
+
+/// <summary>One render's private working copy. Stage 1, the output transform and the
+/// recipe share this projection. Never cache it or pass it across render requests.</summary>
+internal readonly struct ResolvedRenderPlan
+{
+    internal FrameParams Parameters { get; }
+    internal ColorPipelineVersion Version { get; }
+
+    internal ResolvedRenderPlan(FrameParams cal, ColorPipelineVersion version, RollCalibration? rollCalibration)
+    {
+        Parameters = EffectiveFrameParameters.Resolve(cal, version, rollCalibration);
+        Version = version;
+        // Physical endpoints collapse for every monochrome inversion. ManagedV2's
+        // frozen finish still consumes its original white balance and channel curves.
+        if (Parameters.Monochrome && !Parameters.IsPositiveFilm) Monochrome.CollapseEndpoints(Parameters);
     }
 }
 

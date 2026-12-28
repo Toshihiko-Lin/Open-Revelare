@@ -462,6 +462,18 @@ public static class ColorPipeline
         ArgumentNullException.ThrowIfNull(cal);
         ArgumentNullException.ThrowIfNull(target);
 
+        if (pipelineVersion == ColorPipelineVersion.DiV3 && !cal.IsPositiveFilm)
+            cal = EffectiveFrameParameters.ResolvePlan(cal, pipelineVersion).Parameters;
+        ApplyOutput(data, cal, target, pipelineVersion, colorManagement);
+    }
+
+    internal static void ApplyManagedOutput(float[] data, ResolvedRenderPlan plan, OutputTarget target,
+        IColorManagementEngine colorManagement) =>
+        ApplyOutput(data, plan.Parameters, target, plan.Version, colorManagement);
+
+    private static void ApplyOutput(float[] data, FrameParams cal, OutputTarget target,
+        ColorPipelineVersion pipelineVersion, IColorManagementEngine colorManagement)
+    {
         if (pipelineVersion == ColorPipelineVersion.DiV3)
         {
             ArgumentNullException.ThrowIfNull(colorManagement);
@@ -498,7 +510,6 @@ public static class ColorPipeline
     private static void ToDiTarget(float[] data, FrameParams cal, OutputTarget target,
         IColorManagementEngine colorManagement)
     {
-        cal = EffectiveFrameParameters.Resolve(cal, ColorPipelineVersion.DiV3);
         if (cal.RenderWorkflow == RenderWorkflowMode.Darkroom)
         {
             DarkroomRenderer.RenderToOutput(data, cal, OutputTarget.Sdr(cal.ResolvedOutputSpace), colorManagement);

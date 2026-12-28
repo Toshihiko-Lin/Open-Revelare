@@ -19,23 +19,8 @@ namespace OpenRevelare.Gui.ViewModels;
 public partial class MainViewModel
 {
     // ── Roll structure: add images / virtual copies / remove frame ──────────────
-    // Snapshots retain stable frame identities as well as detached parameters, so a structural
-    // command can be one undo step without discarding the edits that came before it.
-    private void BeginStructuralEdit()
-    {
-        CommitUndo();
-        _undoCts?.Cancel();
-        _undo.Add(CaptureSnapshot());
-        if (_undo.Count > UndoDepth) _undo.RemoveAt(0);
-        _redo.Clear();
-    }
-
-    private void ResetUndoAfterStructural()
-    {
-        SetUndoBaseline();
-        UpdateUndoState();
-        MarkRollDirty();   // frames added / copied / removed — the roll's shape changed
-    }
+    private void BeginStructuralEdit() => _history.BeginStructuralEdit();
+    private void ResetUndoAfterStructural() => _history.ResetUndoAfterStructural();
 
     /// <summary>True when the roll's source files are RAW (else TIFF) — decided by the first frame.</summary>
     private bool RollIsRaw => Frames.Count > 0 && RawDecode.IsRawExtension(Frames[0].Path);
@@ -812,7 +797,7 @@ public partial class MainViewModel
             NotifyDiControls();
             NotifyProjectDependencies();
             RestartThumbnails();
-            _editVersion++;
+            _history.AdvanceVersion();
             if (Frames.Count > 0) ResetUndoAfterStructural();
         }
     }
@@ -1690,7 +1675,7 @@ public partial class MainViewModel
         if (victims.Count >= Frames.Count) { StatusText = Loc.T("至少保留一帧，无法移除"); return; }
 
         BeginStructuralEdit();
-        _thumbCts?.Cancel(); _warmCts?.Cancel(); CancelRollAnalysis();
+        _thumbnails.CancelPasses(); CancelRollAnalysis();
 
         int anchor = CurrentFrame is { } cur ? Frames.IndexOf(cur) : 0;
         bool currentGoes = CurrentFrame is { } c && victims.Contains(c);
