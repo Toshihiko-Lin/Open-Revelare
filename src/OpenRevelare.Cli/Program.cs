@@ -28,7 +28,8 @@ static int Run(string[] args)
     var opts = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
     var flags = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
     string[] darkroomOptions = ["paper", "paper-matte", "paper-grade", "paper-preflash",
-        "enlarger-exposure", "enlarger-ymc", "bw-toning"];
+        "enlarger-exposure", "enlarger-ymc", "bw-toning", "paper-black", "pre-paper-contrast",
+        "meter-grey", "meter-shadow", "shadow-density-fraction", "fit-paper"];
 
     for (int i = 0; i < args.Length; i++)
     {
@@ -110,6 +111,9 @@ static int Run(string[] args)
             case "--fb-dmax-rect": opts["fb-dmax-rect"] = Next(args, ref i, a); break;
             case "--fb-wb-rect": opts["fb-wb-rect"] = Next(args, ref i, a); break;
             case "--fb-roll": opts["fb-roll"] = Next(args, ref i, a); break;
+            case "--highlight-policy": opts["highlight-policy"] = Next(args, ref i, a); break;
+            case "--value-domain": opts["value-domain"] = Next(args, ref i, a); break;
+            case "--lut-input": opts["lut-input"] = Next(args, ref i, a); break;
             case "--fb-roll-values": opts["fb-roll-values"] = Next(args, ref i, a); break;
             case "--fb-sprocket-threshold": opts["fb-sprocket-threshold"] = Next(args, ref i, a); break;
             case "--print-film-base-calib": flags.Add("print-film-base-calib"); break;
@@ -122,6 +126,9 @@ static int Run(string[] args)
             case "--dump-preinv": flags.Add("dump-preinv"); break;
             case "--wb-target": opts["wb-target"] = Next(args, ref i, a); break;
             case "--color-space": opts["color-space"] = Next(args, ref i, a); break;
+            case "--cinema-branch": case "--drt": case "--print-stock": case "--lut-peak-nits":
+                opts[a[2..]] = Next(args, ref i, a); break;
+            case "--report-placement": case "--derive-sdr": flags.Add(a[2..]); break;
             case "--print-lut": opts["print-lut"] = Next(args, ref i, a); break;
             case "--lut-output": opts["lut-output"] = Next(args, ref i, a); break;
             case "--description": opts["description"] = Next(args, ref i, a); break;
@@ -153,7 +160,36 @@ static int Run(string[] args)
         return 2;
     }
 
-    bool hasDiFlags = opts.ContainsKey("print-lut") || opts.ContainsKey("print-exposure")
+    if (opts.GetValueOrDefault("value-domain") is not (null or "path-a" or "broad"))
+        return UsageError("--value-domain expects path-a or broad.");
+    if (opts.GetValueOrDefault("highlight-policy") is not (null or "auto" or "co-sited" or "protect"))
+        return UsageError("--highlight-policy expects auto, co-sited or protect.");
+    if (opts.TryGetValue("lut-input", out var inputToken) && (inputToken != "cineon-print-density" || !opts.ContainsKey("print-lut")))
+        return UsageError("--lut-input cineon-print-density requires --print-lut.");
+    if (opts.TryGetValue("print-stock", out var stockId))
+    {
+        if (stockId.EndsWith("@1", StringComparison.Ordinal)) stockId = stockId[..^2];
+        if (PrintStockCatalog.Find(stockId) == null || opts.ContainsKey("print-lut") || opts.ContainsKey("lut-output"))
+            return UsageError("Select one catalog --print-stock ID without LUT overrides.");
+        opts["print-lut"] = stockId;
+    }
+    if (opts.GetValueOrDefault("cinema-branch") is not (null or "digital" or "digital-cinema" or "film-print" or "print"))
+        return UsageError("--cinema-branch expects digital or film-print.");
+    bool newCinema = opts.ContainsKey("cinema-branch") || opts.ContainsKey("drt") || opts.ContainsKey("print-stock")
+        || opts.ContainsKey("lut-peak-nits") || flags.Contains("derive-sdr");
+    if ((newCinema || flags.Contains("report-placement")) && (version != ColorPipelineVersion.DiV3 || flags.Contains("positive")))
+        return UsageError("Cinema branch and placement options require a v3 negative.");
+    bool print = opts.GetValueOrDefault("cinema-branch") is "film-print" or "print" ||
+        !opts.ContainsKey("cinema-branch") && opts.ContainsKey("print-lut");
+    if (print && opts.ContainsKey("drt") || !print && opts.ContainsKey("print-lut"))
+        return UsageError("Conflicting Cinema DI branch and rendering options.");
+    if (opts.GetValueOrDefault("drt") is not (null or "aces2" or "aces2_v1" or "classic" or "classic_v1"))
+        return UsageError("--drt expects aces2 or classic.");
+    if ((flags.Contains("derive-sdr") || opts.ContainsKey("lut-peak-nits")) &&
+        (!opts.ContainsKey("print-lut") || PrintLuts.IsBuiltin(opts["print-lut"])))
+        return UsageError("--derive-sdr and --lut-peak-nits require an HDR-only external --print-lut.");
+    bool hasDiFlags = opts.ContainsKey("cinema-branch") || opts.ContainsKey("drt") || flags.Contains("report-placement")
+        || opts.ContainsKey("print-lut") || opts.ContainsKey("print-exposure")
         || opts.ContainsKey("printer-lights") || opts.ContainsKey("print-contrast");
     bool hasDarkroomFlags = darkroomOptions.Any(opts.ContainsKey);
     var workflow = hasDarkroomFlags ? RenderWorkflowMode.Darkroom
@@ -217,6 +253,16 @@ static int Run(string[] args)
                 throw new ArgumentException($"--{key} requires a finite number in [{min}, {max}].");
             return number;
         }
+        darkroom.BlackPointMode = opts.GetValueOrDefault("paper-black") switch
+        {
+            null or "proof" or "paper-proof" => DarkroomBlackPointMode.PaperProof,
+            "balanced" or "display-balanced" => DarkroomBlackPointMode.DisplayBalanced,
+            _ => throw new ArgumentException("--paper-black expects proof or balanced.")
+        };
+        darkroom.PrePaperContrast = Number("pre-paper-contrast", 1, .5, 3);
+        if ((opts.ContainsKey("meter-grey") || opts.ContainsKey("meter-shadow") || opts.ContainsKey("fit-paper")
+            || opts.ContainsKey("shadow-density-fraction")) && !(opts.ContainsKey("meter-grey") && opts.ContainsKey("meter-shadow")))
+            return UsageError("Supply both --meter-grey and --meter-shadow rectangles.");
         darkroom.PaperSurfaceMatte = Number("paper-matte", 0, 0, 1);
         darkroom.PaperGrade = Number("paper-grade", 2, -1, 5);
         darkroom.PaperPreflash = Number("paper-preflash", 0, 0, .1);
@@ -327,6 +373,14 @@ static int Run(string[] args)
         Vibrance = vibrance,
         HdrPeakNits = peakNits
     };
+    if (workflow == RenderWorkflowMode.CinemaDi && version == ColorPipelineVersion.DiV3)
+    {
+        cal.CinemaDiSettings.DigitalDrt = !newCinema || opts.GetValueOrDefault("drt") is "classic" or "classic_v1"
+            ? DigitalCinemaDrt.ClassicV1 : DigitalCinemaDrt.Aces2V1;
+        if (print && newCinema) cal.CinemaDiSettings.SwitchBranch(CinemaDiRenderBranch.FilmPrint);
+    }
+    if (workflow == RenderWorkflowMode.Darkroom && peakNits > 203 &&
+        darkroomOptions.Skip(7).Any(opts.ContainsKey)) return UsageError("Paper requires SDR. Remove --hdr-peak-nits.");
     if (opts.TryGetValue("t-base", out var tb)) cal.TBase = ParseTriple(tb);
     // --grade / --pivot / --d-max / --scan-exposure-ev are accepted and ignored. The inversion
     // is two endpoints and a constant output range now, so none of them names a parameter that
@@ -403,7 +457,9 @@ static int Run(string[] args)
     {
         try
         {
-            CubeLut lut = PrintLuts.Validate(lutPath);
+            var stock = PrintStockCatalog.Find(lutPath);
+            CubeLut lut = stock != null && cal.ResolvedOutputTarget.IsExtended
+                ? PrintStockCatalog.Load(stock.Hdr) : PrintLuts.Validate(lutPath);
             cal.PrintLut = lutPath;
             // The contract (D-033): --lut-output declares what the cube emits, the way a Resolve
             // user puts a colour space transform after it (the input is always Cineon). Omitted,
@@ -411,19 +467,34 @@ static int Run(string[] args)
             // the render, so say so here where the operator can act on it.
             if (opts.TryGetValue("lut-output", out var lutOut))
             {
-                if (!Enum.TryParse(lutOut, ignoreCase: true, out LutOutputEncoding parsedOut) || !Enum.IsDefined(parsedOut) || parsedOut == LutOutputEncoding.Unknown)
+                if (!Enum.TryParse(lutOut, ignoreCase: true, out LutOutputEncoding parsedOut)
+                    || !Enum.IsDefined(parsedOut) || parsedOut == LutOutputEncoding.Unknown
+                    || !parsedOut.ToString().Equals(lutOut, StringComparison.OrdinalIgnoreCase))
                     throw new ArgumentException($"--lut-output: unknown encoding '{lutOut}' (Rec709, DciP3, Srgb, Rec2020Pq).");
                 cal.PrintLutOutput = parsedOut.ToString();
             }
             LutContract contract = cal.LutContractFor(lut, version);
+            if (version == ColorPipelineVersion.DiV3 && !PrintLuts.IsBuiltin(lutPath))
+            {
+                cal.CinemaDiSettings.ExternalContract = PrintLuts.ConfirmImport(lut, opts.ContainsKey("lut-input"), contract.Output)
+                    with { DeriveSdr = flags.Contains("derive-sdr"), MasterPeakNits = ParseD(opts.GetValueOrDefault("lut-peak-nits","1000")) };
+                // Legacy CLI PQ imports keep the original analytic companion and carrier bound.
+                if (!newCinema && contract.IsExtendedOutput) cal.CinemaDiSettings.ExternalContract = null;
+                cal.PrintLutOutput = contract.Output.ToString();
+                if (!contract.IsExtendedOutput && (flags.Contains("derive-sdr") || opts.ContainsKey("lut-peak-nits")))
+                    throw new ArgumentException("Only PQ imports accept --derive-sdr or --lut-peak-nits.");
+                cal.CinemaDiSettings.ExternalContract?.Verify(lut, lutPath, cal.PrintLutOutput);
+            }
             // Say WHERE each half came from, not just what it is: "assumed" is the one case a
             // batch operator can act on, by checking the cube before trusting a few hundred
             // exports to it.
-            string inSource = lut.InputEncodingSource == LutInputEncodingSource.ConventionalDefault ? "assumed" : "header";
-            string outSource = !string.IsNullOrEmpty(cal.PrintLutOutput) ? "--lut-output" : "header";
+            string inSource = lut.HasDeclaredInput ? "header" : opts.ContainsKey("lut-input") ? "--lut-input" : "assumed";
+            string outSource = opts.ContainsKey("lut-output") ? "--lut-output" : "header";
             Console.WriteLine(
                 $"print LUT: {lut.Title} ({lut.Size}^3, {contract.Input} in [{inSource}, {contract.InputSpace}] -> {contract.Output} out [{outSource}])");
-            if (!lut.HasDeclaredInput)
+            if (!contract.AppliesTo(cal.ResolvedOutputTarget) && !flags.Contains("derive-sdr"))
+                Console.Error.WriteLine("warning: HDR-only LUT does not participate in SDR output.");
+            if (inSource == "assumed")
                 Console.Error.WriteLine(contract.InputSpace == LutInputSpace.PrintingDensity
                     ? "warning: external LUT does not declare input encoding; assuming Cineon printing density"
                     : "warning: external LUT does not declare input encoding; assuming legacy Rec.709 Cineon");
@@ -656,6 +727,9 @@ static int Run(string[] args)
                     Console.Error.WriteLine("fb-roll requires at least one decodable frame");
                     return 2;
                 }
+                if (vals != null && (vals.Count != frames.Count || vals.Where((v, i) =>
+                    v.Width != frames[i].Width || v.Height != frames[i].Height).Any()))
+                    return UsageError("--fb-roll-values must match --fb-roll frame count and dimensions.");
                 double? thr = opts.TryGetValue("fb-sprocket-threshold", out var ft) ? ParseD(ft) : null;
                 // ⚠ Both t_base_roll lines are NO LONGER a Python parity check: the per-frame
                 // pick is now co-sited (one physical patch supplies all three channels), which
@@ -677,11 +751,21 @@ static int Run(string[] args)
                 // Values stay in the post-decouple domain while luma masks remain co-sited in the
                 // original frames, matching automatic roll analysis in the GUI.
                 IReadOnlyList<ImageBuffer> endpointValues = vals ?? frames;
+                var domain = opts.GetValueOrDefault("value-domain", pathAValues ? "path-a" : "broad") == "path-a"
+                    ? CaptureValueDomain.DecoupledPathA : CaptureValueDomain.BroadSpectrum;
+                HighlightEndpointPolicyMode? policy = opts.GetValueOrDefault("highlight-policy") switch
+                {
+                    "co-sited" => HighlightEndpointPolicyMode.CoSitedOnly,
+                    "protect" => HighlightEndpointPolicyMode.ProtectIndependent,
+                    _ => null,
+                };
+                bool protect = HighlightEndpointPolicy.Resolve(domain, flags.Contains("positive"), policy);
+                Console.WriteLine($"highlight_policy {domain} {(protect ? "protect" : "co-sited")}");
                 HighlightEndpointEstimate? highlight =
-                    FilmBase.DetectDMaxPerChannelFromRollDetailed(
+                    FilmBase.DetectDMaxPerChannelResolvingBorderInset(
                         endpointValues, baseEstimate.TBase, masks: frames,
                         sprocketThreshold: thr,
-                        protectIndependentChannelExtrema: !pathAValues);
+                        protectIndependentChannelExtrema: protect, positiveFilm: flags.Contains("positive"));
                 if (highlight is not null)
                 {
                     Console.WriteLine("highlight_proxy_endpoint " + Fmt3(highlight.Density));
@@ -824,6 +908,42 @@ static int ExportPhoto(Dictionary<string, string> opts, HashSet<string> flags,
         Console.WriteLine($"loaded {(isRaw ? "RAW" : "raster")} {working.Pixels.Width}×{working.Pixels.Height} "
                         + $"({working.Pixels.PixelCount / 1e6:F1} MP) in {tLoad:F1} ms");
 
+        if (flags.Contains("report-placement") || opts.ContainsKey("meter-grey"))
+        {
+            var film = Pipeline.PrepareFilm(working, cal, version);
+            if (flags.Contains("report-placement"))
+            {
+                foreach (var grade in new FrameParams?[] { null, cal })
+                {
+                    var report = CineonPlacement.Histogram(film,grade);
+                    Console.WriteLine($"placement {(grade == null ? "base" : "graded")} p0.1,1,50,99,99.9={Fmt3(report.Percentiles)} outside={Fmt1(report.OutsideFraction)} n={report.Count}");
+                }
+            }
+            if (opts.TryGetValue("meter-grey", out var grey))
+            {
+                var darkroom = cal.DarkroomSettings;
+                var paper = DarkroomPaperCatalog.Resolve(darkroom.PaperStock,cal.Monochrome);
+                MeterPatch Patch(string rect) => CineonPlacement.Meter(film,ParseRect(rect),paper.IsMonochrome,cal.Monochrome);
+                var policy = opts.GetValueOrDefault("fit-paper") switch
+                {
+                    "exposure" or "exposure-only" => PaperFitPolicy.ExposureOnly,
+                    null or "report" or "grade" or "physical" => PaperFitPolicy.PreferPhysicalGrade,
+                    "slope" or "digital" => PaperFitPolicy.AllowDigitalSlope,
+                    _ => throw new ArgumentException("--fit-paper expects exposure, grade or slope.")
+                };
+                double fraction = ParseD(opts.GetValueOrDefault("shadow-density-fraction","0.95"));
+                var fit = DarkroomEnlargerMath.SolveGreyShadow(new PaperFitRequest(Patch(grey),Patch(opts["meter-shadow"]),
+                    .18,fraction,policy,cal.Monochrome,2) { ProofSamples = CineonPlacement.ProofSamples(film) },paper,darkroom);
+                Console.WriteLine(System.Text.Json.JsonSerializer.Serialize(new { paper_fit = fit }));
+                if (opts.GetValueOrDefault("fit-paper") is not (null or "report"))
+                {
+                    if (!fit.CanApply) throw new ArgumentException("Paper fit is infeasible. No exposure was applied.");
+                    darkroom.PaperGrade = fit.Grade;
+                    darkroom.PrePaperContrast = fit.Slope;
+                    darkroom.EnlargerLogExposure = fit.U;
+                }
+            }
+        }
         string outPath = opts["output"];
         string ext = Path.GetExtension(outPath).ToLowerInvariant();
         var container = ext switch
@@ -1066,6 +1186,13 @@ static void PrintUsage()
         "  --paper <id>                kodak-endura-premier (color default), kodak-portra-endura,\n" +
         "                              kodak-supra-endura, kodak-ultra-endura, kodak-ektacolor-edge,\n" +
         "                              neutral-ra4 or ilford-mgfb (monochrome default)\n" +
+        "  --cinema-branch digital|film-print   --drt aces2|classic   --print-stock <pack ID>\n" +
+        "  --report-placement         print base and graded Cineon percentiles\n" +
+        "  --derive-sdr               allow derived SDR for an imported PQ stock\n" +
+        "  --lut-peak-nits <nits>     declared PQ master peak (default 1000)\n" +
+        "  --paper-black proof|balanced    --pre-paper-contrast 0.5..3\n" +
+        "  --meter-grey x,y,w,h --meter-shadow x,y,w,h  normalized positive image rectangles\n" +
+        "  --shadow-density-fraction 0.95  --fit-paper report|exposure|grade|slope\n" +
         "  --paper-matte <0..1>        glossy to matte\n" +
         "  --paper-grade <-1..5>       MGFB grade (-1 means 00, default 2, fractions allowed)\n" +
         "  --paper-preflash <0..0.1>   fraction of toe exposure\n" +
@@ -1091,6 +1218,7 @@ static void PrintUsage()
         "  --scan-exposure-ev <v>      accepted for legacy scripts; no-op\n" +
         "  --color-space <name>        step-4 target / output space (default: sRGB)\n" +
         "  --print-lut <path.cube>     print-film emulation / look; a 3D LUT taking Cineon log in.\n" +
+        "  --lut-input cineon-print-density   confirm an unmarked DiV3 input\n" +
         "  --lut-output <enc>          what the cube emits: Rec709 | DciP3 | Srgb | Rec2020Pq\n" +
         "                              (default: the cube's header; required if it has none).\n" +
         "                              Built in: :kodak-2383, :fujifilm-3513di\n" +
@@ -1108,6 +1236,8 @@ static void PrintUsage()
         "  --fb-dmax-rect <x,y,w,h>          D_max rect (a fully-exposed / shadow area)\n" +
         "  --fb-wb-rect <x,y,w,h>            neutral rect → wb_offset then wb_high\n" +
         "  --fb-roll <p1;p2;...>             roll frames → evidence-aware base and highlight proxy\n" +
+        "  --value-domain path-a|broad        domain of sampled values before monochrome folding\n" +
+        "  --highlight-policy auto|co-sited|protect   highlight endpoint protection\n" +
         "  --fb-roll-values <p1;p2;...>      post-decouple values for the roll (masks stay on --fb-roll)\n" +
         "  --fb-sprocket-threshold <v>       board↔base luma cut for --fb-roll");
 }

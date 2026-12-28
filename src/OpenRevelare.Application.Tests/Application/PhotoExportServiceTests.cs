@@ -554,6 +554,40 @@ public sealed class PhotoExportServiceTests : IDisposable
         Assert.True(ExportDependencyCheck.RequiresPrintLut(p, request.PipelineVersion, ExportDeliveryIntent.Finished));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Adaptive_cinema_reuses_only_an_intact_master_of_this_source_and_grade(bool print)
+    {
+        var request = Request(PhotoExportContainer.Jpeg, "paired.jpg", 400) with
+        {
+            PipelineVersion = ColorPipelineVersion.DiV3,
+        };
+        var p = request.Parameters;
+        p.RenderWorkflow = RenderWorkflowMode.CinemaDi;
+        p.CinemaDiSettings = new();
+        if (print) p.CinemaDiSettings.SwitchBranch(CinemaDiRenderBranch.FilmPrint);
+        var candidate = Pipeline.Render(request.Working,p,request.PipelineVersion,_colorManagement);
+        request = request with { PreRenderedMaster = candidate };
+        PhotoExportResult Export() => PhotoExportService.Export(request,_colorManagement);
+        var accepted = Export();
+        Assert.Same(candidate,accepted.Master);
+        var sdr = Pipeline.RenderSdrRendition(request.Working,p,request.PipelineVersion,_colorManagement);
+        Assert.Equal(sdr.Pixels.Data,accepted.SdrBase!.Pixels.Data);
+        Assert.Equal("Matched Base v2",accepted.SdrBase.Recipe.GamutPolicy);
+
+        p.PrintExposureEv = .25;
+        Assert.NotSame(candidate,Export().Master);
+        p.PrintExposureEv = 0;
+        p.FlipH = true;
+        Assert.NotSame(candidate,Export().Master);
+        p.FlipH = false;
+        request.Working.Pixels.Data[1] += .01f;
+        Assert.NotSame(candidate,Export().Master);
+        candidate.Pixels.Data[0] = 10;
+        Assert.NotSame(candidate,Export().Master);
+    }
+
     private PhotoExportRequest Request(PhotoExportContainer container, string name, double peak = 0)
     {
         var pixels = new ImageBuffer(48, 40);

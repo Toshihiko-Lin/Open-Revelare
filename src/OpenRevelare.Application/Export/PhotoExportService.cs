@@ -60,6 +60,24 @@ public static class PhotoExportService
         if (intent != ExportDeliveryIntent.Finished)
             return ExportHandoff(request, ep, intent, colorManagement, ct);
 
+        void VerifyBeforeWriting()
+        {
+            CheckSources(request.VerifySourcesCurrent, ct);
+            if (ep.OutputIntent == OutputIntent.None) return;
+            var di = ep.CinemaDiSettings;
+            bool creative = ep.UsesCreativeLut(request.PipelineVersion);
+            string? expected = creative ? di.DigitalCreativeContract!.FileSha256 :
+                ep.AllowsPrintLut(request.PipelineVersion) ? di.ExternalContract?.FileSha256 : null;
+            if (expected == null) return;
+            // The filesystem timestamp can survive an in-place replace. Verify the
+            // bytes once at delivery, without reparsing the cube for every preview.
+            using var stream = File.OpenRead(creative ? di.DigitalCreativeLut : ep.PrintLut);
+            var digest = System.Security.Cryptography.SHA256.HashData(stream);
+            if (!Convert.ToHexString(digest).Equals(expected, StringComparison.OrdinalIgnoreCase))
+                throw new IOException("LUT changed during export. Relink the file and try again.");
+            ct.ThrowIfCancellationRequested();
+        }
+
         if (request.Container == PhotoExportContainer.Heic)
             ValidateHeicIntent(ep, request.PipelineVersion);
         if (ep.OutputIntent != OutputIntent.None && ExportDependencyCheck.RequiresPrintLut(ep, request.PipelineVersion, intent)
@@ -73,7 +91,7 @@ public static class PhotoExportService
             ImageBuffer pixels = request.Downsample
                 ? Resample.ToLongEdge(positive.Pixels, request.MaxLongEdge, request.AllowUpscale)
                 : positive.Pixels;
-            CheckSources(request.VerifySourcesCurrent, ct);
+            VerifyBeforeWriting();
             LinearDng.Write(pixels, dngSpace, request.OutputPath, cameraModel: request.DngCameraModel,
                 sourceExif: request.SourceExif, markOutputReferred: !request.PhotoLabCompatibleDng);
             return new PhotoExportResult(positive, null, null);
@@ -92,9 +110,9 @@ public static class PhotoExportService
             master = PrepareSingleRendition(master, request);
             if (request.IncludeDarkroomPaperBorder && ep.RenderWorkflow == RenderWorkflowMode.Darkroom &&
                 ep.OutputIntent != OutputIntent.None && ep.DarkroomSettings.PaperBorderPercent > 0)
-                master = master.WithPixels(DarkroomPreviewHelpers.ApplyPaperBorder(master.Pixels,
+                master = master.WithPaperBorder(DarkroomPreviewHelpers.ApplyPaperBorder(master.Pixels,
                     ep.DarkroomSettings, ep.Monochrome, ep.ResolvedOutputSpace, ep.DarkroomSettings.PaperBorderPercent));
-            CheckSources(request.VerifySourcesCurrent, ct);
+            VerifyBeforeWriting();
             var fit = WriteSingleRendition(master, request.Container, request.OutputPath,
                 request.TiffCompression, request.JpegQuality, request.HeicQuality, request.MaxFileBytes,
                 request.Description, request.ProfilePolicy, request.SourceExif);
@@ -107,7 +125,7 @@ public static class PhotoExportService
             sdrBase = sdrBase.WithPixels(Resample.ToLongEdge(sdrBase.Pixels, request.MaxLongEdge, request.AllowUpscale));
             master = master.WithPixels(Resample.ToLongEdge(master.Pixels, request.MaxLongEdge, request.AllowUpscale));
         }
-        CheckSources(request.VerifySourcesCurrent, ct);
+        VerifyBeforeWriting();
         return new PhotoExportResult(master, sdrBase, WriteGainMap(master, sdrBase, baseSpace, ep.ResolvedOutputTarget, request));
     }
 
@@ -200,18 +218,37 @@ public static class PhotoExportService
             preRenderedMaster.Recipe.OmitIccOnExport || preRenderedMaster.Recipe.SignalKind != signal))
             preRenderedMaster = null;
 
+        if (preRenderedMaster?.CinemaStamp is { } stamp)
+        {
+            var plan = EffectiveFrameParameters.ResolvePlan(ep, version);
+            if (stamp.Matches(working, plan, preRenderedMaster))
+            {
+                if (!gainMapRequested || !ep.ResolvedOutputTarget.IsExtended) return (preRenderedMaster, null);
+                CheckSources(verifySourcesCurrent, ct);
+                return Pipeline.RenderHdrWithSdrBase(working, plan, colorManagement, baseSpace, ct, preRenderedMaster);
+            }
+            preRenderedMaster = null;
+        }
+
         if (gainMapRequested && version is (ColorPipelineVersion.ManagedV2 or ColorPipelineVersion.DiV3)
             && ep.ResolvedOutputTarget.IsExtended)
         {
-            if (preRenderedMaster is null)
-                return Pipeline.RenderHdrWithSdrBase(working, ep, version, colorManagement, baseSpace, ct);
-
-            // The benchmark already supplied a master. The SDR rendition is already colour-matched.
             CheckSources(verifySourcesCurrent, ct);
-            return (preRenderedMaster, Pipeline.RenderSdrRendition(working, ep, version, colorManagement, baseSpace));
+            var pair = Pipeline.RenderHdrWithSdrBase(working, ep, version, colorManagement, baseSpace, ct);
+            return (Verified(pair.Master), pair.SdrBase);
         }
 
-        var master = preRenderedMaster ?? Pipeline.Render(working, ep, version, colorManagement);
+        // Unstamped frames can originate outside this pipeline and their buffers are mutable.
+        // Verify the complete image and recipe, including the effective LUT revision, before reuse.
+        RenderedFrame Verified(RenderedFrame expected) =>
+            preRenderedMaster is { } candidate && candidate.Recipe == expected.Recipe &&
+            candidate.Encoding == expected.Encoding && candidate.Pixels.Width == expected.Pixels.Width &&
+            candidate.Pixels.Height == expected.Pixels.Height &&
+            System.Runtime.InteropServices.MemoryMarshal.AsBytes(candidate.Pixels.Data.AsSpan())
+                .SequenceEqual(System.Runtime.InteropServices.MemoryMarshal.AsBytes(expected.Pixels.Data.AsSpan()))
+                ? candidate : expected;
+
+        var master = Verified(Pipeline.Render(working, ep, version, colorManagement));
         if (!gainMapRequested || master.Encoding.Range != NumericRange.Extended)
             return (master, null);
 

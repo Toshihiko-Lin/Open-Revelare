@@ -43,7 +43,7 @@ public sealed class CliHeicAndExportTests
                 parameters.RenderWorkflow = RenderWorkflowMode.CinemaDi;
                 parameters.PrintLut = lutPath;
                 parameters.PrintLutOutput = nameof(LutOutputEncoding.Rec2020Pq);
-                args.AddRange(["--print-lut", lutPath, "--lut-output", parameters.PrintLutOutput]);
+                args.AddRange(["--print-lut", lutPath, "--lut-input", "cineon-print-density", "--lut-output", parameters.PrintLutOutput]);
             }
 
             bool hdr = peak > OutputTarget.ReferenceWhiteNits;
@@ -199,7 +199,7 @@ public sealed class CliHeicAndExportTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task Cube_diagnostic_reports_printing_density_and_warns_only_for_undeclared_input(bool declared)
+    public async Task Cube_diagnostic_requires_confirmation_for_undeclared_input(bool declared)
     {
         var dir = Directory.CreateTempSubdirectory("cli-di-lut-");
         try
@@ -207,12 +207,40 @@ public sealed class CliHeicAndExportTests
             string lut = Path.Combine(dir.FullName, "print.cube");
             File.WriteAllText(lut, (declared ? "# Input: Cineon Log\n" : "") +
                 "LUT_3D_SIZE 2\n" + string.Join("\n", Enumerable.Repeat("0 0 0", 8)));
-            var result = await RunCli(["-i", WriteInput(dir.FullName), "-o", Path.Combine(dir.FullName, "print.tif"),
-                "--print-lut", lut, "--lut-output", "Rec709"]);
+            string[] args = ["-i", WriteInput(dir.FullName), "-o", Path.Combine(dir.FullName, "print.tif"),
+                "--print-lut", lut, "--lut-output", "Rec709"];
+            var result = await RunCli(args);
+            if (!declared)
+            {
+                Assert.NotEqual(0, result.Code);
+                Assert.Contains("--lut-input", result.Error);
+                result = await RunCli([.. args, "--lut-input", "cineon-print-density"]);
+            }
             Assert.True(result.Code == 0, result.Error);
             Assert.Contains("PrintingDensity", result.Error);
-            Assert.Equal(!declared, result.Error.Contains("warning: external LUT does not declare input encoding",
-                StringComparison.Ordinal));
+            Assert.DoesNotContain("assuming Cineon", result.Error);
+        }
+        finally { dir.Delete(recursive: true); }
+    }
+
+    [Theory]
+    [InlineData(false, null, "auto", "BroadSpectrum protect")]
+    [InlineData(true, null, "auto", "DecoupledPathA co-sited")]
+    [InlineData(true, "broad", "auto", "BroadSpectrum protect")]
+    [InlineData(false, "path-a", "protect", "DecoupledPathA protect")]
+    public async Task Calibration_diagnostic_uses_core_domain_policy(bool auxiliary, string? domain, string policy, string expected)
+    {
+        var dir = Directory.CreateTempSubdirectory("cli-domain-");
+        try
+        {
+            string input = WriteInput(dir.FullName);
+            var args = new List<string> { "-i", input, "-o", Path.Combine(dir.FullName, "unused.tif"),
+                "--print-film-base-calib", "--fb-roll", input, "--highlight-policy", policy, "--monochrome" };
+            if (auxiliary) args.AddRange(["--fb-roll-values", input]);
+            if (domain != null) args.AddRange(["--value-domain", domain]);
+            var result = await RunCli(args);
+            Assert.True(result.Code == 0, result.Error);
+            Assert.Contains("highlight_policy " + expected, result.Error);
         }
         finally { dir.Delete(recursive: true); }
     }
