@@ -54,8 +54,8 @@ public partial class App : Avalonia.Application
     {
         Services.Loc.Apply();       // language first: the main window resolves its text as it loads
         ApplyTheme();               // honour the saved theme before the window shows
-        if (Environment.GetEnvironmentVariable("OPENREVELARE_GPU") is null)
-            OpenRevelare.Core.GpuAcceleration.Mode = Services.Settings.Current.GpuMode;
+        if (!Services.Settings.GpuControlledByEnvironment && GpuAcceleration.Mode != Services.Settings.Current.GpuMode)
+            GpuAcceleration.Mode = Services.Settings.Current.GpuMode;
         // Supply the session DNG cache and temporary storage to Core. Caching pays for the
         // Adobe round trip once per frame and makes region decoding possible on that backend.
         RawDecode.ConfigureHost(new RawDecodeHostOptions(new GuiLinearDngCache(), new GuiRawTempDirectoryProvider()));
@@ -69,6 +69,7 @@ public partial class App : Avalonia.Application
             // A requested shutdown can be cancelled by a failed save. Dispose session resources
             // only at Exit, after the window's asynchronous save/recovery flow has approved it.
             var memory = OpenRevelare.Application.RuntimeMemoryCoordinator.Shared;
+            memory.ApplyProfile(Services.Settings.Current.MemoryProfile);
             memory.SamplePressure();
             var pressureTimer = new System.Threading.Timer(_ => memory.SamplePressure(), null, 1000, 1000);
             var vm = new MainViewModel();

@@ -6,6 +6,7 @@ using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
+using OpenRevelare.Application;
 using OpenRevelare.Core;
 using OpenRevelare.DeepWb.Onnx;
 using OpenRevelare.Gui.Services;
@@ -27,7 +28,10 @@ namespace OpenRevelare.Gui.Views;
 /// the user's in-progress, not-yet-saved choices across the rebuild.</summary>
 public sealed class PreferencesDialog : Window
 {
+    internal const int PerformanceCategory = 2;
     internal const int StorageCategory = 3;
+    private readonly DispatcherTimer _memoryTimer = new() { Interval = TimeSpan.FromSeconds(1) };
+    private readonly int _initialGpu;
     private readonly Func<string, Task> _clearDustTrainingAsync;
     private readonly DispatcherTimer _storageTimer = new() { Interval = TimeSpan.FromSeconds(3) };
     private Action? _refreshStorage;
@@ -39,6 +43,9 @@ public sealed class PreferencesDialog : Window
     private ComboBox _fbdd = new();
     private ComboBox _theme = new();
     private ComboBox _language = new();
+    private ComboBox _memoryProfile = new();
+    private TextBlock _memoryNote = new();
+    private TextBlock _memoryDetailsNote = new();
     private ComboBox _concurrency = new();
     private ComboBox _exportConcurrency = new();
     private ComboBox _gpu = new();
@@ -64,15 +71,15 @@ public sealed class PreferencesDialog : Window
     private TextBlock _dustTrainingMoveNote = new();
     private TextBlock _dustTrainingFeedback = new();
 
-    /// <summary>Index 0 is 自动; index N is a manual limit of N. Mirrors ImageIo's HardCap.</summary>
-    private const int MaxConcurrency = 8;
+    /// <summary>Index 0 is 自动; index N is a manual limit of N.</summary>
+    private const int MaxConcurrency = DecodeScheduler.HardCap;
 
     /// <summary>Everything the user can have changed but not yet saved.</summary>
     private sealed record State(int Backend, int Fbdd, int Theme, int Language, int Concurrency,
                                 bool CacheOn, bool CachePersist, string CacheDir, int CacheBudget,
                                 string SheetDir, int SheetBudget, bool DustTrainingOn, string DustTrainingDir,
                                 int DustTrainingBudget, bool AutoInvert, int Gpu, bool CameraColor,
-                                int Category, bool SequentialExport);
+                                int Category, bool SequentialExport, MemoryProfile MemoryProfile);
 
     private readonly record struct StorageSelection(string? Cache, bool Persistent, string? Sheets, string? Dust);
     private sealed record ModelStorageReading(StoragePathEntry PureNeg, bool PureNegInstalled, bool PureNegInUse,
@@ -96,14 +103,20 @@ public sealed class PreferencesDialog : Window
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         // Title-bar close, Escape and Cancel all discard the same preview (D08).
         _storageTimer.Tick += (_, _) => _refreshStorage?.Invoke();
+        PropertyChanged += (_, e) =>
+        {
+            if (e.Property == IsVisibleProperty || e.Property == WindowStateProperty) UpdateMemoryTimer();
+        };
         Closed += (_, _) =>
         {
+            StopMemoryTimer();
             _storageTimer.Stop();
             _refreshStorage = null;
             if (!_accepted) { App.ApplyTheme(); Loc.Apply(); }
         };
 
         Settings.Model s = Settings.Current;
+        _initialGpu = s.GpuMode == GpuAccelerationMode.Off ? 1 : 0;
         int cb = Array.IndexOf(CacheBudgets, s.CacheBudgetGb);
         int sb = Array.IndexOf(SheetBudgets, s.SheetCacheBudgetGb);
         int db = Array.IndexOf(DustTrainingBudgets, s.DustTrainingBudgetGb);
@@ -123,7 +136,8 @@ public sealed class PreferencesDialog : Window
             DustTrainingDir: s.DustTrainingDirectory,
             DustTrainingBudget: db >= 0 ? db : Array.IndexOf(DustTrainingBudgets, 2),
             AutoInvert: s.AutoInvertOnImport,
-            Gpu: s.GpuMode == GpuAccelerationMode.Off ? 1 : 0,
+            Gpu: _initialGpu,
+            MemoryProfile: s.MemoryProfile,
             CameraColor: s.CharacterizeRawNegativeView,
             Category: initialCategory,
             SequentialExport: s.SequentialPhotoExport));
@@ -146,12 +160,14 @@ public sealed class PreferencesDialog : Window
         DustTrainingBudget: Math.Max(0, _dustTrainingBudget.SelectedIndex),
         AutoInvert: _autoInvert.IsChecked ?? true,
         Gpu: Math.Max(0, _gpu.SelectedIndex),
+        MemoryProfile: SelectedMemoryProfile,
         CameraColor: _cameraColor.IsChecked ?? false,
         Category: Math.Max(0, _category.SelectedIndex),
         SequentialExport: _exportConcurrency.SelectedIndex == 1);
 
     private void Build(State v)
     {
+        StopMemoryTimer();
         _refreshStorage = null;
         Title = Loc.T("偏好设置");
         _cameraColor = new CheckBox { Content = Loc.T("使用相机色彩显示 RAW 底片（仅影响查看）"), IsChecked = v.CameraColor };
@@ -161,6 +177,8 @@ public sealed class PreferencesDialog : Window
         _fbdd = Combo(new[] { Loc.T("关闭", "FBDD"), Loc.T("轻度"), Loc.T("完全") }, v.Fbdd);
         _theme = Combo(new[] { Loc.T("深色"), Loc.T("浅色") }, v.Theme);
         _gpu = Combo(new[] { Loc.T("自动（CPU / GPU）"), Loc.T("关闭", "GPU") }, v.Gpu);
+        _gpu.IsEnabled = !Settings.GpuControlledByEnvironment;
+        _memoryProfile = Combo(new[] { Loc.T("自动（推荐）"), Loc.T("低内存"), Loc.T("高性能") }, (int)v.MemoryProfile);
         // Each language names ITSELF, untranslated — someone who lands in the wrong one has to be
         // able to find the way back out, and "Chinese" is no help if you only read 中文.
         _language = Combo(new[] { Loc.T("跟随系统"), "中文", "English" }, v.Language);
@@ -192,14 +210,14 @@ public sealed class PreferencesDialog : Window
             ? Loc.T("已检测到 Adobe DNG Converter。")
             : Loc.T("未检测到 Adobe DNG Converter（选 DNG 后端将回退到 LibRaw）。");
 
-        _concurrency.SelectionChanged += (_, _) => UpdateConcurrencyNote();
+        _concurrency.SelectionChanged += (_, _) => RefreshMemory();
+        _memoryProfile.SelectionChanged += (_, _) => RefreshMemory();
         _cacheOn.IsCheckedChanged += (_, _) => UpdateCacheNote();
         _cachePersist.IsCheckedChanged += (_, _) => { UpdateCacheNote(); _refreshStorage?.Invoke(); };
         _cacheBudget.SelectionChanged += (_, _) => UpdateCacheNote();
         _cacheDir.TextChanged += (_, _) => { UpdateCacheNote(); _refreshStorage?.Invoke(); };
         _sheetBudget.SelectionChanged += (_, _) => UpdateSheetNote();
         _sheetDir.TextChanged += (_, _) => { UpdateSheetNote(); _refreshStorage?.Invoke(); };
-        UpdateConcurrencyNote();
         UpdateCacheNote();
         UpdateSheetNote();
 
@@ -315,17 +333,21 @@ public sealed class PreferencesDialog : Window
                 Row(Loc.T("FBDD 色度降噪（去马赛克前）"), _fbdd),
                 _cameraColor));
 
+        var environmentNote = Description(Loc.T("由环境设置控制"));
+        environmentNote.IsVisible = !_gpu.IsEnabled;
         Control performance = CategoryPage(
             Loc.T("性能"),
-            Loc.T("设置硬件加速、解码并发与导出资源用量。"),
+            Loc.T("设置内存管理、硬件加速、解码并发与导出资源用量。"),
+            BuildMemoryCard(),
             PreferenceCard(Loc.T("硬件与解码"),
                 Row(Loc.T("GPU 加速"), _gpu),
-                Description(Loc.T("加速大图缩放与输出锐化；设备不可用或没有提速时自动使用 CPU。Windows 和 macOS 均支持。")),
-                Row(Loc.T("RAW 并发解码数"), _concurrency),
+                environmentNote,
+                Description(Loc.T("加速预览渲染、大图缩放与输出锐化；设备不可用、内存不足或没有提速时自动使用 CPU。Windows 和 macOS 均支持。")),
+                Row(Loc.T("图像解码并发上限"), _concurrency),
                 Details(Loc.T("解码资源详情"), _concurrencyNote)),
             PreferenceCard(Loc.T("照片导出"),
                 Row(Loc.T("导出处理方式"), _exportConcurrency),
-                Description(Loc.T("照片始终逐张导出。串行模式用一个线程处理像素和 TIFF 压缩，可能较慢。"))));
+                Description(Loc.T("照片逐张导出。串行模式限制像素处理和 TIFF 压缩的并发。"))));
 
         Control storage = CategoryPage(
             Loc.T("存储与组件"),
@@ -363,6 +385,7 @@ public sealed class PreferencesDialog : Window
         {
             int selected = Math.Clamp(_category.SelectedIndex, 0, pages.Length - 1);
             for (int i = 0; i < pages.Length; i++) pages[i].IsVisible = i == selected;
+            UpdateMemoryTimer();
             if (selected == StorageCategory)
             {
                 _refreshStorage?.Invoke();
@@ -628,12 +651,90 @@ public sealed class PreferencesDialog : Window
         return row;
     }
 
-    /// <summary>Show what the current choice actually means — for 自动 that is a live number,
-    /// and without it the setting is a black box the user has no way to sanity-check.</summary>
-    private void UpdateConcurrencyNote()
+    private MemoryProfile SelectedMemoryProfile => (MemoryProfile)Math.Max(0, _memoryProfile.SelectedIndex);
+
+    private Border BuildMemoryCard()
     {
-        var (autoPreview, autoFull, free) = ImageIo.AutoConcurrencyInfo();
-        string freeText = free is long f
+        _memoryNote = Note();
+        _memoryDetailsNote = Note();
+        var release = new Button { Content = Loc.T("立即释放运行时缓存") };
+        var feedback = Note();
+        feedback.IsVisible = false;
+        release.Click += (_, _) =>
+        {
+            var result = RuntimeMemoryCoordinator.Shared.ReleaseRuntimeCaches();
+            RefreshMemory();
+            feedback.Text = Loc.F($"已移除缓存引用 {StorageBreakdown.FormatBytes(result.ReleasedEstimateBytes)}，另有 {result.ActiveInUseCount} 项正在使用");
+            feedback.IsVisible = true;
+        };
+        return PreferenceCard(Loc.T("内存管理"),
+            Row(Loc.T("内存模式"), _memoryProfile),
+            Description(Loc.T("调整缓存、后台预热和解码并发。不会改变导出画质。")),
+            _memoryNote,
+            Details(Loc.T("运行时缓存明细"), _memoryDetailsNote),
+            Immediate(release),
+            Description(Loc.T("保留当前画面、编辑和撤销记录。不会删除磁盘缓存。")),
+            feedback);
+    }
+
+    private void UpdateMemoryTimer()
+    {
+        if (!IsVisible || WindowState == WindowState.Minimized || _category.SelectedIndex != PerformanceCategory)
+        {
+            StopMemoryTimer();
+            return;
+        }
+        if (_memoryTimer.IsEnabled) return;
+        _memoryTimer.Tick += OnMemoryTick;
+        _memoryTimer.Start();
+        RefreshMemory();
+    }
+
+    private void StopMemoryTimer()
+    {
+        _memoryTimer.Stop();
+        _memoryTimer.Tick -= OnMemoryTick;
+    }
+
+    private void OnMemoryTick(object? sender, EventArgs e) => RefreshMemory();
+
+    private void RefreshMemory()
+    {
+        if (!_memoryTimer.IsEnabled) return;
+        static string Bytes(long value) => StorageBreakdown.FormatBytes(value);
+
+        // Only the saved policy is active. The decode details below preview the draft instead.
+        var snapshot = RuntimeMemoryCoordinator.Shared.CaptureSnapshot();
+        string profileLabel = snapshot.Profile switch
+        {
+            MemoryProfile.LowMemory => Loc.T("低内存"),
+            MemoryProfile.HighPerformance => Loc.T("高性能"),
+            _ => Loc.T("自动"),
+        };
+        int effectiveCap = DecodeScheduler.EffectiveConcurrencyCap(snapshot.Limits, Settings.Current.DecodeConcurrency);
+        string available = snapshot.AvailableBytes is long free ? Bytes(free) : Loc.T("暂不可用");
+        _memoryNote.Text = string.Join(Environment.NewLine,
+            Loc.F($"当前生效模式为 {profileLabel}，最多同时解码 {effectiveCap} 张"),
+            Loc.F($"系统可用 {available}，进程工作集 {Bytes(snapshot.WorkingSetBytes)}"),
+            Loc.F($"托管堆估计 {Bytes(snapshot.EstimatedManagedBytes)}，其中上次 GC 后的固定对象堆为 {Bytes(snapshot.LastGcPinnedBytes)}"));
+
+        string gpuStatus = snapshot.Pressure != MemoryPressureLevel.Normal ? Loc.T("内存不足，暂时使用 CPU")
+            : !snapshot.Limits.AllowGpuResident ? Loc.T("当前内存模式下，预览使用 CPU")
+            : snapshot.GpuState == "active" ? Loc.T("正在使用") : Loc.T("空闲");
+        _memoryDetailsNote.Text = string.Join(Environment.NewLine,
+            Loc.F($"预览 {Bytes(snapshot.Preview)}，小图 {Bytes(snapshot.Tile)}，成品 {Bytes(snapshot.Prepared)}，胶片 {Bytes(snapshot.Film)}"),
+            Loc.F($"母图 {Bytes(snapshot.Parent)}，RAW 源数据 {Bytes(snapshot.RawSource)}，全图与区域 {Bytes(snapshot.FullAndRegion)}"),
+            Loc.F($"正在解码 {snapshot.InFlightDecodeCount} 张，预计占用 {Bytes(snapshot.InFlightDecodeBytes)}"),
+            Loc.F($"GPU 计算缓存估计 {Bytes(snapshot.GpuEstimatedBytes)}") + " · " + gpuStatus);
+        UpdateConcurrencyNote(snapshot);
+    }
+
+    private void UpdateConcurrencyNote(RuntimeMemorySnapshot snapshot)
+    {
+        var limits = RuntimeMemoryPolicy.Resolve(SelectedMemoryProfile, snapshot.TotalBytes);
+        var (autoPreview, autoFull) = DecodeScheduler.EstimateConcurrency(limits, snapshot.AvailableBytes, snapshot.TotalBytes);
+        int cap = DecodeScheduler.EffectiveConcurrencyCap(limits, _concurrency.SelectedIndex);
+        string freeText = snapshot.AvailableBytes is long f
             ? Loc.F($"当前可用内存 {f / 1073741824.0:F1} GB")
             : Loc.T("本平台无法读取可用内存，退回按总内存估算");
 
@@ -641,7 +742,7 @@ public sealed class PreferencesDialog : Window
         // string before Loc.F could see the composite format, and the overload would not bind.
         _concurrencyNote.Text = _concurrency.SelectedIndex <= 0
             ? Loc.F($"{freeText}。按典型 RAW 估计，预览可同时解码 {autoPreview} 张，全尺寸 {autoFull} 张。实际并发随文件尺寸和可用内存调整。")
-            : Loc.F($"并发上限为 {_concurrency.SelectedIndex} 张。{freeText}。实际并发仍随文件尺寸和可用内存调整。");
+            : Loc.F($"并发上限为 {cap} 张。{freeText}。实际并发仍随文件尺寸和可用内存调整。");
     }
 
     private static readonly int[] CacheBudgets = { 2, 5, 10, 20, 50 };
@@ -896,8 +997,14 @@ public sealed class PreferencesDialog : Window
         s.Language = _language.SelectedIndex switch { 1 => "zh", 2 => "en", _ => "auto" };
         s.DecodeConcurrency = Math.Max(0, _concurrency.SelectedIndex);
         s.SequentialPhotoExport = _exportConcurrency.SelectedIndex == 1;
-        s.GpuMode = _gpu.SelectedIndex == 1 ? GpuAccelerationMode.Off : GpuAccelerationMode.Auto;
-        GpuAcceleration.Mode = s.GpuMode;
+        s.MemoryProfile = SelectedMemoryProfile;
+        RuntimeMemoryCoordinator.Shared.ApplyProfile(s.MemoryProfile);
+        // On shares the Auto row. Even assigning the same mode clears workload calibration.
+        if (!Settings.GpuControlledByEnvironment && _gpu.SelectedIndex != _initialGpu)
+        {
+            s.GpuMode = _gpu.SelectedIndex == 1 ? GpuAccelerationMode.Off : GpuAccelerationMode.Auto;
+            if (GpuAcceleration.Mode != s.GpuMode) GpuAcceleration.Mode = s.GpuMode;
+        }
         s.AutoInvertOnImport = _autoInvert.IsChecked ?? true;
         s.CacheEnabled = _cacheOn.IsChecked ?? true;
         s.CachePersistent = _cachePersist.IsChecked ?? false;

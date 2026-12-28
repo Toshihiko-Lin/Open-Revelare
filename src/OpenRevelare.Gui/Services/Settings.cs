@@ -1,8 +1,44 @@
 ﻿using System.Text.Json;
 using System.Text.Json.Serialization;
+using OpenRevelare.Application;
 using OpenRevelare.Core;
 
 namespace OpenRevelare.Gui.Services;
+
+internal sealed class MemoryProfileJsonConverter : JsonConverter<MemoryProfile>
+{
+    public override MemoryProfile Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+    {
+        switch (reader.TokenType)
+        {
+            case JsonTokenType.String:
+                string? name;
+                try { name = reader.GetString(); }
+                catch (InvalidOperationException) { return MemoryProfile.Auto; } // Invalid Unicode escape.
+                if (string.Equals(name, nameof(MemoryProfile.LowMemory), StringComparison.OrdinalIgnoreCase))
+                    return MemoryProfile.LowMemory;
+                if (string.Equals(name, nameof(MemoryProfile.HighPerformance), StringComparison.OrdinalIgnoreCase))
+                    return MemoryProfile.HighPerformance;
+                break;
+            case JsonTokenType.Number:
+                if (reader.TryGetInt32(out int value) && value is 1 or 2) return (MemoryProfile)value;
+                break;
+            case JsonTokenType.StartObject:
+            case JsonTokenType.StartArray:
+                reader.Skip();
+                break;
+        }
+        return MemoryProfile.Auto;
+    }
+
+    public override void Write(Utf8JsonWriter writer, MemoryProfile value, JsonSerializerOptions options) =>
+        writer.WriteStringValue(value switch
+        {
+            MemoryProfile.LowMemory => nameof(MemoryProfile.LowMemory),
+            MemoryProfile.HighPerformance => nameof(MemoryProfile.HighPerformance),
+            _ => nameof(MemoryProfile.Auto),
+        });
+}
 
 /// <summary>
 /// Application-level persistent preferences — port of Python's <c>negative/settings.py</c>
@@ -120,6 +156,8 @@ public static class Settings
         public bool CharacterizeRawNegativeView { get; set; }
         [JsonConverter(typeof(JsonStringEnumConverter))]
         public GpuAccelerationMode GpuMode { get; set; } = GpuAccelerationMode.Auto;
+        [JsonConverter(typeof(MemoryProfileJsonConverter))]
+        public MemoryProfile MemoryProfile { get; set; } = MemoryProfile.Auto;
         public string Theme { get; set; } = "dark";     // "dark" | "light"
 
         /// <summary>UI language: "auto" (follow the OS), "zh" or "en". See <see cref="Loc"/>.
@@ -296,6 +334,8 @@ public static class Settings
     /// </summary>
     private const string ConfigDirVariable = "OPENREVELARE_CONFIG_DIR";
     private const string DataDirVariable = "OPENREVELARE_DATA_DIR";
+
+    internal static bool GpuControlledByEnvironment => Override("OPENREVELARE_GPU") is not null;
 
     private static string? Override(string variable)
     {

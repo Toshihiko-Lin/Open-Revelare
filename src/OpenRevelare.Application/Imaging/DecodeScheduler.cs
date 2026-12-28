@@ -71,21 +71,27 @@ public sealed class DecodeScheduler
         get
         {
             int manual = _manualConcurrency();
-            return Math.Min(ConcurrencyCap(_policy()), manual > 0
-                ? Math.Clamp(manual, 1, HardCap)
-                : Math.Clamp(_processorCount * 2 / 3, 2, HardCap));
+            return EffectiveConcurrencyCap(_policy(), manual > 0 ? manual : Math.Max(_processorCount * 2 / 3, 2), _processorCount);
         }
     }
 
     public (int AutoPreview, int AutoFull, long? FreeBytes) AutoConcurrencyInfo()
     {
         long? free = _availableMemoryBytes();
-        var policy = _policy();
-        long budget = AutoBudget(free, policy);
-        int cap = ConcurrencyCap(policy);
+        var (preview, full) = EstimateConcurrency(_policy(), free, free is null ? _totalMemoryBytes() : 0, _processorCount);
+        return (preview, full, free);
+    }
+
+    /// <summary>Preview a policy without applying it or touching any decode pools.</summary>
+    public static (int Preview, int Full) EstimateConcurrency(MemoryLimits policy, long? free, long totalBytes,
+        int? processorCount = null)
+    {
+        int processors = processorCount ?? Environment.ProcessorCount;
+        long budget = AutoBudget(free, policy, totalBytes, processors);
+        int cap = EffectiveConcurrencyCap(policy, 0, processors);
         int preview = (int)Math.Clamp(budget / PreviewSlotBytes, 1, cap);
         int full = (int)Math.Clamp(budget / FullSlotBytes, 1, cap);
-        return (preview, full, free);
+        return (preview, full);
     }
 
     public static bool CanShareDecodeSlot(int running, int limit, long runningBytes, long required, long budget) =>
@@ -113,8 +119,7 @@ public sealed class DecodeScheduler
                 ct.ThrowIfCancellationRequested();
                 bool tight = free is long available && slotBytes > Math.Max(0, available - policy.DecodeReserveBytes);
                 bool large = slotBytes >= (1L << 30);
-                int manual = _manualConcurrency();
-                int limit = Math.Min(ConcurrencyCap(policy), manual > 0 ? manual : HardCap);
+                int limit = EffectiveConcurrencyCap(policy, _manualConcurrency(), _processorCount);
                 if (_inFlight > 0 && (tight || !CanShareDecodeSlot(_inFlight, limit,
                     _inFlightBytes, slotBytes, CurrentBudget(free, policy))))
                 {
@@ -215,15 +220,16 @@ public sealed class DecodeScheduler
         lock (_gateLock) return (_inFlight, _inFlightBytes);
     }
 
-    private int ConcurrencyCap(MemoryLimits policy) =>
-        Math.Min(_processorCount, Math.Min(HardCap, policy.DecodeConcurrencyCap));
+    public static int EffectiveConcurrencyCap(MemoryLimits policy, int manual, int? processorCount = null) =>
+        Math.Min(Math.Max(1, processorCount ?? Environment.ProcessorCount),
+            Math.Min(policy.DecodeConcurrencyCap, manual > 0 ? Math.Min(manual, HardCap) : HardCap));
 
     private long CurrentBudget(long? free, MemoryLimits policy)
     {
         long now = _clockMs();
         if (_budgetKnown && now - _budgetStamp < LimitRefreshMs) return _cachedBudget;
 
-        long budget = AutoBudget(free, policy, _inFlightBytes);
+        long budget = AutoBudget(free, policy, free is null ? _totalMemoryBytes() : 0, _processorCount, _inFlightBytes);
         // In-flight estimates can overstate allocations on later probes. A wave's budget
         // can shrink while decodes are active and can grow again once the wave drains.
         _cachedBudget = _budgetKnown ? Math.Min(_cachedBudget, budget) : budget;
@@ -232,14 +238,14 @@ public sealed class DecodeScheduler
         return _cachedBudget;
     }
 
-    private long AutoBudget(long? free, MemoryLimits policy, long runningBytes = 0)
+    private static long AutoBudget(long? free, MemoryLimits policy, long totalBytes, int processors, long runningBytes = 0)
     {
         // Add back in-flight estimates to express the budget as total capacity for decodes.
         if (free is long available) return available - policy.DecodeReserveBytes + runningBytes;
 
         // Keep the total-memory fallback conservative when free memory cannot be sampled.
-        double gb = _totalMemoryBytes() / (1024.0 * 1024 * 1024);
-        int slots = Math.Clamp(Math.Min(gb < 12 ? 1 : gb < 24 ? 2 : 3, _processorCount), 1, HardCap);
+        double gb = totalBytes / (1024.0 * 1024 * 1024);
+        int slots = Math.Clamp(Math.Min(gb < 12 ? 1 : gb < 24 ? 2 : 3, processors), 1, HardCap);
         return slots * FullSlotBytes;
     }
 

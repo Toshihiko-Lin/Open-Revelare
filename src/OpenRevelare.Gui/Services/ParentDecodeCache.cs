@@ -25,6 +25,7 @@ internal sealed class ParentDecodeCache
     private readonly object _gate = new();
     private long _limit;
     private long _estimatedBytes;
+    private long _residentBytes;
     private readonly Func<long?> _available;
     private Key _key;
     private Lazy<Parent>? _slot;
@@ -48,8 +49,8 @@ internal sealed class ParentDecodeCache
 
     internal (long ResidentBytes, bool Pending) Snapshot()
     {
-        lock (_gate) return _slot is { IsValueCreated: true } ready
-            ? (ready.Value.Frame.Pixels.Data.LongLength * sizeof(float), false)
+        lock (_gate) return _slot is { IsValueCreated: true }
+            ? (_residentBytes, false)
             : (0, _slot is not null);
     }
 
@@ -87,12 +88,18 @@ internal sealed class ParentDecodeCache
             }
             _key = key;
             _estimatedBytes = estimatedBytes;
+            if (_slot is null) _residentBytes = 0;
             slot = _slot ??= new Lazy<Parent>(decode);
         }
         try
         {
             var parent = slot.Value;
-            if (parent.Frame.Pixels.Data.LongLength * sizeof(float) <= Limit) return parent;
+            long bytes = parent.Frame.Pixels.Data.LongLength * sizeof(float);
+            lock (_gate)
+            {
+                if (ReferenceEquals(slot, _slot)) _residentBytes = bytes;
+                if (bytes <= _limit) return parent;
+            }
         }
         catch
         {

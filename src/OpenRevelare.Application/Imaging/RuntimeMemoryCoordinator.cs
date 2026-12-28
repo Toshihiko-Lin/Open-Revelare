@@ -18,7 +18,7 @@ public sealed class RuntimeMemoryCoordinator
     private readonly List<IRuntimeMemoryParticipant> _participants = new();
     private readonly Func<long?> _available;
     private readonly Func<long> _clock;
-    private readonly Action _reclaim;
+    private readonly Action? _reclaim;
     private readonly long _total;
     private long? _recoveringSince;
     private bool _process;
@@ -46,7 +46,7 @@ public sealed class RuntimeMemoryCoordinator
         _available = availableMemoryBytes ?? (() => PhysicalMemory.TryGetAvailableBytes(out long bytes) ? bytes : null);
         _total = (totalMemoryBytes ?? PhysicalMemory.TotalBytes)();
         _clock = clockMs ?? (() => Environment.TickCount64);
-        _reclaim = reclaimMemory ?? CachePressureCoordinator.Reclaim;
+        _reclaim = reclaimMemory;
         _state = new(MemoryProfile.Auto, MemoryPressureLevel.Normal,
             RuntimeMemoryPolicy.Resolve(MemoryProfile.Auto, _total));
     }
@@ -179,7 +179,8 @@ public sealed class RuntimeMemoryCoordinator
     {
         long before = CaptureSnapshot().ResidentBytes;
         Trim(manual: true);
-        _reclaim();
+        // Manual release drops references on the UI thread. Leave blocking GC to admission under pressure.
+        _reclaim?.Invoke();
         var after = CaptureSnapshot();
         return new(Math.Max(0, before - after.ResidentBytes), after.ActiveInUseCount, after.AvailableBytes);
     }
