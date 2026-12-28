@@ -1,0 +1,14 @@
+{
+  "id": "or.eterna3523xd.d65",
+  "name": "Fujifilm Eterna-CP 3523XD D65",
+  "model": "FUJI_3523",
+  "order": 3,
+  "revision": 1,
+  "projectorKelvin": 6500,
+  "greyY": 0.15,
+  "anchor": 445,
+  "slope": 0.002,
+  "greyCode": 470,
+  "highlightExtensionStops": 2,
+  "highlightKneeCode": 685
+}

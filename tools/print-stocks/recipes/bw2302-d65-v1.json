@@ -1,0 +1,14 @@
+{
+  "id": "or.bw2302.d65",
+  "name": "Kodak 2302 B&W Release Print D65",
+  "model": "KODAK_2302",
+  "order": 4,
+  "revision": 1,
+  "projectorKelvin": 6500,
+  "greyY": 0.15,
+  "anchor": 445,
+  "slope": 0.002,
+  "greyCode": 470,
+  "highlightExtensionStops": 0,
+  "highlightKneeCode": 685
+}

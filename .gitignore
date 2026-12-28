@@ -37,7 +37,9 @@ Library/
 /native/
 
 # AppImage 打包工具（appimagetool / 静态 runtime），由 build-appimage.sh 下载
-/tools/
+/tools/*
+!/tools/print-stocks/
+/tools/print-stocks/__pycache__/
 
 # NuGet
 *.nupkg

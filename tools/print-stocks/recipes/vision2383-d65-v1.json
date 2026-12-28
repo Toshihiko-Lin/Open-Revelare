@@ -1,0 +1,14 @@
+{
+  "id": "or.vision2383.d65",
+  "name": "Kodak VISION 2383 D65",
+  "model": "KODAK_2383",
+  "order": 0,
+  "revision": 1,
+  "projectorKelvin": 6500,
+  "greyY": 0.15,
+  "anchor": 445,
+  "slope": 0.002,
+  "greyCode": 470,
+  "highlightExtensionStops": 2,
+  "highlightKneeCode": 685
+}

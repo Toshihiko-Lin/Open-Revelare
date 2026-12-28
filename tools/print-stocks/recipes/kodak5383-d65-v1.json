@@ -1,0 +1,15 @@
+{
+  "id": "or.kodak5383.d65",
+  "name": "Kodak 5383 D65",
+  "model": "KODAK_5383",
+  "order": 5,
+  "revision": 1,
+  "projectorKelvin": 6500,
+  "greyY": 0.15,
+  "anchor": 445,
+  "slope": 0.002,
+  "greyCode": 470,
+  "highlightExtensionStops": 2,
+  "highlightKneeCode": 685,
+  "group": "Historical"
+}

@@ -28,3 +28,6 @@
 # 但那是一次侥幸而不是一条保证:一旦某个 profile 前 8000 字节里恰好没有 NUL,
 # Windows 签出会变成 CRLF,而那两组测试只会在 Windows 上红。显式声明,不靠启发式。
 *.icc   binary
+
+/src/OpenRevelare.Core/Assets/PrintStocks/* text eol=lf
+/tools/print-stocks/** text eol=lf

@@ -1,0 +1,15 @@
+{
+  "id": "or.exr5386.d65",
+  "name": "Kodak EXR 5386 D65",
+  "model": "KODAK_EXR_5386",
+  "order": 7,
+  "revision": 1,
+  "projectorKelvin": 6500,
+  "greyY": 0.15,
+  "anchor": 445,
+  "slope": 0.002,
+  "greyCode": 470,
+  "highlightExtensionStops": 2,
+  "highlightKneeCode": 685,
+  "group": "Historical"
+}

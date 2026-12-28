@@ -1,0 +1,14 @@
+{
+  "repository": "https://github.com/JanLohse/spectral_film_lut",
+  "commit": "dd6b3ff2131c3c52ffabcc72196d71d73e717a2c",
+  "license": "MIT",
+  "copyright": "Copyright (c) 2026 Jan Lohse",
+  "dependencies": {
+    "numpy": "2.4.4",
+    "scipy": "1.17.1",
+    "numba": "0.68.1",
+    "llvmlite": "0.50.0",
+    "matplotlib": "3.10.8",
+    "colour-science": "0.4.7"
+  }
+}

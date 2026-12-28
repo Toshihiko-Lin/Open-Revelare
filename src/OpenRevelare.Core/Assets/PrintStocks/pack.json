@@ -1,0 +1,2404 @@
+{
+  "environmentSha256": "e0f6e385ffb5c694f1a626b3a95e310e568dadb5a9b50b779de4558136018ffb",
+  "generatorSha256": "0cf7929f0937ba098cdf072524d2f0c7da4f47fb3240b3a24e5c8e300a626f15",
+  "input": {
+    "channelOrder": "RGB red fastest",
+    "domainMax": [
+      1,
+      1,
+      1
+    ],
+    "domainMin": [
+      0,
+      0,
+      0
+    ],
+    "encoding": "cineon_print_density_full",
+    "interpolation": "tetrahedral",
+    "normalization": "G/1023",
+    "size": 33
+  },
+  "manifestSha256": "b1edbe00d5a75cf3f92d3f93359ea97450e69ab8f09eeae0c6579b571fbcc76a",
+  "probeCodes": [
+    [
+      448.25,
+      460.5,
+      474.75
+    ],
+    [
+      448.25,
+      474.75,
+      460.5
+    ],
+    [
+      460.5,
+      448.25,
+      474.75
+    ],
+    [
+      460.5,
+      474.75,
+      448.25
+    ],
+    [
+      474.75,
+      448.25,
+      460.5
+    ],
+    [
+      474.75,
+      460.5,
+      448.25
+    ],
+    [
+      0.0,
+      445.0,
+      685.0
+    ],
+    [
+      1023.0,
+      470.0,
+      445.0
+    ],
+    [
+      445.0,
+      0.0,
+      685.0
+    ],
+    [
+      685.0,
+      1023.0,
+      445.0
+    ],
+    [
+      445.0,
+      685.0,
+      0.0
+    ],
+    [
+      470.0,
+      445.0,
+      1023.0
+    ]
+  ],
+  "review": "authored simulation, not a measured calibration",
+  "revision": 1,
+  "source": {
+    "commit": "dd6b3ff2131c3c52ffabcc72196d71d73e717a2c",
+    "copyright": "Copyright (c) 2026 Jan Lohse",
+    "dependencies": {
+      "colour-science": "0.4.7",
+      "llvmlite": "0.50.0",
+      "matplotlib": "3.10.8",
+      "numba": "0.68.1",
+      "numpy": "2.4.4",
+      "scipy": "1.17.1"
+    },
+    "license": "MIT",
+    "repository": "https://github.com/JanLohse/spectral_film_lut"
+  },
+  "sourceSha256": {
+    "__init__.py": "85d589479d843c12393d12c996d9986780c5b5120db88633c343ac222eacf0cd",
+    "__main__.py": "538512d20d4f2f4d4a011171a65a1ed002a1cde27cf6cf3005175e34d564af80",
+    "config.py": "a142c437c39847bf35619d98b5df3abdf2319920b094a1a82a54df3e8c39477e",
+    "core/__init__.py": "df2f61c368d7e74d97a054028f04fee7f3d00b95cd50bff2938f1f8ed21aa9f2",
+    "core/color_processing.py": "3917318ac465cb420e2058f41903cfc00e77e06ccec99f809e3f2ce043d30e96",
+    "core/color_space.py": "54cf227e05d8e7e6008d6d65f1725a3d9fe81611ccd8ee20e2b6ca52f3c34816",
+    "core/densiometry.py": "595f5d348760f901c60fe3aa004c8492c15943996e714a83da069f22cbac687b",
+    "core/utils.py": "c269f1931cd45fc5682eb868c440d0b8e8bf80c9ac52b9c4f14c332a41463608",
+    "core/wratten_filters.py": "57ea08eb17ef65e9d85db61ebe28558cd64483309a8dd8eede2af7bda5b1f544",
+    "core/xy_lut.py": "0de5e06fdf8d8f96dcada8c616ed6bbc3b3d58e79282081ba6b904d4f4666698",
+    "data/__init__.py": "8a2c8f6ff129a302e649dd8d631a2b429b87ff8d487e690b96f7098b7c55b606",
+    "data/bw_negative_film/__init__.py": "2f277bd6a901ccbb32f726edde200668db10b85cfad23e275bfb42473ca5937c",
+    "data/bw_negative_film/kodak_5222.py": "e0ffabcd315e32125fcd3e1eda546e58f27b1dd2a9391c0c06a3829542f56a8e",
+    "data/bw_negative_film/kodak_trix_400.py": "b21ea1d4f7d117362d140d7b8b235a8d49f9cf0b7bd0d7089fa1195b40ec0331",
+    "data/bw_print_film/__init__.py": "ab5faf66ae8f9c5ff9b30a0b8a37ce4967e428c45dddf536402c025eeb46bce7",
+    "data/bw_print_film/kodak_2302.py": "16cd7ad795999023966313fba727de9958fa00f3dae82290f34b7954b6971c65",
+    "data/bw_print_film/kodak_polymax_fine_art.py": "677f91b71f3faaf9cac7ccce6f85749ab2f2f8329003f05e08fa25768ec0b26c",
+    "data/film_data.py": "b080c909be7bebd326d29a8ad9f87dd86d240556fcbacda11dfd4cecf26d9412",
+    "data/film_loader.py": "c682ed4b2e9bd8fb8852a4a1df595767f63ddab5558e1f928b24cc0179885c0b",
+    "data/negative_film/__init__.py": "d2afb4874b36e293d74aaf5081116126aec760493cfeceb16bdcf484d20e891a",
+    "data/negative_film/agfa_vista_100.py": "e9551ffc298718a1a6918fbea9b6a139dfa77e1d81da01b7223ca03a175d2351",
+    "data/negative_film/fuji_c200.py": "1e7b60a08b1703016f0d0cd26dcbd2165e5bf8108cf79613eb2b90698bb255e2",
+    "data/negative_film/fuji_eterna_500.py": "12cdc14e10366ac94e0526673681259f12c1662ff7b89b1904152a7f44282f35",
+    "data/negative_film/fuji_eterna_500_vivid.py": "8a488c247a2014a96008d9ed738dc0404762b80fb06164d7f6fb5dfeb188ac9d",
+    "data/negative_film/fuji_natura_1600.py": "dc1444c7cee3f6e374115cde65e582947d20b6b890c2c5a7b5d23e08a60aa5a3",
+    "data/negative_film/fuji_pro_160c.py": "d7a195a6199698eb34a8954e11ae892f91b61f4e64956bf4cf8d36c73280be28",
+    "data/negative_film/fuji_pro_160s.py": "84f4d720dd2d1baf1497a93324705e358b89acc4ae8354262c16b6c00a95b39c",
+    "data/negative_film/fuji_pro_400h.py": "83f1bc121f695d0a676c685ee45b1db62cee71fd39582355235cd5826bb06398",
+    "data/negative_film/fuji_superia_reala.py": "78f1a977f8684fe177075ac8fe55555a9af4cb8998f8c079e7c4b05e4a61374b",
+    "data/negative_film/fuji_superia_xtra_400.py": "9d7efa4921aadf362ad2f87b8bf73ef3ab46834f446c2fad155b369a4345069e",
+    "data/negative_film/kodak_5203.py": "5858b181dd0a19564b04038a8e24b45a31216e7b71a98c1aa14bd18ddfc4d918",
+    "data/negative_film/kodak_5206.py": "b401fdf8a675dfc15f7e994fac2130fc112d86abe57523128c8557c5c4385fa0",
+    "data/negative_film/kodak_5207.py": "5e873f6392815ecc99df90c94fb338bf02e5ad8fec28e01c50315e6f57199dfa",
+    "data/negative_film/kodak_5213.py": "9145617e30997234a3e335b98eb56e9e08ec0e65ad6bc685913d5528257e4a2c",
+    "data/negative_film/kodak_5219.py": "7d690cac611a47c5b80dd6e47f7fb752822ca00764406961b6191838b7309185",
+    "data/negative_film/kodak_5247.py": "dadc78b3268b1dffa720413230bacdd272718eb5d81d41b83f40786266bb3f72",
+    "data/negative_film/kodak_5247_II.py": "92ba4c15a36296ee77e7dbb2c387ebde5d596ff11e824a30b703e17e68bfb04a",
+    "data/negative_film/kodak_5248.py": "de7467e4c224c01282af7e3ecafd870a8994125862d98a59c298f87573436016",
+    "data/negative_film/kodak_5250.py": "22427df8f48b70e1b63d4e103f96171dddb71131585d06dc560fbc1dd56b4fd4",
+    "data/negative_film/kodak_5277.py": "34837f6658b3178b2b2f57d5c60e8d188e9c3d57b520fd44aa34a54843db20f8",
+    "data/negative_film/kodak_5293.py": "06d1540cdddc1875b82239e581ef8ae9bfaefbed123d4f0f4e6984a6224c047c",
+    "data/negative_film/kodak_aerocolor.py": "e383b284166f7eb5b8caa9c75abb9bb2dca53158d89fce2421b835ff6660ca34",
+    "data/negative_film/kodak_ektar_100.py": "34f1e81af6bb83e3c6ec1d05878d0390342dc2bf8f09df9ac73f1b290d5f7fc4",
+    "data/negative_film/kodak_exr_5248.py": "29e53bf248b3efad8898d9cc3d4b3d85b956b75f5108d0e7c966cef9b71987bf",
+    "data/negative_film/kodak_gold_200.py": "06373c765a882d35f48bd91c1d9d246197c501f49b678c8391b8742d5731d623",
+    "data/negative_film/kodak_portra_160.py": "d5822fdc41016fa9b64eae9609669f0dde5e3a2e914e44a9e0d9fd4005b37c6e",
+    "data/negative_film/kodak_portra_400.py": "25d2496d717603e1b0cc08a974b0b4ab0bdeb955be6026d1af0258f6797ffe01",
+    "data/negative_film/kodak_portra_800.py": "67684f7f00dadb239c9421dde443ee0add1002557a2de2645d03c19711a4de3c",
+    "data/negative_film/kodak_ultramax_400.py": "f82d6800847de16a95e85bc58a9a53f084bd95a55d6b841a08253e2382525ae2",
+    "data/negative_film/kodak_vericolor_iii.py": "52c352c0232c9ff7bc6cc1455eedc6bc40d23d056bc4f037e7376ced82dacb91",
+    "data/print_film/__init__.py": "c6f849a4e45ac070427c7874c82a59de90d2263f48323edb0906277a7d9bf4ab",
+    "data/print_film/fuji_3513di.py": "0bf3d38c29e48ca444ddc85d1bacc4b27383215304b628187ab08aa9aa159819",
+    "data/print_film/fuji_3523XD.py": "2cea8b7092ef0cfcb230cb9cfd9b6367785208fd9304095360e44c66c52d284b",
+    "data/print_film/fuji_ca_dpII.py": "bbdc456a025535f5794c5a500681fdf643eb49b901c56130cf4be21c64514247",
+    "data/print_film/fuji_ca_maxima.py": "33079dca4d258cd0a6b3f44a99abbb34fe3777591fff0a26c82b10ea029fa34e",
+    "data/print_film/fuji_ca_pdII.py": "454914eff6873f9552f6a6b7f8539ecc4f37a7e679043d49bc13eca51c433512",
+    "data/print_film/fuji_ca_super_c.py": "6a3ee23d939064d0912bdc41f7779381a812b938b2d22a0214bdadeac319759a",
+    "data/print_film/fujiflex_new.py": "60f558013e307ef36911a1fa72858447947f5cb3e3abb2ed4c4f22902649cdfa",
+    "data/print_film/fujiflex_old.py": "3d151170c91fd14d8194987d61fed66f17d163a2cadfc72bb6691d0ab3a9e3a1",
+    "data/print_film/kodak_2383.py": "fd2d70d00829be9ce787f43717f24c39371eb0785760b1698ed6b852837944ad",
+    "data/print_film/kodak_2393.py": "e7c78b5621e5bcb6bd63db1e245d4e8194ef4b0d59356dde4298f846dd43b95f",
+    "data/print_film/kodak_5381.py": "66cb0300bda426534b3b203218770b7ba4705e977d0f9fb0124e7a66c257aa76",
+    "data/print_film/kodak_5383.py": "4662a6acbb542d5b232c5071ebf487f26c2173958b4039a95d9c17ebc5b9b826",
+    "data/print_film/kodak_5384.py": "353ea0152bd7d06a0f5d2218dd0e572d216dd88cde59bedc05814bfd98a077b2",
+    "data/print_film/kodak_duraflex_plus.py": "84ca513780b20d3a389bf90e169c807e3b1c49a5f1b50f13653e195557212998",
+    "data/print_film/kodak_dye_transfer_negative.py": "ee10aa2a6ef6e8a19fa9c0ccf83a2eaa5903bc867d2059e28743d49d1e1aabde",
+    "data/print_film/kodak_endura_premier.py": "b54600b5ef1feb4c7eddeb3ee31a14cdaa11d1e0f4e435b0249de7ad1908f64c",
+    "data/print_film/kodak_exr_5386.py": "bf7a5f2a16f4b9a2fc5540e9b260fd3d3ddeae889f0d1d3b5c19e8d673ead463",
+    "data/print_film/kodak_portra_endura.py": "b797136426c0213d1882041611cf4c992dd3f851658a80117d5c3db4ba753c65",
+    "data/print_film/kodak_supra_endura.py": "9b0d4fb65944c4f970354ac2a958d28c051b5ec8d4188bb13364053186c1e48a",
+    "data/print_film/technicolor_v.py": "29b3bf187e6980359f120dea3d4f6229fa75891786146e2ed7c4382ea4ffbbcc",
+    "data/reversal_film/__init__.py": "0608caab40fe6d9504bbfb4c828324f737a24f5ada37892129c4a8cf726c703b",
+    "data/reversal_film/fuji_fp100c.py": "02d04c6990bc50d1f9eed18656d6975baa328528d27ce708837bcb1956236cb3",
+    "data/reversal_film/fuji_instax_color.py": "80c062d21612cfc2a1dd49f233849cfc14596f97a602360afd49eb99f56cfe16",
+    "data/reversal_film/fuji_provia_100f.py": "b5e57d5facaa862b38af566bd657f6e14fe55e34d331afa7d3c1330034db822c",
+    "data/reversal_film/fuji_velvia_50.py": "5300d253158658c1537f846966a041164f902dd960b0f670308a731f286aa0e9",
+    "data/reversal_film/kodachrome_64.py": "554d399d69ec6a619dc7dcaebc4678a6758a85c2f1a1f9add6fef179965b422f",
+    "data/reversal_film/kodak_aerochrome_iii.py": "d89f54a219169ee078598cec562b0b93761a740d64383e966c1b337e5f7a6c72",
+    "data/reversal_film/kodak_dye_transfer_separation.py": "892ddfbdd4d4cbf332b71bf26563b5a21b7778e1b80c2c51d0082e7723a40c18",
+    "data/reversal_film/kodak_ektachrome_100d.py": "5dac697787eb82580f97599c71c538f8e5f24eca58fa07a206aa25037efb4797",
+    "data/reversal_film/technicolor_iv.py": "d57788c9828dbb1a527f2b0c81daafdec32531e37d66f5d845c5a32698e3c642",
+    "data/reversal_print/__init__.py": "dca2a0bb9c6cbd0c1f4c23c2bd8a5809760d0709a0b2b6975ce2979cb8c0f201",
+    "data/reversal_print/ilfochrome_micrographic_m.py": "c00d32ed8fdd5b4b1ab679ad0cb49e3798d3e0b83bf44016c640bb605fceb7ac",
+    "data/reversal_print/ilfochrome_micrographic_p.py": "8b6d055cb276949fdc9faff057fb1ecf4d4bfd68d0d77bcab6ec0412265f6aca",
+    "data/reversal_print/kodak_dye_transfer_kodachrome.py": "390167e860057458d1b849f721782e49c5d9b1014282a4ac4271eb1f3af28e49",
+    "data/reversal_print/kodak_dye_transfer_slide.py": "49871cb37b6902abbafdf04a2888604ef76c4cd4a918dab83f7afd19dbe95291",
+    "data/reversal_print/kodak_ektachrome_radiance_iii.py": "d950d6c84b3f1f93a78cdd18dfd57e7f6c19f918b39f419811ce7c3845a59f60",
+    "file_formats.py": "75c37d2cb26c3d95aa5d0db115501150556ce5ed429c015cc7373f444129c4fc",
+    "film_spectral.py": "a8c38483bdabd4db3f512c007ec02104f0e9622d94f4f492875c290269eb4680",
+    "logging_config.py": "593083c97f302c7ba1ba5b5d89531a8deda6fb503a8e986c850cb379354527cb",
+    "resources/__init__.py": "b18461e16a965332856221a2fa1b6c2c85f5b3e3d4a19ba985a002e3f60129be"
+  },
+  "stocks": [
+    {
+      "anchor": 445,
+      "greyCode": 470,
+      "greyY": 0.15,
+      "hdr": {
+        "contractSha256": "ccb782d694f9a845b43e63f100002df01d0854eca1c07638f3b4286eaafd920f",
+        "file": "or.vision2383.d65.hdr.cube",
+        "golden": [
+          [
+            0.045385506,
+            0.045195453,
+            0.041479532
+          ],
+          [
+            0.060970962,
+            0.06452084,
+            0.057633066
+          ],
+          [
+            0.369426922,
+            0.370965012,
+            0.373974425
+          ],
+          [
+            0.394223868,
+            0.394223868,
+            0.394223868
+          ],
+          [
+            0.49884269,
+            0.501701967,
+            0.492882787
+          ],
+          [
+            0.640671754,
+            0.642714953,
+            0.63278577
+          ]
+        ],
+        "id": "or.vision2383.d65.hdr",
+        "latticeSha256": "e13c6b4bc14359ff7ca96ea54375d2b41aa8d088ca814049a1af9dcb94758f77",
+        "nitsPerUnit": 203,
+        "output": "Rec2020Pq",
+        "partner": "or.vision2383.d65.sdr",
+        "peakNits": 1000,
+        "probes": [
+          [
+            0.376802476,
+            0.383674156,
+            0.393917505
+          ],
+          [
+            0.380033119,
+            0.392252265,
+            0.387815759
+          ],
+          [
+            0.382517845,
+            0.378041804,
+            0.393153695
+          ],
+          [
+            0.388538913,
+            0.394246062,
+            0.381381516
+          ],
+          [
+            0.39152311,
+            0.380270156,
+            0.386077421
+          ],
+          [
+            0.394314654,
+            0.387890292,
+            0.380406819
+          ],
+          [
+            0.118778329,
+            0.308368486,
+            0.4198606
+          ],
+          [
+            0.509129223,
+            0.444395325,
+            0.410435364
+          ],
+          [
+            0.277676862,
+            7.31e-07,
+            0.375373886
+          ],
+          [
+            0.600936925,
+            0.609464352,
+            0.498381818
+          ],
+          [
+            0.401363201,
+            0.42248991,
+            0.097744829
+          ],
+          [
+            0.394887653,
+            0.38167627,
+            0.483212172
+          ]
+        ],
+        "range": "full",
+        "sha256": "f6ea1a6661ba086199d947689b523a524827e3555acdf2f13c5ddd8961826275",
+        "transfer": "BT.2020 ST 2084 PQ",
+        "white": "D65"
+      },
+      "highlightExtensionStops": 2,
+      "highlightKneeCode": 685,
+      "id": "or.vision2383.d65",
+      "model": "KODAK_2383",
+      "name": "Kodak VISION 2383 D65",
+      "order": 0,
+      "projection": {
+        "adaptation": "Bradford grey to D65",
+        "greyXYZ": [
+          0.22319342195987701,
+          0.23415014147758484,
+          0.24571171402931213
+        ],
+        "idealizedCurve": false,
+        "inhibition": "stock",
+        "lad": [
+          0.78,
+          0.84,
+          0.79
+        ],
+        "logHReference": [
+          0.6638460755348206,
+          0.5877742171287537,
+          0.5763110518455505
+        ],
+        "masking": "stock",
+        "measuredLogH": [
+          [
+            -0.6458,
+            2.2491
+          ],
+          [
+            -0.6401,
+            2.1012
+          ],
+          [
+            -0.6216,
+            2.2605
+          ]
+        ],
+        "normalization": 0.6406146033200645,
+        "observer": "upstream XYZ_CMFS 380-780 nm, 10 nm",
+        "outsideMeasuredNodes": 0,
+        "projectedWhiteXYZ": [
+          0.8396586179733276,
+          0.8969866633415222,
+          0.8687247633934021
+        ],
+        "referenceNegative": null,
+        "whiteBalance": 0,
+        "whiteComp": false
+      },
+      "projectorKelvin": 6500,
+      "recipeSha256": "587d30383e599f23a493dec0730f895f72901193a2dcf83003dce33c91087308",
+      "revision": 1,
+      "sdr": {
+        "contractSha256": "f97a5619416d19c795ea3a90c8b387462323114ad20d2913bfddd526e4260c93",
+        "file": "or.vision2383.d65.sdr.cube",
+        "golden": [
+          [
+            0.031144054,
+            0.030788775,
+            0.028145889
+          ],
+          [
+            0.039650054,
+            0.043633994,
+            0.038232571
+          ],
+          [
+            0.401631887,
+            0.407308589,
+            0.413555129
+          ],
+          [
+            0.453633053,
+            0.453633053,
+            0.453633053
+          ],
+          [
+            0.712579345,
+            0.726302637,
+            0.69572371
+          ],
+          [
+            0.947213564,
+            0.958477531,
+            0.916561397
+          ]
+        ],
+        "id": "or.vision2383.d65.sdr",
+        "latticeSha256": "88aa4b140ec83cded54abad24c47c151e7a866513fd907d877d3941695ffa6d4",
+        "nitsPerUnit": 100,
+        "output": "Rec709",
+        "partner": "or.vision2383.d65.hdr",
+        "peakNits": 100,
+        "probes": [
+          [
+            0.407258069,
+            0.433495009,
+            0.45562106
+          ],
+          [
+            0.407926496,
+            0.452564318,
+            0.439754315
+          ],
+          [
+            0.433190938,
+            0.419393286,
+            0.454702493
+          ],
+          [
+            0.435797778,
+            0.455327783,
+            0.424380414
+          ],
+          [
+            0.461472929,
+            0.422141165,
+            0.43781512
+          ],
+          [
+            0.463293536,
+            0.43899311,
+            0.423376483
+          ],
+          [
+            7.1e-08,
+            0.299506871,
+            0.440023538
+          ],
+          [
+            0.842303587,
+            0.539959828,
+            0.472564335
+          ],
+          [
+            0.271451928,
+            0.0,
+            0.392182375
+          ],
+          [
+            0.911596937,
+            0.950083891,
+            0.541302045
+          ],
+          [
+            0.457198212,
+            0.51942489,
+            0.0
+          ],
+          [
+            0.448923044,
+            0.421536402,
+            0.692046563
+          ]
+        ],
+        "range": "full",
+        "sha256": "7f4cefc942d137a2ded18fa12783a0c45fdb95523c005e03bd7ebf51fa14349c",
+        "transfer": "Rec.709 Gamma 2.4",
+        "white": "D65"
+      },
+      "slope": 0.002
+    },
+    {
+      "anchor": 445,
+      "greyCode": 470,
+      "greyY": 0.15,
+      "hdr": {
+        "contractSha256": "1e85b9b8cbd00107ea521b266e49b726dfcd2917e39830739150c0d47398c841",
+        "file": "or.vision2393.d65.hdr.cube",
+        "golden": [
+          [
+            0.022296407,
+            0.019951155,
+            0.014927616
+          ],
+          [
+            0.041371602,
+            0.044557407,
+            0.035017699
+          ],
+          [
+            0.370609871,
+            0.371799307,
+            0.373042592
+          ],
+          [
+            0.394223868,
+            0.394223868,
+            0.394223868
+          ],
+          [
+            0.500697343,
+            0.503441067,
+            0.494750489
+          ],
+          [
+            0.639044354,
+            0.638737199,
+            0.640276383
+          ]
+        ],
+        "id": "or.vision2393.d65.hdr",
+        "latticeSha256": "dd6b32fad5a65c18e0884606d2f6cda6bb2dd3f2b509c756ac7e5d19f7f70502",
+        "nitsPerUnit": 203,
+        "output": "Rec2020Pq",
+        "partner": "or.vision2393.d65.sdr",
+        "peakNits": 1000,
+        "probes": [
+          [
+            0.377724441,
+            0.384198789,
+            0.394115045
+          ],
+          [
+            0.381365326,
+            0.392615923,
+            0.387417644
+          ],
+          [
+            0.382545312,
+            0.378603719,
+            0.393457625
+          ],
+          [
+            0.389211505,
+            0.394255624,
+            0.380390558
+          ],
+          [
+            0.391092044,
+            0.380493413,
+            0.385890287
+          ],
+          [
+            0.394119675,
+            0.387724156,
+            0.379520418
+          ],
+          [
+            7.31e-07,
+            0.303776035,
+            0.407326401
+          ],
+          [
+            0.505762206,
+            0.442379754,
+            0.409671309
+          ],
+          [
+            0.251047571,
+            7.31e-07,
+            0.346427889
+          ],
+          [
+            0.602544317,
+            0.604985565,
+            0.496282606
+          ],
+          [
+            0.40959524,
+            0.416924472,
+            7.31e-07
+          ],
+          [
+            0.393743735,
+            0.383642256,
+            0.489574547
+          ]
+        ],
+        "range": "full",
+        "sha256": "56c3c45c7bc564093ba77b2c45851afcf505afcce85db9cc7ad4cfdf446d70ad",
+        "transfer": "BT.2020 ST 2084 PQ",
+        "white": "D65"
+      },
+      "highlightExtensionStops": 2,
+      "highlightKneeCode": 685,
+      "id": "or.vision2393.d65",
+      "model": "KODAK_2393",
+      "name": "Kodak VISION Premier 2393 D65",
+      "order": 1,
+      "projection": {
+        "adaptation": "Bradford grey to D65",
+        "greyXYZ": [
+          0.22126002609729767,
+          0.23196808993816376,
+          0.24818547070026398
+        ],
+        "idealizedCurve": false,
+        "inhibition": "stock",
+        "lad": [
+          0.78,
+          0.84,
+          0.79
+        ],
+        "logHReference": [
+          0.6963768601417542,
+          0.5978054404258728,
+          0.5939867496490479
+        ],
+        "masking": "stock",
+        "measuredLogH": [
+          [
+            -0.6655,
+            2.2754
+          ],
+          [
+            -0.6655,
+            2.2776
+          ],
+          [
+            -0.6655,
+            2.2884
+          ]
+        ],
+        "normalization": 0.6466406652742014,
+        "observer": "upstream XYZ_CMFS 380-780 nm, 10 nm",
+        "outsideMeasuredNodes": 0,
+        "projectedWhiteXYZ": [
+          0.8178412318229675,
+          0.8549901247024536,
+          0.9262000322341919
+        ],
+        "referenceNegative": null,
+        "whiteBalance": 0,
+        "whiteComp": false
+      },
+      "projectorKelvin": 6500,
+      "recipeSha256": "272a3d776462643faaa2801e862d1bb00f0e36b840697c7919119747002b06a4",
+      "revision": 1,
+      "sdr": {
+        "contractSha256": "9717274a5f5577f5672b7a6b43aba7faed3a5b7f9e3df514f7d99e25dbe8c59a",
+        "file": "or.vision2393.d65.sdr.cube",
+        "golden": [
+          [
+            0.017575773,
+            0.01491203,
+            0.01142004
+          ],
+          [
+            0.027376253,
+            0.03066171,
+            0.023607903
+          ],
+          [
+            0.404605068,
+            0.40886529,
+            0.411333551
+          ],
+          [
+            0.453633053,
+            0.453633053,
+            0.453633053
+          ],
+          [
+            0.718332867,
+            0.731538383,
+            0.701240412
+          ],
+          [
+            0.95207812,
+            0.950414693,
+            0.956983046
+          ]
+        ],
+        "id": "or.vision2393.d65.sdr",
+        "latticeSha256": "ffdd80f47fd895d216e1ecef180ff0d4946e064da45d51355c7a276359ff420b",
+        "nitsPerUnit": 100,
+        "output": "Rec709",
+        "partner": "or.vision2393.d65.hdr",
+        "peakNits": 100,
+        "probes": [
+          [
+            0.409676089,
+            0.434467498,
+            0.455950109
+          ],
+          [
+            0.412136191,
+            0.453113992,
+            0.438719066
+          ],
+          [
+            0.432604431,
+            0.420643569,
+            0.455301383
+          ],
+          [
+            0.438253067,
+            0.455200375,
+            0.422118764
+          ],
+          [
+            0.459844926,
+            0.422772919,
+            0.437365466
+          ],
+          [
+            0.462936649,
+            0.438674165,
+            0.421436339
+          ],
+          [
+            0.0,
+            0.290641575,
+            0.411712575
+          ],
+          [
+            0.829443874,
+            0.535953704,
+            0.471594248
+          ],
+          [
+            0.233151707,
+            0.0,
+            0.341469308
+          ],
+          [
+            0.938726399,
+            0.938231013,
+            0.542128576
+          ],
+          [
+            0.490852227,
+            0.504327829,
+            0.0
+          ],
+          [
+            0.440222592,
+            0.426125581,
+            0.711397661
+          ]
+        ],
+        "range": "full",
+        "sha256": "37f52efabd3f7b435eabea1465d21857baf92583d6bc61f44dddc5892f547793",
+        "transfer": "Rec.709 Gamma 2.4",
+        "white": "D65"
+      },
+      "slope": 0.002
+    },
+    {
+      "anchor": 445,
+      "greyCode": 470,
+      "greyY": 0.15,
+      "hdr": {
+        "contractSha256": "ece2dd10228dd3cd2594801ffed78dcc3bc179debd7ac5ab7038287d32c83ccb",
+        "file": "or.eterna3513di.d65.hdr.cube",
+        "golden": [
+          [
+            0.023982456,
+            0.020639636,
+            0.017357839
+          ],
+          [
+            0.036809678,
+            0.043428333,
+            0.039152687
+          ],
+          [
+            0.370043244,
+            0.370677157,
+            0.374366246
+          ],
+          [
+            0.394223868,
+            0.394223868,
+            0.394223868
+          ],
+          [
+            0.495246714,
+            0.493764186,
+            0.479851228
+          ],
+          [
+            0.632877861,
+            0.631191206,
+            0.619278131
+          ]
+        ],
+        "id": "or.eterna3513di.d65.hdr",
+        "latticeSha256": "08b86ac153d38400cb2f4ad36b292b2c71df3d26762f3de9390b5581dc496c0c",
+        "nitsPerUnit": 203,
+        "output": "Rec2020Pq",
+        "partner": "or.eterna3513di.d65.sdr",
+        "peakNits": 1000,
+        "probes": [
+          [
+            0.378173649,
+            0.384674032,
+            0.395415768
+          ],
+          [
+            0.3827187,
+            0.393263333,
+            0.387755328
+          ],
+          [
+            0.381557404,
+            0.37784812,
+            0.394811115
+          ],
+          [
+            0.390096528,
+            0.394317739,
+            0.379874085
+          ],
+          [
+            0.389372157,
+            0.3790168,
+            0.38645625
+          ],
+          [
+            0.393370543,
+            0.386891401,
+            0.379180274
+          ],
+          [
+            7.31e-07,
+            0.322370272,
+            0.435378421
+          ],
+          [
+            0.494357645,
+            0.435998467,
+            0.404142036
+          ],
+          [
+            0.24228434,
+            7.31e-07,
+            0.369198573
+          ],
+          [
+            0.600472353,
+            0.596302428,
+            0.484244338
+          ],
+          [
+            0.413786443,
+            0.405345339,
+            7.31e-07
+          ],
+          [
+            0.389950832,
+            0.384755465,
+            0.480774733
+          ]
+        ],
+        "range": "full",
+        "sha256": "3d7e911b33b41764f1ed7bd68036bc0bbecc1688715cd08770b31a33bdd3fac2",
+        "transfer": "BT.2020 ST 2084 PQ",
+        "white": "D65"
+      },
+      "highlightExtensionStops": 2,
+      "highlightKneeCode": 685,
+      "id": "or.eterna3513di.d65",
+      "model": "FUJI_3513",
+      "name": "Fujifilm Eterna-CP 3513DI D65",
+      "order": 2,
+      "projection": {
+        "adaptation": "Bradford grey to D65",
+        "greyXYZ": [
+          0.222091943025589,
+          0.23417752981185913,
+          0.24467532336711884
+        ],
+        "idealizedCurve": false,
+        "inhibition": "stock",
+        "lad": [
+          0.78,
+          0.84,
+          0.79
+        ],
+        "logHReference": [
+          1.1830686330795288,
+          0.9109403491020203,
+          1.0211012363433838
+        ],
+        "masking": "stock",
+        "measuredLogH": [
+          [
+            -0.5435,
+            2.1553
+          ],
+          [
+            -0.5484,
+            2.0414
+          ],
+          [
+            0.0695,
+            2.1157
+          ]
+        ],
+        "normalization": 0.6405396799620855,
+        "observer": "upstream XYZ_CMFS 380-780 nm, 10 nm",
+        "outsideMeasuredNodes": 4356,
+        "projectedWhiteXYZ": [
+          0.7295699119567871,
+          0.7734923362731934,
+          0.7261754274368286
+        ],
+        "referenceNegative": null,
+        "whiteBalance": 0,
+        "whiteComp": false
+      },
+      "projectorKelvin": 6500,
+      "recipeSha256": "76394a6832559ffdd7be5948de823f80bf9a5e8512cde712b58877544df0b86c",
+      "revision": 1,
+      "sdr": {
+        "contractSha256": "02fce1a079bc4c2c3d8d66cfa4d1f0c6af530a1f4fc3df4686fa4c2bfca1fcbd",
+        "file": "or.eterna3513di.d65.sdr.cube",
+        "golden": [
+          [
+            0.018891959,
+            0.015243154,
+            0.013134665
+          ],
+          [
+            0.022442525,
+            0.030151896,
+            0.026722729
+          ],
+          [
+            0.403880236,
+            0.406528569,
+            0.414440133
+          ],
+          [
+            0.453633053,
+            0.453633053,
+            0.453633053
+          ],
+          [
+            0.711343946,
+            0.701131718,
+            0.656352129
+          ],
+          [
+            0.959525818,
+            0.945740967,
+            0.897596103
+          ]
+        ],
+        "id": "or.eterna3513di.d65.sdr",
+        "latticeSha256": "482557d37400388cc42caaf632db26ffc05a119bb7cdb5aba1eae874e1f00d81",
+        "nitsPerUnit": 100,
+        "output": "Rec709",
+        "partner": "or.eterna3513di.d65.hdr",
+        "peakNits": 100,
+        "probes": [
+          [
+            0.410363062,
+            0.435419371,
+            0.458863621
+          ],
+          [
+            0.415912921,
+            0.454307584,
+            0.439303812
+          ],
+          [
+            0.429976406,
+            0.41917324,
+            0.458592681
+          ],
+          [
+            0.441305563,
+            0.455135595,
+            0.420907146
+          ],
+          [
+            0.455658854,
+            0.419886601,
+            0.438993425
+          ],
+          [
+            0.461392321,
+            0.436951332,
+            0.420888759
+          ],
+          [
+            7.1e-08,
+            0.32068544,
+            0.464768787
+          ],
+          [
+            0.786812596,
+            0.523810506,
+            0.460659133
+          ],
+          [
+            0.217389679,
+            0.0,
+            0.38356452
+          ],
+          [
+            0.963821423,
+            0.921087561,
+            0.52049682
+          ],
+          [
+            0.515422069,
+            0.475896223,
+            0.0
+          ],
+          [
+            0.42867552,
+            0.430151126,
+            0.684450472
+          ]
+        ],
+        "range": "full",
+        "sha256": "e1d06e10224b8ce5fc1443f3742322300127c5152efebb095608dd9211c2fe91",
+        "transfer": "Rec.709 Gamma 2.4",
+        "white": "D65"
+      },
+      "slope": 0.002
+    },
+    {
+      "anchor": 445,
+      "greyCode": 470,
+      "greyY": 0.15,
+      "hdr": {
+        "contractSha256": "d49e1d3c769fa0ec914e6fe91a2d6de6c26b68b7927470c06783461eb564f0d5",
+        "file": "or.eterna3523xd.d65.hdr.cube",
+        "golden": [
+          [
+            0.052089998,
+            0.03639337,
+            0.039182365
+          ],
+          [
+            0.065983727,
+            0.051441631,
+            0.04941691
+          ],
+          [
+            0.367734983,
+            0.367886761,
+            0.372048842
+          ],
+          [
+            0.394223868,
+            0.394223868,
+            0.394223868
+          ],
+          [
+            0.498184385,
+            0.49896203,
+            0.487040984
+          ],
+          [
+            0.634099637,
+            0.631218269,
+            0.635158874
+          ]
+        ],
+        "id": "or.eterna3523xd.d65.hdr",
+        "latticeSha256": "8d7288178737604ff37a826833068493581ddc08b833fba86da345f1343071d0",
+        "nitsPerUnit": 203,
+        "output": "Rec2020Pq",
+        "partner": "or.eterna3523xd.d65.sdr",
+        "peakNits": 1000,
+        "probes": [
+          [
+            0.375803229,
+            0.381661546,
+            0.393077463
+          ],
+          [
+            0.378735974,
+            0.38891968,
+            0.388528715
+          ],
+          [
+            0.381751503,
+            0.377961363,
+            0.391118326
+          ],
+          [
+            0.387303596,
+            0.39176633,
+            0.381832973
+          ],
+          [
+            0.391604995,
+            0.381454994,
+            0.384516907
+          ],
+          [
+            0.394221204,
+            0.387998697,
+            0.379780717
+          ],
+          [
+            0.214248032,
+            0.244369786,
+            0.418411291
+          ],
+          [
+            0.505020882,
+            0.451701432,
+            0.408840373
+          ],
+          [
+            0.268257252,
+            0.077665483,
+            0.32419075
+          ],
+          [
+            0.596130162,
+            0.58857833,
+            0.504895831
+          ],
+          [
+            0.373592414,
+            0.366943874,
+            7.31e-07
+          ],
+          [
+            0.396578147,
+            0.389836015,
+            0.474875737
+          ]
+        ],
+        "range": "full",
+        "sha256": "e7d7d1ce064f9c6cf6f0b18caa1d6bd28572736c82ef5edf126f2f4600ac66f3",
+        "transfer": "BT.2020 ST 2084 PQ",
+        "white": "D65"
+      },
+      "highlightExtensionStops": 2,
+      "highlightKneeCode": 685,
+      "id": "or.eterna3523xd.d65",
+      "model": "FUJI_3523",
+      "name": "Fujifilm Eterna-CP 3523XD D65",
+      "order": 3,
+      "projection": {
+        "adaptation": "Bradford grey to D65",
+        "greyXYZ": [
+          0.22819401323795319,
+          0.24131102859973907,
+          0.2512166500091553
+        ],
+        "idealizedCurve": false,
+        "inhibition": "stock",
+        "lad": [
+          0.78,
+          0.84,
+          0.79
+        ],
+        "logHReference": [
+          2.767487049102783,
+          2.5480899810791016,
+          2.695176362991333
+        ],
+        "masking": "stock",
+        "measuredLogH": [
+          [
+            0.8916,
+            3.8771
+          ],
+          [
+            0.9781,
+            3.9451
+          ],
+          [
+            0.9829,
+            3.9653
+          ]
+        ],
+        "normalization": 0.6216044118265475,
+        "observer": "upstream XYZ_CMFS 380-780 nm, 10 nm",
+        "outsideMeasuredNodes": 0,
+        "projectedWhiteXYZ": [
+          0.7782387733459473,
+          0.8104812502861023,
+          0.8665266036987305
+        ],
+        "referenceNegative": null,
+        "whiteBalance": 0,
+        "whiteComp": false
+      },
+      "projectorKelvin": 6500,
+      "recipeSha256": "29edd241d81a87a36e070c4b762f10f4bc9c05af23185aed9431456eec71a2f5",
+      "revision": 1,
+      "sdr": {
+        "contractSha256": "6579ea27757841286b655a91f1750aebe34054d220d705573bf8cbc5d877e6e0",
+        "file": "or.eterna3523xd.d65.sdr.cube",
+        "golden": [
+          [
+            0.039945947,
+            0.023584064,
+            0.026992327
+          ],
+          [
+            0.049329581,
+            0.033310496,
+            0.033088476
+          ],
+          [
+            0.400021245,
+            0.401061804,
+            0.410022662
+          ],
+          [
+            0.453633053,
+            0.453633053,
+            0.453633053
+          ],
+          [
+            0.715390416,
+            0.717354745,
+            0.677538133
+          ],
+          [
+            0.959198666,
+            0.941151761,
+            0.958766613
+          ]
+        ],
+        "id": "or.eterna3523xd.d65.sdr",
+        "latticeSha256": "ba9d4cb4a1a0243d858cb62bac573193441cd567ae2ad1168d3b4004682907ec",
+        "nitsPerUnit": 100,
+        "output": "Rec709",
+        "partner": "or.eterna3523xd.d65.hdr",
+        "peakNits": 100,
+        "probes": [
+          [
+            0.406594831,
+            0.429191503,
+            0.454088292
+          ],
+          [
+            0.407881912,
+            0.445134592,
+            0.442131415
+          ],
+          [
+            0.431084563,
+            0.419448578,
+            0.450070739
+          ],
+          [
+            0.43465599,
+            0.449812766,
+            0.426009505
+          ],
+          [
+            0.460711663,
+            0.424846415,
+            0.4340564
+          ],
+          [
+            0.462937879,
+            0.439280464,
+            0.421954465
+          ],
+          [
+            0.0,
+            0.210702328,
+            0.510515918
+          ],
+          [
+            0.818007314,
+            0.564470315,
+            0.466408419
+          ],
+          [
+            0.26433114,
+            0.0,
+            0.311119179
+          ],
+          [
+            0.96707711,
+            0.905907963,
+            0.603197259
+          ],
+          [
+            0.42725751,
+            0.398371283,
+            0.0
+          ],
+          [
+            0.448524423,
+            0.440467255,
+            0.666108674
+          ]
+        ],
+        "range": "full",
+        "sha256": "fdf9adf7e8a1a09446cc4f1388594000c2425825c3f140934f622ed056b4f33a",
+        "transfer": "Rec.709 Gamma 2.4",
+        "white": "D65"
+      },
+      "slope": 0.002
+    },
+    {
+      "anchor": 445,
+      "greyCode": 470,
+      "greyY": 0.15,
+      "hdr": {
+        "contractSha256": "ab0a2395f5ef3bcc8efa86ce6ac10aae7d170ef0d9604be80697e4bc79de1a8b",
+        "file": "or.bw2302.d65.hdr.cube",
+        "golden": [
+          [
+            0.128838625,
+            0.128838625,
+            0.128838625
+          ],
+          [
+            0.160456369,
+            0.160456369,
+            0.160456369
+          ],
+          [
+            0.375099896,
+            0.375099896,
+            0.375099896
+          ],
+          [
+            0.394223868,
+            0.394223868,
+            0.394223868
+          ],
+          [
+            0.527729888,
+            0.527729888,
+            0.527729888
+          ],
+          [
+            0.588282363,
+            0.588282363,
+            0.588282363
+          ]
+        ],
+        "id": "or.bw2302.d65.hdr",
+        "latticeSha256": "07b086534b97631c1e37efccc365047b88fde5aa02a0dd31564973d6eeffbd3d",
+        "nitsPerUnit": 203,
+        "output": "Rec2020Pq",
+        "partner": "or.bw2302.d65.sdr",
+        "peakNits": 1000,
+        "probes": [
+          [
+            0.386947056,
+            0.386947056,
+            0.386947056
+          ],
+          [
+            0.397861089,
+            0.397861089,
+            0.397861089
+          ],
+          [
+            0.37759147,
+            0.37759147,
+            0.37759147
+          ],
+          [
+            0.397861089,
+            0.397861089,
+            0.397861089
+          ],
+          [
+            0.37759147,
+            0.37759147,
+            0.37759147
+          ],
+          [
+            0.386947056,
+            0.386947056,
+            0.386947056
+          ],
+          [
+            0.375099896,
+            0.375099896,
+            0.375099896
+          ],
+          [
+            0.394223868,
+            0.394223868,
+            0.394223868
+          ],
+          [
+            0.128838625,
+            0.128838625,
+            0.128838625
+          ],
+          [
+            0.588282363,
+            0.588282363,
+            0.588282363
+          ],
+          [
+            0.527729888,
+            0.527729888,
+            0.527729888
+          ],
+          [
+            0.375099896,
+            0.375099896,
+            0.375099896
+          ]
+        ],
+        "range": "full",
+        "sha256": "3712ea50a6720a8d8b4f699ae81c648c17eb072252aaf561a264a6bf1ee90d4b",
+        "transfer": "BT.2020 ST 2084 PQ",
+        "white": "D65"
+      },
+      "highlightExtensionStops": 0,
+      "highlightKneeCode": 685,
+      "id": "or.bw2302.d65",
+      "model": "KODAK_2302",
+      "name": "Kodak 2302 B&W Release Print D65",
+      "order": 4,
+      "projection": {
+        "adaptation": "Bradford grey to D65",
+        "greyXYZ": [
+          0.11875130237054678,
+          0.12494140863418579,
+          0.13606840946391724
+        ],
+        "idealizedCurve": false,
+        "inhibition": "stock",
+        "lad": [
+          0.78,
+          0.84,
+          0.79
+        ],
+        "logHReference": [
+          1.0263439416885376
+        ],
+        "masking": "stock",
+        "measuredLogH": [
+          [
+            -0.9429,
+            2.0542
+          ]
+        ],
+        "normalization": 1.2005627408858732,
+        "observer": "upstream XYZ_CMFS 380-780 nm, 10 nm",
+        "outsideMeasuredNodes": 0,
+        "projectedWhiteXYZ": [
+          0.9192499097176234,
+          0.967167317867279,
+          1.0533010638050033
+        ],
+        "referenceNegative": null,
+        "whiteBalance": 0,
+        "whiteComp": false
+      },
+      "projectorKelvin": 6500,
+      "recipeSha256": "2cb4185848d5c122c2881205a5d1ec341a64b6f8a0e168b5bff6eacfc66679fe",
+      "revision": 1,
+      "sdr": {
+        "contractSha256": "20e88d1f81f1320d10ec809fe0187a54f28c5c570394afb616a155239ff68671",
+        "file": "or.bw2302.d65.sdr.cube",
+        "golden": [
+          [
+            0.091114427,
+            0.091114427,
+            0.091114427
+          ],
+          [
+            0.118845171,
+            0.118845171,
+            0.118845171
+          ],
+          [
+            0.415013449,
+            0.415013449,
+            0.415013449
+          ],
+          [
+            0.453633053,
+            0.453633053,
+            0.453633053
+          ],
+          [
+            0.799105802,
+            0.799105802,
+            0.799105802
+          ],
+          [
+            0.903910508,
+            0.903910508,
+            0.903910508
+          ]
+        ],
+        "id": "or.bw2302.d65.sdr",
+        "latticeSha256": "aa3f819ee8d6d8aa2bdbbbedc8ebe0fc3aa16646747b2a76bef225dc5d8bd925",
+        "nitsPerUnit": 100,
+        "output": "Rec709",
+        "partner": "or.bw2302.d65.hdr",
+        "peakNits": 100,
+        "probes": [
+          [
+            0.438638193,
+            0.438638193,
+            0.438638193
+          ],
+          [
+            0.461269753,
+            0.461269753,
+            0.461269753
+          ],
+          [
+            0.419902437,
+            0.419902437,
+            0.419902437
+          ],
+          [
+            0.461269753,
+            0.461269753,
+            0.461269753
+          ],
+          [
+            0.419902437,
+            0.419902437,
+            0.419902437
+          ],
+          [
+            0.438638193,
+            0.438638193,
+            0.438638193
+          ],
+          [
+            0.415013449,
+            0.415013449,
+            0.415013449
+          ],
+          [
+            0.453633053,
+            0.453633053,
+            0.453633053
+          ],
+          [
+            0.091114427,
+            0.091114427,
+            0.091114427
+          ],
+          [
+            0.903910508,
+            0.903910508,
+            0.903910508
+          ],
+          [
+            0.799105802,
+            0.799105802,
+            0.799105802
+          ],
+          [
+            0.415013449,
+            0.415013449,
+            0.415013449
+          ]
+        ],
+        "range": "full",
+        "sha256": "9e860e9c90712a14cb8b41562f7d107b086ae7f80e399b7cea2ab0f1ab899998",
+        "transfer": "Rec.709 Gamma 2.4",
+        "white": "D65"
+      },
+      "slope": 0.002
+    },
+    {
+      "anchor": 445,
+      "greyCode": 470,
+      "greyY": 0.15,
+      "group": "Historical",
+      "hdr": {
+        "contractSha256": "497761ba00f1081b9f29565fc7085e10be7a5e4d42f8eacf3d330af258f9c51d",
+        "file": "or.kodak5383.d65.hdr.cube",
+        "golden": [
+          [
+            0.055158254,
+            0.03837786,
+            0.037544068
+          ],
+          [
+            0.082607076,
+            0.068609373,
+            0.071907819
+          ],
+          [
+            0.370173143,
+            0.369811803,
+            0.375002395
+          ],
+          [
+            0.394223868,
+            0.394223868,
+            0.394223868
+          ],
+          [
+            0.496540399,
+            0.498351838,
+            0.491920201
+          ],
+          [
+            0.634546889,
+            0.633014054,
+            0.637848903
+          ]
+        ],
+        "id": "or.kodak5383.d65.hdr",
+        "latticeSha256": "6e206b51553a08e3d9841b5a7d2f94db9123b78742d37f7c528736a9e5f0b703",
+        "nitsPerUnit": 203,
+        "output": "Rec2020Pq",
+        "partner": "or.kodak5383.d65.sdr",
+        "peakNits": 1000,
+        "probes": [
+          [
+            0.377244294,
+            0.382706648,
+            0.393245502
+          ],
+          [
+            0.380448079,
+            0.391448849,
+            0.389573824
+          ],
+          [
+            0.382915221,
+            0.37730441,
+            0.390878628
+          ],
+          [
+            0.389116643,
+            0.394322301,
+            0.384468073
+          ],
+          [
+            0.391547795,
+            0.380224602,
+            0.384668683
+          ],
+          [
+            0.394543329,
+            0.38849123,
+            0.381929695
+          ],
+          [
+            0.156401793,
+            0.289377818,
+            0.424818428
+          ],
+          [
+            0.509148319,
+            0.450551382,
+            0.410904103
+          ],
+          [
+            0.271532232,
+            7.31e-07,
+            0.313389093
+          ],
+          [
+            0.598400748,
+            0.600629009,
+            0.50961677
+          ],
+          [
+            0.406367987,
+            0.429385474,
+            0.097596287
+          ],
+          [
+            0.392695874,
+            0.379766066,
+            0.475048316
+          ]
+        ],
+        "range": "full",
+        "sha256": "2b4ddb6f1dae282c83ea1da0a7f1d1fb9cff1b632715a4ed3a5feed3ee8c52c6",
+        "transfer": "BT.2020 ST 2084 PQ",
+        "white": "D65"
+      },
+      "highlightExtensionStops": 2,
+      "highlightKneeCode": 685,
+      "id": "or.kodak5383.d65",
+      "model": "KODAK_5383",
+      "name": "Kodak 5383 D65",
+      "order": 5,
+      "projection": {
+        "adaptation": "Bradford grey to D65",
+        "greyXYZ": [
+          0.22193321585655212,
+          0.2355596125125885,
+          0.24303610622882843
+        ],
+        "idealizedCurve": false,
+        "inhibition": "stock",
+        "lad": [
+          0.78,
+          0.84,
+          0.79
+        ],
+        "logHReference": [
+          1.6610950231552124,
+          1.6075186729431152,
+          1.5228164196014404
+        ],
+        "masking": "stock",
+        "measuredLogH": [
+          [
+            0.0174,
+            2.9770000000000003
+          ],
+          [
+            0.0753,
+            3.0252
+          ],
+          [
+            0.1574,
+            3.1191
+          ]
+        ],
+        "normalization": 0.6367814855867275,
+        "observer": "upstream XYZ_CMFS 380-780 nm, 10 nm",
+        "outsideMeasuredNodes": 0,
+        "projectedWhiteXYZ": [
+          0.7692319750785828,
+          0.8074608445167542,
+          0.8650727272033691
+        ],
+        "referenceNegative": null,
+        "whiteBalance": 0,
+        "whiteComp": false
+      },
+      "projectorKelvin": 6500,
+      "recipeSha256": "b58ba47b64424bfe96760b989548e7426fedc6bc57a204701b9f179e8fe72599",
+      "revision": 1,
+      "sdr": {
+        "contractSha256": "b0ed2555c4547c7f82d6414090218cc3370bd7b7dd442a5f43e9acfbd5b443dc",
+        "file": "or.kodak5383.d65.sdr.cube",
+        "golden": [
+          [
+            0.042353795,
+            0.024703052,
+            0.025661022
+          ],
+          [
+            0.060883575,
+            0.044624937,
+            0.048366959
+          ],
+          [
+            0.405182963,
+            0.404602821,
+            0.415981397
+          ],
+          [
+            0.453633053,
+            0.453633053,
+            0.453633053
+          ],
+          [
+            0.70734823,
+            0.715782281,
+            0.693748723
+          ],
+          [
+            0.952949255,
+            0.944002175,
+            0.964876168
+          ]
+        ],
+        "id": "or.kodak5383.d65.sdr",
+        "latticeSha256": "95306fa5b7a99d11297ded4837f716e04f5752e4fc23f1d5be20161769d82be0",
+        "nitsPerUnit": 100,
+        "output": "Rec709",
+        "partner": "or.kodak5383.d65.hdr",
+        "peakNits": 100,
+        "probes": [
+          [
+            0.410099229,
+            0.431211359,
+            0.454235801
+          ],
+          [
+            0.410192517,
+            0.450573709,
+            0.443942106
+          ],
+          [
+            0.435670204,
+            0.417678446,
+            0.449601033
+          ],
+          [
+            0.437258892,
+            0.455317751,
+            0.431331396
+          ],
+          [
+            0.461793048,
+            0.422055447,
+            0.434641122
+          ],
+          [
+            0.463192954,
+            0.440304665,
+            0.426657833
+          ],
+          [
+            0.0,
+            0.274831605,
+            0.454963312
+          ],
+          [
+            0.83700805,
+            0.558602717,
+            0.471730343
+          ],
+          [
+            0.265237009,
+            0.0,
+            0.287849721
+          ],
+          [
+            0.932020922,
+            0.93184204,
+            0.59583038
+          ],
+          [
+            0.465518646,
+            0.535836897,
+            0.0
+          ],
+          [
+            0.446165744,
+            0.418126001,
+            0.667828041
+          ]
+        ],
+        "range": "full",
+        "sha256": "fac14ae65861ef472217cd3dea969a45748b2ea5c058ccc767480b0359c0d730",
+        "transfer": "Rec.709 Gamma 2.4",
+        "white": "D65"
+      },
+      "slope": 0.002
+    },
+    {
+      "anchor": 445,
+      "greyCode": 470,
+      "greyY": 0.15,
+      "group": "Historical",
+      "hdr": {
+        "contractSha256": "dbf037841410d75f5ef2e80df59a41b547f6c4b711fe452dce8b8feb2a277756",
+        "file": "or.kodak5384.d65.hdr.cube",
+        "golden": [
+          [
+            0.058038528,
+            0.03804465,
+            0.037821962
+          ],
+          [
+            0.089530716,
+            0.069391892,
+            0.071797623
+          ],
+          [
+            0.371876841,
+            0.370238804,
+            0.373308394
+          ],
+          [
+            0.394223868,
+            0.394223868,
+            0.394223868
+          ],
+          [
+            0.49802653,
+            0.499385542,
+            0.497380652
+          ],
+          [
+            0.636614831,
+            0.63332988,
+            0.636321702
+          ]
+        ],
+        "id": "or.kodak5384.d65.hdr",
+        "latticeSha256": "934c75b218819e0177161041f11abfe46853d80dfb15741b505695621955a808",
+        "nitsPerUnit": 203,
+        "output": "Rec2020Pq",
+        "partner": "or.kodak5384.d65.sdr",
+        "peakNits": 1000,
+        "probes": [
+          [
+            0.378954747,
+            0.383323922,
+            0.39353211
+          ],
+          [
+            0.382526637,
+            0.392133754,
+            0.389013948
+          ],
+          [
+            0.382778771,
+            0.377211023,
+            0.391207703
+          ],
+          [
+            0.389689242,
+            0.394416894,
+            0.38279199
+          ],
+          [
+            0.39074313,
+            0.379834638,
+            0.384297541
+          ],
+          [
+            0.394077461,
+            0.388222546,
+            0.380398505
+          ],
+          [
+            0.182500339,
+            0.289450487,
+            0.428965987
+          ],
+          [
+            0.508758787,
+            0.449793533,
+            0.409441179
+          ],
+          [
+            0.263306342,
+            7.31e-07,
+            0.313666773
+          ],
+          [
+            0.599762675,
+            0.600744981,
+            0.506377449
+          ],
+          [
+            0.411931823,
+            0.431561449,
+            0.091613365
+          ],
+          [
+            0.392057137,
+            0.379627219,
+            0.474679862
+          ]
+        ],
+        "range": "full",
+        "sha256": "5ecd3779a7de78d9195568b701e921ff5ea1ec742c3b21896b8f31969f764d0d",
+        "transfer": "BT.2020 ST 2084 PQ",
+        "white": "D65"
+      },
+      "highlightExtensionStops": 2,
+      "highlightKneeCode": 685,
+      "id": "or.kodak5384.d65",
+      "model": "KODAK_5384",
+      "name": "Kodak 5384 D65",
+      "order": 6,
+      "projection": {
+        "adaptation": "Bradford grey to D65",
+        "greyXYZ": [
+          0.21960040926933289,
+          0.23384881019592285,
+          0.2475769966840744
+        ],
+        "idealizedCurve": false,
+        "inhibition": "stock",
+        "lad": [
+          0.78,
+          0.84,
+          0.79
+        ],
+        "logHReference": [
+          1.7419227361679077,
+          1.6116459369659424,
+          1.343551754951477
+        ],
+        "masking": "stock",
+        "measuredLogH": [
+          [
+            0.0793,
+            3.069
+          ],
+          [
+            0.0753,
+            3.0252
+          ],
+          [
+            0.0753,
+            3.0291
+          ]
+        ],
+        "normalization": 0.6414400820527042,
+        "observer": "upstream XYZ_CMFS 380-780 nm, 10 nm",
+        "outsideMeasuredNodes": 0,
+        "projectedWhiteXYZ": [
+          0.7719855308532715,
+          0.8090603947639465,
+          0.8717060685157776
+        ],
+        "referenceNegative": null,
+        "whiteBalance": 0,
+        "whiteComp": false
+      },
+      "projectorKelvin": 6500,
+      "recipeSha256": "142bafb09fb7fc7172f79325136b1948e69b1ebf6fbb4eed5effe954de728513",
+      "revision": 1,
+      "sdr": {
+        "contractSha256": "03832e9e3295a2b93c5dd0e7007e2ae510e98ec6a57f11cdec15ff8b39d2e4f0",
+        "file": "or.kodak5384.d65.sdr.cube",
+        "golden": [
+          [
+            0.044981256,
+            0.024000608,
+            0.025820958
+          ],
+          [
+            0.067827104,
+            0.044361991,
+            0.048115777
+          ],
+          [
+            0.4103881,
+            0.405148984,
+            0.412163681
+          ],
+          [
+            0.453633053,
+            0.453633053,
+            0.453633053
+          ],
+          [
+            0.711723214,
+            0.718607018,
+            0.711419804
+          ],
+          [
+            0.963385885,
+            0.942430891,
+            0.956238183
+          ]
+        ],
+        "id": "or.kodak5384.d65.sdr",
+        "latticeSha256": "bee8eeb8b7745c9b4cd12039e45188e7ce3ba7390e5c2ad33189ca91ec7140af",
+        "nitsPerUnit": 100,
+        "output": "Rec709",
+        "partner": "or.kodak5384.d65.hdr",
+        "peakNits": 100,
+        "probes": [
+          [
+            0.415042404,
+            0.432199529,
+            0.454726929
+          ],
+          [
+            0.416579124,
+            0.451696121,
+            0.44243955
+          ],
+          [
+            0.435274145,
+            0.41749837,
+            0.450375258
+          ],
+          [
+            0.439362338,
+            0.45542551,
+            0.427484024
+          ],
+          [
+            0.45960316,
+            0.42139992,
+            0.433911982
+          ],
+          [
+            0.462122746,
+            0.439830239,
+            0.423295475
+          ],
+          [
+            0.0,
+            0.275909704,
+            0.474641849
+          ],
+          [
+            0.836084739,
+            0.556543592,
+            0.468232014
+          ],
+          [
+            0.252974177,
+            0.0,
+            0.288267981
+          ],
+          [
+            0.93930224,
+            0.930824277,
+            0.584264538
+          ],
+          [
+            0.481916669,
+            0.540452875,
+            0.0
+          ],
+          [
+            0.444211111,
+            0.418005847,
+            0.666767854
+          ]
+        ],
+        "range": "full",
+        "sha256": "95fedd182a134d045f1db0f2e6a1c2eb38961dc518765bc302bf9e79fd89cfd3",
+        "transfer": "Rec.709 Gamma 2.4",
+        "white": "D65"
+      },
+      "slope": 0.002
+    },
+    {
+      "anchor": 445,
+      "greyCode": 470,
+      "greyY": 0.15,
+      "group": "Historical",
+      "hdr": {
+        "contractSha256": "083df16bed8f1144c9a884bf1eca58f7fd8fa122d847a2b6553cc891f3e9602c",
+        "file": "or.exr5386.d65.hdr.cube",
+        "golden": [
+          [
+            0.054614185,
+            0.050730988,
+            0.046207198
+          ],
+          [
+            0.071558293,
+            0.072239611,
+            0.072268396
+          ],
+          [
+            0.368882077,
+            0.370088843,
+            0.372812508
+          ],
+          [
+            0.394223868,
+            0.394223868,
+            0.394223868
+          ],
+          [
+            0.499880833,
+            0.501532848,
+            0.491299684
+          ],
+          [
+            0.641151655,
+            0.642786925,
+            0.62759951
+          ]
+        ],
+        "id": "or.exr5386.d65.hdr",
+        "latticeSha256": "f035145a43d3532404280f4bd08d4fa6217b39b29acc6cb0223885156e2e0fd8",
+        "nitsPerUnit": 203,
+        "output": "Rec2020Pq",
+        "partner": "or.exr5386.d65.sdr",
+        "peakNits": 1000,
+        "probes": [
+          [
+            0.3764794,
+            0.383442242,
+            0.393808614
+          ],
+          [
+            0.380224814,
+            0.391701248,
+            0.38758946
+          ],
+          [
+            0.381559178,
+            0.377709197,
+            0.392678097
+          ],
+          [
+            0.388762357,
+            0.393863771,
+            0.380962574
+          ],
+          [
+            0.390926023,
+            0.380149954,
+            0.385280763
+          ],
+          [
+            0.394381953,
+            0.38803656,
+            0.379783858
+          ],
+          [
+            0.140301399,
+            0.304493404,
+            0.418757395
+          ],
+          [
+            0.507820285,
+            0.445621593,
+            0.410047041
+          ],
+          [
+            0.270850599,
+            7.31e-07,
+            0.361628388
+          ],
+          [
+            0.604818975,
+            0.609783021,
+            0.500340367
+          ],
+          [
+            0.414153058,
+            0.429331922,
+            0.054012918
+          ],
+          [
+            0.391185724,
+            0.382196685,
+            0.47354499
+          ]
+        ],
+        "range": "full",
+        "sha256": "f0e58a0223dfb8b5d4ee36e20414311359186fde1842464e0ac1cf087841ef7e",
+        "transfer": "BT.2020 ST 2084 PQ",
+        "white": "D65"
+      },
+      "highlightExtensionStops": 2,
+      "highlightKneeCode": 685,
+      "id": "or.exr5386.d65",
+      "model": "KODAK_EXR_5386",
+      "name": "Kodak EXR 5386 D65",
+      "order": 7,
+      "projection": {
+        "adaptation": "Bradford grey to D65",
+        "greyXYZ": [
+          0.22498202323913574,
+          0.2363029569387436,
+          0.24894340336322784
+        ],
+        "idealizedCurve": false,
+        "inhibition": "stock",
+        "lad": [
+          0.78,
+          0.84,
+          0.79
+        ],
+        "logHReference": [
+          0.7019367814064026,
+          0.6009775400161743,
+          0.5884631872177124
+        ],
+        "masking": "stock",
+        "measuredLogH": [
+          [
+            -0.6995,
+            2.3871
+          ],
+          [
+            -0.7012,
+            2.382
+          ],
+          [
+            -0.7029,
+            2.3769
+          ]
+        ],
+        "normalization": 0.6347783453208511,
+        "observer": "upstream XYZ_CMFS 380-780 nm, 10 nm",
+        "outsideMeasuredNodes": 0,
+        "projectedWhiteXYZ": [
+          0.8421222567558289,
+          0.9039750695228577,
+          0.8391351699829102
+        ],
+        "referenceNegative": null,
+        "whiteBalance": 0,
+        "whiteComp": false
+      },
+      "projectorKelvin": 6500,
+      "recipeSha256": "e01151a39babc1b0425caf7ac17200401c6f8adcdb25d6a2fafdd2908f0d212f",
+      "revision": 1,
+      "sdr": {
+        "contractSha256": "549d899b16d8c9488a04e6af7b737c843481f2e402740f6b0f60f6c9ce9d02e1",
+        "file": "or.exr5386.d65.sdr.cube",
+        "golden": [
+          [
+            0.038509566,
+            0.034002314,
+            0.031003328
+          ],
+          [
+            0.047748611,
+            0.04858247,
+            0.04855555
+          ],
+          [
+            0.401064167,
+            0.40554906,
+            0.411220512
+          ],
+          [
+            0.453633053,
+            0.453633053,
+            0.453633053
+          ],
+          [
+            0.7184044,
+            0.725379372,
+            0.690505461
+          ],
+          [
+            0.95159472,
+            0.959018534,
+            0.895928365
+          ]
+        ],
+        "id": "or.exr5386.d65.sdr",
+        "latticeSha256": "a63615478da159ac980bbc4b972dc9b2684118f8dff9f9b00199bf6d7e4fa64f",
+        "nitsPerUnit": 100,
+        "output": "Rec709",
+        "partner": "or.exr5386.d65.hdr",
+        "peakNits": 100,
+        "probes": [
+          [
+            0.406480766,
+            0.433046265,
+            0.455422998
+          ],
+          [
+            0.40939687,
+            0.451243776,
+            0.439348356
+          ],
+          [
+            0.430485564,
+            0.418902487,
+            0.453699851
+          ],
+          [
+            0.437124032,
+            0.454380661,
+            0.423515194
+          ],
+          [
+            0.459741569,
+            0.422048428,
+            0.436060653
+          ],
+          [
+            0.463436408,
+            0.439324721,
+            0.421946485
+          ],
+          [
+            0.0,
+            0.294466391,
+            0.441408926
+          ],
+          [
+            0.835587105,
+            0.544451379,
+            0.47130159
+          ],
+          [
+            0.261844933,
+            0.0,
+            0.367082212
+          ],
+          [
+            0.930595625,
+            0.946258779,
+            0.544937766
+          ],
+          [
+            0.492351635,
+            0.534335371,
+            0.0
+          ],
+          [
+            0.438673075,
+            0.424204428,
+            0.663164005
+          ]
+        ],
+        "range": "full",
+        "sha256": "df7351116cd72ffa928ff3a8961e89063384b8a8a5eba6502e8b37c1c786292d",
+        "transfer": "Rec.709 Gamma 2.4",
+        "white": "D65"
+      },
+      "slope": 0.002
+    }
+  ]
+}

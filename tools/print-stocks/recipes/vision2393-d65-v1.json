@@ -1,0 +1,14 @@
+{
+  "id": "or.vision2393.d65",
+  "name": "Kodak VISION Premier 2393 D65",
+  "model": "KODAK_2393",
+  "order": 1,
+  "revision": 1,
+  "projectorKelvin": 6500,
+  "greyY": 0.15,
+  "anchor": 445,
+  "slope": 0.002,
+  "greyCode": 470,
+  "highlightExtensionStops": 2,
+  "highlightKneeCode": 685
+}
