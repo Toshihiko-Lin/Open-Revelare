@@ -117,7 +117,7 @@ public partial class MainViewModel
 
             // Thumbnails are rebuilt too: unlike the old soft proof, this changes what each frame
             // IS, so a strip still showing the previous space would be showing the wrong picture.
-            RebuildThumbnails();
+            RebuildThumbnails(clearNegative: true);
             ScheduleRender();
             if (Frames.Count > 0)
             {
@@ -184,6 +184,7 @@ public partial class MainViewModel
         CancelRollAnalysis();
         if (IsDarkroomWorkflow) CloseAllDarkroomFloatingWindows();
         if (isPositive && ShowLogView) Observe(PreviewObservationMode.Normal);
+        bool polarityChanged = _isPositiveFilm != isPositive;
         _isPositiveFilm = isPositive;
         _monochrome = monochrome;
         if (ShowPrintLutPicker) SyncPrintLut();
@@ -208,7 +209,7 @@ public partial class MainViewModel
             NeedsRecalibration = true;
         }
 
-        RebuildThumbnails();
+        RebuildThumbnails(clearNegative: polarityChanged);
         ScheduleRender();
     }
 
@@ -469,12 +470,13 @@ public partial class MainViewModel
 
     private void ClearThumbnails()
     {
-        foreach (RollFrame frame in Frames) SetThumbnail(frame, null);
+        foreach (RollFrame frame in Frames) ClearThumbnail(frame);
     }
 
-    private void RebuildThumbnails()
+    private void RebuildThumbnails(bool clearNegative = false)
     {
-        ClearThumbnails();
+        if (clearNegative) ClearThumbnails();
+        else foreach (RollFrame frame in Frames) InvalidatePositiveThumbnail(frame);
         RestartThumbnails();
     }
 
@@ -793,6 +795,7 @@ public partial class MainViewModel
         set
         {
             if (!CanChooseRenderWorkflow || !Enum.IsDefined(value) || _renderWorkflow == value) return;
+            using var batch = BeginUiBatch();
             CancelDarkroomRotationEdit();
             CancelDarkroomOpticalCropEdit();
             CloseAllDarkroomFloatingWindows();
@@ -802,7 +805,7 @@ public partial class MainViewModel
             foreach (RollFrame frame in Frames)
             {
                 frame.Params.RenderWorkflow = value;
-                SetThumbnail(frame, null);
+                InvalidatePositiveThumbnail(frame);
             }
             if (_paramsLoaded && CurrentFrame is { } current) LoadParams(current.Params);
             else if (ShowPrintLutPicker) SyncPrintLut();
@@ -1097,7 +1100,7 @@ public partial class MainViewModel
         frame.Params.PrintLut = _storedPrintLut;
         frame.Params.PrintLutOutput = _storedPrintLutOutput;
         frame.RefreshText();
-        SetThumbnail(frame, null);
+        InvalidatePositiveThumbnail(frame);
         MarkEdit();
         CommitUndo();
         NotifyProjectDependencies();
@@ -1335,7 +1338,7 @@ public partial class MainViewModel
             CommitUndo();
             target.Params.PrintLut = path;
             target.Params.PrintLutOutput = prefill.ToString();
-            SetThumbnail(target, null);
+            InvalidatePositiveThumbnail(target);
             MarkEdit();
             CommitUndo();
             NotifyProjectDependencies();
@@ -1693,7 +1696,7 @@ public partial class MainViewModel
         bool currentGoes = CurrentFrame is { } c && victims.Contains(c);
         if (currentGoes) _prevFrame = null;   // don't persist the frame we're deleting on the coming switch
         for (int i = Frames.Count - 1; i >= 0; i--)
-            if (victims.Contains(Frames[i])) { SetThumbnail(Frames[i], null); Frames.RemoveAt(i); }
+            if (victims.Contains(Frames[i])) { ClearThumbnail(Frames[i]); Frames.RemoveAt(i); }
 
         ResetUndoAfterStructural();
         if (currentGoes) CurrentFrame = Frames[Math.Clamp(anchor, 0, Frames.Count - 1)];

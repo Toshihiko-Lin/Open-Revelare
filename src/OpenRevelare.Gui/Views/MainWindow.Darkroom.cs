@@ -112,9 +112,12 @@ public partial class MainWindow
             button.Classes.Set("active", ToolValue(button) == vm.DarkroomPaperGrade);
     }
 
+    private bool _easelPending;
     private void UpdateEasel()
     {
         if (Vm is not { } vm) return;
+        _easelPending = vm.IsUiBatchActive;
+        if (_easelPending) return;
         bool active = DarkroomWorkspace.IsVisible && vm.IsDarkroomWorkflow;
         if (active) SyncBench(vm);
         bool print = active && vm.HasImage && vm.ObservationMode == PreviewObservationMode.Normal;

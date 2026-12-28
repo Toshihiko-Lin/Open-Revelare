@@ -1,4 +1,5 @@
 using Avalonia.Media;
+using OpenRevelare.Core;
 using OpenRevelare.Gui.Controls;
 using Xunit;
 
@@ -30,6 +31,52 @@ public sealed class WaveformDataTests
         for (int level = 1; level < levels; level++)
             if (channel[column * levels + level] > channel[column * levels + best]) best = level;
         return best;
+    }
+
+    [Theory]
+    [InlineData(517, 256, 160, true)]
+    [InlineData(103, 17, 23, false)]
+    [InlineData(1, 256, 1, true)]
+    public void Cineon_columns_match_serial_bins_and_signed_counts(int width, int columns, int levels, bool luma)
+    {
+        var raw = new ImageBuffer(width, 37);
+        var random = new Random(42);
+        for (int i = 0; i < raw.Data.Length; i++) raw.Data[i] = random.NextSingle() * 2 - .5f;
+        float[] special = [float.NaN, float.NegativeInfinity, float.PositiveInfinity, 0, 1, .5f,
+            float.MaxValue, float.MaxValue, -float.MaxValue];
+        special.CopyTo(raw.Data, 0);
+        var wave = WaveformData.FromCineonLog(raw, columns, levels, luma);
+        columns = Math.Min(width, columns);
+        levels = Math.Max(2, levels);
+        int Bin(float value) => (int)Math.Clamp(value * levels, 0, levels - 1);
+        var bins = Enumerable.Range(0, 4).Select(_ => new float[columns * levels]).ToArray();
+        int under = 0, over = 0, total = 0;
+        var data = raw.Data;
+        for (int y = 0; y < raw.Height; y++)
+        for (int x = 0; x < width; x++)
+        {
+            int i = (y * width + x) * 3;
+            int cell = ((x + 1) * columns - 1) / width * levels;
+            for (int c = 0; c < 3; c++)
+            {
+                float v = data[i + c];
+                if (!float.IsFinite(v)) continue;
+                total++;
+                if (v < 0) under++;
+                if (v > 1) over++;
+                bins[c][cell + Bin(v)]++;
+            }
+            if (luma && float.IsFinite(data[i] + data[i + 1] + data[i + 2]))
+                bins[3][cell + Bin((float)(.2126 * data[i] + .7152 * data[i + 1] + .0722 * data[i + 2]))]++;
+        }
+        Assert.Equal(bins[0], wave.R);
+        Assert.Equal(bins[1], wave.G);
+        Assert.Equal(bins[2], wave.B);
+        if (luma) Assert.Equal(bins[3], wave.L);
+        else Assert.Null(wave.L);
+        Assert.Equal((under, over, total), (wave.UnderflowCount, wave.OverflowCount, wave.TotalSamples));
+        Assert.Equal(under * 100f / total, wave.UnderflowPercent);
+        Assert.Equal(over * 100f / total, wave.OverflowPercent);
     }
 
     [Fact]

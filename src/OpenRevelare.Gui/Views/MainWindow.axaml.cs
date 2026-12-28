@@ -235,6 +235,12 @@ public partial class MainWindow : Window
                     return accepted;
                 };
                 vm.PickFileAsync = PickPrintLutFileAsync;
+                vm.UiBatchCompleted += () =>
+                {
+                    if (Vm != vm) return;
+                    if (_workbenchPending) UpdateWorkbench();
+                    if (_easelPending) UpdateEasel();
+                };
                 vm.PropertyChanging += (_, args) =>
                 {
                     // Finish an in-progress stroke while the outgoing preview still supplies its geometry.
@@ -266,7 +272,7 @@ public partial class MainWindow : Window
                         or nameof(MainViewModel.DarkroomOpticalMagnification) or nameof(MainViewModel.EnlargerHeadMode)
                         or nameof(MainViewModel.CurrentFrame) or nameof(MainViewModel.ObservationMode) or nameof(MainViewModel.IsDarkroomWorkflow)
                         or nameof(MainViewModel.ActiveWorkbenchView) or nameof(MainViewModel.HasImage) or nameof(MainViewModel.CurrentOutputSpace)
-                        or nameof(MainViewModel.DarkroomPaperBaseDisplayRgb) or nameof(MainViewModel.PreviewImage)) UpdateEasel();
+                        or nameof(MainViewModel.DarkroomPaperBaseDisplayRgb)) UpdateEasel();
                     if (args.PropertyName == nameof(MainViewModel.ActiveDarkroomPaperName)) UpdateOutputToolbar();
                     if (args.PropertyName is nameof(MainViewModel.EnlargerExposureStops) or nameof(MainViewModel.DarkroomBwToningIndex))
                         UpdateEnlargerControls(vm);
@@ -1077,6 +1083,9 @@ public partial class MainWindow : Window
         if (_dustReviewDraft is not null)
             Dispatcher.UIThread.Post(CheckDustReviewGeometry, DispatcherPriority.Background);
         PixelSize size = Vm?.PreviewImage?.PixelSize ?? default;
+        if (Vm is { IsDarkroomWorkflow: true } vm && (size != _lastPreviewSize ||
+            _carrierSource is null || !_carrierSource.TryGetTarget(out var source) || source != vm.CarrierSource ||
+            _carrierGeometry != vm.CarrierGeometry)) UpdateEasel();
         if (size != _lastPreviewSize)
         {
             _lastPreviewSize = size;

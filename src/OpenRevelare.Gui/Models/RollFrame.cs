@@ -119,6 +119,10 @@ public sealed partial class RollFrame : ObservableObject
 
     [ObservableProperty] private Bitmap? _negativeThumbnail;
 
+    // Runtime identities of the two independently replaceable film-strip bitmaps.
+    internal string? PositiveThumbnailKey { get; set; }
+    internal string? NegativeThumbnailKey { get; set; }
+
     /// <summary>
     /// No thumbnail yet — this frame is in the roll but has not been decoded.
     ///

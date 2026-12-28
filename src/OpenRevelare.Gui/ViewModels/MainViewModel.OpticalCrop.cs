@@ -1,6 +1,7 @@
 using Avalonia.Media.Imaging;
 using OpenRevelare.Core;
 using OpenRevelare.Gui.Interop;
+using OpenRevelare.Gui.Services;
 
 namespace OpenRevelare.Gui.ViewModels;
 
@@ -192,20 +193,25 @@ public partial class MainViewModel
     {
         if (_previewLinear is not { } source || CurrentFrame is not { } frame) return null;
         var p = ForPreview(BuildParams());
-        frame.NegativeThumbnail ??= CreateNegativeThumbnail(source, p, frame.Path);
         return CreateNegativeThumbnail(source, p, frame.Path, 320);
     }
 
-    internal Bitmap CreateNegativeThumbnail(ImageBuffer source, FrameParams parameters, string path, int edge = 224)
+    internal Bitmap CreateNegativeThumbnail(ImageBuffer source, FrameParams parameters, string path,
+        int edge = ThumbnailRenderer.NegativeEdge) =>
+        CreateNegativeThumbnail(source, parameters, path, edge, CurrentOutputSpace.Name,
+            Settings.Current.CharacterizeRawNegativeView);
+
+    private Bitmap CreateNegativeThumbnail(ImageBuffer source, FrameParams parameters, string path,
+        int edge, string outputSpace, bool characterize)
     {
         var p = parameters.Clone();
         p.CropRect = null;
-        p.OutputSpace = CurrentOutputSpace.Name;
+        p.OutputSpace = outputSpace;
         var small = Resample.ToLongEdge(source, edge, false);
         if (ReferenceEquals(small, source)) small = new ImageBuffer(source.Width, source.Height, (float[])source.Data.Clone());
         var image = GeometryForNegative(small, p);
         NegativeView.Prepare(image.Data, NegativeWb(path),
-            p.IsPositiveFilm ? p.PositiveCameraToWorking : NegativeTransform(path));
+            p.IsPositiveFilm ? p.PositiveCameraToWorking : NegativeTransform(path, characterize));
         NegativeView.ToDisplay(image.Data, p.ResolvedOutputSpace);
         return BitmapConvert.ToBitmap(image, p.ResolvedOutputSpace);
     }

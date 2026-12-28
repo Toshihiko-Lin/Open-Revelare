@@ -12,6 +12,25 @@ namespace OpenRevelare.Tests;
 public sealed class PreviewCacheKeysTests
 {
     [Fact]
+    public void Disabled_repairs_ignore_mask_and_path_until_enabled()
+    {
+        var p = new FrameParams { DustEnabled = false };
+        var disabled = PreviewParametersKey.CreateFilm(p);
+        var path = Enumerable.Repeat((.4, .2), 6000).ToArray();
+        p.DustSpots.Add(new(.4, .2, .02, Path: path));
+        p.AutomaticDustMask = new DustMask(64, 48, (0, 0, 1, 1), [new(12, 10, 13)]);
+        Assert.Equal(disabled, PreviewParametersKey.CreateFilm(p));
+        p.DustEnabled = true;
+        var enabled = PreviewParametersKey.CreateFilm(p);
+        Assert.NotEqual(disabled, enabled);
+        path[^1] = (.4, .3);
+        Assert.NotEqual(enabled, PreviewParametersKey.CreateFilm(p));
+        path[^1] = (.4, .2);
+        p.AutomaticDustMask = null;
+        Assert.NotEqual(enabled, PreviewParametersKey.CreateFilm(p));
+    }
+
+    [Fact]
     public void Only_active_controls_affect_the_render_and_neither_mode_invalidates_film()
     {
         var p = new FrameParams();
@@ -46,7 +65,7 @@ public sealed class PreviewCacheKeysTests
     [Fact]
     public void Keys_freeze_nested_physical_payloads_and_canonicalize_numbers()
     {
-        var p = new FrameParams { EmbeddedLens = new("test", Warp: [[0d, double.NaN]]), CalibrationOverride = new() };
+        var p = new FrameParams { DustEnabled = true, EmbeddedLens = new("test", Warp: [[0d, double.NaN]]), CalibrationOverride = new() };
         var first = PreviewParametersKey.CreateFilm(p);
         p.Rotation = -0d; p.EmbeddedLens.Warp![0][0] = -0d;
         Assert.Equal(first, PreviewParametersKey.CreateFilm(p.Clone()));

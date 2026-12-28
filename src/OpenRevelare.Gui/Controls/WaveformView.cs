@@ -40,23 +40,37 @@ public sealed class WaveformData
         var luma = includeLuma ? new float[columns * levels] : null;
         int under = 0, over = 0, total = 0;
         var data = rawLog.Data;
-        for (int y = 0; y < rawLog.Height; ++y)
-        for (int x = 0; x < rawLog.Width; ++x)
+        // Invert the old ceil((x + 1) * columns / width) - 1 mapping. Each
+        // worker owns whole columns, including when width is not divisible by columns.
+        int width = rawLog.Width, height = rawLog.Height;
+        Parallel.For(0, columns, column =>
         {
-            int i = (y * rawLog.Width + x) * 3;
-            int cell = (int)(((long)(x + 1) * columns - 1) / rawLog.Width) * levels;
-            for (int c = 0; c < 3; ++c)
+            int x0 = (int)((long)column * width / columns);
+            int x1 = (int)((long)(column + 1) * width / columns);
+            int cell = column * levels;
+            int low = 0, high = 0, finite = 0;
+            for (int y = 0; y < height; ++y)
             {
-                float v = data[i + c];
-                if (!float.IsFinite(v)) continue;
-                total++;
-                if (v < 0) under++;
-                if (v > 1) over++;
-                channels[c][cell + Level(v, levels)]++;
+                int i = (y * width + x0) * 3;
+                for (int x = x0; x < x1; ++x, i += 3)
+                {
+                    for (int c = 0; c < 3; ++c)
+                    {
+                        float v = data[i + c];
+                        if (!float.IsFinite(v)) continue;
+                        finite++;
+                        if (v < 0) low++;
+                        if (v > 1) high++;
+                        channels[c][cell + Level(v, levels)]++;
+                    }
+                    if (luma != null && float.IsFinite(data[i] + data[i + 1] + data[i + 2]))
+                        luma[cell + Level((float)Luma(data[i], data[i + 1], data[i + 2]), levels)]++;
+                }
             }
-            if (luma != null && float.IsFinite(data[i] + data[i + 1] + data[i + 2]))
-                luma[cell + Level((float)Luma(data[i], data[i + 1], data[i + 2]), levels)]++;
-        }
+            Interlocked.Add(ref under, low);
+            Interlocked.Add(ref over, high);
+            Interlocked.Add(ref total, finite);
+        });
         return new()
         {
             R = channels[0], G = channels[1], B = channels[2], L = luma, Columns = columns, Levels = levels,

@@ -172,7 +172,7 @@ public partial class MainViewModel
                 if (live) SetBalance(temp, tint);
                 else target.Params.WbGains = WbMath.TempTintToGains(temp, tint);
             }
-            SetThumbnail(target, null);
+            InvalidatePositiveThumbnail(target);
             MarkEdit();
             CommitUndo();
             if (live) ScheduleRender(markEdit: false);

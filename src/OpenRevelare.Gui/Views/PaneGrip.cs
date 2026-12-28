@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Threading;
 using OpenRevelare.Gui.Services;
 
 namespace OpenRevelare.Gui.Views;
@@ -13,7 +14,16 @@ internal static class PaneGrip
         bool horizontal = pane is Dock.Top or Dock.Bottom;
         int sign = pane is Dock.Top or Dock.Left ? 1 : -1;
         (IPointer Pointer, double Origin, double Size)? drag = null;
-        bool changed = false;
+        bool changed = false, posted = false;
+        double? pending = null;
+
+        void Flush()
+        {
+            if (pending is not { } size) return;
+            pending = null;
+            resize(size);
+        }
+
         double Position(PointerEventArgs e)
         {
             var point = e.GetPosition(TopLevel.GetTopLevel(grip));
@@ -44,13 +54,23 @@ internal static class PaneGrip
             double delta = Position(e) - start.Origin;
             if (!changed && delta == 0) return;
             changed = true;
-            resize(start.Size + sign * delta);
+            pending = start.Size + sign * delta;
+            if (!posted)
+            {
+                posted = true;
+                Dispatcher.UIThread.Post(() =>
+                {
+                    posted = false;
+                    Flush();
+                }, DispatcherPriority.Render);
+            }
             e.Handled = true;
         }
 
         void OnDiGripReleased(object? sender, PointerReleasedEventArgs e)
         {
             if (drag?.Pointer != e.Pointer || e.InitialPressMouseButton != MouseButton.Left) return;
+            Flush();
             e.Pointer.Capture(null);
             e.Handled = true;
         }
@@ -59,6 +79,7 @@ internal static class PaneGrip
         {
             if (drag?.Pointer != e.Pointer) return;
             drag = null;
+            Flush();
             grip.Classes.Remove("dragging");
             if (changed) Settings.Save();
             changed = false;

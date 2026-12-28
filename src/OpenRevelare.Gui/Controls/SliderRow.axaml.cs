@@ -355,10 +355,15 @@ public partial class SliderRow : UserControl
 
     private void UpdateTicks(Canvas band, double width)
     {
-        band.Children.Clear();
         int count = TickPositions?.Count ?? TickCount;
         band.IsVisible = ShowTickBand && count > 0;
-        if (!band.IsVisible || width <= ThumbSize) return;
+        if (!band.IsVisible || width <= ThumbSize)
+        {
+            band.Children.Clear();
+            return;
+        }
+
+        int used = 0;
 
         for (int i = 0; i < count; i++)
         {
@@ -366,10 +371,12 @@ public partial class SliderRow : UserControl
             if (!double.IsFinite(position)) continue;
             int offset = i % MajorTickInterval;
             double height = offset == 0 ? 6 : offset * 2 == MajorTickInterval ? 4 : 2;
-            var mark = new Border { Width = 1, Height = height };
+            if (used == band.Children.Count) band.Children.Add(new Border { Width = 1 });
+            var mark = (Border)band.Children[used++];
+            mark.Height = height;
             Canvas.SetLeft(mark, ThumbSize / 2 + Math.Clamp(position, 0, 1) * (width - ThumbSize) - .5);
-            band.Children.Add(mark);
         }
+        while (band.Children.Count > used) band.Children.RemoveAt(band.Children.Count - 1);
     }
 
     private void OnLabelDoubleTapped(object? sender, TappedEventArgs e) => ResetToDefault();

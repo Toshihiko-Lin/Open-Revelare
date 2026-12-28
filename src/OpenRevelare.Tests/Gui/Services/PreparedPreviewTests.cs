@@ -72,7 +72,7 @@ public sealed class PreparedPreviewTests
     [Fact]
     public void Parameters_freeze_curves_geometry_matrices_dust_and_field_identity()
     {
-        var p = new FrameParams { CurvePointsM = new() { (0, 0), (1, 1) }, DecoupleMatrix = new double[3, 3] };
+        var p = new FrameParams { DustEnabled = true, CurvePointsM = new() { (0, 0), (1, 1) }, DecoupleMatrix = new double[3, 3] };
         string original = PreviewParametersKey.Create(p);
         Assert.Equal(original, PreviewParametersKey.Create(p.Clone()));
         p.CurvePointsM[1] = (1, 0.7);

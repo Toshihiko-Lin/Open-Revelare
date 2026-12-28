@@ -102,8 +102,8 @@ public partial class MainViewModel
         next.CropRect = recovery.HadCrop ? (recovery.X,recovery.Y,recovery.W,recovery.H) : null;
         next.QuarterTurns = recovery.QuarterTurns; next.FlipH = recovery.FlipH; next.FlipV = recovery.FlipV;
         next.Rotation = recovery.Rotation; next.AutoCropRecovery = null; next.AutoCropReviewReason = "";
-        CurrentFrame.Params = next; LoadParams(next); _sprocketOverlayDirty = true;
-        SetThumbnail(CurrentFrame,null); MarkEdit(); ScheduleRender(); CommitUndo(); RestartThumbnails();
+        ApplyThumbnailEdit(CurrentFrame, next); LoadParams(next); _sprocketOverlayDirty = true;
+        MarkEdit(); ScheduleRender(); CommitUndo(); RestartThumbnails();
         StatusText = Loc.T("已恢复本帧自动裁切前的裁切与拉直，可撤销。");
     }
 
@@ -260,8 +260,7 @@ public partial class MainViewModel
                 s.Params.Rotation += s.Detection!.RotationCorrection;
                 s.Params.CropRect = (r.X, r.Y, r.W, r.H);
                 RememberAppliedCropEvidence(s.Frame, before, s.Params, s.Detection!);
-                s.Frame.Params = s.Params;
-                SetThumbnail(s.Frame, null);
+                ApplyThumbnailEdit(s.Frame, s.Params);
             }
             // The guess carries the strip's levelling angle, so the frame is straightened and the
             // box lands parallel to the film edge instead of across it.
@@ -272,8 +271,7 @@ public partial class MainViewModel
                 var r = s.Crop!.Value.Rect;
                 s.Params.Rotation += s.Crop!.Value.RotationCorrection;
                 s.Params.CropRect = (r.X, r.Y, r.W, r.H);
-                s.Frame.Params = s.Params;
-                SetThumbnail(s.Frame, null);
+                ApplyThumbnailEdit(s.Frame, s.Params);
             }
             if (targets.Contains(CurrentFrame)) LoadParams(CurrentFrame!.Params);
             _sprocketOverlayDirty = true;

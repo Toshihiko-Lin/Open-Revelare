@@ -62,6 +62,7 @@ public partial class MainWindow
         CinemaScopes.IsVisible = !ScopesTab.IsVisible || scopes;
         bool wasVisible = StockDeck.IsVisible;
         StockDeck.IsVisible = !scopes && TrimTab.IsChecked != true;
+        Vm?.SetCinemaStockGalleryVisible(StockDeck.IsVisible);
         if (!wasVisible && StockDeck.IsVisible && Vm is { } vm) RevealStock(vm.PrintLutIndex);
         bool showTrim = !scopes && !StockDeck.IsVisible;
         if (showTrim && !TrimDeck.IsVisible) LayoutTrimDeck(TrimScale.Bounds.Size);

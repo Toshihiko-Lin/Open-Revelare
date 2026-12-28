@@ -30,7 +30,7 @@ public partial class MainViewModel
     //   • No debounce. A move requests a render immediately.
     //   • Half the preview's long edge, i.e. a quarter of the pixels. The heavy density inversion
     //     re-runs on every move because FilmBase/WB edits invalidate everything upstream of it.
-    //   • The downsampled source is computed ONCE per drag and reused. It cannot change mid-drag
+    //   • The downsampled source is cached by working-frame identity across drags. It cannot change mid-drag
     //     (the frame, its decode and the photometric chain are all fixed), and re-deriving it per
     //     move costs more than the render it feeds.
     //   • One background render at a time. Moves arriving during a pass are coalesced into
@@ -57,8 +57,8 @@ public partial class MainViewModel
         _renderCts?.Cancel();  // whatever the last change queued is about to be superseded
         _interacting = true;
         _interactivePending = false;
-        _dragSmall = null;
-        _dragSource = null;
+        PauseGallery();
+        CancelDarkroomTools();
     }
 
     /// <summary>Released — back to full resolution, immediately.</summary>
@@ -68,10 +68,10 @@ public partial class MainViewModel
         _interacting = false;
         CommitUndo();
         _interactivePending = false;
-        _dragSmall = null;
-        _dragSource = null;
         _renderCts?.Cancel();
         RenderNow();
+        if (IsCinemaDiWorkflow && IsDevelopOpen && IsCinemaStockGalleryVisible) ScheduleGallery();
+        if (HasAnyDarkroomFloatingWindow) RefreshDarkroomTools();
     }
 
     // Backstop for the whole render path, and the reason all three entry points below are
@@ -89,7 +89,7 @@ public partial class MainViewModel
         NotifyProjectDependencies();
     }
 
-    private async void ScheduleRender(bool markEdit = true)
+    private void ScheduleRender(bool markEdit = true)
     {
         CancelPreviewWarmup();
         if (_suppressRender || _previewLinear is null) return;
@@ -104,7 +104,6 @@ public partial class MainViewModel
         // with the finished picture. It is re-derived rather than skipped because the view follows
         // the whole GEOMETRY chain: a turn, a straighten or a crop applied while it is up has to
         // move the negative with it, or the two views stop agreeing the moment one is toggled.
-        if (ShowLogView) { RefreshLogView(); return; }
         if (_showingNegative) { RefreshNegativeView(); return; }
         if (_showingBeforeEdits) { ShowBeforeEdits(); return; }
         // Any edit invalidates the sharp patch — it was rendered under the OLD parameters, and
@@ -117,14 +116,14 @@ public partial class MainViewModel
         var cts = new CancellationTokenSource();
         _renderCts = cts;
         ScheduledRenderTask = RunScheduledRenderAsync(cts.Token);
-        await ScheduledRenderTask;
     }
 
-    private async Task RunScheduledRenderAsync(CancellationToken ct)
+    private async Task RunScheduledRenderAsync(CancellationToken ct, bool debounce = true)
     {
         try
         {
-            await Task.Delay(50, ct);
+            if (debounce) await Task.Delay(50, ct);
+            ct.ThrowIfCancellationRequested();
             await RenderPreviewAsync(BuildParams(), ct);
         }
         catch (OperationCanceledException) { }
@@ -132,27 +131,23 @@ public partial class MainViewModel
     }
 
     /// <summary>Full-resolution render with no debounce — the settling pass after a drag.</summary>
-    private async void RenderNow()
+    private void RenderNow()
     {
         CancelPreviewWarmup();
         if (_suppressRender || _previewLinear is null) return;
         if (!EnsureCurrentPreviewSource()) return;
-        if (ShowLogView) { RefreshLogView(); return; }
         if (_showingNegative) { RefreshNegativeView(); return; }
         if (_showingBeforeEdits) { ShowBeforeEdits(); return; }
         ClearSharpPatch();
         _renderCts?.Cancel();
         var cts = new CancellationTokenSource();
         _renderCts = cts;
-        try { await RenderPreviewAsync(BuildParams(), cts.Token); }
-        catch (OperationCanceledException) { }
-        catch (Exception ex) { ReportRenderFailure(ex); }
+        ScheduledRenderTask = RunScheduledRenderAsync(cts.Token, debounce: false);
     }
 
     /// <summary>Render the latest drag parameters with bounded background work.</summary>
     private void RenderInteractive()
     {
-        if (ShowLogView) { RefreshLogView(); return; }
         _interactivePending = true;
         if (_interactiveRunning || _previewWorking is null) return;
         InteractiveRenderTask = RunInteractiveAsync();
@@ -168,14 +163,17 @@ public partial class MainViewModel
         WorkingFrame? cached = ReferenceEquals(_dragSource, source) ? _dragSmall : null;
         try
         {
-            // Keep the cache identity of the prepared negative throughout a Darkroom drag.
-            WorkingFrame small = IsDarkroomWorkflow ? source : cached ?? await Task.Run(() =>
-                source.WithPixels(Resample.Box(source.Pixels, DragMaxEdge)), cts.Token);
+            WorkingFrame small = cached ?? await Task.Run(() =>
+            {
+                var pixels = Resample.Box(source.Pixels, DragMaxEdge);
+                return ReferenceEquals(pixels, source.Pixels) ? source : source.WithPixels(pixels);
+            }, cts.Token);
             cts.Token.ThrowIfCancellationRequested();
+            if (!ReferenceEquals(source, _previewWorking)) return;
             _dragSmall = small;
             _dragSource = source;
             while (_interacting && _interactivePending && !cts.IsCancellationRequested
-                   && !_showingNegative && !_showingBeforeEdits && !ShowLogView)
+                   && !_showingNegative && !_showingBeforeEdits)
             {
                 _interactivePending = false;
                 using var dragTrace = RenderTrace.Scope("drag.total");
@@ -189,7 +187,7 @@ public partial class MainViewModel
             _interactiveRunning = false;
             // A new drag may start while a cancelled pass is draining. It still gets its
             // own source and token; the old pass must never publish over the settling frame.
-            if (_interacting && _interactivePending && !_disposed && !_showingNegative && !_showingBeforeEdits && !ShowLogView)
+            if (_interacting && _interactivePending && !_disposed && !_showingNegative && !_showingBeforeEdits)
                 RenderInteractive();
         }
     }
@@ -198,41 +196,56 @@ public partial class MainViewModel
     {
         CancelPreviewWarmup();
         using var totalTrace = RenderTrace.Scope("preview.total");
-        WorkingFrame source = interactiveSource ?? _previewWorking!;
-        p = DiagnosticPreviewParams(ForPreview(WithDustReviewPreview(p)).Clone());
+        WorkingFrame? working = _previewWorking;
+        if (working is null) return;
+        WorkingFrame source = interactiveSource ?? working;
+        bool log = ShowLogView;
+        bool logLights = log && IsCinemaDiWorkflow && !IsFilmCalibrationOpen && !PreviewBypass.Lights;
+        bool needsBitmap = !log || Avalonia.Application.Current is not null;
+        int plot = AnalysisPlotIndex;
+        p = log ? ForPreview(p) : DiagnosticPreviewParams(ForPreview(WithDustReviewPreview(p)).Clone());
         // PreparedKey hashes the effective snapshot, including the selected LUT and all finish fields.
         var bypass = PreviewBypass;
-        if (bypass != default) p = bypass.ApplyPreviewBypass(p);
+        if (!log && bypass != default) p = bypass.ApplyPreviewBypass(p);
         if (IsDarkroomWorkflow) p.HdrPeakNits = 0;
         ColorPipelineVersion pipelineVersion = _colorPipelineVersion;
         // Captured now, not read at apply time: if the user switches frames while this render is
         // in flight, the thumbnail it produces still belongs to the frame it was rendered from.
         RollFrame? frame = CurrentFrame;
         SourceStamp? sourceStamp = _previewStamp;
-        PreparedPreviewKey? preparedKey = interactiveSource is null ? PreparedKey(frame, sourceStamp, _previewKey, p) : null;
+        var margin = _previewMargin;
+        PreparedPreviewKey? preparedKey = !log && interactiveSource is null ? PreparedKey(frame, sourceStamp, _previewKey, p) : null;
         long preparedGeneration = _preparedPreviews.Generation;
 
         PresentationCacheKey PresentationKey() => new(preparedKey?.Parameters ?? default, ShowClipping,
             ClipShadowLevel, ClipHighlightLevel, ShowSprocketMask);
         var presentation = PresentationKey();
-        bool wantClipping = presentation.ShowClipping;
+        bool wantClipping = !log && presentation.ShowClipping;
 
-        bool wantThumbnail = bypass == default && !IsFilmCalibrationOpen && interactiveSource is null && frame is not null && !RollAnalysisPending
-            && !HasDustPreviewOverride;
+        bool wantThumbnail = !log && bypass == default && !IsFilmCalibrationOpen && interactiveSource is null && frame is not null && !RollAnalysisPending
+            && !HasDustPreviewOverride && !_cropEditing;
+        Task thumbnailTask = Task.CompletedTask;
 
-        (Bitmap bmp, HistogramData hist, Bitmap? thumb, Bitmap? negativeThumb, WriteableBitmap? clip,
-         PresentationScene scene, PresentationScene? clipScene, RenderedFrame rendered) = await Task.Run(async () =>
+        (Bitmap? bmp, HistogramData hist, WriteableBitmap? clip,
+         PresentationScene scene, PresentationScene? clipScene, RenderedFrame rendered,
+         LogMonitor? monitor, PreparedScopes scopes) = await Task.Run(async () =>
         {
             await _previewRenderLane.WaitAsync(ct);
             Bitmap? bitmap = null;
-            Bitmap? thumbnail = null, negative = null;
             WriteableBitmap? clipping = null;
             try
             {
                 ct.ThrowIfCancellationRequested();
-                CachedPreviewData? prepared = preparedKey is null ? null : _preparedPreviews.Get(preparedKey);
-                RenderTrace.Count(prepared is null ? "preview.prepared.miss" : "preview.prepared.hit");
-                prepared ??= PrepareDisplayData(source, p, pipelineVersion, ct, sourceStamp, reuseFilm: true);
+                LogMonitor? monitor = null;
+                CachedPreviewData? prepared;
+                if (log)
+                    (prepared, monitor) = PrepareLogView(source, p, pipelineVersion, sourceStamp, logLights, ct);
+                else
+                {
+                    prepared = preparedKey is null ? null : _preparedPreviews.Get(preparedKey);
+                    RenderTrace.Count(prepared is null ? "preview.prepared.miss" : "preview.prepared.hit");
+                    prepared ??= PrepareDisplayData(source, p, pipelineVersion, ct, sourceStamp, reuseFilm: true);
+                }
                 RenderedFrame rendered = prepared.Rendered;
                 ImageBuffer outImg = rendered.Pixels;
                 PresentationScene scene = prepared.Scene;
@@ -248,38 +261,18 @@ public partial class MainViewModel
                     ? BuildClippingPresentationScene(outImg, sceneMasks)
                     : null;
                 ct.ThrowIfCancellationRequested();
-                // The film strip gets a SCALED COPY of this same finished positive — it does not run
-                // its own pipeline pass. Until now the current frame's thumbnail was only rebuilt when
-                // you LEFT the frame, so the strip showed a stale version of whatever you were
-                // actively adjusting. Reusing the render costs one box pass over an image that is
-                // already in cache, which is why the source does it here too
-                // (main_window.py::_on_process_done → _film_strip.update_thumbnail(result)) rather
-                // than paying for a second inversion. outImg is already cropped and oriented, so the
-                // thumbnail matches the frame as composed.
-                //
-                // Not on an HDR roll, though: the strip is an SDR surface and shows the SDR rendition
-                // (D-031), which is a different shoulder, not a scaled copy of the extended render.
-                // A second pass over a 256 px source is a few milliseconds; the SDR roll keeps the copy.
-                if (wantThumbnail)
-                {
-                    RenderedFrame thumbnailFrame = rendered.Encoding.Range == NumericRange.Extended
-                        ? ThumbnailRenderer.Render(source, p, pipelineVersion, ColorManagement)
-                        : rendered.WithPixels(Resample.Box(outImg, ThumbnailRenderer.MaxEdge));
-                    ct.ThrowIfCancellationRequested();
-                    if (frame != null) (thumbnail, negative) = BuildThumbnailPair(frame, source, p, thumbnailFrame);
-                }
-                bitmap = RenderTrace.Measure("preview.fallback", () => BuildFallbackBitmap(rendered, scene));
+                var scopes = PrepareScopes(rendered, scene, monitor?.Raw, plot);
+                ct.ThrowIfCancellationRequested();
+                if (needsBitmap) bitmap = RenderTrace.Measure("preview.fallback", () => BuildFallbackBitmap(rendered, scene));
                 sourceStamp?.RequireCurrent();
                 ct.ThrowIfCancellationRequested();
                 if (preparedKey is not null) _preparedPreviews.Put(preparedKey, prepared, preparedGeneration);
-                return (bitmap, h, thumbnail, negative, clipping,
-                        scene, clipScene, rendered);
+                return (bitmap, h, clipping,
+                        scene, clipScene, rendered, monitor, scopes);
             }
             catch
             {
                 bitmap?.Dispose();
-                thumbnail?.Dispose();
-                negative?.Dispose();
                 clipping?.Dispose();
                 throw;
             }
@@ -288,16 +281,15 @@ public partial class MainViewModel
 
         void Discard()
         {
-            bmp.Dispose();
-            thumb?.Dispose();
-            negativeThumb?.Dispose();
+            bmp?.Dispose();
             clip?.Dispose();
         }
 
         void Apply()
         {
             using var publishTrace = RenderTrace.Scope("preview.publish");
-            if (_disposed || ShowLogView || ct.IsCancellationRequested || !ReferenceEquals(frame, CurrentFrame)
+            if (_disposed || log != ShowLogView || ct.IsCancellationRequested || !ReferenceEquals(frame, CurrentFrame)
+                || !ReferenceEquals(working, _previewWorking) || pipelineVersion != _colorPipelineVersion
                 || (interactiveSource is not null && (!_interacting || _showingNegative || _showingBeforeEdits))
                 || sourceStamp is { IsCurrent: false })
             {
@@ -305,7 +297,7 @@ public partial class MainViewModel
                 Discard();
                 return;
             }
-            if (presentation != PresentationKey())
+            if (!log && presentation != PresentationKey())
             {
                 Discard();
                 ScheduleRender(markEdit: false);
@@ -318,15 +310,15 @@ public partial class MainViewModel
                 hist,
                 clip,
                 clipScene,
-                refreshSprocketMask: true);
-            if (frame is not null && thumb is not null) SetThumbnail(frame, thumb, negativeThumb);
-            else { thumb?.Dispose(); negativeThumb?.Dispose(); }
+                refreshSprocketMask: true, monitor, scopes);
+            if (wantThumbnail && frame is not null && sourceStamp is not null)
+                thumbnailTask = QueueThumbnail(frame, source, sourceStamp, margin, p, CancellationToken.None, rendered);
             if (_frameSwitchTrace is { } switchTrace)
             {
                 RenderTrace.Observe("frame.switch.first-publication", switchTrace.Elapsed.TotalMilliseconds);
                 _frameSwitchTrace = null;
             }
-            if (interactiveSource is null && !HasDustPreviewOverride)
+            if (!log && interactiveSource is null && !HasDustPreviewOverride)
             {
                 RefreshChangedTiles(p);
                 SchedulePreviewWarmup();
@@ -337,7 +329,8 @@ public partial class MainViewModel
             Discard();
             return;
         }
-        if (Dispatcher.UIThread.CheckAccess()) Apply();
+        if (!needsBitmap || Dispatcher.UIThread.CheckAccess()) Apply();
         else await Dispatcher.UIThread.InvokeAsync(Apply);
+        await thumbnailTask;
     }
 }

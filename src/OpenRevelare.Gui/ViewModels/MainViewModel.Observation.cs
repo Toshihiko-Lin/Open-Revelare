@@ -1,7 +1,9 @@
 using OpenRevelare.Application;
 using OpenRevelare.ColorManagement;
 using OpenRevelare.Core;
+using OpenRevelare.Gui.Controls;
 using OpenRevelare.Gui.Models;
+using OpenRevelare.Gui.Services;
 
 namespace OpenRevelare.Gui.ViewModels;
 
@@ -27,6 +29,7 @@ public partial class MainViewModel
         if (!ShowLogView)
         {
             _previewLogRaw = null;
+            _logUnderflow = _logOverflow = 0;
             if (Waveform?.IsCineonLog == true) Waveform = null;
         }
         OnPropertyChanged(nameof(ObservationMode));
@@ -45,7 +48,8 @@ public partial class MainViewModel
     {
         if (!CanToggleLogView || !EnsureCurrentPreviewSource()) return;
         Observe(PreviewObservationMode.CineonLog);
-        RefreshLogView();
+        if (_interacting) RenderInteractive();
+        else RenderNow();
     }
 
     public void HideCineonLogView()
@@ -58,35 +62,47 @@ public partial class MainViewModel
     private PreparedFilmFrame? CurrentFilm(FrameParams p) => _previewWorking is { } source
         ? _filmPreviews.GetOrPrepareFilm(source, p, _colorPipelineVersion, CancellationToken.None, _previewStamp) : null;
 
-    private void RefreshLogView() => RunSynchronousRender(() =>
+    private sealed record LogMonitor(ImageBuffer Raw, float Underflow, float Overflow);
+
+    private (CachedPreviewData, LogMonitor) PrepareLogView(WorkingFrame source, FrameParams p,
+        ColorPipelineVersion version, SourceStamp? stamp, bool applyLights, CancellationToken ct)
     {
-        CancelPreviewWarmup();
-        _renderCts?.Cancel();
-        ClearSharpPatch();
-        var p = ForPreview(BuildParams());
-        if (CurrentFilm(p) is not { } film) return;
+        var film = _filmPreviews.GetOrPrepareFilm(source, p, version, ct, stamp)!;
         var raw = new ImageBuffer(film.Width, film.Height, film.Density.ToArray());
-        LogEncoding.ToCineonDi(raw.Data, IsCinemaDiWorkflow && !IsFilmCalibrationOpen && !PreviewBypass.Lights ? p : null);
-        _previewLogRaw = raw;
+        LogEncoding.ToCineonDi(raw.Data, applyLights ? p : null);
+        ct.ThrowIfCancellationRequested();
         var proxy = new ImageBuffer(raw.Width, raw.Height);
-        for (int i = 0; i < raw.Data.Length; ++i) proxy.Data[i] = Math.Clamp(raw.Data[i], 0, 1);
+        int under = 0, over = 0, total = 0;
+        Parallel.For(0, raw.Height, new ParallelOptions { CancellationToken = ct }, y =>
+        {
+            int low = 0, high = 0, finite = 0;
+            int end = (y + 1) * raw.Width * 3;
+            for (int i = y * raw.Width * 3; i < end; i++)
+            {
+                float v = raw.Data[i];
+                proxy.Data[i] = Math.Clamp(v, 0, 1);
+                if (!float.IsFinite(v)) continue;
+                finite++;
+                if (v < 0) low++;
+                if (v > 1) high++;
+            }
+            Interlocked.Add(ref under, low);
+            Interlocked.Add(ref over, high);
+            Interlocked.Add(ref total, finite);
+        });
+        float Percent(int count) => total > 0 ? count * 100f / total : 0;
         var profile = BuiltInColorProfiles.For(ColorSpaces.Srgb, ProfileRole.Output);
         var encoding = new CharacterizedPixelEncoding(profile, ColorReference.DisplayReferred,
             TransferState.ProfileEncoded, NumericRange.Normalized);
-        var recipe = new OutputRecipe(_colorPipelineVersion, profile, RenderingIntent.RelativeColorimetric,
+        var recipe = new OutputRecipe(version, profile, RenderingIntent.RelativeColorimetric,
             false, "Cineon diagnostic SDR proxy", string.Empty, false) { SignalKind = RenderSignalKind.DisplayReferred };
         var rendered = new RenderedFrame(proxy, encoding, recipe,
             new RenderFingerprint.Unavailable(FingerprintUnavailableReason.TransientPreview));
         var scene = ConvertPreviewScene(rendered);
-        if (Avalonia.Application.Current is null)
-        {
-            _previewRenderedFrame = rendered;
-            PreviewScene = scene;
-            UpdateAnalysisScopes(scene);
-            return;
-        }
-        PublishCompletePreview(PreparePreview(rendered, false, scene), refreshSprocketMask: true);
-    });
+        ct.ThrowIfCancellationRequested();
+        return (new(rendered, scene, HistogramData.FromFrame(rendered, 1)),
+            new(raw, Percent(under), Percent(over)));
+    }
 
     public void SampleDiNeutral((double X, double Y, double W, double H) rect)
     {

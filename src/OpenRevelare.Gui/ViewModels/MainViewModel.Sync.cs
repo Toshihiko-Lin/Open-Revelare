@@ -155,8 +155,8 @@ public partial class MainViewModel
             else target.CalibrationOverride.Calibration = FilmCalibrationSnapshot.From(target);
         }
         CurrentFrame.Params = target;
+        InvalidatePositiveThumbnail(CurrentFrame);
         LoadParams(target);          // push the result back into the controls
-        SetThumbnail(CurrentFrame, null);
         StatusText = Loc.F($"已粘贴{what}到当前帧");
         MarkEdit();
         CommitUndo();
@@ -281,10 +281,7 @@ public partial class MainViewModel
         // targets succeeded; commit both boundaries so the next slider edit is a separate undo.
         CommitUndo();
         foreach (var (frame, next) in prepared)
-        {
-            frame.Params = next;
-            SetThumbnail(frame, null);
-        }
+            ApplyThumbnailEdit(frame, next);
         NotifyCalibrationState();
         NotifyProjectDependencies();
         MarkEdit();

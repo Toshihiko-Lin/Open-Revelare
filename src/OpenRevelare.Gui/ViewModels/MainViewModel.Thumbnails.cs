@@ -1,11 +1,10 @@
-using System.Collections.ObjectModel;
+using Margin = (double X, double Y, double W, double H);
 using System.Diagnostics;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
-using CommunityToolkit.Mvvm.ComponentModel;
 using OpenRevelare.Application;
+using OpenRevelare.ColorManagement;
 using OpenRevelare.Core;
-using OpenRevelare.Gui.Interop;
 using OpenRevelare.Gui.Models;
 using OpenRevelare.Gui.Services;
 
@@ -29,7 +28,9 @@ public partial class MainViewModel
     /// </summary>
     private async Task DecodeThumbnailsAsync(CancellationToken ct)
     {
-        RollFrame[] pending = Frames.Where(f => (f.Thumbnail is null || f.NegativeThumbnail is null)).ToArray();
+        RollFrame[] pending = Frames.ToArray();
+        // A restart can also follow undo, which restores parameters in place. Check
+        // identities before fetching pixels, even when both old bitmaps still exist.
         int done = 0;
         if (pending.Length > 0) ReportPreviewProgress(ct, Loc.F($"缩略图解码 {done}/{pending.Length} …"));
         try
@@ -37,7 +38,6 @@ public partial class MainViewModel
             foreach (RollFrame f in pending)
             {
                 if (ct.IsCancellationRequested) return;
-                if (f.Thumbnail is not null && f.NegativeThumbnail is not null) continue;
                 try
                 {
                     // Join the SHARED decode rather than starting a private one. This loop runs
@@ -49,11 +49,16 @@ public partial class MainViewModel
                     // Every one of these three resolves THIS frame's region, never the bare file: on a
                     // split scan the file holds several negatives, and the path-keyed lookups used to
                     // hand each frame the strip's first slice.
+                    var stamp = await Task.Run(() => SourceStamp.Capture(f.Path), ct);
+                    if (ct.IsCancellationRequested) return;
                     var pre = SplitCropOf(f);
-                    string key = PreviewKey(f.Path, pre);
+                    if (f.Thumbnail is not null && f.NegativeThumbnail is not null
+                        && ThumbnailKeys(stamp, pre, ThumbnailParams(f, pre)) ==
+                           (f.PositiveThumbnailKey, f.NegativeThumbnailKey)) continue;
+                    string key = PreviewKey(f.Path, pre, _colorPipelineVersion, _tiffInputAssumption, stamp);
                     long generation = _tiles.Generation;
                     // A sheet tile has already discarded the detail needed for an inner crop.
-                    WorkingFrame source = (f.Params.CropRect is null && _tiles.Contains(key)
+                    WorkingFrame source = (f.Params.CropRect is null && f != CurrentFrame && _tiles.Contains(key)
                                               ? await Task.Run(() => _tiles.Get(key, generation, promote: false), ct) : null)
                                           ?? _previews.Get(key, promote: false)?.Working
                                           ?? (await PreviewAsync(f.Path, pre).WaitAsync(ct)).Working;
@@ -70,65 +75,165 @@ public partial class MainViewModel
         finally { ReportPreviewProgress(ct, ""); }
     }
 
-    /// <summary>Render one frame's thumbnail off an already-decoded preview. Never decodes: every
-    /// caller resolves the preview through <see cref="PreviewAsync"/> first, so the strip and the
-    /// main view are guaranteed to be looking at the same pixels.
-    ///
-    /// The strip is an SDR surface — an Avalonia bitmap, composited with no headroom on any
-    /// platform — so on an HDR roll it shows the roll's SDR rendition (D-031), not the extended
-    /// render clipped at white: that would blow every highlight the preview keeps.</summary>
-    /// <param name="margin">The region of the file <paramref name="preview"/> was decoded from, or
-    /// null if it is the whole file. The stored rect is normalised against the whole scan, so on a
-    /// region decode it has to be re-expressed against the box — left alone it cuts a fraction of a
-    /// fraction and the strip shows a sliver at the wrong aspect ratio.</param>
-    private async Task RenderThumbnailAsync(RollFrame f, WorkingFrame preview,
-                                            (double X, double Y, double W, double H)? margin,
-                                            CancellationToken ct)
+    private sealed class ThumbnailJob((string Positive, string Negative) keys, CancellationToken owner)
     {
-        SourceStamp stamp = DecodedSources.For(preview) ?? SourceStamp.Capture(f.Path);
-        stamp.RequireCurrent();
-        FrameParams p = ForRegion(f.Params.Clone(), f, margin, preview.Pixels);
-        ColorPipelineVersion pipelineVersion = _colorPipelineVersion;
-        var (bmp, negative) = await Task.Run(() =>
+        internal readonly (string Positive, string Negative) Keys = keys;
+        internal readonly CancellationTokenSource Cancellation = CancellationTokenSource.CreateLinkedTokenSource(owner);
+        internal Task Completion = Task.CompletedTask;
+    }
+
+    private readonly Dictionary<RollFrame, ThumbnailJob> _thumbnailJobs = new();
+    internal Task OutgoingThumbnailTask { get; private set; } = Task.CompletedTask;
+
+    private void CancelThumbnail(RollFrame frame)
+    {
+        lock (_thumbnailJobs)
+            if (_thumbnailJobs.Remove(frame, out var job)) job.Cancellation.Cancel();
+    }
+
+    private void CancelAllThumbnails()
+    {
+        lock (_thumbnailJobs)
         {
-            var rendered = ThumbnailRenderer.Render(preview, p, pipelineVersion, ColorManagement);
-            return BuildThumbnailPair(f, preview, p, rendered);
-        }, ct);
-        void Apply()
-        {
-            if (_disposed || ct.IsCancellationRequested || !stamp.IsCurrent || !Frames.Contains(f))
-            {
-                bmp.Dispose();
-                negative.Dispose();
-                return;
-            }
-            SetThumbnail(f, bmp, negative);
+            foreach (var job in _thumbnailJobs.Values) job.Cancellation.Cancel();
+            _thumbnailJobs.Clear();
         }
-        if (Dispatcher.UIThread.CheckAccess()) Apply();
-        else await Dispatcher.UIThread.InvokeAsync(Apply);
     }
 
-    private (Bitmap, Bitmap) BuildThumbnailPair(RollFrame frame, WorkingFrame source, FrameParams p, RenderedFrame rendered)
+    private FrameParams ThumbnailParams(RollFrame frame, Margin? margin, ImageBuffer? pixels = null)
     {
-        var negative = CreateNegativeThumbnail(source.Pixels, p, frame.Path);
-        try { return (BuildFallbackBitmap(rendered), negative); }
-        catch { negative.Dispose(); throw; }
+        // Stored controls lag live edits until the frame is left. A warm decode must
+        // never replace a settled preview with that older grade.
+        var p = frame == CurrentFrame && _paramsLoaded ? CurrentParamsForStorage() : frame.Params.Clone();
+        return ForRegion(p, frame, margin, pixels);
     }
 
-    /// <summary>Regenerate a frame's thumbnail from the in-memory preview (no re-decode).</summary>
-    private void RefreshThumbnail(RollFrame frame)
+    private (string Positive, string Negative) ThumbnailKeys(SourceStamp stamp, Margin? margin, FrameParams p) =>
+        PreviewParametersKey.Thumbnails(stamp, margin, _tiffInputAssumption, p, _colorPipelineVersion,
+            CurrentOutputSpace.Name, Settings.Current.CharacterizeRawNegativeView);
+
+    // Capture the outgoing buffer before SwitchFrameAsync replaces preview state.
+    // Only snapshotting and key checks run inline, including on a cache hit.
+    private Task EnqueueOutgoingThumbnailRefresh(RollFrame frame)
     {
         try
         {
-            if (_previewWorking is null || _previewStamp is { IsCurrent: false }) return;
-            FrameParams p = ForRegion(frame.Params.Clone(), frame, _previewMargin, _previewWorking.Pixels);
-            var rendered = ThumbnailRenderer.Render(_previewWorking, p, _colorPipelineVersion, ColorManagement);
-            var (bmp, negative) = BuildThumbnailPair(frame, _previewWorking, p, rendered);
-            SetThumbnail(frame, bmp, negative);
+            if (_previewWorking is not { } preview || _disposed || !Frames.Contains(frame))
+                return Task.CompletedTask;
+            var margin = _previewMargin;
+            var stamp = _previewStamp ?? DecodedSources.For(preview) ?? SourceStamp.Capture(frame.Path);
+            var p = ForRegion(frame.Params.Clone(), frame, margin, preview.Pixels);
+            return QueueThumbnail(frame, preview, stamp, margin, p, CancellationToken.None);
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
             Debug.WriteLine($"Keeping previous thumbnail: {ex}");
+            return Task.CompletedTask;
+        }
+    }
+
+    private Task RenderThumbnailAsync(RollFrame frame, WorkingFrame preview, Margin? margin, CancellationToken ct)
+    {
+        if (_disposed || ct.IsCancellationRequested || !Frames.Contains(frame) || SplitCropOf(frame) != margin)
+            return Task.CompletedTask;
+        var stamp = DecodedSources.For(preview) ?? SourceStamp.Capture(frame.Path);
+        return QueueThumbnail(frame, preview, stamp, margin, ThumbnailParams(frame, margin, preview.Pixels), ct);
+    }
+
+    // Called on the UI thread. All producers share the same slot, including a settled
+    // preview that can supply already rendered SDR pixels for the positive half.
+    private Task QueueThumbnail(RollFrame frame, WorkingFrame preview, SourceStamp stamp, Margin? margin,
+        FrameParams p, CancellationToken owner, RenderedFrame? finished = null)
+    {
+        var version = _colorPipelineVersion;
+        var space = CurrentOutputSpace.Name;
+        bool characterize = Settings.Current.CharacterizeRawNegativeView;
+        var keys = PreviewParametersKey.Thumbnails(stamp, margin, _tiffInputAssumption, p, version, space, characterize);
+        lock (_thumbnailJobs)
+        {
+            if (_disposed || owner.IsCancellationRequested) return Task.CompletedTask;
+            bool positive = frame.Thumbnail is null || frame.PositiveThumbnailKey != keys.Positive;
+            bool negative = frame.NegativeThumbnail is null || frame.NegativeThumbnailKey != keys.Negative;
+            if (!positive && !negative)
+            {
+                // Reverting to the displayed grade can also supersede a pending edit.
+                CancelThumbnail(frame);
+                return Task.CompletedTask;
+            }
+            if (_thumbnailJobs.TryGetValue(frame, out var current))
+            {
+                if (current.Keys == keys && !current.Cancellation.IsCancellationRequested)
+                    return current.Completion;
+                current.Cancellation.Cancel();
+            }
+            var job = new ThumbnailJob(keys, owner);
+            _thumbnailJobs[frame] = job;
+            return job.Completion = RunAsync(job, positive, negative);
+        }
+
+        async Task RunAsync(ThumbnailJob job, bool positive, bool negative)
+        {
+            var ct = job.Cancellation.Token;
+            Bitmap? bitmap = null, film = null;
+            try
+            {
+                await Task.Run(() =>
+                {
+                    ct.ThrowIfCancellationRequested();
+                    stamp.RequireCurrent();
+                    if (positive)
+                    {
+                        // HDR needs the matched SDR rendition. SDR previews can reuse
+                        // their completed grade without a second inversion.
+                        var result = finished is null || finished.Encoding.Range == NumericRange.Extended
+                            ? ThumbnailRenderer.Render(preview, p, version, ColorManagement)
+                            : finished.WithPixels(p.CropRect is null
+                                ? Resample.Box(finished.Pixels, ThumbnailRenderer.MaxEdge)
+                                : Resample.ToLongEdge(finished.Pixels, ThumbnailRenderer.MaxEdge, false));
+                        ct.ThrowIfCancellationRequested();
+                        bitmap = BuildFallbackBitmap(result);
+                    }
+                    ct.ThrowIfCancellationRequested();
+                    if (negative)
+                        film = CreateNegativeThumbnail(preview.Pixels, p, frame.Path,
+                            ThumbnailRenderer.NegativeEdge, space, characterize);
+                }, ct).ConfigureAwait(false);
+
+                void Publish()
+                {
+                    if (_disposed || ct.IsCancellationRequested || !Frames.Contains(frame) || !stamp.IsCurrent
+                        || SplitCropOf(frame) != margin
+                        || ThumbnailKeys(stamp, margin, ThumbnailParams(frame, margin, preview.Pixels)) != keys) return;
+                    if (bitmap is not null)
+                    {
+                        SetPositiveThumbnail(frame, bitmap, keys.Positive);
+                        bitmap = null;
+                    }
+                    if (film is not null && !_disposed && !ct.IsCancellationRequested)
+                    {
+                        SetNegativeThumbnail(frame, film, keys.Negative);
+                        film = null;
+                    }
+                }
+                if (_disposed || ct.IsCancellationRequested) return;
+                if (Dispatcher.UIThread.CheckAccess()) Publish();
+                else await Dispatcher.UIThread.InvokeAsync(Publish, DispatcherPriority.Background, ct);
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
+            catch (Exception ex) when (ex is not OutOfMemoryException)
+            {
+                Debug.WriteLine($"Keeping previous thumbnail: {ex}");
+            }
+            finally
+            {
+                bitmap?.Dispose();
+                film?.Dispose();
+                lock (_thumbnailJobs)
+                {
+                    if (_thumbnailJobs.GetValueOrDefault(frame) == job) _thumbnailJobs.Remove(frame);
+                    job.Cancellation.Dispose();
+                }
+            }
         }
     }
 
@@ -141,17 +246,15 @@ public partial class MainViewModel
     }
 
     private async Task PublishWarmThumbnailsAsync(WorkingFrame source, List<RollFrame> candidates,
-        (double X, double Y, double W, double H)? margin, CancellationToken ct)
+        Margin? margin, CancellationToken ct)
     {
-        if (_disposed || ct.IsCancellationRequested) return;
-        // Use the planned group rather than rebuilding file identities on the UI thread.
-        var targets = await Dispatcher.UIThread.InvokeAsync(() =>
-            candidates.Where(f => !ct.IsCancellationRequested && Frames.Contains(f)
-                && (f.Thumbnail is null || f.NegativeThumbnail is null) && SplitCropOf(f) == margin).ToList());
-        foreach (RollFrame frame in targets)
+        foreach (var frame in candidates)
         {
-            if (ct.IsCancellationRequested) return;
-            try { await RenderThumbnailAsync(frame, source, margin, ct); }
+            if (_disposed || ct.IsCancellationRequested) return;
+            try
+            {
+                await Dispatcher.UIThread.InvokeAsync(() => RenderThumbnailAsync(frame, source, margin, ct));
+            }
             catch (OperationCanceledException) { return; }
             catch { /* one bad thumbnail must not stop the roll */ }
         }

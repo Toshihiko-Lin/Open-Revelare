@@ -55,6 +55,41 @@ internal static class PreviewParametersKey
         public override string ToString() => _data.ToString();
     }
 
+    internal static (string Positive, string Negative) Thumbnails(SourceStamp stamp,
+        (double X, double Y, double W, double H)? margin, TiffInputAssumption input,
+        FrameParams p, ColorPipelineVersion version, string outputSpace, bool characterizeRaw)
+    {
+        var source = new Key();
+        source.Add(stamp.Key);
+        source.Rect(margin);
+        if (stamp.IsTiff) source.Bits((int)input);
+        var positive = new Key();
+        positive.Add(source.ToString());
+        positive.Bits(ThumbnailRenderer.MaxEdge);
+        if (version == ColorPipelineVersion.DiV3 && !p.IsPositiveFilm
+            && p.RenderWorkflow == RenderWorkflowMode.Darkroom && p.HdrPeakNits != 0)
+        {
+            p = p.Clone();
+            p.HdrPeakNits = 0; // The paper preview suppresses the roll's stored HDR peak.
+        }
+        positive.Add(Create(p, version));
+
+        // NegativeWb and NegativeTransform are cached by stamp.Key. The only other
+        // RAW transform input is the viewing preference. Never open RAW metadata
+        // just to check a key on the UI thread. Slides use their own matrix instead.
+        var negative = source;
+        negative.Bits(ThumbnailRenderer.NegativeEdge);
+        negative.Add(outputSpace);
+        negative.Add(p.IsPositiveFilm);
+        negative.Bits(p.QuarterTurns & 3);
+        negative.Add(p.FlipH);
+        negative.Add(p.FlipV);
+        negative.Add(p.Rotation);
+        if (p.IsPositiveFilm) negative.Matrix(p.PositiveCameraToWorking);
+        else negative.Add(characterizeRaw && stamp.IsRaw);
+        return (positive.ToString(), negative.ToString());
+    }
+
     internal static FilmCacheKey Film(FrameParams p, ColorPipelineVersion version)
     {
         var k = new Key();
@@ -90,14 +125,18 @@ internal static class PreviewParametersKey
         k.Bits(p.LccFlatField is { } field ? Fields.GetValue(field, static _ => new(Interlocked.Increment(ref _nextIdentity))).Value : 0);
         k.Matrix(p.DecoupleMatrix); k.Bits((int)p.DecoupleMode); k.Matrix(p.DecoupleChromaMatrix); k.Array(p.DecoupleChromaAmp);
         k.Matrix(p.InputPrimaries); k.Array(p.InputWhitePoint);
-        k.Add(p.DustEnabled); k.Bits(p.DustSpots.Count);
-        foreach (var s in p.DustSpots)
+        k.Add(p.DustEnabled);
+        if (p.DustEnabled)
         {
-            k.Add(s.X); k.Add(s.Y); k.Add(s.Radius); k.Add(s.Automatic); k.Add(s.Confidence); k.Bits((int)s.Mode);
-            k.Optional(s.SourceX); k.Optional(s.SourceY); k.Add(s.Feather); k.Add(s.Opacity); k.Points(s.Path);
+            k.Bits(p.DustSpots.Count);
+            foreach (var s in p.DustSpots)
+            {
+                k.Add(s.X); k.Add(s.Y); k.Add(s.Radius); k.Add(s.Automatic); k.Add(s.Confidence); k.Bits((int)s.Mode);
+                k.Optional(s.SourceX); k.Optional(s.SourceY); k.Add(s.Feather); k.Add(s.Opacity); k.Points(s.Path);
+            }
+            k.Add(p.AutomaticDustMask?.ContentHash);
+            if (p.AutomaticDustMask is { } mask) { k.Bits(mask.Width); k.Bits(mask.Height); k.Rect(mask.Bounds); }
         }
-        k.Add(p.AutomaticDustMask?.ContentHash);
-        if (p.AutomaticDustMask is { } mask) { k.Bits(mask.Width); k.Bits(mask.Height); k.Rect(mask.Bounds); }
         k.Add(p.Rotation); k.Bits(p.QuarterTurns); k.Add(p.FlipH); k.Add(p.FlipV); k.Rect(p.CropRect);
         k.Add(p.PositiveCalibrated); k.Add(p.PositiveWhiteReferenceSet); k.Add(p.PositiveBlackReferenceSet);
         k.Matrix(p.PositiveCameraToWorking); k.Array(p.PositiveCameraWhiteBalance); k.Matrix(p.NegativeCameraToWorking);

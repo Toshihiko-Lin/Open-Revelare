@@ -7,6 +7,7 @@ using Avalonia.Input;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Avalonia.Interactivity;
+using OpenRevelare.ColorManagement;
 using OpenRevelare.Core;
 using OpenRevelare.Gui.Controls;
 using OpenRevelare.Gui.Models;
@@ -20,6 +21,102 @@ namespace OpenRevelare.Tests;
 public class V4Wave2CinemaDiTests
 {
     private const BindingFlags Private = BindingFlags.Instance | BindingFlags.NonPublic;
+
+    [AvaloniaFact]
+    public void Pane_grip_coalesces_moves_per_frame_and_flushes_release_and_capture_loss()
+    {
+        var grip = new Border { Width = 20, Height = 100, Focusable = true };
+        var window = new Window { Width = 400, Height = 300, Content = grip };
+        using var pointer = new Avalonia.Input.Pointer(501, PointerType.Mouse, true);
+        int updates = 0;
+        double size = 100;
+        PaneGrip.Attach(grip, Dock.Left, () => size, value => { updates++; size = value ?? 100; });
+        var pressed = new PointerPointProperties(RawInputModifiers.LeftMouseButton, PointerUpdateKind.LeftButtonPressed);
+        void Press() => grip.RaiseEvent(new PointerPressedEventArgs(grip, pointer, window, new(10, 10), 0, pressed, KeyModifiers.None, 1));
+        void Move(int x) => grip.RaiseEvent(new PointerEventArgs(InputElement.PointerMovedEvent, grip, pointer,
+            window, new(x, 10), 0, pressed, KeyModifiers.None));
+        window.Show();
+        try
+        {
+            Press();
+            Assert.Contains("dragging", grip.Classes);
+            for (int x = 11; x <= 110; x++) Move(x);
+            Assert.Equal(0, updates);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(1, updates);
+            Assert.Equal(200, size);
+            Move(130);
+            grip.RaiseEvent(new PointerReleasedEventArgs(grip, pointer, window, new(130, 10), 0,
+                new PointerPointProperties(), KeyModifiers.None, MouseButton.Left));
+            Assert.Equal(2, updates);
+            Assert.Equal(220, size);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(2, updates);
+            Press();
+            Move(25);
+            pointer.Capture(null);
+            Assert.Equal(3, updates);
+            Assert.Equal(235, size);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(3, updates);
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaFact]
+    public async Task Gallery_cancels_hidden_work_and_resumes_only_after_release()
+    {
+        using var vm = await PhaseBRoll.Open();
+        vm.EnterDevelop();
+        vm.RenderWorkflow = RenderWorkflowMode.CinemaDi;
+        vm.SetCinemaStockGalleryVisible(false);
+        vm.PrintExposureEv = .75;
+        await vm.EnsureCinemaLutPreviewsForTestAsync();
+        Assert.Empty(vm.CinemaLutPreviews);
+        vm.BeginInteractive();
+        vm.SetCinemaStockGalleryVisible(true);
+        vm.PrintExposureEv = .5;
+        await vm.EnsureCinemaLutPreviewsForTestAsync();
+        Assert.Empty(vm.CinemaLutPreviews);
+        vm.EndInteractive();
+        await (Task)typeof(MainViewModel).GetField("_galleryTask", Private)!.GetValue(vm)!;
+        Assert.NotEmpty(vm.CinemaLutPreviews);
+        var original = vm.CinemaLutPreviews;
+        vm.SetCinemaStockGalleryVisible(false);
+        vm.PrintExposureEv = .25;
+        await vm.EnsureCinemaLutPreviewsForTestAsync();
+        Assert.Same(original, vm.CinemaLutPreviews);
+        vm.SetCinemaStockGalleryVisible(true);
+        await vm.EnsureCinemaLutPreviewsForTestAsync();
+        Assert.NotSame(original, vm.CinemaLutPreviews);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1000)]
+    public async Task Shared_preparation_matches_each_stock_SDR_rendition(int peak)
+    {
+        using var vm = await PhaseBRoll.Open();
+        var source = (WorkingFrame)typeof(MainViewModel).GetField("_previewWorking", Private)!.GetValue(vm)!;
+        using var cmm = new LittleCmsEngine();
+        const ColorPipelineVersion version = ColorPipelineVersion.DiV3;
+        var grade = vm.RenderParamsForTest();
+        grade.RenderWorkflow = RenderWorkflowMode.CinemaDi;
+        grade.HdrPeakNits = peak;
+        grade.PrintExposureEv = .75;
+        grade.PrinterLights = [1, -3, 2];
+        grade = EffectiveFrameParameters.Resolve(grade, version);
+        var film = Pipeline.PrepareFilm(source, grade, version);
+        foreach (string path in PrintLuts.Builtins.Select(stock => stock.Id).Prepend(""))
+        {
+            grade.PrintLut = path;
+            grade.PrintLutOutput = path.Length == 0 ? "" : "Rec709";
+            var old = Pipeline.RenderSdrRendition(source, grade, version, cmm);
+            var shared = MainViewModel.RenderStock(film, grade, version, cmm);
+            Assert.Equal(old.Encoding, shared.Encoding);
+            Assert.True(old.Pixels.Data.AsSpan().SequenceEqual(shared.Pixels.Data));
+        }
+    }
 
     [AvaloniaFact]
     public async Task Gallery_compares_live_stocks_and_routes_selection_import_and_roll_sync()
@@ -364,18 +461,22 @@ public class V4Wave2CinemaDiTests
         foreach (var id in Enum.GetValues<DiNodeId>()) Assert.False(vm.CanBypassDiNode(id));
         vm.ShowCineonLogView();
         float[] Log() => ((ImageBuffer)typeof(MainViewModel).GetField("_previewLogRaw", Private)!.GetValue(vm)!).Data;
+        await vm.ScheduledRenderTask;
         var baseline = Log();
         vm.PrintExposureEv = 1;
         vm.PrintLutIndex = 1;
         vm.Black = .25;
+        await vm.ScheduledRenderTask;
         Assert.NotEqual(baseline, Log());
         Assert.True(vm.CanBypassDiNode(DiNodeId.PrinterLights));
         Assert.False(vm.CanBypassDiNode(DiNodeId.PrintFilm));
         Assert.False(vm.CanBypassDiNode(DiNodeId.OutputTrim));
         vm.DiBypassNode01 = true;
+        await vm.ScheduledRenderTask;
         Assert.Equal(baseline, Log());
         vm.DiBypassNode01 = false;
         vm.DiBypassAll = true;
+        await vm.ScheduledRenderTask;
         Assert.Equal(baseline, Log());
         vm.PrintExposureEv = 0;
         Assert.False(vm.DiBypassAll);

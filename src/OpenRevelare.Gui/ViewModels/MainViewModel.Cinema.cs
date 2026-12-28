@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using Avalonia.Media.Imaging;
+using OpenRevelare.ColorManagement;
 using OpenRevelare.Core;
 using OpenRevelare.Gui.Models;
 using OpenRevelare.Gui.Services;
@@ -22,10 +23,27 @@ public partial class MainViewModel
         finally { foreach (var image in previous) image?.Dispose(); }
     }
 
+    internal bool IsCinemaStockGalleryVisible { get; private set; } = true;
+
+    internal void SetCinemaStockGalleryVisible(bool visible)
+    {
+        if (IsCinemaStockGalleryVisible == visible) return;
+        IsCinemaStockGalleryVisible = visible;
+        if (visible) ScheduleGallery();
+        else PauseGallery();
+    }
+
+    private void PauseGallery()
+    {
+        if (_galleryRender is null) return;
+        _galleryRender.Cancel();
+        _galleryRender = null;
+        _galleryKey = null; // the cancelled key never reached the screen
+    }
+
     private void ClearGallery()
     {
-        _galleryRender?.Cancel();
-        _galleryRender = null;
+        PauseGallery();
         _galleryKey = null;
         if (CinemaLutPreviews.Length != 0) ReplaceGallery([]);
     }
@@ -49,6 +67,8 @@ public partial class MainViewModel
             ClearGallery();
             return;
         }
+
+        if (!IsCinemaStockGalleryVisible || _interacting || _suppressRender) return;
 
         // Keep the light grade, but compare stocks before any output trim or monitoring taps.
         var p = new CinemaDiBypassState(PreviewBypass.Lights, true, true).ApplyPreviewBypass(ForPreview(BuildParams()));
@@ -81,7 +101,10 @@ public partial class MainViewModel
             await Task.Run(() =>
             {
                 var tile = source.WithPixels(Resample.ToLongEdge(source.Pixels, 160, allowUpscale: false));
-                var grade = ThumbnailRenderer.ForSize(p, tile.Pixels.Width, tile.Pixels.Height);
+                var grade = EffectiveFrameParameters.Resolve(
+                    ThumbnailRenderer.ForSize(p, tile.Pixels.Width, tile.Pixels.Height), version);
+                token.ThrowIfCancellationRequested();
+                var film = Pipeline.PrepareFilm(tile, grade, version);
                 string declared = p.PrintLutOutput;
                 for (int i = 0; i < paths.Length; i++)
                 {
@@ -91,7 +114,7 @@ public partial class MainViewModel
                         grade.PrintLut = paths[i];
                         if (i != 0 && PrintLuts.Resolve(paths[i]) is null) continue;
                         grade.PrintLutOutput = i == 0 ? string.Empty : i == custom ? declared : PrefillOutput(paths[i], null).ToString();
-                        images[i] = BuildFallbackBitmap(Pipeline.RenderSdrRendition(tile, grade, version, ColorManagement));
+                        images[i] = BuildFallbackBitmap(RenderStock(film, grade, version, ColorManagement));
                     }
                     catch (Exception ex) when (ex is not OutOfMemoryException and not OperationCanceledException)
                     {
@@ -99,18 +122,39 @@ public partial class MainViewModel
                     }
                 }
             }, token);
-            if (_galleryRender != generation || token.IsCancellationRequested) return;
+            if (_galleryRender != generation || token.IsCancellationRequested ||
+                !IsCinemaStockGalleryVisible || _interacting || !ReferenceEquals(source, _previewWorking)) return;
             var completed = images;
             images = [];
             ReplaceGallery(completed);
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        catch (Exception ex)
+        {
+            if (_galleryRender == generation)
+            {
+                _galleryKey = null;
+                System.Diagnostics.Debug.WriteLine($"Stock gallery unavailable: {ex}");
+            }
+        }
         finally
         {
             foreach (var image in images) image?.Dispose();
             if (_galleryRender == generation) _galleryRender = null;
             generation.Dispose();
         }
+    }
+
+    // Same master/template contract as Pipeline.RenderSdrRendition. Both finishes
+    // must leave the shared preparation intact for the next stock.
+    internal static RenderedFrame RenderStock(PreparedFilmFrame film, FrameParams grade,
+        ColorPipelineVersion version, IColorManagementEngine cmm)
+    {
+        var master = Pipeline.RenderPreparedFilm(film, grade, version, cmm);
+        if (master.Encoding.Range != NumericRange.Extended ||
+            (version == ColorPipelineVersion.DiV3 && grade.OutputIntent == OutputIntent.None)) return master;
+        var template = Pipeline.RenderPreparedFilm(film, grade.SdrRendition(ColorSpaces.Srgb, version), version, cmm);
+        return HdrGainMap.ColourMatchedSdrBase(template, master, ColorSpaces.Srgb);
     }
 
     private int _selectedDiNode = 1;

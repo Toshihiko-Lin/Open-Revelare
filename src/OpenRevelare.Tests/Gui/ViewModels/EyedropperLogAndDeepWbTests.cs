@@ -33,7 +33,9 @@ public sealed class EyedropperLogAndDeepWbTests
         var previews = Field<PreparedPreviewCache>(vm, "_preparedPreviews");
         long size = previews.ResidentBytes;
         int edits = Field<int>(vm, "_editVersion");
+        vm.AnalysisPlotIndex = 1;
         vm.ShowCineonLogView();
+        await vm.ScheduledRenderTask;
         Assert.True(vm.ShowLogView, vm.StatusText);
         Assert.True(vm.Waveform?.IsCineonLog, vm.StatusText);
         Assert.Equal(size, previews.ResidentBytes);
@@ -213,14 +215,19 @@ public sealed class EyedropperLogAndDeepWbTests
     {
         using var vm = await PhaseBRoll.Open();
         vm.RenderWorkflow = RenderWorkflowMode.CinemaDi;
+        vm.AnalysisPlotIndex = 1;
         vm.ShowCineonLogView();
+        await vm.ScheduledRenderTask;
         var before = Field<ImageBuffer>(vm, "_previewLogRaw").Data;
         vm.PrintLutIndex = 1; vm.Black = .4;
+        await vm.ScheduledRenderTask;
         Assert.Equal(before, Field<ImageBuffer>(vm, "_previewLogRaw").Data);
         vm.PrintExposureEv = 1;
+        await vm.ScheduledRenderTask;
         var after = Field<ImageBuffer>(vm, "_previewLogRaw").Data;
         Assert.Equal(FrameParams.CineonCodesPerStop / 1023, after[33] - before[33], 5);
         vm.PrintContrast = 1;
+        await vm.ScheduledRenderTask;
         Assert.True(vm.Waveform!.IsCineonLog);
         Assert.True(vm.Waveform.OverflowCount + vm.Waveform.UnderflowCount > 0);
         Assert.All(Field<RenderedFrame>(vm, "_previewRenderedFrame").Pixels.Data, v => Assert.InRange(v, 0f, 1f));

@@ -173,24 +173,29 @@ public partial class MainViewModel
     private void PublishCompletePreview(
         RenderedFrame rendered,
         PresentationScene scene,
-        Bitmap fallback,
+        Bitmap? fallback,
         HistogramData histogram,
         Bitmap? clippingOverlay,
         PresentationScene? clippingScene,
-        bool refreshSprocketMask = false)
+        bool refreshSprocketMask = false,
+        LogMonitor? monitor = null,
+        PreparedScopes? scopes = null)
     {
         ArgumentNullException.ThrowIfNull(rendered);
         ArgumentNullException.ThrowIfNull(scene);
-        ArgumentNullException.ThrowIfNull(fallback);
+        if (monitor is null) ArgumentNullException.ThrowIfNull(fallback);
         ArgumentNullException.ThrowIfNull(histogram);
 
         UpdatePresentation(() =>
         {
             _previewRenderedFrame = rendered;
-            PreviewImage = fallback;
+            _previewLogRaw = monitor?.Raw;
+            _logUnderflow = monitor?.Underflow ?? 0;
+            _logOverflow = monitor?.Overflow ?? 0;
+            if (fallback is not null) PreviewImage = fallback;
             Histogram = histogram;
             // One place for every publication path, and only when it is on screen.
-            UpdateAnalysisScopes(scene);
+            UpdateAnalysisScopes(scene, scopes);
             ClippingOverlay = clippingOverlay;
             ClippingScene = clippingScene;
             if (refreshSprocketMask && ShowSprocketMask && _sprocketOverlayDirty)
@@ -208,6 +213,8 @@ public partial class MainViewModel
         UpdatePresentation(() =>
         {
             _previewRenderedFrame = null;
+            _previewLogRaw = null;
+            _logUnderflow = _logOverflow = 0;
             UpdateAnalysisScopes(null);
             PreviewHighlightHeadroom = 1f;
             PreviewScene = null;

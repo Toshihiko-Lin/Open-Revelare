@@ -35,6 +35,185 @@ public sealed class DarkroomWorkbenchTests
     private static double[] U(MainViewModel vm) => vm.RenderParamsForTest().DarkroomSettings.EnlargerLogExposure;
     private static RenderCacheKey RenderKey(MainViewModel vm) => PreviewParametersKey.Render(vm.RenderParamsForTest(), ColorPipelineVersion.DiV3);
 
+    [AvaloniaFact]
+    public async Task Drag_preserves_both_film_sizes_and_settles_to_exact_full_print()
+    {
+        using var vm = new MainViewModel(() => 2L << 30);
+        var pixels = new ImageBuffer(1600, 1600);
+        for (int i = 0; i < pixels.Data.Length; i++) pixels.Data[i] = .05f + (i % 113) * .007f;
+        var path = Path.Combine(TestDataIsolation.Root, $"drag-{Guid.NewGuid():N}.tif");
+        TiffIO.ExportTiff16(pixels, path);
+        await vm.LoadRollAsync([path]);
+        await PhaseBRoll.Settle(vm);
+        vm.EnterDevelop();
+        vm.RenderWorkflow = RenderWorkflowMode.Darkroom;
+        vm.DarkroomBorderPercent = 6;
+        vm.EnlargerExposureStops = .25;
+        await PhaseBRoll.Settle(vm);
+        var cache = Field<FilmPreviewCache>(vm, "_filmPreviews");
+        var source = Field<WorkingFrame>(vm, "_previewWorking");
+        Assert.Equal(1600, source.Pixels.Width);
+        long start = cache.Preparations;
+        vm.BeginInteractive();
+        vm.EnlargerExposureStops = .5;
+        await vm.InteractiveRenderTask;
+        var proxy = Field<WorkingFrame>(vm, "_dragSmall");
+        Assert.Equal(800, proxy.Pixels.Width);
+        Assert.Equal(800, vm.PreviewScene!.Size.Width);
+        Assert.Equal(start + 1, cache.Preparations);
+        long hits = cache.Hits;
+        vm.EndInteractive();
+        await vm.ScheduledRenderTask;
+        Assert.True(cache.Hits > hits);
+        Assert.Equal(1600, vm.PreviewScene!.Size.Width);
+        Assert.Equal(6, vm.DarkroomBorderPercent);
+        vm.BeginInteractive();
+        vm.EnlargerYellowCc = 12;
+        await vm.InteractiveRenderTask;
+        Assert.Same(proxy, Field<WorkingFrame>(vm, "_dragSmall"));
+        vm.EndInteractive();
+        await vm.ScheduledRenderTask;
+        Assert.Equal(start + 1, cache.Preparations);
+        vm.DarkroomPaperAspect = DarkroomPaperAspect.Ratio5x4;
+        vm.SetDarkroomOpticalCropLive(1.5, .2, -.1);
+        vm.CommitDarkroomOpticalCropEdit();
+        vm.RotateCw();
+        vm.FlipHorizontal();
+        vm.Rotation = 7;
+        await PhaseBRoll.Settle(vm);
+        Assert.Same(source, Field<WorkingFrame>(vm, "_previewWorking"));
+        Assert.True(vm.HasDarkroomOpticalCrop);
+        Assert.Equal(1, vm.RenderParamsForTest().QuarterTurns);
+        Assert.True(vm.RenderParamsForTest().FlipH);
+        vm.BeginInteractive();
+        vm.EnlargerExposureStops = .75;
+        await vm.InteractiveRenderTask;
+        Assert.Same(proxy, Field<WorkingFrame>(vm, "_dragSmall"));
+        Assert.InRange(Math.Max(vm.PreviewScene!.Size.Width, vm.PreviewScene.Size.Height), 1, 800);
+        long preparedBeforeRelease = cache.Preparations;
+        hits = cache.Hits;
+        vm.EndInteractive();
+        await vm.ScheduledRenderTask;
+        Assert.Equal(preparedBeforeRelease, cache.Preparations);
+        Assert.True(cache.Hits > hits);
+        using var cmm = new LittleCmsEngine();
+        var expected = Pipeline.Render(source, vm.RenderParamsForTest(), ColorPipelineVersion.DiV3, cmm);
+        Assert.True(expected.Pixels.Data.AsSpan().SequenceEqual(Field<RenderedFrame>(vm, "_previewRenderedFrame").Pixels.Data));
+    }
+
+    [AvaloniaFact]
+    public async Task Proof_batches_coalesce_pan_cancel_on_switch_and_retire_replaced_images()
+    {
+        using var vm = await Open();
+        int batches = 0;
+        vm.RingAroundTiles.CollectionChanged += (_, e) =>
+        {
+            Assert.True(Dispatcher.UIThread.CheckAccess());
+            Assert.Equal(System.Collections.Specialized.NotifyCollectionChangedAction.Reset, e.Action);
+            if (vm.RingAroundTiles.Count > 0) batches++;
+        };
+        vm.BeginRingAroundSession();
+        var first = vm.DarkroomToolsTask;
+        Assert.False(first.IsCompleted);
+        for (int i = 1; i <= 50; i++) vm.SetDarkroomViewport((.1, .1, i / 100d, .5));
+        var latest = vm.DarkroomToolsTask;
+        await Task.WhenAll(first, latest);
+        Assert.Equal(1, batches);
+        Assert.Equal(7, vm.RingAroundTiles.Count);
+        var old = vm.RingAroundTiles[0].Thumbnail!;
+        vm.SetDarkroomViewport((.1, .1, .5, .5));
+        Assert.Same(latest, vm.DarkroomToolsTask);
+        vm.SetDarkroomViewport((.1, .1, .2, .2));
+        await vm.DarkroomToolsTask;
+        Assert.Equal(2, batches);
+        Assert.True(vm.RingAroundTiles[0].Thumbnail!.PixelSize.Width < old.PixelSize.Width);
+        vm.SetDarkroomViewport(null);
+        var cancelled = vm.DarkroomToolsTask;
+        vm.IsTestStripOpen = true;
+        await Task.WhenAll(cancelled, vm.DarkroomToolsTask);
+        Assert.Empty(vm.RingAroundTiles);
+        Assert.Equal(2, batches);
+        Assert.Equal(5, vm.TestStripTiles.Count);
+        vm.IsTestStripOpen = false;
+        vm.Dispose();
+        Assert.ThrowsAny<Exception>(() => { using var buffer = old.Lock(); });
+    }
+
+    [AvaloniaTheory]
+    [InlineData("ring", false)]
+    [InlineData("test", false)]
+    [InlineData("grade", false)]
+    [InlineData("ring", true)]
+    [InlineData("test", true)]
+    [InlineData("grade", true)]
+    public async Task Partial_proof_batches_dispose_created_bitmaps_on_cancellation_or_failure(string tool, bool fail)
+    {
+        using var vm = await Open();
+        if (tool == "grade")
+        {
+            vm.Monochrome = true;
+            await PhaseBRoll.Settle(vm);
+        }
+        var built = new List<Avalonia.Media.Imaging.WriteableBitmap>();
+        vm.DarkroomTileRenderedForTest = bitmap =>
+        {
+            Assert.False(Dispatcher.UIThread.CheckAccess());
+            built.Add(bitmap);
+            if (fail) throw new InvalidOperationException("proof cleanup test");
+            Field<CancellationTokenSource>(vm, "_darkroomToolsCts").Cancel();
+        };
+        if (tool == "ring") vm.BeginRingAroundSession();
+        else if (tool == "test") vm.IsTestStripOpen = true;
+        else vm.IsGradeStripOpen = true;
+        await vm.DarkroomToolsTask;
+        Assert.Single(built);
+        Assert.Empty(vm.RingAroundTiles);
+        Assert.Empty(vm.TestStripTiles);
+        Assert.Empty(vm.GradeStripTiles);
+        Assert.ThrowsAny<Exception>(() => { using var buffer = built[0].Lock(); });
+        if (fail) Assert.Contains("proof cleanup test", vm.StatusText);
+        vm.DarkroomTileRenderedForTest = null;
+        vm.SetDarkroomViewport((.1, .1, .5, .5));
+        await vm.DarkroomToolsTask;
+        Assert.Equal(tool == "test" ? 5 : 7,
+            vm.RingAroundTiles.Count + vm.TestStripTiles.Count + vm.GradeStripTiles.Count);
+    }
+
+    [AvaloniaFact]
+    public async Task Exposure_changes_are_targeted_and_loads_flush_workbench_synchronously_once()
+    {
+        using var vm = await Open();
+        var window = new MainWindow { DataContext = vm };
+        try
+        {
+            window.Show();
+            window.UpdateLayout();
+            var names = new HashSet<string?>();
+            vm.PropertyChanged += (_, e) => names.Add(e.PropertyName);
+            vm.EnlargerExposureStops = .5;
+            vm.EnlargerYellowCc = 15;
+            vm.EnlargerAdditiveR = .25;
+            Assert.Contains(nameof(vm.RedLampSecondsText), names);
+            Assert.Contains(nameof(vm.RenderSettingsSummary), names);
+            Assert.DoesNotContain(nameof(vm.DarkroomPaperStock), names);
+            Assert.DoesNotContain(nameof(vm.DarkroomBorderPercent), names);
+            Assert.DoesNotContain(nameof(vm.DarkroomPaperBaseDisplayRgb), names);
+            Assert.DoesNotContain(nameof(vm.DarkroomPaperGrade), names);
+            int before = window.WorkbenchUpdates;
+            typeof(MainViewModel).GetMethod("LoadParams", BindingFlags.NonPublic | BindingFlags.Instance)!
+                .Invoke(vm, [vm.RenderParamsForTest()]);
+            Assert.Equal(before + 1, window.WorkbenchUpdates);
+            vm.RenderWorkflow = RenderWorkflowMode.CinemaDi;
+            Assert.Equal(before + 2, window.WorkbenchUpdates);
+        }
+        finally
+        {
+            window.DataContext = null;
+            window.Close();
+            Dispatcher.UIThread.RunJobs();
+        }
+    }
+
     [Fact]
     public async Task Reflective_print_keeps_the_roll_peak_and_three_independent_finishes()
     {
@@ -131,12 +310,14 @@ public sealed class DarkroomWorkbenchTests
         int depth = UndoDepth(vm);
         var before = U(vm);
         vm.BeginRingAroundSession();
+        await vm.DarkroomToolsTask;
         Assert.Equal(7, vm.RingAroundTiles.Count);
         Assert.All(vm.RingAroundTiles, t => Assert.NotNull(t.Thumbnail));
         foreach (string label in new[] { "+Y", "+M" })
         {
             var tile = vm.RingAroundTiles.Single(t => t.Label == label);
             vm.StepRingAroundCandidate(tile);
+            await vm.DarkroomToolsTask;
             Assert.Equal(tile.EnlargerLogExposure, U(vm));
             Assert.Equal(U(vm), vm.RingAroundTiles[0].EnlargerLogExposure);
             Assert.Equal(depth, UndoDepth(vm));
@@ -168,11 +349,13 @@ public sealed class DarkroomWorkbenchTests
         vm.EnlargerYellowCc = 18;
         double y = vm.EnlargerYellowCc;
         vm.IsTestStripOpen = true;
+        await vm.DarkroomToolsTask;
         Assert.Equal(5, vm.TestStripTiles.Count);
         int width = vm.TestStripTiles[0].Thumbnail.PixelSize.Width;
         vm.TestStripSameRoiMode = true;
         vm.TestStripStepCount = 7;
         vm.TestStripStepStops = .5;
+        await vm.DarkroomToolsTask;
         Assert.Equal(7, vm.TestStripTiles.Count);
         Assert.All(vm.TestStripTiles, t => Assert.True(t.Thumbnail.PixelSize.Width > width));
         vm.ApplyTestStripStep(vm.TestStripSteps[4]);
@@ -182,9 +365,11 @@ public sealed class DarkroomWorkbenchTests
         vm.Monochrome = true;
         Assert.True(vm.IsDarkroomMonochromePaper);
         vm.IsGradeStripOpen = true;
+        await vm.DarkroomToolsTask;
         Assert.Equal(7, vm.GradeStripTiles.Count);
         Assert.Equal("00", vm.GradeStripTiles[0].Label);
         vm.SelectGradeStripGrade(4);
+        await vm.DarkroomToolsTask;
         Assert.Equal(4, vm.DarkroomPaperGrade);
         Assert.Equal(4, Assert.Single(vm.GradeStripTiles, t => t.IsActive).Grade);
         vm.Undo();
@@ -312,6 +497,7 @@ public sealed class DarkroomWorkbenchTests
         var original = U(vm);
         vm.SetDarkroomViewport((.2, .2, .2, .2));
         vm.BeginRingAroundSession();
+        await vm.DarkroomToolsTask;
         Assert.True(vm.RingAroundTiles[0].Thumbnail!.PixelSize.Width < 40);
         vm.StepRingAroundCandidate(6);
         string path = Path.ChangeExtension(frame.Path, "ncproj");

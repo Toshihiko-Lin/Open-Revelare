@@ -619,6 +619,9 @@ public sealed class PhaseB2UiContractTests
             Assert.Equal(new double[] { 6, 2, 4, 2, 6 }, band.Children.Select(tick => tick.Height));
             Assert.Equal(7.5, Canvas.GetLeft(band.Children[0]));
             Assert.Equal(band.Bounds.Width - 8.5, Canvas.GetLeft(band.Children[^1]));
+            var marks = band.Children.ToArray();
+            row.TickPositions = [0, .1, .3, .7, 1];
+            Assert.Equal(marks, band.Children.ToArray());
             row.TickPositions = [0, .1, 1];
             Assert.Equal(7.5 + .1 * (band.Bounds.Width - 16), Canvas.GetLeft(band.Children[1]), 6);
             var thumb = row.GetVisualDescendants().OfType<Border>().Single(b => b.Name == "ThumbVisual");

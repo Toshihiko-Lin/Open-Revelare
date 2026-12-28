@@ -82,13 +82,17 @@ public partial class MainViewModel
         if (double.IsFinite(value) && Math.Abs(old - value) > 1e-12) ChangePaper(_ => set(value));
     }
 
-    private void ChangePaper(Action<DarkroomModeSettings> change)
+    private void ChangePaper(Action<DarkroomModeSettings> change, bool exposureOnly = false)
     {
         if (!IsDarkroomWorkflow || !_paramsLoaded || _suppressRender || _notifyingPaper) return;
         CancelRingAroundSession();
         change(_darkroomSettings);
-        if (!IsDarkroomMonochromePaper) IsGradeStripOpen = false;
-        NotifyPaper();
+        if (exposureOnly) NotifyExposure();
+        else
+        {
+            if (!IsDarkroomMonochromePaper) IsGradeStripOpen = false;
+            NotifyPaper();
+        }
         ScheduleRender();
     }
 
@@ -202,7 +206,7 @@ public partial class MainViewModel
     private void SetExposure(double[] next)
     {
         if (next.All(double.IsFinite) && !next.SequenceEqual(ExposureU))
-            ChangePaper(p => p.EnlargerLogExposure = next);
+            ChangePaper(p => p.EnlargerLogExposure = next, exposureOnly: true);
     }
     private void DarkroomAction(Action change)
     {
@@ -246,7 +250,9 @@ public partial class MainViewModel
 
     // A ComboBox or bounded fader may coerce its value while its items/range change.
     private bool _notifyingPaper;
-    private void NotifyPaper()
+    private void NotifyPaper() => NotifyExposure(includePaper: true);
+
+    private void NotifyExposure(bool includePaper = false)
     {
         _notifyingPaper = true;
         try
@@ -256,23 +262,26 @@ public partial class MainViewModel
             OnPropertyChanged(nameof(GreenLampSecondsText));
             OnPropertyChanged(nameof(BlueLampSecondsText));
             OnPropertyChanged(nameof(DichroicPackText));
-            OnPropertyChanged(nameof(IsSubtractiveHeadMode));
-            OnPropertyChanged(nameof(IsAdditiveHeadMode));
-            OnPropertyChanged(nameof(ExposureTrackLabel));
-            OnPropertyChanged(nameof(DarkroomBorderPercent));
-            OnPropertyChanged(nameof(DarkroomPaperStock));
-            OnPropertyChanged(nameof(DarkroomPaperIndex));
-            OnPropertyChanged(nameof(ActiveDarkroomPaperName));
-            OnPropertyChanged(nameof(IsDarkroomColorPaper));
-            OnPropertyChanged(nameof(IsDarkroomMonochromePaper));
-            OnPropertyChanged(nameof(DarkroomPaperMatte));
-            OnPropertyChanged(nameof(DarkroomPaperGrade));
-            OnPropertyChanged(nameof(DarkroomPaperGradeText));
-            OnPropertyChanged(nameof(DarkroomPaperPreflash));
-            OnPropertyChanged(nameof(DarkroomPaperPreflashPercent));
-            OnPropertyChanged(nameof(DarkroomBwToning));
-            OnPropertyChanged(nameof(DarkroomBwToningIndex));
-            OnPropertyChanged(nameof(DarkroomPaperBaseDisplayRgb));
+            if (includePaper)
+            {
+                OnPropertyChanged(nameof(IsSubtractiveHeadMode));
+                OnPropertyChanged(nameof(IsAdditiveHeadMode));
+                OnPropertyChanged(nameof(ExposureTrackLabel));
+                OnPropertyChanged(nameof(DarkroomBorderPercent));
+                OnPropertyChanged(nameof(DarkroomPaperStock));
+                OnPropertyChanged(nameof(DarkroomPaperIndex));
+                OnPropertyChanged(nameof(ActiveDarkroomPaperName));
+                OnPropertyChanged(nameof(IsDarkroomColorPaper));
+                OnPropertyChanged(nameof(IsDarkroomMonochromePaper));
+                OnPropertyChanged(nameof(DarkroomPaperMatte));
+                OnPropertyChanged(nameof(DarkroomPaperGrade));
+                OnPropertyChanged(nameof(DarkroomPaperGradeText));
+                OnPropertyChanged(nameof(DarkroomPaperPreflash));
+                OnPropertyChanged(nameof(DarkroomPaperPreflashPercent));
+                OnPropertyChanged(nameof(DarkroomBwToning));
+                OnPropertyChanged(nameof(DarkroomBwToningIndex));
+                OnPropertyChanged(nameof(DarkroomPaperBaseDisplayRgb));
+            }
             OnPropertyChanged(nameof(RenderSettingsSummary));
             OnPropertyChanged(nameof(EnlargerTimerSecondsText));
             OnPropertyChanged(nameof(EnlargerTimerSeconds));

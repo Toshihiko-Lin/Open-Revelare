@@ -101,7 +101,7 @@ public partial class MainViewModel
                 _ => RotateCropCw(rect),
             };
             frame.Params = p;
-            SetThumbnail(frame, null);
+            ClearThumbnail(frame);
         }
         LoadParams(current.Params);
         SyncPreviewFrameRect();
@@ -172,7 +172,7 @@ public partial class MainViewModel
             if (frame.HasFrameOverride) continue;
             calibration.ApplyTo(frame.Params);
             frame.NotifyCalibrationStateChanged();
-            SetThumbnail(frame, null);
+            InvalidatePositiveThumbnail(frame);
         }
         NotifyCalibrationState();
     }
@@ -202,7 +202,7 @@ public partial class MainViewModel
             frame.Params.CalibrationOverride = rescue.Clone();
             snapshot.ApplyTo(frame.Params);
             frame.NotifyCalibrationStateChanged();
-            SetThumbnail(frame, null);
+            InvalidatePositiveThumbnail(frame);
         }
         else SetBaseline(snapshot, "manual");
     }
@@ -233,7 +233,7 @@ public partial class MainViewModel
         frame.Params.CalibrationOverride = null;
         _rollCalibration.Baseline.ApplyTo(frame.Params);
         frame.NotifyCalibrationStateChanged();
-        SetThumbnail(frame, null);
+        InvalidatePositiveThumbnail(frame);
         LoadParams(frame.Params);
         MarkEdit();
         CommitUndo();

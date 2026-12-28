@@ -85,9 +85,14 @@ public partial class MainWindow
         e.Handled = true;
     }
 
+    private bool _workbenchPending;
+    internal int WorkbenchUpdates { get; private set; }
     private void UpdateWorkbench()
     {
         if (Vm is not { } vm) return;
+        _workbenchPending = vm.IsUiBatchActive;
+        if (_workbenchPending) return;
+        WorkbenchUpdates++;
         if (vm.IsFilmCalibrationOpen && vm.CalibrationLocked && _mode != SampleMode.None) ExitMode();
         if (!vm.CanChooseRenderWorkflow && vm.IsFilmCalibrationOpen) vm.ExitFilmCalibration();
         SyncInspector();

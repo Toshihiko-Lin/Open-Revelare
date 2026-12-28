@@ -136,7 +136,7 @@ public partial class MainViewModel
                         p.WhitePoint = WbMath.WhiteSliderToPoint(0);
                     }
                     frame.Params = p;
-                    SetThumbnail(frame, null);
+                    InvalidatePositiveThumbnail(frame);
                     if (ReferenceEquals(frame, CurrentFrame) && _paramsLoaded) ApplyCurrentFrameAutoResult(result);
                 }
                 NotifyCalibrationState();

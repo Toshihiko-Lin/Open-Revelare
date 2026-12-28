@@ -5,7 +5,7 @@ namespace OpenRevelare.Gui.Services;
 
 /// <summary>Bounded physical-stage preparations for foreground preview edits. Decoded source
 /// ownership stays with the decode cache; weak references here cannot pin evicted RAW pixels.</summary>
-internal sealed class FilmPreviewCache(Func<long?> availableBytes, long byteLimit = 32L << 20, int countLimit = 2)
+internal sealed class FilmPreviewCache(Func<long?> availableBytes, long byteLimit = 48L << 20, int countLimit = 3)
 {
     private sealed record Entry(WeakReference<WorkingFrame> Source, SourceStamp? Stamp, FilmCacheKey Parameters,
         ColorPipelineVersion Version, PreparedFilmFrame Film);

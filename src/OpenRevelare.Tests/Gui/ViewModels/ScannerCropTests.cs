@@ -99,7 +99,7 @@ public sealed class ScannerCropTests
         await Ready(vm);
         Assert.Equal(3, vm.PreviewImage!.PixelSize.Height);
         var parent = vm.CurrentFrame!;
-        vm.CreateVirtualCopies(); // RefreshThumbnail on the outgoing frame
+        vm.CreateVirtualCopies(); // The settled thumbnail must already have the final strip dimensions.
         Assert.Equal(1, parent.Thumbnail!.PixelSize.Height);
         await Ready(vm);
         var copy = vm.CurrentFrame!;
@@ -110,9 +110,13 @@ public sealed class ScannerCropTests
         var preview = (WorkingFrame)Field("_previewWorking").GetValue(vm)!;
         var margin = (Rect?)Field("_previewMargin").GetValue(vm);
         var before = copy.Thumbnail;
+        copy.PositiveThumbnailKey = null; // Force a stale positive to exercise the background crop path.
         var render = (Task)Invoke(vm, "RenderThumbnailAsync", copy, preview, margin, CancellationToken.None)!;
         await render.WaitAsync(TimeSpan.FromSeconds(10));
         Assert.NotSame(before, copy.Thumbnail);
+        var rebuilt = copy.Thumbnail;
+        await (Task)Invoke(vm, "RenderThumbnailAsync", copy, preview, margin, CancellationToken.None)!;
+        Assert.Same(rebuilt, copy.Thumbnail);
         Assert.Equal(1, copy.Thumbnail!.PixelSize.Height);
 
         vm.HdrEnabled = true;
@@ -170,7 +174,7 @@ public sealed class ScannerCropTests
         var previous = frame.Thumbnail;
         Assert.NotNull(previous);
         frame.Params.CropRect = (0, 0, 0, 0);
-        Invoke(vm, "RefreshThumbnail", frame);
+        await (Task)Invoke(vm, "EnqueueOutgoingThumbnailRefresh", frame)!;
         Assert.Same(previous, frame.Thumbnail);
 
         Field("_cropRect").SetValue(vm, (0d, 0d, .001, .001));

@@ -126,6 +126,30 @@ public static class Resample
         return new ImageBuffer(dw, dh, both).InheritSourceFrom(src);
     }
 
+    /// <summary>Compute a rectangle of the downscaled image on the same sampling grid as
+    /// ToLongEdge. Resizing a rounded source crop independently shifts fractional edge taps.</summary>
+    public static ImageBuffer ToLongEdgeRegion(ImageBuffer src, int longEdge, int x, int y, int width, int height)
+    {
+        var (dw, dh) = LongEdgeSize(src.Width, src.Height, longEdge, allowUpscale: false);
+        if (width <= 0 || height <= 0 || x < 0 || y < 0 || x > dw - width || y > dh - height)
+            throw new ArgumentOutOfRangeException(nameof(width), "Region outside the resized image.");
+        if (dw == src.Width && dh == src.Height)
+        {
+            var slice = new ImageBuffer(width, height);
+            for (int row = 0; row < height; row++)
+                Array.Copy(src.Data, ((y + row) * dw + x) * 3, slice.Data, row * width * 3, width * 3);
+            return slice.InheritSourceFrom(src);
+        }
+
+        var columns = AreaTaps(src.Width, dw, x, width);
+        var rows = AreaTaps(src.Height, dh, y, height);
+        int first = rows[0].Start, end = rows[^1].Start + rows[^1].Weights.Length;
+        for (int i = 0; i < rows.Length; i++) rows[i].Start -= first;
+        var horizontal = FilterAxis(src.Data, src.Width, end - first, columns, true, first);
+        var pixels = FilterAxis(horizontal, width, end - first, rows, false);
+        return new ImageBuffer(width, height, pixels).InheritSourceFrom(src);
+    }
+
     internal static float[] ResizeOnCpu(ImageBuffer src, int dw, int dh)
     {
         // Horizontal first, into a full-height intermediate, then vertical: two 1-D passes cost
@@ -144,11 +168,16 @@ public static class Resample
         int srcLength = horizontally ? width : height;
         if (srcLength == length) return src;
 
+        return FilterAxis(src, width, height, AxisTaps(srcLength, length), horizontally);
+    }
+
+    private static float[] FilterAxis(float[] src, int width, int height,
+        (int Start, float[] Weights)[] taps, bool horizontally, int firstRow = 0)
+    {
+        int length = taps.Length;
         int dstWidth = horizontally ? length : width;
         int dstHeight = horizontally ? height : length;
         var dst = new float[checked(dstWidth * dstHeight * 3)];
-        // Computed once per axis: every output row (or column) shares the same weights.
-        (int Start, float[] Weights)[] taps = AxisTaps(srcLength, length);
 
         int lines = horizontally ? height : width;
         ParallelSweep.For(0, lines, line =>
@@ -162,7 +191,7 @@ public static class Resample
                     float w = weights[t];
                     if (w == 0f) continue;
                     int si = horizontally
-                        ? (line * width + (start + t)) * 3
+                        ? ((line + firstRow) * width + (start + t)) * 3
                         : ((start + t) * width + line) * 3;
                     r += src[si] * w; g += src[si + 1] * w; b += src[si + 2] * w;
                 }
@@ -176,7 +205,7 @@ public static class Resample
     }
 
     internal static (int Start, float[] Weights)[] AxisTaps(int source, int destination) => destination < source
-        ? AreaTaps(source, destination) : CatmullRomTaps(source, destination);
+        ? AreaTaps(source, destination, 0, destination) : CatmullRomTaps(source, destination);
 
     /// <summary>
     /// Exact area-average weights: output sample <c>i</c> covers the source interval
@@ -184,13 +213,13 @@ public static class Resample
     /// the fraction of itself that falls inside it. The weights of one output sample sum to 1, so a
     /// flat field keeps its value.
     /// </summary>
-    private static (int Start, float[] Weights)[] AreaTaps(int srcLength, int length)
+    private static (int Start, float[] Weights)[] AreaTaps(int srcLength, int length, int offset, int count)
     {
         double scale = (double)srcLength / length;
-        var taps = new (int, float[])[length];
-        for (int i = 0; i < length; i++)
+        var taps = new (int, float[])[count];
+        for (int i = 0; i < count; i++)
         {
-            double from = i * scale, to = (i + 1) * scale;
+            double from = (offset + i) * scale, to = (offset + i + 1) * scale;
             int first = Math.Clamp((int)Math.Floor(from), 0, srcLength - 1);
             int last = Math.Clamp((int)Math.Ceiling(to) - 1, first, srcLength - 1);
             var weights = new float[last - first + 1];

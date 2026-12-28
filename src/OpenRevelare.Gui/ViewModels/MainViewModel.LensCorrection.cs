@@ -72,7 +72,7 @@ public partial class MainViewModel
             { p.DistortionK1 = 0; p.VignetteAmount = 0; p.VignetteFalloff = 2.5; }
             p.EmbeddedLens = null; p.LensfunEnabled = false;
             p.LensCorrectionDiagnostic = ""; p.LensCorrectionOrigin = ""; p.LensCorrectionHasVignette = false;
-            SetThumbnail(frame,null);
+            InvalidatePositiveThumbnail(frame);
         }
         LoadParams(CurrentFrame.Params); MarkEdit(); CommitUndo(); RestartThumbnails(); ScheduleRender();
     }
@@ -86,7 +86,7 @@ public partial class MainViewModel
             {
                 f.Params.DistortionK1 = 0; f.Params.VignetteAmount = 0; f.Params.VignetteFalloff = 2.5;
                 if (f.Params.EmbeddedLens is null) { f.Params.LensCorrectionOrigin = ""; f.Params.LensCorrectionHasVignette = false; }
-                SetThumbnail(f, null);
+                InvalidatePositiveThumbnail(f);
             }
         if (_embeddedLens is null) { _lensCorrectionOrigin = ""; _lensCorrectionHasVignette = false; }
         DistortionK1 = 0; VignetteAmount = 0; VignetteFalloff = 2.5;
@@ -159,7 +159,7 @@ public partial class MainViewModel
             // Validate all sources before publishing a single atomic undoable change.
             BatchParameterEdit.Prepare(targets, _ => { }, frame);
             CommitUndo();
-            foreach (var (target, next) in prepared) { target.Params = next; SetThumbnail(target, null); }
+            foreach (var (target, next) in prepared) { target.Params = next; InvalidatePositiveThumbnail(target); }
             LoadParams(frame.Params);
             MarkEdit(); CommitUndo();
             LensCorrectionStatusText = LensOriginText();

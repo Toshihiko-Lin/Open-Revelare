@@ -50,7 +50,7 @@ public partial class MainViewModel
         NotifyLensfunInfo();
         if (_roll is not null && _paramsLoaded)
         {
-            foreach (var frame in Frames) SetThumbnail(frame, null);
+            foreach (var frame in Frames) InvalidatePositiveThumbnail(frame);
             MarkRollDirty();
             RestartThumbnails();
         }

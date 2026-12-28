@@ -72,7 +72,7 @@ public sealed class InteractiveRenderTests
                 Assert.True(last.IsCompletedSuccessfully, last.Exception?.ToString());
                 Assert.False((bool)typeof(MainViewModel).GetField("_interactiveRunning", Flags)!.GetValue(vm)!);
                 Assert.False((bool)typeof(MainViewModel).GetField("_interactivePending", Flags)!.GetValue(vm)!);
-                Assert.Null(typeof(MainViewModel).GetField("_dragSmall", Flags)!.GetValue(vm));
+                Assert.Same(reduced, ((WorkingFrame)typeof(MainViewModel).GetField("_dragSmall", Flags)!.GetValue(vm)!).Pixels);
                 Assert.Equal(0, lane.CurrentCount); // cancellation did not release someone else's lane
             }
             finally { lane.Release(); }

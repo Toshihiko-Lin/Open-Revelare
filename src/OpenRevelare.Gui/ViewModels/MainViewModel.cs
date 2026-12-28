@@ -107,7 +107,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     {
         if (_splitPaths.Count == 0) return;   // nothing on this roll decodes by region
         ClearTiles();
-        foreach (RollFrame f in Frames) SetThumbnail(f, null);
+        foreach (RollFrame f in Frames.Where(IsFrameSplit)) ClearThumbnail(f);
         if (CurrentFrame is null) return;
         if (!ResyncSplitPreview()) ScheduleRender();
         RestartThumbnails();
@@ -392,7 +392,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         _reordering = true;
         try
         {
-            foreach (var f in previous) { SetThumbnail(f, null); Frames.Remove(f); }
+            foreach (var f in previous) { ClearThumbnail(f); Frames.Remove(f); }
             for (int i = 0; i < next.Count; i++)
                 Frames.Insert(anchor + i, new RollFrame(path, i > 0)
                     { Params = next[i], SourceFingerprint = previous[0].SourceFingerprint });
@@ -773,15 +773,46 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         if (!ReferenceEquals(oldValue, newValue)) Retire(oldValue);
     }
 
-    /// <summary>Replace a film-strip thumbnail, retiring the one it displaces.</summary>
-    private void SetThumbnail(RollFrame f, Bitmap? bmp, Bitmap? negative = null)
+    private void SetPositiveThumbnail(RollFrame frame, Bitmap? bitmap, string? key = null)
     {
-        Bitmap? old = f.Thumbnail;
-        var previousNegative = f.NegativeThumbnail;
-        f.Thumbnail = bmp;
-        f.NegativeThumbnail = negative;
-        if (old != bmp) Retire(old);
-        if (previousNegative != negative) Retire(previousNegative);
+        var old = frame.Thumbnail;
+        frame.PositiveThumbnailKey = key;
+        frame.Thumbnail = bitmap;
+        if (!ReferenceEquals(old, bitmap)) Retire(old);
+    }
+
+    private void SetNegativeThumbnail(RollFrame frame, Bitmap? bitmap, string? key = null)
+    {
+        var old = frame.NegativeThumbnail;
+        frame.NegativeThumbnailKey = key;
+        frame.NegativeThumbnail = bitmap;
+        if (!ReferenceEquals(old, bitmap)) Retire(old);
+    }
+
+    private void InvalidatePositiveThumbnail(RollFrame frame)
+    {
+        CancelThumbnail(frame);
+        SetPositiveThumbnail(frame, null);
+    }
+
+    // Batch paste and auto-crop can change the grade alone, or also reorient
+    // the negative. An ordinary inner crop does not affect the negative.
+    private void ApplyThumbnailEdit(RollFrame frame, FrameParams next)
+    {
+        var old = frame.Params;
+        var margin = SplitCropOf(frame);
+        frame.Params = next;
+        if (old.IsPositiveFilm != next.IsPositiveFilm || old.QuarterTurns != next.QuarterTurns
+            || old.FlipH != next.FlipH || old.FlipV != next.FlipV || old.Rotation != next.Rotation
+            || margin != SplitCropOf(frame))
+            ClearThumbnail(frame);
+        else InvalidatePositiveThumbnail(frame);
+    }
+
+    private void ClearThumbnail(RollFrame frame)
+    {
+        InvalidatePositiveThumbnail(frame);
+        SetNegativeThumbnail(frame, null);
     }
 
     /// <summary>Reclaim bulk-operation buffers without forcing a compacting, stop-the-world GC
@@ -936,7 +967,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         {
             CommitLiveParams(_prevFrame);
             CommitUndo(_prevFrame);   // flush any pending edit on the outgoing frame
-            RefreshThumbnail(_prevFrame);
+            OutgoingThumbnailTask = EnqueueOutgoingThumbnailRefresh(_prevFrame);
         }
         _prevFrame = value;
         NotifyCalibrationInfo();
@@ -1058,7 +1089,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
                 _reordering = true;
                 try
                 {
-                    foreach (RollFrame f in Frames) SetThumbnail(f, null);
+                    foreach (RollFrame f in Frames) ClearThumbnail(f);
                     Frames.Clear();
                     foreach (RollFrame f in snap.Frames) Frames.Add(f);
                     CurrentFrame = null;
@@ -1145,7 +1176,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         NotifyProjectDependencies();
         if (_roll is not null && _paramsLoaded && !_configLoad && !_restoring)
         {
-            foreach (RollFrame frame in Frames) SetThumbnail(frame, null);
+            foreach (RollFrame frame in Frames) InvalidatePositiveThumbnail(frame);
             RestartThumbnails();
         }
     }
@@ -2157,7 +2188,6 @@ public partial class MainViewModel : ViewModelBase, IDisposable
             if (_cropEditing) OnPropertyChanged(nameof(CurrentCrop));
             ProtectNearbyPreviews(frame);
             _renderCts?.Cancel();            // a drag's downsample belongs to the old buffer
-            _dragSmall = null;
             OnPropertyChanged(nameof(CropFrameSize));
             ScheduleRender(markEdit);
         }
@@ -2183,6 +2213,11 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     {
         entry.Source?.RequireCurrent();
         _sprocketOverlayDirty = true;
+        if (!ReferenceEquals(_previewWorking, entry.Working))
+        {
+            _dragSmall = _dragSource = null;
+            CancelDarkroomTools();
+        }
         _previewWorking = entry.Working;
         _previewStamp = entry.Source;
         _calibrationInfoFramePath = frame.Path;
@@ -2380,9 +2415,12 @@ public partial class MainViewModel : ViewModelBase, IDisposable
 
     private double[,]? CurrentNegativeCameraTransform() => CurrentFrame is { } f ? NegativeTransform(f.Path) : null;
 
-    private double[,]? NegativeTransform(string path)
+    private double[,]? NegativeTransform(string path) =>
+        NegativeTransform(path, Settings.Current.CharacterizeRawNegativeView);
+
+    private double[,]? NegativeTransform(string path, bool characterize)
     {
-        if (!Settings.Current.CharacterizeRawNegativeView || !RawDecode.IsRawExtension(path)) return null;
+        if (!characterize || !RawDecode.IsRawExtension(path)) return null;
         SourceStamp stamp = SourceStamp.Capture(path);
         if (_negativeCameraTransforms.TryGetValue(stamp.Key, out var hit)) return hit;
         var matrix = CameraCharacterization.ToWorking(RawDecode.CameraToSrgbMatrix(path));
@@ -2543,8 +2581,27 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         Math.Abs(_printContrast) > 1e-6 ||
         Math.Abs(_printExposureEv) > 1e-6 || _printerLights.Any(v => Math.Abs(v) > 1e-6);
 
+    private int _uiBatchDepth;
+    internal bool IsUiBatchActive => _uiBatchDepth != 0;
+    internal event Action? UiBatchCompleted;
+
+    private readonly struct UiBatch(MainViewModel owner) : IDisposable
+    {
+        public void Dispose()
+        {
+            if (--owner._uiBatchDepth == 0) owner.UiBatchCompleted?.Invoke();
+        }
+    }
+
+    private UiBatch BeginUiBatch()
+    {
+        _uiBatchDepth++;
+        return new(this);
+    }
+
     private void NotifyDiControls()
     {
+        using var batch = BeginUiBatch();
         NotifyCalibrationState();
         NotifyDarkroomWorkflow();
         OnPropertyChanged(nameof(IsModernWorkflow));
@@ -3525,12 +3582,11 @@ public partial class MainViewModel : ViewModelBase, IDisposable
             StatusText = (IsPositiveFilm ? Loc.T("自动正片白端检测失败：") : Loc.T("自动片基检测失败：")) + ex.Message;
         }
         // When broadcasting, every frame just took new d_min so all thumbnails are stale — drop
-        // them before restarting. Otherwise DecodeThumbnailsAsync skips frames that still show
-        // stale thumbnails. For per-frame calls only the current frame's thumbnail needs refresh;
+        // them before restarting. For per-frame calls only the current frame needs refresh;
         // the caller handles that.
         if (ok && broadcastToRoll)
         {
-            foreach (RollFrame f in Frames) SetThumbnail(f, null);
+            foreach (RollFrame f in Frames) InvalidatePositiveThumbnail(f);
             RestartThumbnails();
         }
         return ok;
@@ -3973,7 +4029,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         // Thumbnails are already stale at this point — every frame just took the current frame's
         // parameters — so drop them now rather than only at the end of stage 2. Otherwise the
         // strip shows raw negatives for the whole length of the roll analysis.
-        if (!CanChooseRenderWorkflow) foreach (RollFrame f in Frames) SetThumbnail(f, null);
+        if (!CanChooseRenderWorkflow) foreach (RollFrame f in Frames) InvalidatePositiveThumbnail(f);
         StatusText = IsPositiveFilm
             ? Loc.T("正片校准（当前帧）完成，正在分析整卷 …")
             : Loc.T("去色罩（当前帧）完成，正在分析整卷 …");
@@ -4544,12 +4600,8 @@ public partial class MainViewModel : ViewModelBase, IDisposable
                    + (string.IsNullOrEmpty(FilmBaseText) ? "" : " · " + FilmBaseText)
                    + (string.IsNullOrEmpty(HighlightConfidenceText) ? "" : " · " + HighlightConfidenceText);
         ScheduleRender();
-        // Drop the existing thumbnails before asking for new ones. DecodeThumbnailsAsync skips
-        // any frame that already HAS a thumbnail — it exists to fill gaps during import — so
-        // RestartThumbnails on its own is a no-op here and the strip would keep showing the
-        // pre-inversion render for the rest of the roll's life. Same invalidate-then-restart
-        // pair OnSplitMarginChanged uses, and for the same reason.
-        if (!CanChooseRenderWorkflow) foreach (RollFrame f in Frames) SetThumbnail(f, null);
+        // Hide provisional positives while the final roll calibration is rendered.
+        if (!CanChooseRenderWorkflow) foreach (RollFrame f in Frames) InvalidatePositiveThumbnail(f);
         RestartThumbnails();
     }
 
@@ -4761,7 +4813,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         ScheduleRender();
         if (CanChooseRenderWorkflow) CommitUndo();
         // Only this frame's thumbnail changed — the other frames were untouched.
-        if (CurrentFrame is not null) { SetThumbnail(CurrentFrame, null); RestartThumbnails(); }
+        if (CurrentFrame is not null) { InvalidatePositiveThumbnail(CurrentFrame); RestartThumbnails(); }
         StatusText = IsPositiveFilm
             ? Loc.F($"单张正片校准完成 · 白端 {DMinR:F3}, {DMinG:F3}, {DMinB:F3} · 黑端 {DMaxR:F3}, {DMaxG:F3}, {DMaxB:F3}")
               + (_whiteEndFromPerforations ? Loc.T(" · 白端取自齿孔透光") : Loc.T(" · 白端取自画面高光"))
@@ -4849,7 +4901,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         if (!AutoFilmBaseFromRoll(AutoBoardCut(), useMode: true, broadcastToRoll: false)) return;
         CommitLiveParams(CurrentFrame);
         MarkRollDirty();
-        if (CurrentFrame is not null) { SetThumbnail(CurrentFrame, null); RestartThumbnails(); }
+        if (CurrentFrame is not null) { InvalidatePositiveThumbnail(CurrentFrame); RestartThumbnails(); }
         ScheduleRender();
     }
 
@@ -5186,7 +5238,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
                 targetFrame.Params.DMaxPerChannel = wbHigh;
                 if (Frames.Contains(targetFrame))
                 {
-                    SetThumbnail(targetFrame, null);
+                    InvalidatePositiveThumbnail(targetFrame);
                     MarkRollDirty();
                     RestartThumbnails();
                 }
@@ -5641,6 +5693,8 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     {
         if (_disposed) return;
         _disposed = true;
+        _dragSmall = _dragSource = null;
+        CancelDarkroomTools();
         ClearGallery();
         ClearRing();
         ClearStrip(TestStripTiles);
@@ -5655,6 +5709,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         _renderCts?.Cancel();
         _thumbCts?.Cancel();
         _warmCts?.Cancel();
+        CancelAllThumbnails();
         ClearThumbnails();
         while (_retired.TryDequeue(out var retired)) retired.Bmp.Dispose();
         ImageIo.ClearParentDecode();

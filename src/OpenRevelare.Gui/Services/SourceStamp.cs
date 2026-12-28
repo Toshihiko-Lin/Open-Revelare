@@ -9,6 +9,10 @@ namespace OpenRevelare.Gui.Services;
 internal sealed record SourceStamp(string Path, long Length, long ModifiedTicks,
     long CreatedTicks, string Processing)
 {
+    // Reuse the admission probe. IsRawExtension can open a DNG or scanner TIFF.
+    internal bool IsRaw => Processing.StartsWith("raw-", StringComparison.Ordinal);
+    internal bool IsTiff => Processing.StartsWith("tiff-", StringComparison.Ordinal);
+
     internal static SourceStamp Capture(string path)
     {
         string absolute = System.IO.Path.GetFullPath(path);

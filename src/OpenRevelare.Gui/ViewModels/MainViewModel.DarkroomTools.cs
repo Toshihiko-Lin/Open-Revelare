@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using Avalonia.Media.Imaging;
+using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using OpenRevelare.Core;
 using OpenRevelare.Gui.Interop;
@@ -26,9 +27,11 @@ public partial class MainViewModel
     public bool HasAnyDarkroomFloatingWindow => IsDarkroomWorkflow &&
         (IsRingAroundOpen || IsTestStripOpen || IsGradeStripOpen || IsHdCurveOpen);
     private double[]? _ringAroundOriginalU;
-    public ObservableCollection<DarkroomRingAroundTileVm> RingAroundTiles { get; } = [];
-    public ObservableCollection<DarkroomStripTileVm> TestStripTiles { get; } = [];
-    public ObservableCollection<DarkroomStripTileVm> GradeStripTiles { get; } = [];
+    private readonly WallCollection<DarkroomRingAroundTileVm> _ringTiles = [];
+    private readonly WallCollection<DarkroomStripTileVm> _testTiles = [], _gradeTiles = [];
+    public ObservableCollection<DarkroomRingAroundTileVm> RingAroundTiles => _ringTiles;
+    public ObservableCollection<DarkroomStripTileVm> TestStripTiles => _testTiles;
+    public ObservableCollection<DarkroomStripTileVm> GradeStripTiles => _gradeTiles;
     public IReadOnlyList<DarkroomTestStripStep> TestStripSteps => DarkroomPreviewHelpers.BuildTestStripSteps(
         EnlargerExposureStops, TestStripStepCount, TestStripStepStops);
     private (double X, double Y, double W, double H)? _darkroomRoi;
@@ -58,7 +61,11 @@ public partial class MainViewModel
             SelectProof(nameof(IsRingAroundOpen));
             BeginRingAroundSession();
         }
-        else CancelRingAroundSession();
+        else
+        {
+            CancelRingAroundSession();
+            RefreshDarkroomTools();
+        }
         OnPropertyChanged(nameof(HasAnyDarkroomFloatingWindow));
     }
     partial void OnIsTestStripOpenChanged(bool value) => ProofChanged(value, nameof(IsTestStripOpen));
@@ -94,12 +101,14 @@ public partial class MainViewModel
     }
     public void StepRingAroundCandidate(int index)
     {
-        if (_ringAroundOriginalU == null || (uint)index >= RingAroundTiles.Count) return;
-        if (index == 0) return;
+        if (_ringAroundOriginalU == null || index is < 1 or > 6) return;
+        // A second click may arrive before the previous candidate's tiles. Apply
+        // the filter delta to the live center, never to a stale thumbnail.
+        var candidates = DarkroomPreviewHelpers.BuildRingAroundCandidates(ExposureU, RingAroundStepCc);
         _ringOffsets[(index - 1) / 2] += index % 2 == 1 ? RingAroundStepCc : -RingAroundStepCc;
         OnPropertyChanged(nameof(RingOffsets));
-        _darkroomSettings.EnlargerLogExposure = [.. RingAroundTiles[index].EnlargerLogExposure];
-        NotifyPaper();
+        _darkroomSettings.EnlargerLogExposure = candidates[index].EnlargerLogExposure;
+        NotifyExposure();
         ScheduleRender(markEdit: false);
     }
     public void StepRingAroundCandidate(DarkroomRingAroundTileVm tile) => StepRingAroundCandidate(RingAroundTiles.IndexOf(tile));
@@ -120,7 +129,7 @@ public partial class MainViewModel
         else if (RingAroundTiles.Count > 0) ClearRing();
         if (original == null || original.SequenceEqual(ExposureU)) return;
         _darkroomSettings.EnlargerLogExposure = original;
-        NotifyPaper();
+        NotifyExposure();
         ScheduleRender(markEdit: false);
     }
     public void ApplyTestStripStep(DarkroomTestStripStep step) => DarkroomAction(() => EnlargerExposureStops = step.ExposureStops);
@@ -129,79 +138,167 @@ public partial class MainViewModel
         if (IsDarkroomMonochromePaper) DarkroomAction(() => SetDarkroomPaperGrade(grade));
     }
 
+    private enum ProofTool { Ring, Test, Grade }
+    private sealed record TileKey(WorkingFrame Source, SourceStamp? Stamp,
+        (double X, double Y, double W, double H)? Roi, ProofTool Tool, RenderCacheKey Render,
+        double RingStep, int StepCount, double StepStops, bool SameRoi, double PaperGrade);
+    private TileKey? _lastTileKey, _pendingTileKey;
+    private CancellationTokenSource? _darkroomToolsCts;
+    internal Task DarkroomToolsTask { get; private set; } = Task.CompletedTask;
+    internal Action<WriteableBitmap>? DarkroomTileRenderedForTest { get; set; }
+
+    private void CancelDarkroomTools()
+    {
+        _darkroomToolsCts?.Cancel();
+        _darkroomToolsCts = null;
+        _pendingTileKey = null;
+    }
+
     private void ClearRing()
     {
-        foreach (var tile in RingAroundTiles) tile.Thumbnail?.Dispose();
+        if (_lastTileKey?.Tool == ProofTool.Ring) _lastTileKey = null;
+        foreach (var tile in RingAroundTiles) Retire(tile.Thumbnail);
         RingAroundTiles.Clear();
     }
-    private static void ClearStrip(ObservableCollection<DarkroomStripTileVm> strip)
+
+    private void ClearStrip(ObservableCollection<DarkroomStripTileVm> strip)
     {
-        foreach (var tile in strip) tile.Thumbnail.Dispose();
+        if (_lastTileKey?.Tool == (strip == TestStripTiles ? ProofTool.Test : ProofTool.Grade)) _lastTileKey = null;
+        foreach (var tile in strip) Retire(tile.Thumbnail);
         strip.Clear();
     }
 
-    private void RefreshDarkroomTools()
+    private void RefreshChangedTiles(FrameParams rendered)
+    {
+        if (HasAnyDarkroomFloatingWindow && !IsHdCurveOpen)
+            RefreshDarkroomTools(rendered);
+    }
+
+    private void RefreshDarkroomTools(FrameParams? rendered = null)
     {
         if (!IsTestStripOpen && TestStripTiles.Count > 0) ClearStrip(TestStripTiles);
         if (!IsGradeStripOpen && GradeStripTiles.Count > 0) ClearStrip(GradeStripTiles);
-        if (!HasAnyDarkroomFloatingWindow || _suppressRender || _disposed) return;
-        if (IsHdCurveOpen) HdPlotData = DarkroomPreviewHelpers.SampleHdCurve(_darkroomSettings, Monochrome);
-        if (_interacting || !_paramsLoaded || !(IsRingAroundOpen || IsTestStripOpen || IsGradeStripOpen)) return;
-        RunSynchronousRender(RenderDarkroomTiles);
-    }
-
-    private RenderCacheKey? _lastTileKey;
-    private void RefreshChangedTiles(FrameParams rendered)
-    {
-        if (HasAnyDarkroomFloatingWindow && (IsRingAroundOpen || IsTestStripOpen || IsGradeStripOpen)
-            && _lastTileKey != PreviewParametersKey.Render(rendered, _colorPipelineVersion))
-            RefreshDarkroomTools();
-    }
-
-    private void RenderDarkroomTiles()
-    {
-        var p = ForPreview(BuildParams());
-        if (CurrentFilm(p) is not { } film) return;
-        p.HdrPeakNits = 0;
-        _lastTileKey = PreviewParametersKey.Render(p, _colorPipelineVersion);
-        p.OutputSpace = "sRGB";
-        WriteableBitmap Tile((double X, double Y, double W, double H)? roi) => BitmapConvert.ToBitmap(
-            DarkroomPreviewHelpers.RenderPreparedTile(film, p, ColorManagement, roi, 160).Pixels);
-        if (IsRingAroundOpen)
+        if (IsHdCurveOpen && IsDarkroomWorkflow && !_suppressRender && !_disposed)
+            HdPlotData = DarkroomPreviewHelpers.SampleHdCurve(_darkroomSettings, Monochrome);
+        if (!HasAnyDarkroomFloatingWindow || _suppressRender || _disposed || _interacting || !_paramsLoaded ||
+            _previewWorking is not { } source || !(IsRingAroundOpen || IsTestStripOpen || IsGradeStripOpen))
         {
-            ClearRing();
-            foreach (var candidate in DarkroomPreviewHelpers.BuildRingAroundCandidates(ExposureU, RingAroundStepCc))
+            CancelDarkroomTools();
+            return;
+        }
+
+        var p = rendered ?? ForPreview(BuildParams());
+        p.HdrPeakNits = 0;
+        var tool = IsRingAroundOpen ? ProofTool.Ring : IsTestStripOpen ? ProofTool.Test : ProofTool.Grade;
+        var key = new TileKey(source, _previewStamp, _darkroomRoi, tool, PreviewParametersKey.Render(p, _colorPipelineVersion),
+            RingAroundStepCc, TestStripStepCount, TestStripStepStops, TestStripSameRoiMode, DarkroomPaperGrade);
+        if (_pendingTileKey == key) return;
+        CancelDarkroomTools();
+        if (_lastTileKey == key) return;
+        _pendingTileKey = key;
+        _darkroomToolsCts = new();
+        DarkroomToolsTask = RenderDarkroomToolsAsync(key, p.Clone(), _darkroomToolsCts);
+    }
+
+    private async Task RenderDarkroomToolsAsync(TileKey key, FrameParams p, CancellationTokenSource generation)
+    {
+        var ct = generation.Token;
+        var ring = new List<DarkroomRingAroundTileVm>();
+        var strip = new List<DarkroomStripTileVm>();
+        bool published = false;
+        try
+        {
+            await Task.Delay(50, ct);
+            await Task.Run(() => RenderDarkroomTiles(key, p, ring, strip, ct), ct);
+            ct.ThrowIfCancellationRequested();
+            void Publish()
+            {
+                if (_disposed || generation != _darkroomToolsCts || ct.IsCancellationRequested ||
+                    !ReferenceEquals(key.Source, _previewWorking) || key.Stamp is { IsCurrent: false }) return;
+                _lastTileKey = key;
+                published = true;
+                if (key.Tool == ProofTool.Ring)
+                {
+                    foreach (var tile in _ringTiles) Retire(tile.Thumbnail);
+                    _ringTiles.Replace(ring);
+                }
+                else
+                {
+                    var target = key.Tool == ProofTool.Test ? _testTiles : _gradeTiles;
+                    foreach (var tile in target) Retire(tile.Thumbnail);
+                    target.Replace(strip);
+                    if (key.Tool == ProofTool.Test) OnPropertyChanged(nameof(TestStripSteps));
+                }
+            }
+            if (Dispatcher.UIThread.CheckAccess()) Publish();
+            else await Dispatcher.UIThread.InvokeAsync(Publish);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
+        catch (Exception ex) { if (!_disposed && generation == _darkroomToolsCts) ReportRenderFailure(ex); }
+        finally
+        {
+            if (!published)
+            {
+                foreach (var tile in ring) tile.Thumbnail?.Dispose();
+                foreach (var tile in strip) tile.Thumbnail.Dispose();
+            }
+            if (_darkroomToolsCts == generation)
+            {
+                _darkroomToolsCts = null;
+                _pendingTileKey = null;
+            }
+            generation.Dispose();
+        }
+    }
+
+    private void RenderDarkroomTiles(TileKey key, FrameParams p, List<DarkroomRingAroundTileVm> ring,
+        List<DarkroomStripTileVm> strip, CancellationToken ct)
+    {
+        var film = _filmPreviews.GetOrPrepareFilm(key.Source, p, key.Render.Film.Version, ct, key.Stamp)!;
+        p.OutputSpace = "sRGB";
+        WriteableBitmap Tile((double X, double Y, double W, double H)? roi)
+        {
+            ct.ThrowIfCancellationRequested();
+            var rendered = DarkroomPreviewHelpers.RenderPreparedTile(film, p, ColorManagement, roi, 160);
+            ct.ThrowIfCancellationRequested();
+            return BitmapConvert.ToBitmap(rendered.Pixels);
+        }
+
+        var center = p.DarkroomSettings.EnlargerLogExposure;
+        if (key.Tool == ProofTool.Ring)
+        {
+            foreach (var candidate in DarkroomPreviewHelpers.BuildRingAroundCandidates(center, key.RingStep))
             {
                 p.DarkroomSettings.EnlargerLogExposure = candidate.EnlargerLogExposure;
-                RingAroundTiles.Add(new(candidate.Label, candidate.EnlargerLogExposure, Tile(_darkroomRoi), candidate.Label == "0"));
+                ring.Add(new(candidate.Label, candidate.EnlargerLogExposure, Tile(key.Roi), candidate.Label == "0"));
+                DarkroomTileRenderedForTest?.Invoke(ring[^1].Thumbnail!);
             }
         }
-        if (IsTestStripOpen)
+        else if (key.Tool == ProofTool.Test)
         {
-            ClearStrip(TestStripTiles);
-            OnPropertyChanged(nameof(TestStripSteps));
-            var steps = TestStripSteps;
-            var (x, y, w, h) = _darkroomRoi ?? (0d, 0d, 1d, 1d);
+            var head = DarkroomEnlargerMath.ToSubtractiveYmc(center);
+            var steps = DarkroomPreviewHelpers.BuildTestStripSteps(head.ExposureStops, key.StepCount, key.StepStops);
+            var (x, y, w, h) = key.Roi ?? (0d, 0d, 1d, 1d);
             for (int i = 0; i < steps.Count; i++)
             {
                 var step = steps[i];
-                var roi = TestStripSameRoiMode ? _darkroomRoi ?? (.32, .15, .36, .7)
+                var roi = key.SameRoi ? key.Roi ?? (.32, .15, .36, .7)
                     : (x + i * w / steps.Count, y, Math.Min(w / steps.Count, 1 - (x + i * w / steps.Count)), h);
-                p.DarkroomSettings.EnlargerLogExposure = FromHead(Head with { ExposureStops = step.ExposureStops });
+                p.DarkroomSettings.EnlargerLogExposure = FromHead(head with { ExposureStops = step.ExposureStops });
                 string offset = step.OffsetStops == 0 ? Loc.T("当前")
                     : FormattableString.Invariant($"{step.OffsetStops:+0.##;-0.##}").Replace("0.5", "½").Replace("0.25", "¼").Replace("0.75", "¾");
                 var label = FormattableString.Invariant($"{offset}{Environment.NewLine}{step.TimerSeconds:0.0} s");
-                TestStripTiles.Add(new(label, Tile(roi), step.OffsetStops == 0, step));
+                strip.Add(new(label, Tile(roi), step.OffsetStops == 0, step));
+                DarkroomTileRenderedForTest?.Invoke(strip[^1].Thumbnail);
             }
         }
-        if (IsGradeStripOpen)
+        else
         {
-            ClearStrip(GradeStripTiles);
-            p.DarkroomSettings.EnlargerLogExposure = ExposureU;
             for (int grade = -1; grade <= 5; grade++)
             {
                 p.DarkroomSettings.PaperGrade = grade;
-                GradeStripTiles.Add(new(GradeLabel(grade), Tile(_darkroomRoi), DarkroomPaperGrade == grade, Grade: grade));
+                strip.Add(new(GradeLabel(grade), Tile(key.Roi), key.PaperGrade == grade, Grade: grade));
+                DarkroomTileRenderedForTest?.Invoke(strip[^1].Thumbnail);
             }
         }
     }

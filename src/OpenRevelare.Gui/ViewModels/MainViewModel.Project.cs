@@ -233,11 +233,12 @@ public partial class MainViewModel
         lock (_decoding) _decoding.Clear();
         lock (_fullSlotGate) _fullSlot = null;
         _regionSlot = null;
-        _previewWorking = null;
+        _previewWorking = _dragSmall = _dragSource = null;
+        CancelDarkroomTools();
         _calibrationInfoFramePath = null;
         NotifyCalibrationInfo();
         _previewMargin = null;
-        foreach (RollFrame frame in Frames) SetThumbnail(frame, null);
+        foreach (RollFrame frame in Frames) ClearThumbnail(frame);
         PreviewImage = null;
         HasImage = false;
         MarkRollDirty();
@@ -1108,6 +1109,7 @@ public partial class MainViewModel
     /// <summary>Push a frame's stored FrameParams into all the UI controls (suppressing renders).</summary>
     private void LoadParams(FrameParams p)
     {
+        using var batch = BeginUiBatch();
         CancelRingAroundSession();
         _modernSettings = p.ModernSettings.Clone();
         _cinemaDiSettings = p.CinemaDiSettings.Clone();
