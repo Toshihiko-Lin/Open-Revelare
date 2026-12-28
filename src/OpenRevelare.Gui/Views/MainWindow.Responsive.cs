@@ -107,6 +107,7 @@ public partial class MainWindow
         _updatingSections = true;
         try
         {
+            _suspension.Sync(Vm, console, darkroom, _contactsOpen, IsCropPanelOpen);
             ConfigureCinema(console, width, height);
             if (Vm is { IsDevelopOpen: true, ShowStandardFinish: true })
             {

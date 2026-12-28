@@ -58,11 +58,8 @@ public partial class MainWindow
             if (e.Key == Key.Space && e.Source is Button tile && tile.Classes.Contains("contactTile"))
                 e.Handled = true;
         }, RoutingStrategies.Tunnel);
-        _timerPulse.Tick += (_, _) =>
-        {
-            _timerPulse.Stop();
-            TimerWellBorder.Classes.Remove("pulse");
-        };
+        _timerPulse.Tick += (_, _) => StopExposurePulse();
+        Closed += (_, _) => StopExposurePulse();
         PreviewWorkspace.SizeChanged += (_, _) => SizeProofingDock();
         ProofingBody.PropertyChanged += (_, e) =>
         {
@@ -173,6 +170,7 @@ public partial class MainWindow
         bool paused = DustToolbar.IsVisible || IsCropPanelOpen;
         ProofingContent.IsEnabled = DarkroomProofSplitter.IsEnabled = !paused;
         ProofingDock.IsVisible = available && _proofWindow == null && (!paused || ProofingDock.IsVisible);
+        _suspension.SyncProof(Vm);
         DarkroomCarrierBar.IsVisible = DarkroomWorkspace.IsVisible && Vm is { IsDarkroomWorkflow: true, IsDevelopOpen: true };
         SizeProofingDock();
     }
@@ -228,6 +226,7 @@ public partial class MainWindow
         ProofingDock.Child = null;
         DarkroomProofSplitter.IsVisible = ProofingDock.IsVisible = DetachProof.IsVisible = false;
         window.Content = ProofingContent;
+        _suspension.SyncProof(vm);
         window.AddHandler(KeyDownEvent, (_, key) => HandleDarkroomKey(key), RoutingStrategies.Tunnel);
         window.SizeChanged += (_, _) => SizeProofingDock();
         window.Closed += (_, _) =>
@@ -613,11 +612,17 @@ public partial class MainWindow
     }
 
     private double _lastExposure;
+    private void StopExposurePulse()
+    {
+        _timerPulse.Stop();
+        TimerWellBorder.Classes.Remove("pulse");
+    }
+
     private void PulseExposure(double value)
     {
         if (value == _lastExposure) return;
         _lastExposure = value;
-        if (MotionPreferences.IsReducedMotionEnabled()) return;
+        if (!DarkroomWorkspace.IsVisible || MotionPreferences.IsReducedMotionEnabled()) return;
         _timerPulse.Stop();
         TimerWellBorder.Classes.Set("pulse", true);
         _timerPulse.Start();

@@ -68,7 +68,7 @@ public partial class MainViewModel
 
     internal void RefreshDustRepair()
     {
-        CancelPreviewWarmup();
+        _previewWarmup.Cancel();
         _preparedPreviews.Clear();
         _filmPreviews.Clear();
         if (_automaticDustMask is not null && DustEnabled) ScheduleRender(markEdit: false);

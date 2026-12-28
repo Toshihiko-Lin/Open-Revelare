@@ -52,13 +52,13 @@ public partial class MainViewModel
     /// <summary>A slider thumb or curve point was grabbed — enter low-latency drag mode.</summary>
     public void BeginInteractive()
     {
-        CancelPreviewWarmup();
+        _previewWarmup.Cancel();
         CommitUndo();          // the grab closes the previous edit; the drag itself is one step
         _renderCts?.Cancel();  // whatever the last change queued is about to be superseded
         _interacting = true;
         _interactivePending = false;
         PauseGallery();
-        CancelDarkroomTools();
+        _darkroomTools.Cancel();
     }
 
     /// <summary>Released — back to full resolution, immediately.</summary>
@@ -93,7 +93,7 @@ public partial class MainViewModel
     // calibration setters may broadcast in place, so the default is a full snapshot.
     private void ScheduleRender(bool markEdit = true, bool singleFrameEdit = false)
     {
-        CancelPreviewWarmup();
+        _previewWarmup.Cancel();
         if (_suppressRender || _previewLinear is null) return;
         if (!EnsureCurrentPreviewSource()) return;
         if (IsCinemaDiWorkflow && IsDevelopOpen) ScheduleGallery();
@@ -135,7 +135,7 @@ public partial class MainViewModel
     /// <summary>Full-resolution render with no debounce — the settling pass after a drag.</summary>
     private void RenderNow()
     {
-        CancelPreviewWarmup();
+        _previewWarmup.Cancel();
         if (_suppressRender || _previewLinear is null) return;
         if (!EnsureCurrentPreviewSource()) return;
         if (_showingNegative) { RefreshNegativeView(); return; }
@@ -196,7 +196,7 @@ public partial class MainViewModel
 
     private async Task RenderPreviewAsync(FrameParams p, CancellationToken ct, WorkingFrame? interactiveSource = null)
     {
-        CancelPreviewWarmup();
+        _previewWarmup.Cancel();
         using var totalTrace = RenderTrace.Scope("preview.total");
         WorkingFrame? working = _previewWorking;
         if (working is null) return;

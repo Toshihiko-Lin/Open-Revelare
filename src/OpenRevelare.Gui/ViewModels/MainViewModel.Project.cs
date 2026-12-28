@@ -233,7 +233,7 @@ public partial class MainViewModel
         lock (_fullSlotGate) _fullSlot = null;
         _regionSlot = null;
         _previewWorking = _dragSmall = _dragSource = null;
-        CancelDarkroomTools();
+        _darkroomTools.Cancel();
         _calibrationInfoFramePath = null;
         NotifyCalibrationInfo();
         _previewMargin = null;
@@ -1048,7 +1048,7 @@ public partial class MainViewModel
     {
         using var switchTrace = RenderTrace.Scope("frame.switch.decode-and-load");
         _frameSwitchTrace = RenderTrace.Start();
-        CancelPreviewWarmup();
+        _previewWarmup.Cancel();
         _renderCts?.Cancel();
         IsBusy = true;
         StatusText = Loc.F($"正在解码 {frame.FileName} …");

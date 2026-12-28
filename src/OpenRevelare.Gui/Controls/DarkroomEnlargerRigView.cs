@@ -134,6 +134,8 @@ public sealed class DarkroomEnlargerRigView : Control
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {
         base.OnPropertyChanged(change);
+        if ((change.Property == DataContextProperty && DataContext == null) ||
+            (change.Property == IsVisibleProperty && !IsVisible)) Settle();
         if (change.Property == IsNegativeViewProperty)
         {
             safeFrom = safe;
@@ -156,7 +158,7 @@ public sealed class DarkroomEnlargerRigView : Control
 
     void Animate()
     {
-        if (!this.IsAttachedToVisualTree() || MotionPreferences.IsReducedMotionEnabled())
+        if (DataContext == null || !IsEffectivelyVisible || !this.IsAttachedToVisualTree() || MotionPreferences.IsReducedMotionEnabled())
         {
             Settle();
             InvalidateVisual();

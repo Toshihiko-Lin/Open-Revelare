@@ -223,12 +223,6 @@
         <Setter Property="Foreground" Value="{DynamicResource AccentTextBrush}" />
     </Style>
     <Style Selector="Button.smartAction">
-        <Setter Property="IsEnabled">
-            <MultiBinding Converter="{x:Static BoolConverters.And}">
-                <ReflectionBinding Path="HasImage" />
-                <ReflectionBinding Path="!HasLongTask" />
-            </MultiBinding>
-        </Setter>
         <Setter Property="Padding" Value="4,2" />
         <Setter Property="ToolTip.Tip" Value="{ReflectionBinding SmartActionHint}" />
     </Style>

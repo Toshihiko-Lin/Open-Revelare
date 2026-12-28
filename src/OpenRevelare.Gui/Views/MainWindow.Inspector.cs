@@ -58,13 +58,6 @@ public partial class MainWindow
         UpdateInspectorPanels();
         StandardCurvesHost.IsVisible = !vm.IsCinemaDiWorkflow && !vm.IsDarkroomWorkflow;
         WorkflowCurves.IsVisible = !vm.IsDarkroomWorkflow;
-        var lensHost = vm.CanChooseRenderWorkflow ? FilmCalibrationLensHost : LegacyCalibrationLensHost;
-        WorkspaceControlHost.Transfer(LensCorrectionExpander, lensHost);
-        // Positive film uses the legacy calibration tab. Keep the shared endpoint masters reachable there.
-        if (vm.IsPositiveFilm && LegacyCalibrationLensHost.Parent is Panel legacy)
-            WorkspaceControlHost.Transfer(ManualDensityEndpoints, legacy, legacy.Children.IndexOf(LegacyCalibrationLensHost));
-        else if (CalibrationSampling.Parent is Panel station)
-            WorkspaceControlHost.Transfer(ManualDensityEndpoints, station, station.Children.IndexOf(CalibrationSampling) + 1);
     }
 
     private void OnInspectorTabKeyDown(object? sender, KeyEventArgs e)
@@ -161,6 +154,8 @@ public partial class MainWindow
 
     private void UpdateCalibrationActions(MainViewModel vm)
     {
+        DMinLevelReadout.Text = vm.DMinLevel.ToString("F3");
+        DMaxLevelReadout.Text = vm.DMaxLevel.ToString("F3");
         bool ready = vm.IsCalibrationReady;
         bool analyzing = vm.CalibrationProgress.Length != 0;
         CalibrationAutoButton.Classes.Set("primary", !ready);

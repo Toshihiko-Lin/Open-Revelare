@@ -673,7 +673,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         ImageIo.ClearParentDecode();
         RawDecode.ClearSourceCache();
         _negativeCameraTransforms.Clear();
-        CancelPreviewWarmup();
+        _previewWarmup.Cancel();
         _preparedPreviews.Clear();
         _filmPreviews.Clear();
         // Keep cache invalidation and tile insertion under one gate: a decode from the previous
@@ -2022,7 +2022,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
             _sprocketOverlayDirty = true;
             _cropEditing = value;
             OnPropertyChanged(nameof(CropFrameSize));   // the space the rect is normalised against
-            ScheduleRender();
+            ScheduleRender(markEdit: false); // Only committing a crop changes the roll.
         }
     }
 
@@ -2115,7 +2115,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         if (!ReferenceEquals(_previewWorking, entry.Working))
         {
             _dragSmall = _dragSource = null;
-            CancelDarkroomTools();
+            _darkroomTools.Cancel();
         }
         _previewWorking = entry.Working;
         _previewStamp = entry.Source;
@@ -2715,7 +2715,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
 
     public void ShowNegativeView() => RunSynchronousRender(() =>
     {
-        CancelPreviewWarmup();
+        _previewWarmup.Cancel();
         _renderCts?.Cancel();
         if (!EnsureCurrentPreviewSource()) return;
         if (_previewLinear is not { } negative) return;
@@ -2944,7 +2944,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     // ── Before/after compare: show the positive WITHOUT Stage-2 (scene) edits ─────
     public void ShowBeforeEdits() => RunSynchronousRender(() =>
     {
-        CancelPreviewWarmup();
+        _previewWarmup.Cancel();
         _renderCts?.Cancel();
         if (!EnsureCurrentPreviewSource()) return;
         if (_previewWorking is null) return;
@@ -5568,6 +5568,11 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         _tiles = new RollTileCache(tileBudget, _previewAvailableBytes);
         _preparedPreviews = new PreparedPreviewCache(availableBytes: _previewAvailableBytes);
         _filmPreviews = new FilmPreviewCache(_previewAvailableBytes);
+        _darkroomTools = new(_filmPreviews, _colorManagement, source => source == _previewWorking,
+            Retire, () => OnPropertyChanged(nameof(TestStripSteps)), ReportRenderFailure);
+        _previewWarmup = new(Frames, _preparedPreviews, _previewRenderLane, _previewAvailableBytes,
+            () => MayWarmPreview ? CurrentFrame : null, () => _switchToken, PreviewNeighbour,
+            (request, ct) => PrepareDisplayData(request.Source, request.Parameters, request.Key.Pipeline, ct));
         _cachePressure = new CachePressureCoordinator(
             clearAll: ClearPreviewCacheLayers,
             trimForPressure: TrimPreviewCachesForExport,
@@ -5608,17 +5613,14 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         if (_disposed) return;
         _disposed = true;
         _dragSmall = _dragSource = null;
-        CancelDarkroomTools();
+        _darkroomTools.Dispose();
         _history.Dispose();
         _scopes.Dispose();
         _cinemaGallery.Dispose();
-        ClearRing();
-        ClearStrip(TestStripTiles);
-        ClearStrip(GradeStripTiles);
         DisposeScopeSubscriptions();
         CancelAutoCrop();
         _frameAutoBatch?.Cancel();
-        CancelPreviewWarmup();
+        _previewWarmup.Dispose();
         _preparedPreviews.Clear();
         _filmPreviews.Clear();
         RenderTrace.SaveSummary();

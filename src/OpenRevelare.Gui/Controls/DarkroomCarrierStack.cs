@@ -54,11 +54,21 @@ public sealed class DarkroomCarrierStack : Panel
         LostFocus += (_, _) => Fan(IsPointerOver);
         DetachedFromVisualTree += (_, _) => SetFanPreview(false);
         DataContextChanged += (_, _) => Refresh();
+        PropertyChanged += (_, e) =>
+        {
+            if (e.Property == IsVisibleProperty && !IsVisible) SetFanPreview(false);
+        };
     }
 
     internal void Refresh(bool advance = false)
     {
-        if (DataContext is not MainViewModel vm) { Children.Clear(); _current = -1; return; }
+        if (DataContext is not MainViewModel vm)
+        {
+            SetFanPreview(false);
+            Children.Clear();
+            _current = -1;
+            return;
+        }
         int index = vm.CurrentFrame is { } frame ? vm.Frames.IndexOf(frame) : -1;
         if (advance && _current >= 0 && index >= 0 && index != _current && IsEffectivelyVisible && !MotionPreferences.IsReducedMotionEnabled())
         {
@@ -133,6 +143,7 @@ public sealed class DarkroomCarrierStack : Panel
 
     internal void Fan(bool fanned)
     {
+        if (DataContext == null || !IsEffectivelyVisible || !this.IsAttachedToVisualTree()) return;
         if (MotionPreferences.IsReducedMotionEnabled()) { SetFanPreview(fanned); return; }
         if (_target == (fanned ? 1 : 0)) return;
         _from = FanProgress;

@@ -8,8 +8,6 @@ namespace OpenRevelare.Gui.Views;
 
 public partial class MainWindow
 {
-    private bool _scopeBeforeCinema, _curvesBeforeCinema;
-
     private double _cinemaNoticeHeight;
 
     private void OnCinemaViewportResized(object? sender, SizeChangedEventArgs e)
@@ -31,24 +29,8 @@ public partial class MainWindow
         Grid.SetColumnSpan(CinemaWorkspace, active ? 5 : 1);
         if (switching)
         {
-            if (active)
-            {
-                PreviewViewport.SizeChanged += OnCinemaViewportResized;
-                _scopeBeforeCinema = ScopeCollapseBtn.IsChecked == true;
-                _curvesBeforeCinema = WorkflowCurves.IsExpanded;
-            }
+            if (active) PreviewViewport.SizeChanged += OnCinemaViewportResized;
             else PreviewViewport.SizeChanged -= OnCinemaViewportResized;
-            ScopeCollapseBtn.IsChecked = active || _scopeBeforeCinema;
-            ScopeCollapseBtn.IsVisible = !active;
-            WorkspaceControlHost.Transfer(ScopeHeader, active ? CinemaScopes : ScopeStack, active ? 1 : 0);
-            WorkspaceControlHost.Transfer(ScopeBezel, active ? CinemaScopes : ScopeStack, active ? 2 : 1);
-            WorkspaceControlHost.Transfer(WorkflowCurves, active ? DiCurvesHost : StandardCurvesHost);
-            WorkflowCurves.Classes.Set("cinemaCurve", active);
-            WorkflowCurves.IsExpanded = active || _curvesBeforeCinema;
-            Curves.SetCinemaLayout(active);
-            WorkspaceControlHost.Transfer(DiTimelineContainer, active ? CinemaWorkspace : PreviewWorkspace);
-            Grid.SetRow(DiTimelineContainer, active ? 3 : 4);
-            Grid.SetColumnSpan(DiTimelineContainer, active ? 5 : 1);
             ApplyScopeHeight();
         }
 

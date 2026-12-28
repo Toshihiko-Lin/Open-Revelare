@@ -141,7 +141,7 @@ public partial class MainViewModel
     public async Task<bool> PrepareCloseAsync()
     {
         CancelRollAnalysis();
-        CancelPreviewWarmup();
+        _previewWarmup.Cancel();
         _thumbnails.CancelPasses();
         CancelLongTask();
         await WaitForLongTaskAsync();

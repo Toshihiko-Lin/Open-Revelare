@@ -479,7 +479,7 @@
              left-hand strip to lay its cards out in. -->
         <Panel>
         <!-- ── 图库模块：卷墙 ───────────────────────────────────────────── -->
-        <views:LibraryView Name="Library" DataContext="{Binding Library}"
+        <views:LibraryView Name="Library" DataContext="{x:Null}"
                            IsVisible="{Binding $parent[Window].((vm:MainViewModel)DataContext).IsLibraryMode}" />
         <!-- ── 3-pane split: film strip | preview | tabs ───────────────── -->
         <ScrollViewer Name="WorkspaceScroll" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Disabled"
@@ -490,7 +490,7 @@
                 <Border Name="DustFloatingPalette" Width="300" CornerRadius="8" IsVisible="False"
                         Background="{DynamicResource PanelBrush}" BorderBrush="{DynamicResource BorderBrush2}"
                         BorderThickness="1" BoxShadow="0 8 24 0 #66000000">
-                    <Grid Name="DustPaletteContent" RowDefinitions="Auto,*,Auto">
+                    <Grid Name="DustPaletteContent" DataContext="{x:Null}" RowDefinitions="Auto,*,Auto">
                         <Border Name="DustPaletteHeader" Height="34" Background="{DynamicResource ChromeBrush}"
                                 CornerRadius="7,7,0,0" Cursor="SizeAll" Padding="8,0,5,0">
                             <Grid ColumnDefinitions="Auto,*,Auto">
@@ -698,7 +698,7 @@
                 <Border Name="CropFloatingPalette" Width="300" CornerRadius="8" IsVisible="False"
                         Background="{DynamicResource PanelBrush}" BorderBrush="{DynamicResource BorderBrush2}"
                         BorderThickness="1" BoxShadow="0 8 24 0 #66000000">
-                    <Grid Name="CropPaletteContent" RowDefinitions="Auto,*,Auto">
+                    <Grid Name="CropPaletteContent" DataContext="{x:Null}" RowDefinitions="Auto,*,Auto">
                         <Border Name="CropPaletteHeader" Height="34" Background="{DynamicResource ChromeBrush}"
                                 CornerRadius="7,7,0,0" Cursor="SizeAll" Padding="8,0,5,0">
                             <Grid ColumnDefinitions="Auto,*,Auto">
@@ -842,7 +842,7 @@
                     </Grid>
                 </Border>
             </Canvas>
-            <Grid Name="ContactSheetLayer" KeyboardNavigation.TabNavigation="Cycle" Grid.ColumnSpan="5" Grid.RowSpan="2" ZIndex="45" IsVisible="False" PointerWheelChanged="OnContactWheel">
+            <Grid Name="ContactSheetLayer" DataContext="{x:Null}" KeyboardNavigation.TabNavigation="Cycle" Grid.ColumnSpan="5" Grid.RowSpan="2" ZIndex="45" IsVisible="False" PointerWheelChanged="OnContactWheel">
                 <Border Name="ContactSheetBackdrop" />
                 <Border Name="ContactLightTable" HorizontalAlignment="Center" VerticalAlignment="Center" Padding="12"
                         CornerRadius="10" BorderThickness="1" BorderBrush="{DynamicResource BorderBrush2}" BoxShadow="0 8 28 0 #60000000">
@@ -1080,7 +1080,7 @@
             <!-- Col 2 — preview (top bar / viewer / bottom bar) -->
             <!-- Keep the native viewer attached. Outside DI this is a single flexible cell. -->
             <Grid Name="DarkroomWorkspace" Grid.ColumnSpan="5" ColumnDefinitions="388,6,*" IsVisible="False">
-                <Grid Name="DarkroomBench" RowDefinitions="Auto,Auto,Auto,*,Auto,Auto" ClipToBounds="True" Background="{DynamicResource ChromeBrush}">
+                <Grid Name="DarkroomBench" DataContext="{x:Null}" RowDefinitions="Auto,Auto,Auto,*,Auto,Auto" ClipToBounds="True" Background="{DynamicResource ChromeBrush}">
                     <Grid Name="NegativeCarrierWindow" Height="66" ColumnDefinitions="86,*,Auto" Margin="8,0">
                         <Button Name="CarrierGate" Padding="0" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Margin="0,5" Click="OnAdvanceCarrier" ToolTip.Tip="{i18n:T '点击下一帧 · Shift 点击打开灯箱'}">
                             <ctl:NegativeCarrierWindow Name="CarrierFilm" />
@@ -1417,7 +1417,7 @@
                 </Grid>
             </Grid>
             <Grid Name="CinemaWorkspace" Grid.Column="2" RowDefinitions="0,*,0,0,0,0" ColumnDefinitions="*,0,0,0,0">
-                <Grid Name="SerialGraph" ColumnDefinitions="Auto,*,Auto" Grid.Column="2" Grid.Row="1" RowDefinitions="Auto,*" Background="{DynamicResource Panel2Brush}" IsVisible="False">
+                <Grid Name="SerialGraph" DataContext="{x:Null}" ColumnDefinitions="Auto,*,Auto" Grid.Column="2" Grid.Row="1" RowDefinitions="Auto,*" Background="{DynamicResource Panel2Brush}" IsVisible="False">
                     <TextBlock Name="GraphTitle" Margin="6,0" Text="{i18n:T '串行节点'}" FontWeight="SemiBold" VerticalAlignment="Center" />
                     <Grid Name="GraphHeader" VerticalAlignment="Center" Grid.Column="1" Grid.ColumnSpan="2" ColumnDefinitions="*,Auto,Auto" Height="28" Margin="6,0">
                         <Button Name="FoldGraph" Grid.Column="1" Classes="ghost" Click="OnGraphFold" />
@@ -1527,7 +1527,7 @@
                     <Border Height="2" />
                 </Border>
                 <LayoutTransformControl Name="ConsoleScale" Grid.ColumnSpan="5" Grid.Row="5">
-                <Grid Name="GradingConsole" ColumnDefinitions="380,6,*,6,368" Background="{DynamicResource PanelBrush}" IsVisible="False">
+                <Grid Name="GradingConsole" DataContext="{x:Null}" ColumnDefinitions="380,6,*,6,368" Background="{DynamicResource PanelBrush}" IsVisible="False">
                     <Grid Name="PrinterLightDeck" RowDefinitions="28,*,Auto,Auto,28" Grid.IsSharedSizeScope="True" Margin="8,0">
                         <Grid ColumnDefinitions="*,Auto,Auto">
                             <TextBlock Text="{i18n:T '01 印片配光'}" VerticalAlignment="Center" FontWeight="SemiBold" />
@@ -2056,7 +2056,7 @@
                         <Border Name="DarkroomShutterOverlay" Background="#080808" Opacity="0" IsHitTestVisible="False" Margin="-8" />
                     </Grid>
                 </Border>
-                <Border Name="ProofingDock" Grid.Row="3" IsVisible="False" Background="{DynamicResource ChromeBrush}">
+                <Border Name="ProofingDock" DataContext="{x:Null}" Grid.Row="3" IsVisible="False" Background="{DynamicResource ChromeBrush}">
                     <Grid Name="ProofingContent" RowDefinitions="Auto,Auto" Background="{DynamicResource ChromeBrush}">
                         <Grid.Resources>
                             <DataTemplate x:Key="ProofTile" x:DataType="vm:DarkroomStripTileVm">
@@ -2081,13 +2081,13 @@
                             <Style Selector="Button.proof.chosen"><Setter Property="BorderBrush" Value="{DynamicResource DarkroomPrimaryBrush}" /></Style>
                         </Grid.Styles>
                         <Grid Name="ProofingBar" Height="30" ColumnDefinitions="*,Auto" Margin="4,0">
-                            <StackPanel Orientation="Horizontal" Spacing="2">
+                            <StackPanel Name="ProofLaunchers" Orientation="Horizontal" Spacing="2">
                                 <ToggleButton Classes="ghost" Content="{i18n:T '曝光试条'}" IsChecked="{Binding IsTestStripOpen, Mode=TwoWay}" />
                                 <ToggleButton Classes="ghost" Content="{i18n:T '校色环'}" IsVisible="{Binding IsDarkroomColorPaper}" IsChecked="{Binding IsRingAroundOpen, Mode=TwoWay}" />
                                 <ToggleButton Classes="ghost" Content="{i18n:T '号数试片'}" IsVisible="{Binding IsDarkroomMonochromePaper}" IsChecked="{Binding IsGradeStripOpen, Mode=TwoWay}" />
                                 <ToggleButton Classes="ghost" Content="{i18n:T 'H&amp;D 曲线'}" IsChecked="{Binding IsHdCurveOpen, Mode=TwoWay}" />
                             </StackPanel>
-                            <StackPanel Name="ProofActions" Grid.Column="1" Orientation="Horizontal" IsVisible="{Binding HasAnyDarkroomFloatingWindow}">
+                            <StackPanel Name="ProofActions" Grid.Column="1" Orientation="Horizontal" IsVisible="{Binding HasAnyDarkroomFloatingWindow, FallbackValue=False}">
                                 <Border Name="WideProofOptions" />
                                 <ToggleButton Name="CompactProofingBtn" Classes="btnMicro" Click="OnCompactProofingClick" />
                                 <Button Name="DetachProof" Classes="ghost" Click="OnDetachProof" ToolTip.Tip="{i18n:T '分离窗口'}" AutomationProperties.Name="{i18n:T '分离窗口'}">
@@ -2096,7 +2096,7 @@
                                 <Button Classes="ghost" Content="{i18n:T '收起'}" Click="OnCloseTool" />
                             </StackPanel>
                         </Grid>
-                        <Grid Name="ProofingBody" Grid.Row="1" Height="206" RowDefinitions="Auto,*" ClipToBounds="True" IsVisible="{Binding HasAnyDarkroomFloatingWindow}">
+                        <Grid Name="ProofingBody" Grid.Row="1" Height="206" RowDefinitions="Auto,*" ClipToBounds="True" IsVisible="{Binding HasAnyDarkroomFloatingWindow, FallbackValue=False}">
                             <Border Name="CompactProofOptions" HorizontalAlignment="Center">
                                 <Panel Name="ProofOptions">
                                     <StackPanel Orientation="Horizontal" IsVisible="{Binding IsTestStripOpen}" Spacing="3">
@@ -2152,7 +2152,7 @@
                         </Grid>
                     </Grid>
                 </Border>
-                <Border Name="DiTimelineContainer" Grid.ColumnSpan="5" Grid.Row="4" IsVisible="False" Background="{DynamicResource Panel2Brush}" ClipToBounds="True">
+                <Border Name="DiTimelineContainer" DataContext="{x:Null}" Grid.ColumnSpan="5" Grid.Row="4" IsVisible="False" Background="{DynamicResource Panel2Brush}" ClipToBounds="True">
                     <Grid RowDefinitions="28,*">
                         <Border Name="DiTimelineBar" Height="28" Padding="6,0">
                             <Grid ColumnDefinitions="Auto,4,Auto,8,Auto,*,Auto,Auto">
@@ -2300,7 +2300,7 @@
                                        ToolTip.Tip="{i18n:T '在观片映射前整体增减曝光。'}" />
                     </StackPanel>
                 </Border>
-                <Border Name="FilmCalibrationPanel" DataContextChanged="OnStationContextChanged" Grid.IsSharedSizeScope="True" Grid.Row="2" Background="{DynamicResource PanelBrush}" IsVisible="False">
+                <Border Name="FilmCalibrationPanel" DataContext="{x:Null}" DataContextChanged="OnStationContextChanged" Grid.IsSharedSizeScope="True" Grid.Row="2" Background="{DynamicResource PanelBrush}" IsVisible="False">
                     <Grid RowDefinitions="Auto,*">
                         <Border Name="CalibrationScopeBar" Height="48" Padding="12,0" BorderThickness="0,1"
                                 Classes.rescueBanner="{Binding IsCurrentFrameCalibrationOverridden}">
@@ -2350,13 +2350,13 @@
                                         <Grid RowDefinitions="*,30" ColumnDefinitions="*,*">
                                             <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
                                                 <TextBlock Classes="fieldLabel" Text="D_min" HorizontalAlignment="Center" />
-                                                <TextBlock Name="DMinLevelReadout" Classes="readout" TextAlignment="Center" Text="{Binding DMinLevel, StringFormat='{}{0:F3}'}" />
+                                                <TextBlock Name="DMinLevelReadout" Classes="readout" TextAlignment="Center" />
                                                 <TextBlock Classes="fieldLabel" Text="{i18n:T '片基 / 白端'}" HorizontalAlignment="Center" />
                                             </StackPanel>
                                             <Border Grid.Column="1" BorderThickness="1,0,0,0" BorderBrush="{DynamicResource BorderSoftBrush}">
                                                 <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
                                                     <TextBlock Classes="fieldLabel" Text="D_max" HorizontalAlignment="Center" />
-                                                    <TextBlock Name="DMaxLevelReadout" Classes="readout" TextAlignment="Center" Text="{Binding DMaxLevel, StringFormat='{}{0:F3}'}" />
+                                                    <TextBlock Name="DMaxLevelReadout" Classes="readout" TextAlignment="Center" />
                                                     <TextBlock Classes="fieldLabel" Text="{i18n:T '高光 / 黑端'}" HorizontalAlignment="Center" />
                                                 </StackPanel>
                                             </Border>
@@ -2626,7 +2626,7 @@
                         </Button.Flyout>
                     </Button>
                 </Border>
-                <Grid Name="WorkflowInspectorBody" Grid.Row="2" RowDefinitions="Auto,Auto,*">
+                <Grid Name="WorkflowInspectorBody" DataContext="{x:Null}" Grid.Row="2" RowDefinitions="Auto,Auto,*">
                     <Border Margin="0" Background="Transparent"
                             BorderBrush="{DynamicResource BorderSoftBrush}" BorderThickness="0,1,0,1">
                         <TabStrip Name="InspectorTabs" Classes="inspectorTabs" KeyDown="OnInspectorTabKeyDown"

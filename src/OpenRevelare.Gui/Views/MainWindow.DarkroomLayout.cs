@@ -91,6 +91,7 @@ public partial class MainWindow
         if (!active)
         {
             ClearEaselCursor();
+            StopExposurePulse();
             StopShutter();
             FinishComposition(false);
             Vm?.CancelDarkroomOpticalCropEdit();
@@ -122,7 +123,7 @@ public partial class MainWindow
         Closed += (_, _) => Loc.Changed -= RefreshPaperTools;
         DarkroomPaperAspectCombo.SelectionChanged += (_, _) =>
         {
-            if (Vm is { } vm && DarkroomPaperAspectCombo.SelectedIndex is >= 0 and var index && index != (int)vm.DarkroomPaperAspect)
+            if (DarkroomPaperAspectCombo.DataContext is MainViewModel vm && DarkroomPaperAspectCombo.SelectedIndex is >= 0 and var index && index != (int)vm.DarkroomPaperAspect)
                 vm.DarkroomPaperAspect = (DarkroomPaperAspect)index;
         };
         DarkroomPaperOrientationBtn.Click += (_, _) => Vm?.ToggleDarkroomPaperOrientation();

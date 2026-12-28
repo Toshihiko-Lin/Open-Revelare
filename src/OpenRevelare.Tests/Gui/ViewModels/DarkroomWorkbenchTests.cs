@@ -160,7 +160,7 @@ public sealed class DarkroomWorkbenchTests
             Assert.False(Dispatcher.UIThread.CheckAccess());
             built.Add(bitmap);
             if (fail) throw new InvalidOperationException("proof cleanup test");
-            Field<CancellationTokenSource>(vm, "_darkroomToolsCts").Cancel();
+            Field<DarkroomToolsCoordinator>(vm, "_darkroomTools").Cancel();
         };
         if (tool == "ring") vm.BeginRingAroundSession();
         else if (tool == "test") vm.IsTestStripOpen = true;

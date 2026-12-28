@@ -48,8 +48,7 @@ public partial class MainViewModel
     }
     public void SetDarkroomPaperGrade(double grade) => PaperValue(Math.Round(grade * 2) / 2,
         DarkroomPaperGrade, -1, 5, v => _darkroomSettings.PaperGrade = v);
-    public string DarkroomPaperGradeText => GradeLabel(DarkroomPaperGrade);
-    private static string GradeLabel(double grade) => grade == -1 ? "00" : FormattableString.Invariant($"{grade:0.#}");
+    public string DarkroomPaperGradeText => DarkroomToolsCoordinator.GradeLabel(DarkroomPaperGrade);
     public double DarkroomPaperPreflash
     {
         get => _darkroomSettings.PaperPreflash;

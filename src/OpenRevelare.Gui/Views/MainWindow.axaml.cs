@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Collections.Specialized;
+using System.ComponentModel;
 using System.Runtime.InteropServices;
 using Avalonia;
 using Avalonia.Animation;
@@ -106,6 +107,8 @@ public partial class MainWindow : Window
         ScopePlotHost.Height = Math.Min(height, ScopeSizing.MaxHeightForWorkspace(InspectorWorkspace.Bounds.Height));
     }
 
+    private readonly WorkbenchSuspensionController _suspension;
+
     public MainWindow()
     {
         _updateWorkflow = new(_exitSave);
@@ -114,6 +117,7 @@ public partial class MainWindow : Window
             () => Settings.Current.DustTrainingRetentionEnabled, UpdateDustToolbar,
             status => { if (Vm is { } vm) vm.StatusText = status; });
         InitializeComponent();
+        _suspension = new(this);
         _dustPalette = new(this, DustFloatingPalette, DustPaletteHeader, DustPaletteBody, DustDockHeader, DustPaletteCollapseBtn);
         _cropPalette = new(this, CropFloatingPalette, CropPaletteHeader, CropPaletteBody, CropDockHeader, CropPaletteCollapseBtn);
         InitializeToolPalettes();
@@ -179,8 +183,16 @@ public partial class MainWindow : Window
         Curves.InteractionStarted += (_, _) => Vm?.BeginInteractive();
         Curves.InteractionEnded += (_, _) => Vm?.EndInteractive();
         MoreNoticesButton.Flyout = new Flyout { Content = _overflowNotices, Placement = PlacementMode.BottomEdgeAlignedRight };
+        Action? detachModel = null;
+        Closed += (_, _) => detachModel?.Invoke();
         DataContextChanged += (_, _) =>
         {
+            detachModel?.Invoke();
+            detachModel = null;
+            _suspension.SyncSmartActions(Vm);
+            if (_dustWindow != null) _dustWindow.DataContext = Vm;
+            if (_cropWindow != null) _cropWindow.DataContext = Vm;
+            if (_proofWindow != null) _proofWindow.DataContext = Vm;
             SyncLoupe();
             UpdateNoticeStrip();
             UpdateWorkspaceLayout();
@@ -208,7 +220,7 @@ public partial class MainWindow : Window
                         vm.StatusText = Loc.T("色彩引擎不可用，预览已回退：") + ex.Message;
                     }
                 }
-                vm.ConfirmDeepWbDownload = async () =>
+                async Task<bool> ConfirmDownload()
                 {
                     bool accepted = false;
                     vm.PreferDeepWbMirror = false;
@@ -223,9 +235,8 @@ public partial class MainWindow : Window
                         })
                         .ShowDialog(this);
                     return accepted;
-                };
-                vm.AskRelinkFolder = AskRelinkFolderAsync;
-                vm.ConfirmUnverifiedRelink = async count =>
+                }
+                async Task<bool> ConfirmRelink(int count)
                 {
                     bool accepted = false;
                     await new InfoDialog(Loc.T("确认旧工程原片"),
@@ -233,23 +244,48 @@ public partial class MainWindow : Window
                         .WithAction(Loc.T("确认使用这些文件"), Loc.T("取消"), () => accepted = true, isDefault: false)
                         .ShowDialog(this);
                     return accepted;
-                };
+                }
+                vm.AskRelinkFolder = AskRelinkFolderAsync;
+                vm.ConfirmDeepWbDownload = ConfirmDownload;
+                vm.ConfirmUnverifiedRelink = ConfirmRelink;
                 vm.PickFileAsync = PickPrintLutFileAsync;
-                vm.UiBatchCompleted += () =>
+                vm.UiBatchCompleted += BatchCompleted;
+                vm.PropertyChanging += Changing;
+                vm.PropertyChanged += Changed;
+                vm.Frames.CollectionChanged += FramesChanged;
+                vm.FrameParamsLoaded += ParamsLoaded;
+                vm.RollImported += OnRollImported;
+                detachModel = () =>
+                {
+                    vm.UiBatchCompleted -= BatchCompleted;
+                    vm.PropertyChanging -= Changing;
+                    vm.PropertyChanged -= Changed;
+                    vm.Frames.CollectionChanged -= FramesChanged;
+                    vm.FrameParamsLoaded -= ParamsLoaded;
+                    vm.RollImported -= OnRollImported;
+                    if (vm.AskRelinkFolder == AskRelinkFolderAsync) vm.AskRelinkFolder = null;
+                    if (vm.PickFileAsync == PickPrintLutFileAsync) vm.PickFileAsync = null;
+                    if (vm.ConfirmDeepWbDownload == ConfirmDownload) vm.ConfirmDeepWbDownload = null;
+                    if (vm.ConfirmUnverifiedRelink == ConfirmRelink) vm.ConfirmUnverifiedRelink = null;
+                };
+
+                void BatchCompleted()
                 {
                     if (Vm != vm) return;
                     if (_workbenchPending) UpdateWorkbench();
                     if (_easelPending) UpdateEasel();
-                };
-                vm.PropertyChanging += (_, args) =>
+                }
+                void Changing(object? sender, PropertyChangingEventArgs args)
                 {
                     // Finish an in-progress stroke while the outgoing preview still supplies its geometry.
                     if (args.PropertyName == nameof(MainViewModel.CurrentFrame) &&
                         !vm.IsReorderingFrames && _dustStrokeSamples.Count > 0)
                         EndOverlayGesture();
-                };
-                vm.PropertyChanged += (_, args) =>
+                }
+                void Changed(object? sender, PropertyChangedEventArgs args)
                 {
+                    if (args.PropertyName is nameof(MainViewModel.HasImage) or nameof(MainViewModel.HasLongTask))
+                        _suspension.SyncSmartActions(Vm);
                     if (args.PropertyName is nameof(MainViewModel.IsLibraryMode) or nameof(MainViewModel.HasImage)
                         or nameof(MainViewModel.RenderWorkflow)) SyncLoupe();
                     if (args.PropertyName is nameof(MainViewModel.HasAnyDarkroomFloatingWindow) or nameof(MainViewModel.HasImage))
@@ -261,7 +297,7 @@ public partial class MainWindow : Window
                     {
                         FinishComposition(false);
                         StopShutter();
-                        if (vm.IsDarkroomWorkflow)
+                        if (DarkroomWorkspace.IsVisible)
                         {
                             CarrierStack.Refresh(advance: true);
                             DarkroomEnlargerRig.TriggerCarrierSlide();
@@ -343,13 +379,8 @@ public partial class MainWindow : Window
                         RenderCropFrame();
                     }
                     OnWindowsPresentationViewModelPropertyChanged(vm, args.PropertyName);
-                };
-                UpdateWorkbench();
-                UpdateEasel();
-                UpdateGradeButtons(vm);
-                UpdateEnlargerControls(vm);
-                RenumberTimeline();
-                vm.Frames.CollectionChanged += (_, args) =>
+                }
+                void FramesChanged(object? sender, NotifyCollectionChangedEventArgs args)
                 {
                     RenumberTimeline();
                     CarrierStack.Refresh();
@@ -363,8 +394,8 @@ public partial class MainWindow : Window
                         Dispatcher.UIThread.Post(() => _stashedDustDrafts.RetainOnly(vm.Frames), DispatcherPriority.Background);
                     else
                         _stashedDustDrafts.RetainOnly(vm.Frames);
-                };
-                vm.FrameParamsLoaded += p =>
+                }
+                void ParamsLoaded(FrameParams p)
                 {
                     Curves.SetAll(p.CurvePointsM, p.CurvePointsR, p.CurvePointsG, p.CurvePointsB, p.CurvePreserveHue);
                     UpdateDiNodes(vm);
@@ -375,8 +406,13 @@ public partial class MainWindow : Window
                         RenderCropFrame();
                     }
                     else if (!IsCropPanelOpen) ResetZoom();
-                };
-                vm.RollImported += OnRollImported;
+                }
+
+                UpdateWorkbench();
+                UpdateEasel();
+                UpdateGradeButtons(vm);
+                UpdateEnlargerControls(vm);
+                RenumberTimeline();
                 // macOS 顶端菜单栏（P4）。挂在这里而不是构造函数里：菜单项的 IsEnabled 直接
                 // 绑到 vm 上（NativeMenuItem 没有 DataContext 可继承，见 Bind 的注释），
                 // 而 DataContext 是构造之后才赋的，那时 Vm 还是 null。
