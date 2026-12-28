@@ -155,6 +155,7 @@ public partial class MainWindow : Window
         WireMoreBelowHint(PanelScroll, TabsMoreHint);
         ActualThemeVariantChanged += (_, _) =>
         {
+            if (_dustWindow != null) _dustWindow.RequestedThemeVariant = ActualThemeVariant;
             UpdateWorkbench();
             QueueWindowsPresentation();
         };
@@ -243,6 +244,7 @@ public partial class MainWindow : Window
                         or nameof(MainViewModel.RenderWorkflow)) SyncLoupe();
                     if (args.PropertyName is nameof(MainViewModel.HasAnyDarkroomFloatingWindow) or nameof(MainViewModel.HasImage))
                         UpdateProofingDock();
+                    if (args.PropertyName == nameof(MainViewModel.IsDustReviewActive)) UpdateManagedOverlay();
                     if (args.PropertyName == nameof(MainViewModel.SelectedFrameCount)) UpdateContactTitle();
                     if (args.PropertyName == nameof(MainViewModel.EnlargerExposureStops)) PulseExposure(vm.EnlargerExposureStops);
                     if (args.PropertyName == nameof(MainViewModel.CurrentFrame))
@@ -1513,7 +1515,8 @@ public partial class MainWindow : Window
         bool img = Vm?.HasImage == true;
 
         // A bare letter must not fire while the user is typing in 卷注释 / a numeric field.
-        bool typing = IsTextEditing(FocusManager?.GetFocusedElement());
+        var owner = (e.Source as Visual)?.GetVisualRoot() as Window ?? this;
+        bool typing = IsTextEditing(owner.FocusManager?.GetFocusedElement()) || IsTextEditing(e.Source as IInputElement);
         if (!typing && CanInspect && e.Key is Key.LeftAlt or Key.RightAlt &&
             e.KeyModifiers is KeyModifiers.None or KeyModifiers.Alt)
         {
@@ -1535,7 +1538,7 @@ public partial class MainWindow : Window
 
         if (e.Key == Key.Escape)
         {
-            var flyout = this.GetVisualDescendants().OfType<Button>().Select(b => b.Flyout).FirstOrDefault(f => f?.IsOpen == true);
+            var flyout = owner.GetVisualDescendants().OfType<Button>().Select(b => b.Flyout).FirstOrDefault(f => f?.IsOpen == true);
             var action = ResolveEscape(Vm?.IsOnboardingActive == true, flyout != null,
                 _mode != SampleMode.None && _mode != SampleMode.Crop && !IsDustMode,
                 _mode == SampleMode.Crop || DustToolbar.IsVisible || IsDustMode || _panning, Vm?.IsFilmCalibrationOpen == true, IsLoupeActive);

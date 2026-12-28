@@ -873,8 +873,10 @@ public sealed class PhaseB2UiContractTests
         Assert.Contains("primary", Get<Button>("CropApplyBtn").Classes);
         var actions = Get<StackPanel>("ContextCompletionBar");
         Assert.Same(Get<Border>("StatusBar"), actions.FindAncestorOfType<Border>());
-        foreach (string action in new[] { "CropCancelBtn", "CropApplyBtn", "DustCancelBtn", "DustApplyBtn" })
+        foreach (string action in new[] { "CropCancelBtn", "CropApplyBtn" })
             Assert.Same(actions, Get<Button>(action).Parent);
+        foreach (string action in new[] { "DustCancelBtn", "DustApplyBtn" })
+            Assert.Same(window.DustPaletteFooter, Get<Button>(action).FindAncestorOfType<Border>());
         Assert.Equal(Loc.T("取消检测"), MainWindow.DustCancelLabel(MainWindow.DustOperation.DetectInfrared));
         Assert.Equal(Loc.T("取消下载"), MainWindow.DustCancelLabel(MainWindow.DustOperation.InstallPureNeg));
         Click("CropCancelBtn");

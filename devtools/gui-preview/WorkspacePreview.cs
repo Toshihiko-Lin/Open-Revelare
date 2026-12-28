@@ -128,8 +128,9 @@ internal static class WorkspacePreview
                 var tools = window.DustToolbar.FindAncestorOfType<ScrollViewer>()!;
                 if (tools.Extent.Width > tools.Viewport.Width)
                     throw new Exception("Dust toolbar requires horizontal scrolling");
-                if (window.DustApplyBtn.Parent != window.CropApplyBtn.Parent)
-                    throw new Exception("Crop and dust must share the completion bar");
+                if (!window.DustFloatingPalette.IsEffectivelyVisible || !window.WorkflowInspectorBody.IsEffectivelyVisible ||
+                    !window.DustPaletteFooter.IsVisualAncestorOf(window.DustApplyBtn))
+                    throw new Exception("Dust must float over the workspace with its own action footer");
                 if (width == 1280)
                 {
                     bitmap.Render(window);

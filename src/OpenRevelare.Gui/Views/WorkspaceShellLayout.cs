@@ -3,7 +3,7 @@ using OpenRevelare.Core;
 
 namespace OpenRevelare.Gui.Views;
 
-internal enum ContextToolKind { None, FilmCalibration, Crop, Dust }
+internal enum ContextToolKind { None, FilmCalibration, Crop }
 
 internal readonly record struct WorkspaceLayoutKey(int Breakpoint, RenderWorkflowMode Workflow,
     ContextToolKind ContextTool, bool ContactsOpen, bool TimelineCollapsed, bool CompactFilmRail);

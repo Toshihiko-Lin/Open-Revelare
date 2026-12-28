@@ -3078,5 +3078,11 @@
   "无法删除工程。请关闭占用文件的程序，检查写入权限后重试。": "Could not delete the project. Close any app using the file, check write permissions and try again.",
   "切换长条列表": "Toggle strip list",
   "倾角与自动检测": "Tilt and detection",
-  "未识别到画格边界，已保留原布局。": "No frame boundaries detected. Kept the previous layout."
+  "未识别到画格边界，已保留原布局。": "No frame boundaries detected. Kept the previous layout.",
+  "除尘修复": "Dust Removal",
+  "弹出独立窗口": "Detach window",
+  "弹出独立窗口（可拖至副屏）": "Detach window (drag to a second display)",
+  "停回工作区": "Dock back",
+  "收起面板": "Collapse panel",
+  "展开面板": "Expand panel"
 }
