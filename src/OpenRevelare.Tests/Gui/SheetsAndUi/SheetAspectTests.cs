@@ -35,9 +35,9 @@ public class SheetAspectTests
             var page = SheetComposer.SizeFor(roll, size, opt);
             var (x, y) = SheetComposer.GridOrigin(layout, opt);
             double scale = layout.Width / 2048.0;
-            // The current template reserves four 8 px spacing units, matching its footer inset.
-            int minimum = Math.Max(1, (int)Math.Round(32 * scale));
-            int numberBand = (int)Math.Ceiling(Math.Round(4 * scale) + 17 * scale * 1.5);
+            // The print reserves five 8 px spacing units around the grid.
+            int minimum = Math.Max(1, (int)Math.Round(40 * scale));
+            int numberBand = (int)Math.Round(36 * scale);
             int footerTop = page.Height - SheetInfoBar.HeightFor(page.Width);
             Assert.True(x >= minimum && y >= minimum);
             Assert.True(page.Width - x - layout.Width >= minimum);
@@ -59,9 +59,9 @@ public class SheetAspectTests
             var layout = SheetComposer.Plan(roll, 2048, opt);
             var page = SheetComposer.SizeFor(roll, 2048, opt);
             Assert.InRange(layout.Cols, 9, 10);
-            Assert.Equal(5, layout.Rows);
-            double designMargin = Math.Max(1, Math.Round(32 * layout.Width / 2048.0));
-            Assert.True((page.Width - layout.Width - 2 * designMargin) / page.Width < 0.1,
+            Assert.Equal(n <= 40 ? 4 : 5, layout.Rows);
+            double designMargin = Math.Max(1, Math.Round(40 * layout.Width / 2048.0));
+            Assert.True((page.Width - layout.Width - 2 * designMargin) / page.Width < 0.13,
                         $"n={n}: excessive side margins");
         }
     }
@@ -126,7 +126,7 @@ public class SheetAspectTests
             var page = SheetComposer.SizeFor(roll, size, opt);
             var (_, gridY) = SheetComposer.GridOrigin(layout, opt);
             double scale = layout.Width / 2048.0;
-            double labelBottom = gridY + layout.Height + Math.Round(4 * scale) + 17 * scale * 1.5;
+            double labelBottom = gridY + layout.Height + Math.Round(36 * scale);
             int footerTop = page.Height - SheetInfoBar.HeightFor(page.Width);
             Assert.True(labelBottom <= footerTop, $"{size}/{n}/{aspect}/{orientation}: label overlaps footer");
         }
@@ -213,7 +213,7 @@ public class SheetAspectTests
     }
 
     [Fact]
-    public void Unfilled_final_strip_does_not_count_as_surround()
+    public void Wide_sheet_avoids_an_isolated_final_frame()
     {
         var opt = new SheetComposer.Options
         {
@@ -222,17 +222,16 @@ public class SheetAspectTests
         for (int n = 37; n <= 45; n++)
         {
             ContactSheet.Layout layout = SheetComposer.Plan(Roll(n, 37, 35), 2048, opt);
-            // The final number band can favour ten columns near the end of this range.
-            // Both candidates keep five rows instead of buying a complete but taller grid.
+            Assert.NotEqual(1, n % layout.Cols);
             Assert.InRange(layout.Cols, 9, 10);
-            Assert.Equal(5, layout.Rows);
+            Assert.Equal(n <= 40 ? 4 : 5, layout.Rows);
         }
     }
 
     [Theory]
     [InlineData(1000)]
     [InlineData(2048)]
-    public void Nearly_square_37_frame_wide_sheet_keeps_nine_columns(int size)
+    public void Nearly_square_37_frame_wide_sheet_finishes_with_seven_frames(int size)
     {
         var opt = new SheetComposer.Options
         {
@@ -242,8 +241,8 @@ public class SheetAspectTests
         foreach (var (w, h) in new[] { (37, 35), (370, 351), (36, 36) })
         {
             ContactSheet.Layout layout = SheetComposer.Plan(Roll(37, w, h), size, opt);
-            Assert.True((layout.Cols, layout.Rows) == (9, 5),
-                $"{w}:{h} @{size}: expected 9x5, got {layout.Cols}x{layout.Rows}");
+            Assert.True((layout.Cols, layout.Rows) == (10, 4),
+                $"{w}:{h} @{size}: expected 10x4, got {layout.Cols}x{layout.Rows}");
         }
     }
 
@@ -341,11 +340,8 @@ public class SheetAspectTests
         Assert.Equal(0, l.Rows * l.Cols - 36);
     }
 
-    /// <summary>A short final strip is preferable to shrinking all 24 frames just to make a
-    /// rectangular multiplication table. This is both denser and faithful to physical sheets,
-    /// whose final strip simply stops after the final exposure.</summary>
     [Fact]
-    public void Four_three_prefers_the_denser_five_strip_contact_print()
+    public void Four_three_fits_twenty_four_in_four_complete_rows()
     {
         var opt = new SheetComposer.Options
         {
@@ -354,9 +350,7 @@ public class SheetAspectTests
         };
         ContactSheet.Layout l = SheetComposer.Plan(Roll(24), 2048, opt);
 
-        Assert.Equal(5, l.Cols);
-        Assert.Equal(5, l.Rows);
-        Assert.Equal(1, l.Rows * l.Cols - 24);
+        Assert.Equal((6, 4), (l.Cols, l.Rows));
     }
 
     /// <summary>Whichever way round it is read, the page comes out on the requested side of
@@ -675,15 +669,17 @@ public class SheetAspectTests
             double coverage = (double)n * l.ThumbW * l.ThumbH /
                               ((double)page.Width * page.Height);
 
-            Assert.True(coverage >= 0.45,
+            // A square 6×6 grid of tall negatives on a wide Auto page requires
+            // side margins to reach the minimum 1:1 page ratio.
+            bool tallSquare = a == SheetAspect.Auto && o == SheetOrientation.Landscape
+                              && w < h && l.Cols == l.Rows;
+            Assert.True(coverage >= (tallSquare ? .39 : .45),
                         $"{a}/{o} n={n} {w}x{h}: photographs cover only {coverage:P1}");
         }
     }
 
-    /// <summary>A 4:3 page uses seven columns for a tighter surround, even though the final
-    /// strip is incomplete. Completing the rectangle is not the layout objective.</summary>
     [Fact]
-    public void Four_three_roll_prefers_compact_surround_over_a_complete_grid()
+    public void Four_three_fits_six_complete_rows_with_bounded_side_margins()
     {
         var roll = Roll(36);
         var opt = new SheetComposer.Options
@@ -695,8 +691,8 @@ public class SheetAspectTests
         Avalonia.PixelSize page = SheetComposer.SizeFor(roll, 2048, opt);
         double sideSurround = (double)(page.Width - l.Width) / page.Width;
 
-        Assert.Equal((7, 6), (l.Cols, l.Rows));
-        Assert.True(sideSurround <= 0.15,
+        Assert.Equal((6, 6), (l.Cols, l.Rows));
+        Assert.True(sideSurround <= 0.23,
                     $"side surround is {sideSurround:P1} of the page ({page.Width} vs grid {l.Width})");
     }
 

@@ -22,7 +22,7 @@ public static class SheetComposer
 
     // Choose the design at the export's reference scale. Integer rounding in gaps,
     // cells and page padding can change near-tie scores; output resolution must never choose
-    // a different number of strips. Only raster dimensions use the requested maxLong.
+    // a different number of columns. Only raster dimensions use the requested maxLong.
     private const int LayoutReferenceSize = (int)RefWidth;
 
     private static readonly FontFamily Face =
@@ -30,7 +30,6 @@ public static class SheetComposer
 
     public sealed record Options
     {
-        public SheetTemplate Template { get; init; } = SheetTemplate.ClassicArchival;
         public SheetStyle Style { get; init; } = SheetStyle.Light;
 
         /// <summary>Proportion the finished page is solved for. Lives here rather than in
@@ -45,8 +44,7 @@ public static class SheetComposer
         public SheetTheme Theme => SheetTheme.For(Style);
     }
 
-    /// <summary>Grid pixels plus the geometry needed to annotate them. Built once per roll and
-    /// reused across restyles — reprocessing the frames to change a colour would be absurd.</summary>
+    /// <summary>Grid pixels and their matching frame rectangles.</summary>
     public sealed record Grid(ImageBuffer Image, ContactSheet.Layout Layout);
 
     /// <summary>Lay out and render the thumbnail grid. Pure CPU; safe off the UI thread.</summary>
@@ -57,109 +55,76 @@ public static class SheetComposer
     }
 
     /// <summary>
-    /// Pick the grid the requested proportion asks for. Every column count from 1 to n is planned
-    /// and MEASURED as a finished sheet — the margins, header and footer are a fixed slab of
-    /// paper the grid does not know about, and at 12 frames they are enough to turn what looks
-    /// like a square grid into a portrait page — then scored against the target.
-    ///
-    /// Rank by the grid footprint first, with a smaller penalty for empty space in full mixed
-    /// rows. On cut film, count only the occupied portion of the final strip.
+    /// Choose columns at a stable reference resolution, then rasterise at the requested size.
     /// </summary>
     public static ContactSheet.Layout Plan(IReadOnlyList<ImageBuffer> thumbs, int maxLong, Options opt)
-    {
-        return PlanAt(thumbs, maxLong, ChooseColumns(thumbs, opt), opt.Template);
-    }
+        => PlanAt(thumbs, maxLong, ChooseColumns(thumbs, opt));
 
-    private static ContactSheet.Layout PlanAt(IReadOnlyList<ImageBuffer> thumbs, int maxLong, int cols, SheetTemplate template)
+    private static ContactSheet.Layout PlanAt(IReadOnlyList<ImageBuffer> thumbs, int maxLong, int cols)
     {
-        Metrics m = Metrics.Of(maxLong, template);
+        Metrics m = Metrics.Of(maxLong);
         return ContactSheet.Plan(thumbs, maxLong, m.GapXi, m.GapYi, cols, maxExtraGap: 3 * m.GapXi);
     }
 
     private static int ChooseColumns(IReadOnlyList<ImageBuffer> thumbs, Options opt)
     {
         int n = thumbs.Count;
-
-        ContactSheet.Layout? best = null;
+        bool auto = opt.Aspect == SheetAspect.Auto;
+        int best = 1;
         double bestScore = double.NegativeInfinity;
-
+        int bestBalance = int.MaxValue;
         for (int cols = 1; cols <= n; cols++)
         {
-            // Rows are spaced wider than columns: the extra band is where the frame number goes.
-            // GapY and the minimum GapX are design values; full mixed rows may justify GapX.
-            ContactSheet.Layout l = PlanAt(thumbs, LayoutReferenceSize, cols, opt.Template);
-            (int padX, int padY) = PadFor(l, opt);
-            PixelSize page = Measure(l, opt.Template, padX, padY).Size;
-            // A cut strip stops after its last exposure. Avoid crediting empty paper beside
-            // it as film, which can otherwise leave a single frame on a 36-exposure roll.
-            double area = (double)l.Width * l.Height;
-            if (opt.Template == SheetTemplate.DarkroomStrip && n % cols != 0)
+            var layout = PlanAt(thumbs, LayoutReferenceSize, cols);
+            var (padX, padY) = PadFor(layout, opt);
+            PixelSize page = Measure(layout, padX, padY).Size;
+            double pageArea = (double)page.Width * page.Height;
+            double coverage = (double)layout.Width * layout.Height / pageArea;
+            double occupied = layout.Cells?.Sum(c => (double)c.Width * c.Height)
+                              ?? (double)n * layout.ThumbW * layout.ThumbH;
+            // A bounding box also contains any vacant slots and the daylight above
+            // short frames. Give actual picture area the larger share of the score.
+            double score = .3 * coverage + .7 * occupied / pageArea - .05 * (2.0 * padX / page.Width);
+
+            int rows = layout.Rows, rem = n % cols;
+            if (rem == 0)
+                score += auto ? .07 : .035;
+            else if (rows > 1)
             {
-                var last = l.Frame(n - 1);
-                int rowTop = l.RowBottom(l.Rows - 2) + l.GapY;
-                area -= (double)(l.Width - last.X - last.Width) * (l.Height - rowTop);
+                double fill = (double)rem / cols;
+                double penalty = (1 - fill) * .14;
+                if (rem == 1 && n >= 6) penalty += .05;
+                score -= auto ? penalty : penalty / 2;
             }
-            double coverage = area / ((double)page.Width * page.Height);
-            // Horizontal ratio padding is especially conspicuous: it repeats beside every row and
-            // pulls the header inward. Prefer a grid that spends the unavoidable ratio difference
-            // vertically when the grid footprint is comparable.
-            double sidePadding = (double)(padX * 2) / page.Width;
-            double visual = coverage - sidePadding * 0.25;
-            if (l.Cells is { } cells)
+
+            // Auto first looks for a compact factor pair, e.g. 6×6 ahead of 9×4.
+            // Reject ribbon-like grids and extreme crops that would leave most of the
+            // page empty. For fixed paper, fit and final-row fill always decide together.
+            int longer = Math.Max(cols, rows);
+            // A traditional six-across print can afford wider margins. Larger grids
+            // need at least half the page for the grid to keep their frames legible.
+            double minimum = longer <= 6 ? .32 : .50;
+            bool compact = auto && rem == 0 && longer <= 2.5 * Math.Min(cols, rows) && coverage >= minimum;
+            int balance = compact ? Math.Abs(cols - rows) : int.MaxValue;
+            if (compact && (cols > rows) == (opt.Orientation == SheetOrientation.Landscape))
+                score += .12;
+            if (balance < bestBalance || (balance == bestBalance && score > bestScore))
             {
-                // Refine close footprint scores using only complete rows. This discourages
-                // excessive holes in mixed rows without favouring divisors of the frame count.
-                double pictureArea = 0, rowArea = 0;
-                for (int first = 0; first + cols <= n; first += cols)
-                {
-                    int rowTop = int.MaxValue;
-                    for (int i = first; i < first + cols; i++)
-                    {
-                        ContactSheet.Layout.Cell cell = cells[i];
-                        pictureArea += (double)cell.Width * cell.Height;
-                        rowTop = Math.Min(rowTop, cell.Y);
-                    }
-                    rowArea += (double)l.Width * (l.RowBottom(first / cols) - rowTop);
-                }
-                if (rowArea > 0) visual -= (1 - pictureArea / rowArea) * 0.08;
-            }
-            // A twelve-exposure roll can fill three strips without the three holes of 5×3.
-            // Prefer that print when the paper fit is comparable, even for mixed negatives.
-            if (opt.Aspect == SheetAspect.Auto && n == 12 && cols == 4) visual += 0.10;
-            if (best is null || visual > bestScore)
-            {
-                best = l;
-                bestScore = visual;
+                best = cols;
+                bestBalance = balance;
+                bestScore = score;
             }
         }
-        return best!.Cols;
+        return best;
     }
 
     /// <summary>
-    /// The extra margin, per side, that brings the page to the requested proportion — the ONLY
-    /// thing the fit is allowed to move.
-    ///
-    /// The column count alone cannot deliver a shape: it is one candidate per integer, and on the
-    /// tall side those are far apart — 36 frames of 3:2 can be 4×9 (0.47), 5×8 (0.69) or 6×6
-    /// (1.18), so a portrait 4:3 (0.75) and a portrait 3:2 (0.67) both had to settle for 5×8 and
-    /// came out as literally the same file.
-    ///
-    /// The requested page ratio never stretches the grid's gaps. Mixed rows may distribute a
-    /// small amount of spare width for justification, but the remaining page-ratio difference
-    /// belongs in the margins. Margin can widen the page as well as heighten it, so candidates
-    /// on either side of the target proportion remain usable.
-    ///
-    /// Because it works in both directions every column count can reach every target, so the
-    /// search above is free to pick the largest grid footprint rather than merely the
-    /// closest nominal grid shape. Nothing is capped: margin is paper around a grid that keeps
-    /// every pixel of its thumbnails; the compact base furniture keeps that paper subordinate.
-    ///
-    /// Bisected rather than solved: the metadata footer's height is derived from the page
-    /// WIDTH, so the page is a fixed point of the margin, not a formula with a closed form.
+    /// Add symmetric paper to reach the target without stretching cells or gaps.
+    /// Bisect the padding because the footer height depends on the finished page width.
     /// </summary>
     private static (int X, int Y) PadFor(ContactSheet.Layout l, Options opt)
     {
-        PixelSize bare = Measure(l, opt.Template, 0, 0).Size;
+        PixelSize bare = Measure(l, 0, 0).Size;
         double got = (double)bare.Width / Math.Max(1, bare.Height);
         if (TargetAspect(opt.Aspect, opt.Orientation, got) is not { } target) return (0, 0);
 
@@ -176,7 +141,7 @@ public static class SheetComposer
 
         bool Reached(int pad)
         {
-            PixelSize p = Measure(l, opt.Template, widen ? pad : 0, widen ? 0 : pad).Size;
+            PixelSize p = Measure(l, widen ? pad : 0, widen ? 0 : pad).Size;
             double a = (double)p.Width / Math.Max(1, p.Height);
             return widen ? a >= target : a <= target;
         }
@@ -236,7 +201,7 @@ public static class SheetComposer
         // Refine after rounding the actual cells, gaps and padding. No image allocation here.
         for (int i = 0; i < 8; i++)
         {
-            PixelSize page = SizeOf(PlanAt(thumbs, limit, cols, opt.Template), opt);
+            PixelSize page = SizeOf(PlanAt(thumbs, limit, cols), opt);
             double pixels = (double)page.Width * page.Height;
             double error = Math.Abs(pixels / targetPixels - 1);
             if (error < bestError) { bestError = error; bestLimit = limit; }
@@ -252,18 +217,13 @@ public static class SheetComposer
     // These integer measurements are shared by the aspect solver, SDR raster and HDR overlay.
     private readonly record struct Page(PixelSize Size, int X, int Y, int Footer, Metrics Metrics);
 
-    private static Page Measure(ContactSheet.Layout l, SheetTemplate template, int padX, int padY)
+    private static Page Measure(ContactSheet.Layout l, int padX, int padY)
     {
-        Metrics m = Metrics.Of(l.Width, template);
+        Metrics m = Metrics.Of(l.Width);
         int x = m.Margin + padX;
         int width = l.Width + 2 * x;
-        int footer = template switch
-        {
-            SheetTemplate.DarkroomStrip => (int)Math.Round(SheetInfoBar.HeightFor(width) * .45),
-            SheetTemplate.GalleryEditorial => (int)Math.Round(210 * width / RefWidth),
-            _ => SheetInfoBar.HeightFor(width),
-        };
-        int y = m.Margin + padY + m.Header + m.Rebate;
+        int footer = SheetInfoBar.HeightFor(width);
+        int y = m.Margin + padY;
         int height = y + l.Height + m.NumberBand + m.Margin + padY + footer;
         return new Page(new PixelSize(width, height), x, y, footer, m);
     }
@@ -271,7 +231,7 @@ public static class SheetComposer
     private static Page Fit(ContactSheet.Layout layout, Options opt)
     {
         var (padX, padY) = PadFor(layout, opt);
-        return Measure(layout, opt.Template, padX, padY);
+        return Measure(layout, padX, padY);
     }
 
     private static PixelSize SizeOf(ContactSheet.Layout l, Options opt) => Fit(l, opt).Size;
@@ -291,230 +251,30 @@ public static class SheetComposer
         using var ctx = rtb.CreateDrawingContext();
         ctx.FillRectangle(opt.Theme.Paper, new Rect(0, 0, page.Size.Width, page.Size.Height));
         using WriteableBitmap bitmap = BitmapConvert.ToBitmap(grid.Image);
-        if (opt.Template == SheetTemplate.DarkroomStrip)
-        {
-            // The strip is continuous even behind mixed-height frames. Copy just the actual
-            // frame rectangles at 1:1, leaving the dark base visible in every gap.
-            DrawStrips(ctx, l, page, opt.Theme, notes, metadataOnly: false);
-            for (int i = 0; i < l.Count; i++)
-            {
-                var c = l.Frame(i);
-                ctx.DrawImage(bitmap, new Rect(c.X, c.Y, c.Width, c.Height),
-                    new Rect(page.X + c.X, page.Y + c.Y, c.Width, c.Height));
-            }
-        }
-        else
-        {
-            ctx.DrawImage(bitmap, new Rect(page.X, page.Y, l.Width, l.Height));
-            DrawCellAnnotations(ctx, page.Metrics, l, page.X, page.Y, opt.Theme);
-        }
-        DrawMetadata(ctx, page, l, notes, opt);
+        ctx.DrawImage(bitmap, new Rect(page.X, page.Y, l.Width, l.Height));
+        DrawCellAnnotations(ctx, page.Metrics, l, page.X, page.Y, opt.Theme);
+        DrawFooter(ctx, page, l, notes, opt.Theme);
         return rtb;
     }
 
-    internal static void RedrawMetadata(RenderTargetBitmap bitmap, ContactSheet.Layout layout,
-                                        RollNotes notes, Options opt)
+    internal static void RedrawFooter(RenderTargetBitmap bitmap, ContactSheet.Layout layout,
+                                      RollNotes notes, Options opt)
     {
         using var ctx = bitmap.CreateDrawingContext(clear: false);
-        Page page = Fit(layout, opt);
-        // The classic bar's fractional lower edge must blend against clean paper on each pass.
-        if (opt.Template == SheetTemplate.ClassicArchival)
-            ctx.FillRectangle(opt.Theme.Paper, new Rect(0, page.Size.Height - page.Footer,
-                                                        page.Size.Width, page.Footer));
-        if (opt.Template == SheetTemplate.DarkroomStrip)
-            DrawStrips(ctx, layout, page, opt.Theme, notes, metadataOnly: true);
-        DrawMetadata(ctx, page, layout, notes, opt);
+        DrawFooter(ctx, Fit(layout, opt), layout, notes, opt.Theme);
     }
 
-    private static readonly FontFamily RecordFace = new("Noto Serif SC, Source Han Serif SC, Songti SC, SimSun, serif");
-
-    private static string JoinFields(params string[] fields) =>
-        string.Join("  ·  ", fields.Where(f => !string.IsNullOrWhiteSpace(f)).Select(f => f.Trim()));
-
-    private static void Print(DrawingContext ctx, string value, FontFamily face, IBrush ink,
-                              double size, double left, double midY, double width,
-                              TextAlignment align = TextAlignment.Left, FontStyle style = FontStyle.Normal)
-    {
-        if (string.IsNullOrWhiteSpace(value) || width <= 0) return;
-        var text = new FormattedText(value.Trim().ReplaceLineEndings(" "),
-            System.Globalization.CultureInfo.CurrentUICulture, FlowDirection.LeftToRight,
-            new Typeface(face, style), size, ink);
-        text.MaxTextHeight = text.Height;
-        text.MaxTextWidth = width;
-        text.Trimming = TextTrimming.CharacterEllipsis;
-        text.TextAlignment = align;
-        ctx.DrawText(text, new Point(left, midY - text.Height / 2));
-    }
-
-    private static void DrawStrips(DrawingContext ctx, ContactSheet.Layout l, Page page,
-                                   SheetTheme theme, RollNotes notes, bool metadataOnly)
-    {
-        var film = new SolidColorBrush(Color.Parse(theme == SheetTheme.Light ? "#161616" : "#0E0E0E"));
-        var amber = new SolidColorBrush(Color.Parse("#C4A277"));
-        string stamp = JoinFields(notes.FilmStock, Iso(notes));
-        int band = page.Metrics.Rebate;
-        double em = band * .41;
-        int tail = Math.Max(1, page.Metrics.Margin / 2);
-        for (int row = 0; row < l.Rows; row++)
-        {
-            int first = row * l.Cols, end = Math.Min(l.Count, first + l.Cols);
-            var last = l.Frame(end - 1);
-            int left = page.X + l.Frame(first).X - tail;
-            int right = page.X + last.X + last.Width + tail;
-            int top = page.Y + (row == 0 ? 0 : l.RowBottom(row - 1) + l.GapY) - band;
-            int bottom = page.Y + l.RowBottom(row);
-            // Metadata edits only replace the upper edge. The perforations share its fill.
-            ctx.FillRectangle(film, new Rect(left, top, right - left,
-                metadataOnly ? band : bottom + band - top));
-            int holes = Math.Max(1, (int)Math.Round((right - left) / (1.15 * band)));
-            double pitch = (double)(right - left) / holes;
-            double w = pitch * .32, h = band * .26;
-            float radius = (float)(h * .21);
-            for (int i = 0; i < holes; i++)
-            {
-                double x = left + (i + .5) * pitch - w / 2;
-                ctx.FillRectangle(theme.Paper, new Rect(x, top + band * .1, w, h), radius);
-                if (!metadataOnly)
-                    ctx.FillRectangle(theme.Paper, new Rect(x, bottom + band * .64, w, h), radius);
-            }
-            using (ctx.PushClip(new Rect(left, top, right - left, band)))
-            {
-                Print(ctx, JoinFields($"STRIP {row + 1:D2}", stamp), Face, amber, em,
-                      left + tail, top + band * .68, right - left - 2 * tail);
-            }
-            if (metadataOnly) continue;
-            using var clip = ctx.PushClip(new Rect(left, bottom, right - left, band));
-            for (int i = first; i < end; i++)
-            {
-                var cell = l.Frame(i);
-                Print(ctx, $"{i + 1:D2}A", Face, amber, em, page.X + cell.X,
-                      bottom + band * .32, cell.Width);
-            }
-        }
-    }
-
-    private static string Iso(RollNotes notes) => string.IsNullOrWhiteSpace(notes.FilmIso)
-        ? "" : $"ISO {notes.FilmIso.Trim()}";
-
-    private static void DrawMetadata(DrawingContext ctx, Page page, ContactSheet.Layout l,
-                                     RollNotes notes, Options opt)
-    {
-        SheetTheme theme = opt.Theme;
-        if (opt.Template == SheetTemplate.ClassicArchival)
-        {
-            DrawFooter(ctx, page.Size, notes, theme);
-            return;
-        }
-
-        int left = page.X, width = l.Width;
-        double s = width / RefWidth;
-        int header = page.Y - page.Metrics.Rebate - page.Metrics.Header;
-        int footer = page.Size.Height - page.Footer;
-        ctx.FillRectangle(theme.Paper, new Rect(0, header, page.Size.Width, page.Metrics.Header));
-        ctx.FillRectangle(theme.Paper, new Rect(0, footer, page.Size.Width, page.Footer));
-        ctx.FillRectangle(theme.Rule, new Rect(left, header + Math.Round(page.Metrics.Header * .72),
-                                              width, Math.Max(1, Math.Round(s))));
-        double y = header + page.Metrics.Header * .28;
-        string roll = string.IsNullOrWhiteSpace(notes.RollNumber) ? "" : $"ROLL {notes.RollNumber.Trim()}";
-        if (opt.Template == SheetTemplate.DarkroomStrip)
-        {
-            Print(ctx, JoinFields(roll, notes.FilmStock), Face, theme.BarValue, 28 * s,
-                  left, y, width * .48);
-            Print(ctx, JoinFields(notes.CameraBody, notes.DevDate, notes.DevLab), Face, theme.FrameNumber,
-                  23 * s, left + width * .5, y, width * .5, TextAlignment.Right);
-            var mark = SheetInfoBar.Wordmark(theme);
-            double markW = 242 * s, markH = markW * mark.PixelSize.Height / mark.PixelSize.Width;
-            double mid = footer + page.Footer * .41;
-            ctx.DrawImage(mark, new Rect(left, mid - markH / 2, markW, markH));
-            Print(ctx, JoinFields(notes.DevLab, notes.DevProcess, notes.Location, notes.RollNote),
-                  Face, theme.FrameNumber, 24 * s, left + 300 * s, mid, width - 300 * s, TextAlignment.Right);
-            return;
-        }
-
-        string count = l.Count == 1 ? "01 FRAME" : $"{l.Count:D2} FRAMES";
-        Print(ctx, notes.FilmStock, RecordFace, theme.BarValue, 41 * s, left, y, width * .63);
-        Print(ctx, JoinFields(roll, count), Face, theme.FrameNumber, 22 * s,
-              left + width * .65, y, width * .35, TextAlignment.Right);
-
-        string camera = JoinFields(notes.CameraBody, notes.FilmStock, Iso(notes));
-        string lab = JoinFields(notes.DevLab, notes.DevProcess, notes.DevDate, notes.Location);
-        double step = page.Footer / 5.0;
-        int lines = new[] { camera, lab, notes.RollNote }.Count(v => !string.IsNullOrWhiteSpace(v));
-        double lineY = footer + (.6 + (3 - lines) * .5) * step;
-        Center(camera, RecordFace, 32, theme.BarValue);
-        Center(lab, Face, 23, theme.FrameNumber);
-        Center(notes.RollNote, RecordFace, 25, theme.FrameNumber, FontStyle.Italic);
-        Print(ctx, "R E V E L A R E", Face, theme.Wordmark, 18 * s, left, footer + 3.96 * step,
-              width, TextAlignment.Center);
-
-        void Center(string value, FontFamily face, double size, IBrush ink, FontStyle style = FontStyle.Normal)
-        {
-            if (string.IsNullOrWhiteSpace(value)) return;
-            Print(ctx, value, face, ink, size * s, left, lineY, width, TextAlignment.Center, style);
-            lineY += step;
-        }
-    }
-
-    private static void DrawFooter(DrawingContext ctx, PixelSize page, RollNotes notes, SheetTheme theme)
-    {
-        int height = SheetInfoBar.HeightFor(page.Width);
-        int top = page.Height - height;
-        (string Label, string Value)[] fields =
-        [
-            (Loc.T("卷号"), notes.RollNumber), (Loc.T("胶卷"), notes.FilmStock),
-            (Loc.T("相机"), notes.CameraBody), ("ISO / EI", notes.FilmIso),
-            (Loc.T("日期"), notes.DevDate), (Loc.T("冲洗店"), notes.DevLab),
-            (Loc.T("工艺"), notes.DevProcess), (Loc.T("地点"), notes.Location),
-            (Loc.T("备注"), notes.RollNote),
-        ];
-        var filled = fields.Where(f => !string.IsNullOrWhiteSpace(f.Value)).ToArray();
-        if (filled.Length is not (3 or 4))
-        {
-            SheetInfoBar.Draw(ctx, notes, page.Width, top, theme);
-            return;
-        }
-
-        // Keep the shared wordmark and rule. Sparse records get equal tracks with the label
-        // above each value. A free-form note gets the full width of the last line.
-        SheetInfoBar.Draw(ctx, new RollNotes(), page.Width, top, theme);
-        double scale = page.Width / RefWidth;
-        double left = 590 * scale; // SheetInfoBar's brand reserve
-        double width = page.Width - left - SheetDesign.PaperInset * scale;
-        bool hasNote = !string.IsNullOrWhiteSpace(notes.RollNote);
-        int columns = filled.Length - (hasNote ? 1 : 0);
-        double gap = 28 * scale, track = (width + gap) / columns;
-        double mid = top + height / 2.0 - (hasNote ? 34 * scale : 0);
-        for (int i = 0; i < columns; i++)
-        {
-            double x = left + i * track;
-            DrawLine(filled[i].Label, x, mid - 26 * scale, track - gap, true);
-            DrawLine(filled[i].Value, x, mid + 26 * scale, track - gap, false);
-        }
-        if (hasNote)
-        {
-            double y = mid + 106 * scale;
-            double labelWidth = DrawLine(filled[^1].Label, left, y, width, true) + 16 * scale;
-            DrawLine(filled[^1].Value, left + labelWidth, y, width - labelWidth, false);
-        }
-
-        double DrawLine(string value, double x, double y, double available, bool label)
-        {
-            var text = new FormattedText(value.Trim().ReplaceLineEndings(" "),
-                System.Globalization.CultureInfo.CurrentUICulture, FlowDirection.LeftToRight,
-                new Typeface(RecordFace, FontStyle.Normal, label ? FontWeight.Medium : FontWeight.Bold),
-                35 * scale, label ? theme.BarLabel : theme.BarValue);
-            text.MaxTextHeight = text.Height;
-            text.MaxTextWidth = available;
-            text.Trimming = TextTrimming.CharacterEllipsis;
-            ctx.DrawText(text, new Point(x, y - text.Height / 2));
-            return text.Width;
-        }
-    }
+    private static void DrawFooter(DrawingContext ctx, Page page, ContactSheet.Layout layout,
+                                   RollNotes notes, SheetTheme theme) =>
+        SheetInfoBar.Draw(ctx, notes, page.Size.Width, page.Size.Height - page.Footer, theme,
+                          layout.Count, $"{layout.Cols}×{layout.Rows}");
 
     private static void DrawCellAnnotations(DrawingContext ctx, Metrics m, ContactSheet.Layout l,
                                             double gridX, double gridY, SheetTheme theme)
     {
-        var pen = m.Hairline > 0 ? new Pen(theme.Keyline, m.Hairline) : null;
+        // LCD subpixel antialiasing would bake coloured fringes into the print.
+        using var ink = ctx.PushRenderOptions(new RenderOptions { TextRenderingMode = TextRenderingMode.Antialias });
+        var pen = new Pen(theme.Keyline, m.Hairline);
 
         // Repaint paper wherever film would not actually be: the bands between rows (which carry
         // the frame numbers) and any empty cells in a short last row. Core fills those from a
@@ -538,18 +298,16 @@ public static class SheetComposer
 
             // Offset by half the stroke so the hairline sits just outside the frame rather than
             // straddling the edge and eating a pixel of the photo.
-            if (pen is not null)
-            {
-                double h = m.Hairline / 2.0;
-                ctx.DrawRectangle(null, pen, new Rect(x - h, y - h, cell.Width + m.Hairline,
-                                                      cell.Height + m.Hairline));
-            }
+            double h = m.Hairline / 2.0;
+            ctx.DrawRectangle(null, pen, new Rect(x - h, y - h, cell.Width + m.Hairline,
+                                                  cell.Height + m.Hairline));
 
             // Frame numbers are 1-based, like the edge printing on a roll.
             string label = (i + 1).ToString("D2", System.Globalization.CultureInfo.InvariantCulture);
             FormattedText num = Text(label, m.NumberSize, theme.FrameNumber, FontWeight.Medium);
-            double band = i / l.Cols == l.Rows - 1 ? m.NumberBand : l.GapY;
-            ctx.DrawText(num, new Point(x, y + cell.Height + (band - num.Height) / 2));
+            int row = i / l.Cols;
+            double band = row == l.Rows - 1 ? m.NumberBand : Math.Min(l.GapY, m.NumberBand);
+            ctx.DrawText(num, new Point(x, gridY + l.RowBottom(row) + (band - num.Height) / 2));
         }
     }
 
@@ -606,24 +364,20 @@ public static class SheetComposer
     /// <summary>The surround, scaled from the 2048 px reference design.</summary>
     private readonly struct Metrics
     {
-        public readonly int Margin, Hairline, Header, Rebate, GapXi, GapYi, NumberBand;
+        public readonly int Margin, Hairline, GapXi, GapYi, NumberBand;
         public readonly double NumberSize;
 
-        private Metrics(double s, SheetTemplate template)
+        private Metrics(double s)
         {
-            int Px(double units) => (int)Math.Round(units * s);
-            bool gallery = template == SheetTemplate.GalleryEditorial;
-            bool strip = template == SheetTemplate.DarkroomStrip;
-            Margin = Math.Max(1, Px(SheetDesign.PaperInset * (gallery ? 1.55 : 1)));
-            Header = gallery ? Px(108) : strip ? Px(80) : 0;
-            Hairline = gallery ? 0 : Math.Max(1, Px(2));
-            Rebate = strip ? Math.Max(1, Px(38)) : 0;
-            GapXi = Px(gallery ? 20 : SheetDesign.SpacingUnit);
-            GapYi = strip ? 2 * Rebate + Px(18) : gallery ? Px(48) : GapXi + Px(18);
-            NumberSize = (gallery ? 17 : 19) * s;
-            NumberBand = strip ? Rebate : (int)Math.Ceiling(Px(4) + NumberSize * 1.5);
+            int Px(double units) => Math.Max(1, (int)Math.Round(units * s));
+            Margin = Px(SheetDesign.PaperInset);
+            Hairline = Px(2);
+            GapXi = Px(SheetDesign.SpacingUnit);
+            NumberSize = 21 * s;
+            NumberBand = Px(36);
+            GapYi = NumberBand + Px(4);
         }
 
-        public static Metrics Of(int width, SheetTemplate template) => new(width / RefWidth, template);
+        public static Metrics Of(int width) => new(width / RefWidth);
     }
 }

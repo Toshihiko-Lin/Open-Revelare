@@ -82,12 +82,8 @@ public static class ContactSheet
                                 (long)images[0].Width * image.Height))
             return PlanMixed(images, maxLong, gapX, gapY, c, rows, maxExtraGap);
 
-        // Median aspect (W/H) → a uniform thumbnail shape.
-        var aspects = new double[n];
-        for (int i = 0; i < n; i++) aspects[i] = (double)images[i].Width / Math.Max(1, images[i].Height);
-        Array.Sort(aspects);
-        double medAspect = aspects[n / 2];
-        if (medAspect <= 0) medAspect = 1.0;
+        // The mixed case has already returned, so all frames share this aspect.
+        double aspect = (double)Math.Max(1, images[0].Width) / Math.Max(1, images[0].Height);
 
         // Both axes are solved the same way: take the room the gaps do NOT occupy and divide it
         // by the cell count. Scaling a too-large thumbnail by maxLong/total instead — which is
@@ -97,12 +93,12 @@ public static class ContactSheet
         int roomW = maxLong - gx * (c - 1), roomH = maxLong - gy * (rows - 1);
 
         int thumbW = Math.Max(1, roomW / c);
-        int thumbH = Math.Max(1, (int)Math.Round(thumbW / medAspect));
+        int thumbH = Math.Max(1, (int)Math.Round(thumbW / aspect));
 
         if (rows * thumbH > roomH)
         {
             thumbH = Math.Max(1, roomH / rows);
-            thumbW = Math.Max(1, (int)Math.Round(thumbH * medAspect));
+            thumbW = Math.Max(1, (int)Math.Round(thumbH * aspect));
         }
 
         return new Layout
@@ -173,10 +169,13 @@ public static class ContactSheet
                 int spare = width - (last.X + last.Width);
                 int spread = maxExtraGap is int cap ? (int)Math.Min(spare, (long)Math.Max(0, cap) * (cols - 1)) : spare;
                 int inset = (spare - spread) / 2;
+                // Round cumulative spacing to the nearest pixel so the centre of each
+                // full row stays centred, including when only one pixel is spare.
                 for (int col = 0; col < cols; col++)
                 {
                     int i = first + col;
-                    cells[i] = cells[i] with { X = cells[i].X + inset + (int)((long)spread * col / (cols - 1)) };
+                    int shift = (int)(((long)spread * col + (cols - 1) / 2) / (cols - 1));
+                    cells[i] = cells[i] with { X = cells[i].X + inset + shift };
                 }
             }
         }
@@ -234,13 +233,17 @@ public static class ContactSheet
         for (int idx = 0; idx < layout.Count; idx++)
         {
             Layout.Cell cell = layout.Frame(idx);
-            if (layout.Cells is not null)
+            // Plan rounds one dimension to the nearest pixel. Re-fitting that rectangle
+            // can take a second pixel off the opposite edge (e.g. a tall 2:3 frame).
+            // Only contain a supplied uniform cell if neither edge explains the rounding.
+            var image = images[idx];
+            long error = Math.Abs((long)cell.Width * image.Height - (long)cell.Height * image.Width);
+            if (layout.Cells is not null || 2 * error <= Math.Max(image.Width, image.Height))
             {
                 BoxResizeInto(images[idx], canvas, gridX + cell.X, gridY + cell.Y,
                               cell.Width, cell.Height);
                 continue;
             }
-            // Contain also protects callers supplying a manually constructed uniform layout.
             double scale = Math.Min((double)cell.Width / images[idx].Width,
                                     (double)cell.Height / images[idx].Height);
             int w = Math.Clamp((int)Math.Round(images[idx].Width * scale), 1, cell.Width);
