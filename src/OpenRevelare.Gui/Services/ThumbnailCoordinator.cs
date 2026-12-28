@@ -17,7 +17,40 @@ internal sealed class ThumbnailCoordinator(
     Action<Bitmap?> retire, Func<RollFrame, WorkingFrame, Margin?, CancellationToken, Task> renderThumbnail,
     Action<string, bool> progress, Action<string> reportBackground) : IDisposable
 {
-    private bool _disposed;
+    private volatile bool _disposed;
+    private volatile int _warmWorkers = RuntimeMemoryCoordinator.Shared.Limits.RollWarmWorkers;
+
+    internal void ApplyLimits(MemoryLimits limits)
+    {
+        int previous = _warmWorkers;
+        _warmWorkers = limits.RollWarmWorkers;
+        if (_warmWorkers == 0) TrimForPressure();
+        else if (_warmWorkers < previous && _warmup is { } warmup)
+        {
+            CancelPass(warmup);
+            Dispatcher.UIThread.Post(() => { if (!_disposed && warmup == _warmup) progress("", true); });
+        }
+    }
+
+    internal void TrimForPressure()
+    {
+        var refresh = Volatile.Read(ref _refresh);
+        var warmup = Volatile.Read(ref _warmup);
+        CancelPass(refresh);
+        CancelPass(warmup);
+        if (refresh is null && warmup is null) return;
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (_disposed) return;
+            if (refresh is not null && refresh == _refresh) progress("", false);
+            if (warmup is not null && warmup == _warmup) progress("", true);
+        });
+    }
+
+    internal int Snapshot()
+    {
+        lock (_jobs) return _jobs.Count;
+    }
     private sealed class ThumbnailJob((string Positive, string Negative) keys, CancellationToken owner)
     {
         internal readonly (string Positive, string Negative) Keys = keys;
@@ -167,17 +200,24 @@ internal sealed class ThumbnailCoordinator(
 
     private static CancellationToken Restart(ref CancellationTokenSource? owner)
     {
-        owner?.Cancel();
-        owner?.Dispose();
-        owner = new();
-        return owner.Token;
+        var next = new CancellationTokenSource();
+        var previous = Interlocked.Exchange(ref owner, next);
+        CancelPass(previous);
+        previous?.Dispose();
+        return next.Token;
     }
 
-    internal void CancelWarmup() => _warmup?.Cancel();
+    private static void CancelPass(CancellationTokenSource? source)
+    {
+        try { source?.Cancel(); }
+        catch (ObjectDisposedException) { } // A concurrent restart retired this pass.
+    }
+
+    internal void CancelWarmup() => CancelPass(Volatile.Read(ref _warmup));
 
     internal void CancelPasses()
     {
-        _refresh?.Cancel();
+        CancelPass(Volatile.Read(ref _refresh));
         CancelWarmup();
     }
 
@@ -197,7 +237,7 @@ internal sealed class ThumbnailCoordinator(
 
     internal async Task RefreshAsync(RollFrame[] pending, Func<RollFrame, CancellationToken, Task> decode)
     {
-        if (_disposed) return;
+        if (_disposed || _warmWorkers == 0) return;
         var ct = Restart(ref _refresh);
         // A restart can also follow undo, which restores parameters in place. Check
         // identities before fetching pixels, even when both old bitmaps still exist.
@@ -243,7 +283,8 @@ internal sealed class ThumbnailCoordinator(
         Func<string, Margin?[], Task<PreviewCache.Entry[]>> batchPreview,
         Func<string, Margin?, Task<PreviewCache.Entry>> preview, Action markSheetDirty)
     {
-        if (_disposed) return;
+        int workers = _warmWorkers;
+        if (_disposed || workers == 0) return;
         IsRollWarm = false;
         var ct = Restart(ref _warmup);
         // Start at the current frame and alternate right/left neighbours. The adjacent frames
@@ -278,7 +319,7 @@ internal sealed class ThumbnailCoordinator(
         var opts = new ParallelOptions
         {
             CancellationToken = ct,
-            MaxDegreeOfParallelism = ImageIo.PreviewWorkers,
+            MaxDegreeOfParallelism = Math.Min(workers, ImageIo.PreviewWorkers),
         };
 
         try

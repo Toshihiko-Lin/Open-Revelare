@@ -24,7 +24,7 @@ public partial class MainViewModel
 
     private double[] ChromaStep(ImageBuffer proxy)
     {
-        var (input, output) = DeepWbRunnerOverride is { } run ? run(proxy) : GetDeepWb().CorrectOnce(proxy);
+        var (input, output) = DeepWbRunnerOverride is { } run ? run(proxy) : CorrectDeepWb(proxy);
         var (before, after) = MeanLinearHighlight(input, output);
         var delta = new double[3];
         for (int c = 0; c < 3; ++c)
@@ -104,7 +104,7 @@ public partial class MainViewModel
                 {
                     ct.ThrowIfCancellationRequested();
                     var proxy = DarkroomPreviewHelpers.RenderPreparedTile(film, p, ColorManagement, maxLongEdge: 512).Pixels;
-                    var (input, output) = DeepWbRunnerOverride is { } run ? run(proxy) : GetDeepWb().CorrectOnce(proxy);
+                    var (input, output) = DeepWbRunnerOverride is { } run ? run(proxy) : CorrectDeepWb(proxy);
                     var delta = DarkroomEnlargerMath.ComputeSmartFilterDeltaFromSrgbPair(
                         input.Data, output.Data, p.DarkroomSettings, paper);
                     double peak = delta.Max(v => Math.Abs(v));

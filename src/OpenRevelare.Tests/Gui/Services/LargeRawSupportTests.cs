@@ -72,6 +72,35 @@ public sealed class LargeRawSupportTests
     }
 
     [Fact]
+    public void Header_probe_distinguishes_Bayer_from_linear_and_disabled_source_cache_opens_directly()
+    {
+        WithFixture("probe.dng", path =>
+        {
+            var operations = new List<string>();
+            using var listener = ListenToRaw(stopped: activity =>
+            {
+                operations.Add(activity.OperationName == "raw.read"
+                    ? (string)activity.GetTagItem("raw.source-cache")! : activity.OperationName);
+            });
+            CfaDngFixture.WriteBayerDng(path, width: 1024, height: 768, textured: true);
+            Assert.Equal((1024L * 768, true), RawDecode.EstimateDecodeInfo(path));
+            File.Delete(path);
+            LinearDng.Write(new ImageBuffer(64, 48), ColorSpaces.Srgb, path);
+            Assert.Equal((64L * 48, false), RawDecode.EstimateDecodeInfo(path));
+            Assert.DoesNotContain("raw.unpack", operations);
+            long previous = RawDecode.EffectiveSourceCacheCapacity;
+            try
+            {
+                RawDecode.SetSourceCacheCapacity(0);
+                RawDecode.DecodeRaw(path);
+                Assert.Contains("direct", operations);
+                Assert.Equal(0, RawDecode.SourceCacheStatistics().ResidentBytes);
+            }
+            finally { RawDecode.SetSourceCacheCapacity(previous); }
+        });
+    }
+
+    [Fact]
     public void Sparse_DNG_over_two_GiB_bypasses_buffering_and_matches_the_original_pixels()
     {
         WithFixture("原片.dng", path =>
@@ -130,6 +159,7 @@ public sealed class LargeRawSupportTests
         const long sourceBytes = 1100L << 20, previewBytes = 32L << 20;
         long slot = ImageIo.EstimateRawDecodeBytes(Pixels, sourceBytes, false, previewBytes);
         Assert.Equal(ImageIo.EstimateRawDecodeBytes(Pixels, sourceBytes, true, previewBytes), slot);
+        Assert.Equal((64L << 20) + 26 * Pixels + previewBytes, slot);
         Assert.False(ImageIo.CanShareDecodeSlot(1, 8, slot, slot, 12L << 30));
     }
 

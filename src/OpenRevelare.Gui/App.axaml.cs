@@ -68,6 +68,9 @@ public partial class App : Avalonia.Application
         {
             // A requested shutdown can be cancelled by a failed save. Dispose session resources
             // only at Exit, after the window's asynchronous save/recovery flow has approved it.
+            var memory = OpenRevelare.Application.RuntimeMemoryCoordinator.Shared;
+            memory.SamplePressure();
+            var pressureTimer = new System.Threading.Timer(_ => memory.SamplePressure(), null, 1000, 1000);
             var vm = new MainViewModel();
             desktop.ShutdownRequested += (_, e) =>
             {
@@ -79,7 +82,10 @@ public partial class App : Avalonia.Application
             };
             desktop.Exit += (_, _) =>
             {
+                pressureTimer.Dispose();
                 vm.Dispose();
+                Services.ImageIo.ClearParentDecode();
+                RawDecode.ClearSourceCache();
                 OpenRevelare.Core.GpuAcceleration.ReleaseResources();
                 Services.DngCache.Cleanup();
             };

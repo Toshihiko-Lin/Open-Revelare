@@ -230,8 +230,7 @@ public partial class MainViewModel
         ClearPreviewCaches();
         _negativeWb.Clear();
         lock (_decoding) _decoding.Clear();
-        lock (_fullSlotGate) _fullSlot = null;
-        _regionSlot = null;
+        ClearZoomSlots();
         _previewWorking = _dragSmall = _dragSource = null;
         _darkroomTools.Cancel();
         _calibrationInfoFramePath = null;
@@ -371,7 +370,7 @@ public partial class MainViewModel
 
         _thumbnails.CancelPasses();
         CancelRollAnalysis();
-        ClearPreviewCaches(); _negativeWb.Clear(); _fullSlot = null; _regionSlot = null;
+        ClearPreviewCaches(); _negativeWb.Clear(); ClearZoomSlots();
         lock (_decoding) _decoding.Clear();
 
         // Detach from the outgoing roll BEFORE its state is replaced — same reason as in
@@ -597,7 +596,7 @@ public partial class MainViewModel
 
         // Preparation was side-effect free. From this point onward the incoming roll is being
         // adopted, so retire every cache whose pixels were decoded under the outgoing contract.
-        ClearPreviewCaches(); _negativeWb.Clear(); _fullSlot = null; _regionSlot = null;
+        ClearPreviewCaches(); _negativeWb.Clear(); ClearZoomSlots();
         lock (_decoding) _decoding.Clear();
 
         // Retain calibration SOURCE paths so a saved .ncproj can recompute matrices on load.
@@ -919,7 +918,7 @@ public partial class MainViewModel
         _history.Clear();
         if (!_configLoad)   // the config path already cleared, and has since cached real work
         {
-            ClearPreviewCaches(); _negativeWb.Clear(); _fullSlot = null; _regionSlot = null;   // never serve the previous roll's pixels
+            ClearPreviewCaches(); _negativeWb.Clear(); ClearZoomSlots();   // never serve the previous roll's pixels
             lock (_decoding) _decoding.Clear();
         }
         ClearThumbnails();
@@ -1078,9 +1077,13 @@ public partial class MainViewModel
             // Release the export buffer when we leave its frame: it is ~288 MB at 24 MP and close
             // to a gigabyte at 80 MP, and nothing but an export of THAT frame will ever read it.
             // Staying on one frame still exports → tweak → re-exports on a single decode.
-            if (_fullSlot is { } slot &&
-                !string.Equals(slot.Path, frame.Path, StringComparison.OrdinalIgnoreCase))
-                _fullSlot = null;
+            lock (_fullSlotGate)
+            {
+                if (_fullSlot is { } slot && !string.Equals(slot.Path, frame.Path, StringComparison.OrdinalIgnoreCase))
+                    _fullSlot = null;
+                if (_pendingFull is { } pending && !string.Equals(pending.Key.Stamp.Path, frame.Path, StringComparison.OrdinalIgnoreCase))
+                    _pendingFull = null;
+            }
             if (_regionSlot is { } rs &&
                 !string.Equals(rs.Path, frame.Path, StringComparison.OrdinalIgnoreCase))
                 _regionSlot = null;

@@ -151,11 +151,17 @@ public sealed class PreviewCacheMemoryTests
     public void Raw_dimensions_and_shared_outputs_determine_memory_admission_under_manual_limit()
     {
         const long mib = 1L << 20;
-        long small = ImageIo.EstimateRawDecodeBytes(24_000_000, 20 * mib, false, 16 * mib);
-        long large = ImageIo.EstimateRawDecodeBytes(100_000_000, 90 * mib, false, 16 * mib);
-        long batch = ImageIo.EstimateRawDecodeBytes(100_000_000, 90 * mib, false, 64 * mib);
+        long small = ImageIo.EstimateRawDecodeBytes(24_000_000, 20 * mib, false, 16 * mib, canHalfSize: true);
+        long large = ImageIo.EstimateRawDecodeBytes(100_000_000, 90 * mib, false, 16 * mib, canHalfSize: true);
+        long batch = ImageIo.EstimateRawDecodeBytes(100_000_000, 90 * mib, false, 64 * mib, canHalfSize: true);
         Assert.Equal(48 * mib, batch - large);
-        Assert.True(ImageIo.CanShareDecodeSlot(1, 8, small, large, 1024 * mib));
+        Assert.Equal(170 * mib + 800_000_000, large);
+        Assert.Equal(170 * mib + 2_600_000_000, ImageIo.EstimateRawDecodeBytes(
+            100_000_000, 90 * mib, false, 16 * mib, canHalfSize: false));
+        Assert.Equal(large - 90 * mib, ImageIo.EstimateRawDecodeBytes(
+            100_000_000, 90 * mib, false, 16 * mib, true, 0));
+        Assert.False(ImageIo.CanShareDecodeSlot(1, 8, small, large, 1024 * mib));
+        Assert.True(ImageIo.CanShareDecodeSlot(1, 8, small, large, 1280 * mib));
         Assert.False(ImageIo.CanShareDecodeSlot(1, 8, large, large, 1024 * mib));
         Assert.False(ImageIo.CanShareDecodeSlot(1, 1, small, small, 1024 * mib));
         Assert.True(ImageIo.EstimateRawDecodeBytes(100_000_000, 90 * mib, true, 0) > large);

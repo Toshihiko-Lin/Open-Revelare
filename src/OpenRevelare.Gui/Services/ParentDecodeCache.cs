@@ -15,13 +15,16 @@ internal sealed class ParentDecodeCache
             (double X, double Y, double W, double H) rect, int maxEdge)
         {
             var region = SourceRegion.Resolve(rect, FullWidth, FullHeight);
-            var crop = Geometry.ApplyCrop(Frame.Pixels, rect);
-            return (Frame.WithPixels(maxEdge > 0 ? Resample.Box(crop, maxEdge) : crop), region);
+            var slice = Resample.BoxRegion(Frame.Pixels, rect, maxEdge);
+            // A whole-frame, factor-one request may alias the source. Never expose mutable parent pixels.
+            if (ReferenceEquals(slice, Frame.Pixels)) slice = Geometry.ApplyCrop(Frame.Pixels, rect);
+            return (Frame.WithPixels(slice), region);
         }
     }
 
     private readonly object _gate = new();
-    private readonly long _limit;
+    private long _limit;
+    private long _estimatedBytes;
     private readonly Func<long?> _available;
     private Key _key;
     private Lazy<Parent>? _slot;
@@ -30,6 +33,31 @@ internal sealed class ParentDecodeCache
     {
         _limit = Math.Min(limit, MaxBytes);
         _available = available ?? (() => PhysicalMemory.TryGetAvailableBytes(out long free) ? free : null);
+    }
+
+    internal long Limit { get { lock (_gate) return _limit; } }
+
+    internal void ApplyLimit(long limit)
+    {
+        lock (_gate)
+        {
+            _limit = Math.Clamp(limit, 0, MaxBytes);
+            if (_estimatedBytes > _limit || Snapshot().ResidentBytes > _limit) _slot = null;
+        }
+    }
+
+    internal (long ResidentBytes, bool Pending) Snapshot()
+    {
+        lock (_gate) return _slot is { IsValueCreated: true } ready
+            ? (ready.Value.Frame.Pixels.Data.LongLength * sizeof(float), false)
+            : (0, _slot is not null);
+    }
+
+    internal void TrimForPressure()
+    {
+        // Keep an active factory joinable. Its callers already own scheduler slots.
+        lock (_gate)
+            if (_slot is { IsValueCreated: true }) _slot = null;
     }
 
     internal void Clear()
@@ -58,12 +86,13 @@ internal sealed class ParentDecodeCache
                 return null;
             }
             _key = key;
+            _estimatedBytes = estimatedBytes;
             slot = _slot ??= new Lazy<Parent>(decode);
         }
         try
         {
             var parent = slot.Value;
-            if (parent.Frame.Pixels.Data.LongLength * sizeof(float) <= _limit) return parent;
+            if (parent.Frame.Pixels.Data.LongLength * sizeof(float) <= Limit) return parent;
         }
         catch
         {

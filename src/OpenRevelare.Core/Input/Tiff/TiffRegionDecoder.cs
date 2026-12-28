@@ -265,7 +265,7 @@ internal static class TiffRegionDecoder
     /// at most a quarter of a band, and a single-strip LZW/Deflate scan stays sequential, as it
     /// always was. Never more bands than cores or than minimum-sized pieces; box-grid alignment is applied afterwards.
     /// </summary>
-    private static int ParallelBands(int rows, bool compressed, int rowsPerStrip)
+    internal static int ParallelBands(int rows, bool compressed, int rowsPerStrip)
     {
         int cores = Environment.ProcessorCount;
         int maxByRows = Math.Max(1, rows / MinBandRows);

@@ -31,7 +31,10 @@ internal sealed class RollTileCache(long residentLimit, Func<long?> availableByt
         lock (_gate) return _index.ContainsKey(key) || _resident.Get(key, promote: false) is not null;
     }
 
-    internal void Protect(IEnumerable<string> keys) => _resident.Protect(keys);
+    internal void Protect(IEnumerable<string> keys, string? currentKey = null) => _resident.Protect(keys, currentKey);
+    internal void ApplyLimits(long bytes) => _resident.ApplyLimits(bytes);
+    internal (long ResidentBytes, int Count) Snapshot() => _resident.Snapshot();
+    internal void TrimForPressure(bool currentOnly = false) => _resident.TrimForPressure(currentOnly);
     internal void TrimResident() => _resident.TrimToProtected();
 
     internal void Put(string key, WorkingFrame tile, SourceStamp stamp, long generation)

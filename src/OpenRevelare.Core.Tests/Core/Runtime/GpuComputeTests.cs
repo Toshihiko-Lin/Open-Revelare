@@ -22,6 +22,82 @@ public sealed class GpuSchedulerCollection;
 [Collection("GPU scheduler")]
 public sealed class GpuComputeTests
 {
+    [GpuFact]
+    public async Task Release_during_dispatch_and_idle_preserves_calibration_and_mode()
+    {
+        var previous = GpuAcceleration.Mode;
+        using var entered = new ManualResetEventSlim();
+        using var resume = new ManualResetEventSlim();
+        try
+        {
+            GpuAcceleration.Mode = GpuAccelerationMode.Off;
+            var small = Fixture(47, 23);
+            float[] expected = Resample.ToLongEdge(small, 94, true).Data;
+            GpuAcceleration.Mode = GpuAccelerationMode.On;
+            var dispatch = Task.Run(() => GpuAcceleration.TryResize(small, 94, 46, () =>
+            {
+                entered.Set();
+                Assert.True(resume.Wait(TimeSpan.FromSeconds(10)));
+                return expected;
+            }, out _));
+            try
+            {
+                Assert.True(entered.Wait(TimeSpan.FromSeconds(10)));
+                await Task.Run(GpuAcceleration.RequestReleaseResources).WaitAsync(TimeSpan.FromSeconds(3));
+                Assert.True(GpuAcceleration.IsSessionActive);
+            }
+            finally { resume.Set(); }
+            Assert.True(await dispatch.WaitAsync(TimeSpan.FromSeconds(10)));
+            Assert.False(GpuAcceleration.IsSessionActive);
+            var decision = Assert.Single(GpuAcceleration.Measurements());
+            Assert.True(GpuAcceleration.TryResize(small, 94, 46, () => throw new Exception(), out _));
+            Assert.True(GpuAcceleration.IsSessionActive);
+            GpuAcceleration.RequestReleaseResources();
+            Assert.False(GpuAcceleration.IsSessionActive);
+            Assert.Equal(0, GpuAcceleration.EstimatedResidentBytes);
+            Assert.Equal(decision, Assert.Single(GpuAcceleration.Measurements()));
+            Assert.Equal(GpuAccelerationMode.On, GpuAcceleration.Mode);
+        }
+        finally { resume.Set(); GpuAcceleration.ReleaseResources(); GpuAcceleration.Mode = previous; }
+    }
+
+    [GpuFact]
+    public void Memory_gate_blocks_compute_residency_size_and_calibration_before_session_creation()
+    {
+        var previous = GpuAcceleration.Mode;
+        var oldGate = GpuAcceleration.MemoryGate;
+        try
+        {
+            using var cmm = new LittleCmsEngine();
+            var source = Fixture(513, 257);
+            var film = new PreparedFilmFrame(source, new bool[source.PixelCount], ColorPipelineVersion.DiV3);
+            var parameters = new FrameParams { RenderWorkflow = RenderWorkflowMode.Modern };
+            RenderedFrame Render() => Pipeline.RenderPreparedFilm(film, parameters, ColorPipelineVersion.DiV3, cmm);
+            GpuAcceleration.Mode = GpuAccelerationMode.Off;
+            var reference = Render();
+            GpuAcceleration.Mode = GpuAccelerationMode.On;
+            foreach (var gate in new GpuMemoryGate[] { new(false, true, false, long.MaxValue),
+                new(true, false, false, long.MaxValue), new(true, true, true, long.MaxValue), new(true, true, false, 1) })
+            {
+                GpuAcceleration.MemoryGate = () => gate;
+                Assert.Equal(reference.Pixels.Data, Render().Pixels.Data);
+                Assert.False(GpuAcceleration.IsSessionActive);
+                Assert.Empty(GpuAcceleration.Measurements());
+            }
+            GpuAcceleration.MemoryGate = () => new(true, true, false, 32L << 20);
+            Render();
+            Assert.Equal(source.Data.LongLength * sizeof(float), GpuAcceleration.EstimatedResidentBytes);
+            GpuAcceleration.RequestReleaseResources();
+            Assert.Equal(0, GpuAcceleration.EstimatedResidentBytes);
+        }
+        finally
+        {
+            GpuAcceleration.MemoryGate = oldGate;
+            GpuAcceleration.ReleaseResources();
+            GpuAcceleration.Mode = previous;
+        }
+    }
+
     [Fact]
     public void Automatic_route_retires_after_sustained_slowdown_but_tolerates_one_outlier()
     {

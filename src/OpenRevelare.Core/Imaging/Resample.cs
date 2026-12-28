@@ -39,8 +39,22 @@ public static class Resample
         int factor = BoxFactor(src.Width, src.Height, maxEdge);
         if (factor == 1) return src;
 
+        return ReduceBox(src, new(0, 0, src.Width, src.Height), factor);
+    }
+
+    /// <summary>Same samples and accumulation order as cropping then boxing, with the original row stride.</summary>
+    public static ImageBuffer BoxRegion(ImageBuffer src, (double X, double Y, double W, double H) rect, int maxEdge)
+    {
+        if (rect == (0, 0, 1, 1)) return maxEdge > 0 ? Box(src, maxEdge) : src;
+        var window = SourceRegion.Resolve(rect, src.Width, src.Height).Pixels;
+        int factor = maxEdge > 0 ? BoxFactor(window.Width, window.Height, maxEdge) : 1;
+        return factor == 1 ? Geometry.ApplyCrop(src, rect) : ReduceBox(src, window, factor);
+    }
+
+    private static ImageBuffer ReduceBox(ImageBuffer src, System.Drawing.Rectangle window, int factor)
+    {
         int sw = src.Width;
-        int ow = sw / factor, oh = src.Height / factor;
+        int ow = window.Width / factor, oh = window.Height / factor;
         var dst = new ImageBuffer(ow, oh);
         float[] s = src.Data, d = dst.Data;
         float inv = 1.0f / (factor * factor);
@@ -51,8 +65,8 @@ public static class Resample
                 float r = 0f, g = 0f, b = 0f;
                 for (int fy = 0; fy < factor; fy++)
                 {
-                    int sy = oy * factor + fy;
-                    int rowBase = (sy * sw + ox * factor) * 3;
+                    int sy = window.Y + oy * factor + fy;
+                    int rowBase = (sy * sw + window.X + ox * factor) * 3;
                     for (int fx = 0; fx < factor; fx++)
                     {
                         int i = rowBase + fx * 3;

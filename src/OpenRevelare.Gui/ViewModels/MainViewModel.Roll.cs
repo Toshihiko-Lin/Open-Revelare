@@ -1765,7 +1765,7 @@ public partial class MainViewModel
                 source.RequireCurrent();
                 RequireExportMemory(decodePixels * (raw ? 40 : 24), ct);
                 bool sequential = Settings.Current.SequentialPhotoExport;
-                bool bounded = sequential || PreferLowMemoryExport(decodePixels, _previewAvailableBytes());
+                bool bounded = sequential || Memory.Limits.PreferBoundedExport || PreferLowMemoryExport(decodePixels, _previewAvailableBytes());
                 T Execute<T>(Func<T> action) => sequential ? ExportExecution.RunSequential(action)
                     : bounded ? ExportExecution.RunLowMemory(action) : action();
                 var (working, boxed) = Execute(() => LoadForExport(sourcePath, box, ep, version, assumption));
@@ -2370,19 +2370,46 @@ public partial class MainViewModel
         string sourcePath, ColorPipelineVersion pipelineVersion, TiffInputAssumption tiffInputAssumption,
         (double X, double Y, double W, double H)? box)
     {
+        var stamp = SourceStamp.Capture(sourcePath);
+        var key = new FullRequest(stamp, pipelineVersion, tiffInputAssumption, box);
+        PendingFull pending;
         lock (_fullSlotGate)
         {
-            SourceStamp stamp = SourceStamp.Capture(sourcePath);
-            FullSlot? current = _fullSlot is { } slot
-                && slot.Source == stamp
-                && slot.PipelineVersion == pipelineVersion
-                && slot.TiffInputAssumption == tiffInputAssumption
-                && string.Equals(slot.Path, sourcePath, StringComparison.OrdinalIgnoreCase) ? slot : null;
+            FullSlot? current = _fullSlot is { } slot && slot.Source == stamp
+                && slot.PipelineVersion == pipelineVersion && slot.TiffInputAssumption == tiffInputAssumption
+                ? slot : null;
             if (current is not null && current.Box == box)
             {
                 RenderTrace.Count("full.decode.hit");
                 return (current.Working, _fullSlotBounds);
             }
+            if (_pendingFull?.Key != key)
+                _pendingFull = new(key, new(() => Load(current)));
+            pending = _pendingFull;
+        }
+
+        try
+        {
+            var result = pending.Decode.Value;
+            lock (_fullSlotGate)
+            {
+                if (!_disposed && ReferenceEquals(_pendingFull, pending))
+                {
+                    _fullSlot = new(sourcePath, pipelineVersion, tiffInputAssumption, result.Working, stamp, box);
+                    _fullSlotBounds = result.Bounds;
+                    _pendingFull = null;
+                }
+            }
+            return result;
+        }
+        finally
+        {
+            lock (_fullSlotGate)
+                if (ReferenceEquals(_pendingFull, pending)) _pendingFull = null;
+        }
+
+        (WorkingFrame, (double, double, double, double)) Load(FullSlot? current)
+        {
             WorkingFrame full;
             (double X, double Y, double W, double H) bounds = (0, 0, 1, 1);
             if (box is { } crop && current is { Box: null })
@@ -2403,16 +2430,15 @@ public partial class MainViewModel
             }
             stamp.RequireCurrent();
             DecodedSources.Track(full, stamp);
-            _fullSlot = new FullSlot(sourcePath, pipelineVersion, tiffInputAssumption, full, stamp, box);
-            _fullSlotBounds = bounds;
             return (full, bounds);
         }
     }
 
-    /// <summary>
-    /// Hold through the decode so two callers that miss the slot together can share one
-    /// full-size copy. A 60 MP float RGB buffer is about 690 MiB.
-    /// </summary>
+    private sealed record FullRequest(SourceStamp Stamp, ColorPipelineVersion Pipeline,
+        TiffInputAssumption Assumption, (double, double, double, double)? Box);
+    private sealed record PendingFull(FullRequest Key,
+        Lazy<(WorkingFrame Working, (double X, double Y, double W, double H) Bounds)> Decode);
+    private PendingFull? _pendingFull;
     private readonly object _fullSlotGate = new();
 
 }

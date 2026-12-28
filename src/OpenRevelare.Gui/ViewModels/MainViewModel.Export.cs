@@ -67,10 +67,8 @@ public partial class MainViewModel
             await _patchExportWait.Task;
             _patchExportWait = null;
         }
-        _regionSlot = null;
         _patchDirty = false;
-        // The slot gate can be held across a decode. Keep any wait off the UI thread.
-        await Task.Run(() => { lock (_fullSlotGate) _fullSlot = null; });
+        ClearZoomSlots();
     }
 
     private void EndPhotoExport(CancellationTokenSource owner)
@@ -179,7 +177,7 @@ public partial class MainViewModel
     // So at most one render runs. Anything asked for while it does is remembered as the LATEST
     // wanted region and fired once, when the running one finishes — the intermediate zoom levels
     // the wheel passed through are never worth rendering anyway.
-    private bool _patchRunning;
+    private volatile bool _patchRunning;
     private RegionRender.Roi? _patchQueued;
 
     /// <summary>The decoded source rectangle the last patches were built from, kept so a small
@@ -194,7 +192,7 @@ public partial class MainViewModel
         int X1,
         int Y1,
         SourceStamp Source);
-    private RegionSlot? _regionSlot;
+    private volatile RegionSlot? _regionSlot;
 
     /// <summary>
     /// How much bigger than the strictly-needed rectangle to decode, as a fraction of its size
@@ -254,7 +252,7 @@ public partial class MainViewModel
     /// Runs on the patch worker thread; the slot is only touched from there and from the
     /// UI-thread invalidation points, which never overlap because patches are single-flight.
     /// </summary>
-    private WorkingFrame? RegionSliceFor(
+    private RegionSlot? RegionSliceFor(
         string path,
         (int X0, int Y0, int X1, int Y1) need,
         int frameW,
@@ -271,7 +269,7 @@ public partial class MainViewModel
             && s.TiffInputAssumption == tiffInputAssumption
             && s.Working.Pixels.RawWhiteLevel == rawWhiteLevel
             && s.X0 <= need.X0 && s.Y0 <= need.Y0 && s.X1 >= need.X1 && s.Y1 >= need.Y1)
-            return s.Working;
+            return s;
 
         // A full-resolution decode may already be resident from dust analysis or a source that
         // cannot be region-decoded. Reuse it for requests covered by the same source grid.
@@ -288,10 +286,9 @@ public partial class MainViewModel
             && full.Working.Pixels.Width == frameW
             && full.Working.Pixels.Height == frameH)
         {
-            _regionSlot = new RegionSlot(
+            return _regionSlot = new RegionSlot(
                 path, pipelineVersion, tiffInputAssumption, full.Working,
                 0, 0, full.Working.Pixels.Width, full.Working.Pixels.Height, stamp);
-            return full.Working;
         }
 
         int mw = (int)((need.X1 - need.X0) * RegionPanMargin);
@@ -316,7 +313,7 @@ public partial class MainViewModel
         if (decoded is not ({ } working, int gx, int gy)) return null;
         stamp.RequireCurrent();
         DecodedSources.Track(working, stamp);
-        _regionSlot = new RegionSlot(
+        return _regionSlot = new RegionSlot(
             path,
             pipelineVersion,
             tiffInputAssumption,
@@ -325,7 +322,6 @@ public partial class MainViewModel
             gy,
             gx + working.Pixels.Width,
             gy + working.Pixels.Height, stamp);
-        return working;
     }
 
     // True once a patch has actually been rendered, i.e. there is something to clean up. Editing
@@ -349,12 +345,12 @@ public partial class MainViewModel
     /// </summary>
     private async void SchedulePatchCleanup()
     {
-        if (_photoExportActive || !_patchDirty) return;
+        if (_disposed || _photoExportActive || !_patchDirty) return;
         _patchIdleCts?.Cancel();
         var cts = new CancellationTokenSource();
         _patchIdleCts = cts;
         try { await Task.Delay(1500, cts.Token); } catch (OperationCanceledException) { return; }
-        if (_patchRunning || _patchQueued is not null || !_patchDirty) return;
+        if (_disposed || cts != _patchIdleCts || _patchRunning || _patchQueued is not null || !_patchDirty) return;
 
         _patchDirty = false;
         if (Patch is null)
@@ -373,6 +369,7 @@ public partial class MainViewModel
         _patchToken++;
         _patchQueued = null;   // whatever was waiting is for a view/render that no longer exists
         if (Patch is not null) Patch = null;
+        if (_fullSlot is not null || _regionSlot is not null) _patchDirty = true;
         SchedulePatchCleanup();
     }
 
@@ -458,10 +455,11 @@ public partial class MainViewModel
 
         ColorPipelineVersion pipelineVersion = _colorPipelineVersion;
         TiffInputAssumption tiffInputAssumption = _tiffInputAssumption;
-        bool needsDecode = _fullSlot is null || _fullSlot.Box is not null
-                           || _fullSlot.PipelineVersion != pipelineVersion
-                           || _fullSlot.TiffInputAssumption != tiffInputAssumption
-                           || !string.Equals(_fullSlot.Path, srcPath, StringComparison.OrdinalIgnoreCase);
+        var cachedFull = _fullSlot;
+        bool needsDecode = cachedFull is null || cachedFull.Box is not null
+                           || cachedFull.PipelineVersion != pipelineVersion
+                           || cachedFull.TiffInputAssumption != tiffInputAssumption
+                           || !string.Equals(cachedFull.Path, srcPath, StringComparison.OrdinalIgnoreCase);
         if (needsDecode) ReportBackground(Loc.T("载入全分辨率 …"));
         try
         {
@@ -478,7 +476,7 @@ public partial class MainViewModel
                     : RegionRender.RequiredSourceBounds(frameW, frameH, p, roi);
                 var needFile = (X0: boxX0 + needBox.X0, Y0: boxY0 + needBox.Y0,
                                 X1: boxX0 + needBox.X1, Y1: boxY0 + needBox.Y1);
-                WorkingFrame? slice = RegionSliceFor(
+                RegionSlot? slice = RegionSliceFor(
                     srcPath,
                     needFile,
                     fullW,
@@ -489,11 +487,10 @@ public partial class MainViewModel
                 cts.Token.ThrowIfCancellationRequested();
                 if (slice is not null)
                 {
-                    RegionSlot s = _regionSlot!;
                     region = RegionRender.RenderFromSlice(
-                        slice,
-                        s.X0 - boxX0,
-                        s.Y0 - boxY0,
+                        slice.Working,
+                        slice.X0 - boxX0,
+                        slice.Y0 - boxY0,
                         frameW,
                         frameH,
                         p,
@@ -557,6 +554,8 @@ public partial class MainViewModel
         finally
         {
             _patchRunning = false;
+            if (_disposed) ClearZoomSlots();
+            else if (Patch is null && (_regionSlot is not null || _fullSlot is not null)) _patchDirty = true;
             NotifyZoomDetailStatusChanged();
             _patchExportWait?.TrySetResult();
             if (needsDecode) ReportBackground("");

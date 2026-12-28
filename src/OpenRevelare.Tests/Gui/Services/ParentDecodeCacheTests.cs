@@ -23,6 +23,7 @@ public sealed class ParentDecodeCacheTests
         ParentDecodeCache.Parent Read(ParentDecodeCache.Key key) => cache.GetOrDecode(key, 9600, Decode)!;
         var parent = Read(Key);
         Assert.Same(parent, Read(Key));
+        Assert.NotSame(parent.Frame.Pixels, parent.Slice((0, 0, 1, 1), 0).Working.Pixels);
         var (slice, region) = parent.Slice((.5, 0, .5, 1), 0);
         Assert.Equal((40, 40), (region.Pixels.Width, region.Pixels.Height));
         slice.Pixels.Data[0] = 1;
@@ -47,8 +48,29 @@ public sealed class ParentDecodeCacheTests
         var cache = new ParentDecodeCache(9599, () => long.MaxValue);
         Assert.Null(cache.GetOrDecode(Key, 9600, () => throw new Exception()));
         Assert.Null(cache.GetOrDecode(Key, 100, Decode));
+        cache.ApplyLimit(9600);
+        Assert.NotNull(cache.GetOrDecode(Key, 9600, Decode));
+        Assert.Equal(9600, cache.Snapshot().ResidentBytes);
+        cache.ApplyLimit(0);
+        Assert.Equal(0, cache.Snapshot().ResidentBytes);
+        Assert.Null(cache.GetOrDecode(Key, 1, () => throw new Exception("Disabled parent decoded")));
         var tight = new ParentDecodeCache(available: () => 1);
         Assert.Null(tight.GetOrDecode(Key, 100, () => throw new Exception()));
+    }
+
+    [Fact]
+    public void Pretrim_keeps_a_running_factory_joinable_and_drops_an_idle_parent()
+    {
+        var cache = new ParentDecodeCache(available: () => long.MaxValue);
+        var result = cache.GetOrDecode(Key, 9600, () =>
+        {
+            cache.TrimForPressure();
+            Assert.Equal((0L, true), cache.Snapshot());
+            return Decode();
+        });
+        Assert.Same(result, cache.GetOrDecode(Key, 9600, () => throw new Exception()));
+        cache.TrimForPressure();
+        Assert.Equal((0L, false), cache.Snapshot());
     }
 
     [Fact]

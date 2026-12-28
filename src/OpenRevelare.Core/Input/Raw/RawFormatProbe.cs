@@ -4,39 +4,44 @@ namespace OpenRevelare.Core;
 
 internal static class RawFormatProbe
 {
-    private static readonly Dictionary<RawSourceCache.Revision, long> DecodePixelEstimates = new();
+    private static readonly Dictionary<RawSourceCache.Revision, (long Pixels, bool CanHalfSize)> DecodePixelEstimates = new();
     private const int DecodePixelEstimateLimit = 512;
 
     /// <summary>Sensor size from the header, without unpacking or demosaicing the RAW.</summary>
-    internal static long EstimateDecodePixels(string path)
+    internal static long EstimateDecodePixels(string path) => EstimateDecodeInfo(path).Pixels;
+
+    internal static (long Pixels, bool CanHalfSize) EstimateDecodeInfo(string path)
     {
         var revision = RawSourceCache.Revision.Capture(path);
         lock (DecodePixelEstimates)
-            if (DecodePixelEstimates.TryGetValue(revision, out long cached)) return cached;
+            if (DecodePixelEstimates.TryGetValue(revision, out var cached)) return cached;
 
         long pixels;
+        bool canHalfSize;
         try
         {
             using var raw = RawContext.OpenFile(path);
             pixels = Math.Max((long)raw.RawWidth * raw.RawHeight, (long)raw.Width * raw.Height);
+            canHalfSize = raw.Geometry is { Filters: not 0, Rectangular: true, Orientation: >= 0 and <= 7,
+                Width: > 0, Height: > 0 };
         }
         catch (Exception ex) when (ex is LibRawException or DllNotFoundException or EntryPointNotFoundException
             or BadImageFormatException or NotSupportedException)
         {
             // The selected decoder may still be able to read the file (e.g. DNG Converter).
-            return 0;
+            return default;
         }
 
-        if (pixels <= 0 || RawSourceCache.Revision.Capture(path) != revision) return 0;
+        if (pixels <= 0 || RawSourceCache.Revision.Capture(path) != revision) return default;
         // The same original may be queued for preflight, preview, calibration and crop
         // thumbnails. Keep only its dimensions so repeated estimates need no file handle.
         lock (DecodePixelEstimates)
         {
             if (DecodePixelEstimates.Count >= DecodePixelEstimateLimit)
                 DecodePixelEstimates.Remove(DecodePixelEstimates.Keys.First());
-            DecodePixelEstimates[revision] = pixels;
+            DecodePixelEstimates[revision] = (pixels, canHalfSize);
         }
-        return pixels;
+        return (pixels, canHalfSize);
     }
 
     // Camera RAW extensions, as a ROUTING HINT ONLY — this decides whether a file is handed to

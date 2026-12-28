@@ -1,3 +1,4 @@
+using OpenRevelare.Application;
 using OpenRevelare.ColorManagement;
 using OpenRevelare.Core;
 using OpenRevelare.Gui.Controls;
@@ -25,6 +26,7 @@ public sealed class PreparedPreviewTests
         {
             // Exercise warmup independently of the runner's current free memory.
             using var vm = new MainViewModel(() => availableBytes);
+            ((IRuntimeMemoryParticipant)vm).ApplyLimits(RuntimeMemoryPolicy.Resolve(MemoryProfile.Auto, 16L << 30));
             const BindingFlags flags = BindingFlags.NonPublic | BindingFlags.Instance;
             foreach (string path in paths) vm.Frames.Add(new RollFrame(path));
             typeof(MainViewModel).GetField("_currentFrame", flags)!.SetValue(vm, vm.Frames[0]);

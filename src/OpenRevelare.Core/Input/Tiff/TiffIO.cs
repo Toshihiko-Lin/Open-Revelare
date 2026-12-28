@@ -46,6 +46,29 @@ public static class TiffIO
         return TiffRuntime.CompressionOf(tif) != Compression.NONE;
     }
 
+    /// <summary>Directory-only estimate of the simultaneous scanline readers, including compressed input.</summary>
+    public static (long MaxStripBytes, long ReaderBytes) EstimateDecodeInfo(string path)
+    {
+        using var tif = OpenInput(path) ?? throw new IOException($"Cannot open TIFF: {path}");
+        int rows = tif.GetField(TiffTag.IMAGELENGTH)[0].ToInt();
+        int width = tif.GetField(TiffTag.IMAGEWIDTH)[0].ToInt();
+        int stripRows = TiffRuntime.RowsPerStrip(tif);
+        bool compressed = TiffRuntime.CompressionOf(tif) != Compression.NONE;
+        long maxStrip = 0;
+        if (compressed)
+        {
+            var tag = tif.IsTiled() ? TiffTag.TILEBYTECOUNTS : TiffTag.STRIPBYTECOUNTS;
+            var counts = tif.GetField(tag)?[0].TolongArray();
+            long length = new FileInfo(path).Length;
+            maxStrip = counts is { Length: > 0 } ? counts.Max() : length;
+            if (maxStrip <= 0 || maxStrip > length) maxStrip = length;
+        }
+        long scanline = tif.ScanlineSize();
+        int bands = TiffRegionDecoder.ParallelBands(rows, compressed, stripRows);
+        long decoded = compressed ? checked(scanline * stripRows) : 0;
+        return (maxStrip, checked(bands * (scanline + 18L * width + maxStrip + decoded)));
+    }
+
     internal static Tiff? OpenRead(string path)
         => TiffRuntime.OpenRead(path);
 

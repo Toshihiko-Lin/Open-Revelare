@@ -6,6 +6,9 @@ namespace OpenRevelare.Core;
 
 internal static class RawLibRawSession
 {
+    internal static void ApplyLimit(long bytes) => SourceBytes.SetCapacity(Math.Min(bytes, BufferedReadMaxBytes));
+    internal static long EffectiveSourceCacheCapacity => SourceBytes.EffectiveCapacity;
+
     private const int DefaultRawMemoryMb = 2048;
     private static readonly RawSourceCache SourceBytes = new(BufferedReadMaxBytes,
         () => PhysicalMemory.TryGetAvailableBytes(out long free) ? free : null);
@@ -147,7 +150,7 @@ internal static class RawLibRawSession
         using (var trace = Diagnostics.StartActivity("raw.read"))
         {
             string status = "direct";
-            if (revision.Length <= BufferedReadMaxBytes)
+            if (revision.Length > 0 && revision.Length <= EffectiveSourceCacheCapacity)
                 bytes = SourceBytes.Read(revision, path, ReadFilePinned, out status);
             else
                 SourceBytes.DiscardOtherRevisions(revision);

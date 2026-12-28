@@ -58,6 +58,25 @@ internal sealed class PreparedPreviewCache(long byteLimit = 96L << 20, int count
         }
     }
 
+    internal void ApplyLimits(long bytes, int count)
+    {
+        lock (_gate)
+        {
+            if (bytes < byteLimit || count < countLimit) _generation++;
+            byteLimit = bytes;
+            countLimit = count;
+            while (_entries.Count > 0 && (_entries.Count > count || ResidentBytes > bytes))
+                _entries.RemoveAt(0);
+        }
+    }
+
+    internal (long ResidentBytes, int Count) Snapshot()
+    {
+        lock (_gate) return (ResidentBytes, _entries.Count);
+    }
+
+    internal void TrimForPressure() => Clear();
+
     internal void Clear() { lock (_gate) { _generation++; _entries.Clear(); } }
 
     private bool HasMemory()

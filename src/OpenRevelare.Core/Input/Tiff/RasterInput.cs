@@ -78,11 +78,8 @@ public static class RasterInput
         WorkingFrame full = DecodePhoto(path, engine, precision);
         var frames = new List<WorkingFrame>();
         foreach (var request in requests)
-        {
-            ImageBuffer crop = request.Rect == (0, 0, 1, 1) ? full.Pixels : Geometry.ApplyCrop(full.Pixels, request.Rect);
             foreach (int edge in request.MaxEdges)
-                frames.Add(full.WithPixels(edge > 0 ? Resample.Box(crop, edge) : crop));
-        }
+                frames.Add(full.WithPixels(Resample.BoxRegion(full.Pixels, request.Rect, edge)));
         return frames.ToArray();
     }
 

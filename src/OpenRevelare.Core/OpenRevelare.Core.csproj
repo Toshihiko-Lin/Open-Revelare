@@ -14,6 +14,7 @@
           Link="licenses\lensfun\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <InternalsVisibleTo Include="OpenRevelare.Tests" />
     <InternalsVisibleTo Include="OpenRevelare.Core.Tests" />
+    <InternalsVisibleTo Include="OpenRevelare.Application" />
     <InternalsVisibleTo Include="OpenRevelare.Application.Tests" />
     <InternalsVisibleTo Include="OpenRevelare.ComputeBenchmark" />
     <PackageReference Include="MetadataExtractor" Version="2.9.3" />

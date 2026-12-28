@@ -28,9 +28,28 @@ public static class ImageIo
             .ToArray();
 
     // Import warm-up, calibration, thumbnails, and export share the same memory budget.
-    private static readonly DecodeScheduler Scheduler = new(() => Settings.Current.DecodeConcurrency);
+    private static readonly RuntimeMemoryCoordinator Memory = RuntimeMemoryCoordinator.Shared;
+    private static readonly DecodeScheduler Scheduler = new(() => Settings.Current.DecodeConcurrency,
+        policyProvider: () => Memory.Limits,
+        preTrim: bytes => Memory.PreLargeDecodeTrim(bytes, Memory.Limits.DecodeReserveBytes));
 
     private static readonly ParentDecodeCache Parents = new();
+
+    // One process-wide pool, independent of how many editor windows are open.
+    static ImageIo() => Memory.Register(new DecodePools());
+
+    private sealed class DecodePools : IRuntimeMemoryParticipant
+    {
+        public void ApplyLimits(MemoryLimits limits) => Parents.ApplyLimit(limits.ParentBytes);
+        public void TrimForPressure() => Parents.TrimForPressure();
+        public void ReleaseRuntimeCaches() => Parents.Clear();
+        public RuntimePoolSnapshot Snapshot()
+        {
+            var running = Scheduler.Snapshot();
+            return new(Parent: Parents.Snapshot().ResidentBytes, InFlightDecodeCount: running.Count,
+                InFlightDecodeBytes: running.Bytes);
+        }
+    }
     internal static void ClearParentDecode() => Parents.Clear();
     internal static void SwitchParentSource(string path) => Parents.SwitchSource(path);
 
@@ -39,6 +58,7 @@ public static class ImageIo
     private static ParentDecodeCache.Parent? ParentFor(string path, int maxEdge, ColorPipelineVersion version,
         IColorManagementEngine engine, TiffInputAssumption assumption)
     {
+        if (Parents.Limit == 0) return null;
         Parents.SwitchSource(path);
         bool raw = RawDecode.IsRawExtension(path);
         long pixels;
@@ -57,10 +77,10 @@ public static class ImageIo
         var key = new ParentDecodeCache.Key(SourceStamp.Capture(path), version, assumption,
             settings.DecodeBackend, settings.FbddMode, maxEdge);
         long bytes = checked(pixels * 12);
-        if (bytes <= 0 || bytes > ParentDecodeCache.MaxBytes) { Parents.Clear(); return null; }
+        if (bytes <= 0 || bytes > Parents.Limit) { Parents.Clear(); return null; }
         // Take the scheduler slot before joining a pending decode. An exclusive export must
         // never wait on a lazy factory that is itself waiting for the export to release.
-        return Gated(raw ? RawDecodeBytes(path, maxEdge == 0, bytes) : RasterFullBytes(path),
+        return Gated(raw ? RawDecodeBytes(path, maxEdge == 0 || key.Backend == RawDecode.RawBackend.Dng, bytes) : RasterFullBytes(path),
             () => Parents.GetOrDecode(key, bytes, () =>
         {
             WorkingFrame frame;
@@ -96,26 +116,35 @@ public static class ImageIo
     /// size for a raster — see <see cref="RasterFullBytes"/> for why the fixed slot could not stand
     /// in for it.
     /// </summary>
-    private static T GatedFull<T>(string path, Func<T> decode)
+    private static T GatedFull<T>(string path, Func<T> decode, long outputBytes = 0)
     {
         Parents.SwitchSource(path);
-        return SourceStamp.ReadStable(path, () => Scheduler.OwnsExport ? decode() :
-            Gated(RawDecode.IsRawExtension(path) ? RawDecodeBytes(path, full: true) : RasterFullBytes(path), decode));
+        return SourceStamp.ReadStable(path, () =>
+            Gated(RawDecode.IsRawExtension(path) ? RawDecodeBytes(path, full: true, outputBytes) : RasterFullBytes(path), decode));
     }
 
-    /// <summary>A preview decode's weight — light when it is a half-size LibRaw decode or a
-    /// TIFF window (which streams: the output plus one scanline, whatever the file's size — see
-    /// <see cref="TiffIO.LoadWorkingRegion"/>); full when the DNG backend's linear sources come
-    /// back full size whatever was asked.</summary>
+    /// <summary>Bill all requested outputs plus the decoder workspace for this source layout.</summary>
     private static T GatedPreview<T>(string path, int[] maxEdges, Func<T> decode)
         => SourceStamp.ReadStable(path, () =>
         {
             Parents.SwitchSource(path);
-            long outputBytes = maxEdges.Sum(edge => (long)Math.Max(0, edge) * Math.Max(0, edge) * 12);
-            long bytes = RawDecode.IsRawExtension(path)
+            long outputBytes = maxEdges.Sum(edge => checked(12L * Math.Max(0, edge) * Math.Max(0, edge)));
+            bool raw = RawDecode.IsRawExtension(path);
+            if (maxEdges.Any(edge => edge <= 0))
+            {
+                long pixels;
+                if (raw) pixels = RawDecode.EstimateDecodePixels(path);
+                else
+                {
+                    var (width, height) = RasterInput.ReadSize(path);
+                    pixels = (long)width * height;
+                }
+                outputBytes = checked(outputBytes + 12 * pixels * maxEdges.Count(edge => edge <= 0));
+            }
+            long bytes = raw
                 ? RawDecodeBytes(path, Settings.Current.DecodeBackend == RawDecode.RawBackend.Dng, outputBytes)
                 : RasterInput.IsPhoto(path) ? checked(RasterFullBytes(path) + outputBytes)
-                : Math.Max(DecodeScheduler.PreviewSlotBytes, (64L << 20) + outputBytes);
+                : EstimateTiffDecodeBytes(path, outputBytes);
             return Gated(bytes, decode);
         });
 
@@ -123,10 +152,9 @@ public static class ImageIo
     {
         try
         {
-            long pixels = RawDecode.EstimateDecodePixels(path);
-            // Auto may rescue an unrecognized file with the full-size DNG backend.
-            bool fullSize = full || pixels == 0 && Settings.Current.DecodeBackend == RawDecode.RawBackend.Auto;
-            return EstimateRawDecodeBytes(pixels, new FileInfo(path).Length, fullSize, outputBytes);
+            var (pixels, canHalfSize) = RawDecode.EstimateDecodeInfo(path);
+            return EstimateRawDecodeBytes(pixels, new FileInfo(path).Length, full, outputBytes,
+                canHalfSize, RawDecode.EffectiveSourceCacheCapacity);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -135,18 +163,17 @@ public static class ImageIo
         }
     }
 
-    internal static long EstimateRawDecodeBytes(long pixels, long sourceBytes, bool full, long outputBytes)
+    internal static long EstimateRawDecodeBytes(long pixels, long sourceBytes, bool full, long outputBytes,
+        bool canHalfSize = false, long effectiveRawCacheCap = 256L << 20)
     {
-        // Estimated from the existing 60 MP full and 80 MP half-size decode baselines.
-        // A native context owns one sensor grid even when multiple crop outputs are requested.
-        // Budget ultra-high-resolution sources as full-size because a linear pixel-shift
-        // DNG needs the full unpack and processed bitmap even when producing a small preview.
-        bool fullFootprint = full || pixels >= 160_000_000;
-        long native = pixels > 0
-            ? checked(pixels * (fullFootprint ? 20 : 6))
-            : full ? DecodeScheduler.FullSlotBytes : DecodeScheduler.PreviewSlotBytes;
-        return Math.Max(64L << 20, checked(native + sourceBytes + outputBytes));
+        long buffered = effectiveRawCacheCap > 0 && sourceBytes <= effectiveRawCacheCap ? sourceBytes : 0;
+        bool half = !full && canHalfSize && pixels is > 0 and < 160_000_000;
+        long native = pixels > 0 ? checked(pixels * (half ? 8 : 26)) : DecodeScheduler.FullSlotBytes;
+        return checked((64L << 20) + buffered + native + outputBytes);
     }
+
+    internal static long EstimateTiffDecodeBytes(string path, long outputBytes) =>
+        checked((64L << 20) + outputBytes + TiffIO.EstimateDecodeInfo(path).ReaderBytes);
 
     /// <summary>
     /// A full-resolution decode of one rectangle of <paramref name="path"/>: its share of the
@@ -154,39 +181,20 @@ public static class ImageIo
     /// </summary>
     private static T GatedTiffRegion<T>(string path, (double X, double Y, double W, double H) rect, Func<T> decode)
     {
-        double share = Math.Clamp(rect.W, 0.0, 1.0) * Math.Clamp(rect.H, 0.0, 1.0);
-        long fullBytes = RasterFullBytes(path);
-        long bytes = RasterInput.IsPhoto(path) ? fullBytes : Math.Max((long)(fullBytes * share), 64L << 20);
-        return Gated(bytes, () => SourceStamp.ReadStable(path, decode));
+        return SourceStamp.ReadStable(path, () =>
+        {
+            if (RasterInput.IsPhoto(path)) return Gated(RasterFullBytes(path), decode);
+            var (width, height) = RasterInput.ReadSize(path);
+            var region = SourceRegion.Resolve(rect, width, height).Pixels;
+            return Gated(EstimateTiffDecodeBytes(path, checked(12L * region.Width * region.Height)), decode);
+        });
     }
 
-    /// <summary>
-    /// What a TIFF decode will hold resident, from its header: the float frame (12 bytes a
-    /// pixel) plus a quarter for the crop or box that every caller builds from it before
-    /// letting it go.
-    ///
-    /// Read from the file rather than assumed, because a TIFF has no typical size. The RAW slot
-    /// is measured on a camera frame and a 60 MP camera frame is the large end of that range;
-    /// a scanner file is not on the same scale at all — a Flextight strip scanned whole is
-    /// 127–190 MP, 1.5–2.3 GB of float, and charging it as 1.2 GB let an 8 GB machine admit
-    /// two of them side by side and swap or fail on the allocation. A gate that does not know
-    /// what it is admitting is not a gate. Falls back to the RAW slot only when the header
-    /// cannot be read; the decode itself will then report the file properly.
-    /// </summary>
     private static long RasterFullBytes(string path)
     {
-        try
-        {
-            var (w, h) = RasterInput.ReadSize(path);
-            long frame = checked((long)w * h * 12);
-            if (RasterInput.IsPhoto(path)) return Math.Max(checked(frame * 2), 64L << 20);
-            return Math.Max(frame + frame / 4, 64L << 20);
-        }
-        catch (Exception ex) when (ex is not OutOfMemoryException)
-        {
-            // A gate probe must never be what stops a decode; the decode reports the file.
-            return DecodeScheduler.FullSlotBytes;
-        }
+        var (w, h) = RasterInput.ReadSize(path);
+        return RasterInput.IsPhoto(path) ? checked((64L << 20) + 24L * w * h)
+            : EstimateTiffDecodeBytes(path, checked(12L * w * h));
     }
 
     /// <summary>Load any supported file into a linear ImageBuffer (RAW → LibRaw/UniWB,
@@ -251,7 +259,7 @@ public static class ImageIo
         return (RawDecode.AdmitRawWorking(full, path, fullBackend, fbdd, "full-quality decode"),
             admitted ?? RawDecode.AdmitRawWorking(preview, path, backend.ToString(), fbdd, $"preview decode; max-edge={maxEdge}"),
             width, height);
-    });
+    }, checked(12L * maxEdge * maxEdge));
 
     /// <summary>
     /// Centre-ROI channel mean of a full-quality decode — the Path A calibration frames' entire
@@ -574,8 +582,9 @@ public static class ImageIo
 
         if (RasterInput.IsPhoto(path))
         {
-            ImageBuffer crop = Geometry.ApplyCrop(RasterInput.LoadLinear(path, inputIsSrgb: false), rect);
-            return (maxEdge > 0 ? Resample.Box(crop, maxEdge) : crop, crop.Width, crop.Height);
+            var photo = RasterInput.LoadLinear(path, inputIsSrgb: false);
+            var area = SourceRegion.Resolve(rect, photo.Width, photo.Height).Pixels;
+            return (Resample.BoxRegion(photo, rect, maxEdge), area.Width, area.Height);
         }
         ImageBuffer region = TiffIO.LoadTiffRegion(path, rect, inputIsSrgb: false, maxEdge);
         // Taken from the file's own dimensions rather than back-computed from the returned
@@ -722,7 +731,8 @@ public static class ImageIo
             var (width, height) = RasterInput.ReadSize(path);
             var requests = new TiffIO.RegionRequest[rects.Length];
             var windows = new System.Drawing.Rectangle[rects.Length];
-            long bytes = RasterInput.IsPhoto(path) ? checked((long)width * height * 24 + (64L << 20)) : 64L << 20;
+            long bytes = RasterInput.IsPhoto(path) ? checked((long)width * height * 24 + (64L << 20))
+                : EstimateTiffDecodeBytes(path, 0);
             for (int i = 0; i < rects.Length; i++)
             {
                 var rect = rects[i] ?? (0, 0, 1, 1);

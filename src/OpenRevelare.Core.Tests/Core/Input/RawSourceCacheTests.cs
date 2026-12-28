@@ -6,6 +6,30 @@ namespace OpenRevelare.Tests;
 public sealed class RawSourceCacheTests
 {
     [Fact]
+    public void Capacity_changes_evict_immediately_and_do_not_revive_a_read_after_disable()
+    {
+        string path = FilePath();
+        try
+        {
+            File.WriteAllBytes(path, [1, 2, 3]);
+            var cache = new RawSourceCache(10, () => null);
+            cache.Read(path, File.ReadAllBytes, out _);
+            cache.SetCapacity(0);
+            Assert.Equal(0, cache.EffectiveCapacity);
+            Assert.Equal(0, cache.Snapshot().ResidentBytes);
+            cache.SetCapacity(5);
+            cache.Read(path, file =>
+            {
+                cache.SetCapacity(0);
+                cache.SetCapacity(5);
+                return File.ReadAllBytes(file);
+            }, out _);
+            Assert.Equal(0, cache.Snapshot().Entries);
+        }
+        finally { File.Delete(path); }
+    }
+
+    [Fact]
     public void Cache_reuses_only_the_same_revision_and_releases_on_pressure()
     {
         string path = FilePath();

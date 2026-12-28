@@ -1,3 +1,4 @@
+using OpenRevelare.Application;
 using OpenRevelare.Core;
 
 namespace OpenRevelare.Gui.Services;
@@ -16,27 +17,9 @@ namespace OpenRevelare.Gui.Services;
 /// </summary>
 public sealed class PreviewCache
 {
-    /// <summary>
-    /// Maximum resident preview bytes, scaled to the machine. Actual retention also follows
-    /// current free memory, so other applications can reclaim the working set under pressure.
-    ///
-    /// A preview is ~20 MB at a 1600 px long edge, so the old flat 1 GB held about 50 frames — a
-    /// reasonable share of a 48 GB workstation and a quarter of an 8 GB laptop, which is not a
-    /// cache, it is the reason the machine starts swapping. One twenty-fourth of physical memory
-    /// keeps roughly a 16-frame working set on 8 GB and a full 36-frame roll from 16 GB up, and
-    /// the ceiling stops a very large machine from hoarding more than the old limit. Frames beyond
-    /// the budget are not lost, only re-decoded when revisited.
-    /// </summary>
-    private static readonly long BudgetBytes = PickBudget();
+    private static long BudgetBytes => RuntimeMemoryCoordinator.Shared.Limits.PreviewBytes;
     private const long SeverePressureBytes = 512L << 20;
     private const long ModeratePressureBytes = 1L << 30;
-
-    private static long PickBudget()
-    {
-        long total = GC.GetGCMemoryInfo().TotalAvailableMemoryBytes;
-        if (total <= 0) total = 8L << 30;   // unknown → assume a small machine
-        return Math.Clamp(total / 24, 192L << 20, 1L << 30);
-    }
 
     /// <summary>A cached preview plus the dimensions of the full-resolution decode it came from —
     /// the source size is worth keeping because nothing else holds the full buffer any more.</summary>
@@ -54,9 +37,10 @@ public sealed class PreviewCache
     private long _generation;
     private readonly object _gate = new();
     private readonly Func<long?> _availableBytes;
-    private readonly long _budgetBytes;
+    private long _budgetBytes;
+    private string? _currentKey;
     private readonly int _probeIntervalMs;
-    private bool _hasPressureSample;
+    private bool _hasPressureSample, _managedPressure;
     private long _lastPressureProbe;
     private long? _sampledFreeBytes;
 
@@ -67,7 +51,7 @@ public sealed class PreviewCache
 
     internal PreviewCache(long budgetBytes, Func<long?> availableBytes, int probeIntervalMs = 0)
     {
-        if (budgetBytes <= 0) throw new ArgumentOutOfRangeException(nameof(budgetBytes));
+        if (budgetBytes < 0) throw new ArgumentOutOfRangeException(nameof(budgetBytes));
         if (probeIntervalMs < 0) throw new ArgumentOutOfRangeException(nameof(probeIntervalMs));
         _availableBytes = availableBytes ?? throw new ArgumentNullException(nameof(availableBytes));
         _budgetBytes = budgetBytes;
@@ -77,10 +61,35 @@ public sealed class PreviewCache
     internal long Generation { get { lock (_gate) return _generation; } }
     internal long ResidentBytes { get { lock (_gate) return _bytes; } }
 
-    internal void Protect(IEnumerable<string> keys)
+    internal void ApplyLimits(long bytes)
+    {
+        lock (_gate)
+        {
+            _managedPressure = true;
+            _budgetBytes = bytes;
+            EvictTo(bytes, null);
+        }
+    }
+
+    internal (long ResidentBytes, int Count) Snapshot()
+    {
+        lock (_gate) return (_bytes, _entries.Count);
+    }
+
+    internal void TrimForPressure(bool currentOnly = false)
+    {
+        lock (_gate) EvictTo(0, null, currentOnly);
+    }
+
+    internal void Protect(IEnumerable<string> keys, string? currentKey = null)
     {
         ArgumentNullException.ThrowIfNull(keys);
-        lock (_gate) _protectedKeys = new HashSet<string>(keys, StringComparer.Ordinal);
+        lock (_gate)
+        {
+            _currentKey = currentKey;
+            _protectedKeys = new HashSet<string>(keys, StringComparer.Ordinal);
+            EvictTo(_budgetBytes, null);
+        }
     }
 
     private static long SizeOf(ImageBuffer b) => (long)b.Data.Length * sizeof(float);
@@ -137,6 +146,12 @@ public sealed class PreviewCache
         // cache size made every eviction lower the next limit before the OS reported freed pages,
         // causing repeated frame switches to evict the whole roll one frame at a time.
         long budget = _budgetBytes;
+        if (_managedPressure)
+        {
+            // The process coordinator has already applied pressure and hysteresis.
+            EvictTo(budget, budget > 0 ? protectedPath : null);
+            return;
+        }
         long now = Environment.TickCount64;
         if (!_hasPressureSample || now - _lastPressureProbe >= _probeIntervalMs)
         {
@@ -148,7 +163,7 @@ public sealed class PreviewCache
             budget = Math.Min(budget / 3, 128L << 20);
         else if (_sampledFreeBytes is >= 0 and < ModeratePressureBytes)
             budget = Math.Min(budget / 2, 384L << 20);
-        EvictTo(budget, protectedPath);
+        EvictTo(budget, budget > 0 ? protectedPath : null);
     }
 
     internal void TrimToProtected()
@@ -156,12 +171,13 @@ public sealed class PreviewCache
         lock (_gate) EvictTo(0, protectedPath: null);
     }
 
-    private void EvictTo(long budget, string? protectedPath)
+    private void EvictTo(long budget, string? protectedPath, bool currentOnly = false)
     {
         for (LinkedListNode<string>? victim = _lru.Last; _bytes > budget && victim is not null;)
         {
             LinkedListNode<string>? previous = victim.Previous;
-            if (victim.Value != protectedPath && !_protectedKeys.Contains(victim.Value))
+            if (victim.Value != protectedPath && victim.Value != _currentKey
+                && (currentOnly || _budgetBytes == 0 || !_protectedKeys.Contains(victim.Value)))
             {
                 _bytes -= SizeOf(_entries[victim.Value].Preview);
                 _entries.Remove(victim.Value);
@@ -196,6 +212,7 @@ public sealed class PreviewCache
             _generation++;
             _entries.Clear(); _lru.Clear(); _nodes.Clear(); _bytes = 0;
             _protectedKeys.Clear();
+            _currentKey = null;
         }
     }
 

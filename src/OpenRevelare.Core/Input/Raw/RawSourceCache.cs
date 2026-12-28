@@ -32,6 +32,19 @@ internal sealed class RawSourceCache(long capacity, Func<long?> availableBytes)
         lock (_gate) return (_resident, _entries.Count, _hits, _misses, _joins);
     }
 
+    public long EffectiveCapacity { get { lock (_gate) return Budget(); } }
+
+    public void SetCapacity(long bytes)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(bytes);
+        lock (_gate)
+        {
+            if (bytes < capacity) _generation++;
+            capacity = bytes;
+            Trim(Budget());
+        }
+    }
+
     public void Clear()
     {
         lock (_gate) { _entries.Clear(); _lru.Clear(); _resident = 0; _generation++; }
@@ -94,7 +107,7 @@ internal sealed class RawSourceCache(long capacity, Func<long?> availableBytes)
             {
                 long budget = Budget();
                 Trim(budget);
-                if (generation == _generation && bytes.LongLength <= budget && !_entries.ContainsKey(revision))
+                if (generation == _generation && budget > 0 && bytes.LongLength <= budget && !_entries.ContainsKey(revision))
                 {
                     Trim(budget - bytes.LongLength);
                     while (_entries.Count >= 16 && _lru.Last is { } last) Remove(last.Value);

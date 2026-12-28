@@ -1,4 +1,5 @@
 using System.Reflection;
+using BitMiracle.LibTiff.Classic;
 using OpenRevelare.ColorManagement;
 using OpenRevelare.Core;
 using OpenRevelare.Gui.Services;
@@ -12,6 +13,40 @@ public sealed class TiffPreviewBatchTests
     private const BindingFlags Private = BindingFlags.NonPublic | BindingFlags.Instance;
     private static readonly (double X, double Y, double W, double H)?[] Crops =
         { (0, 0, 1, 0.5), (0.2, 0.3, 0.6, 0.7), (0, 0, 1, 0.5), null };
+
+    [Fact]
+    public void Single_deflate_strip_is_billed_in_addition_to_output_and_reader_scratch()
+    {
+        string path = WriteFixture(".tif");
+        try
+        {
+            using (var file = Tiff.Open(path, "w")!)
+            {
+                file.SetField(TiffTag.IMAGEWIDTH, 257);
+                file.SetField(TiffTag.IMAGELENGTH, 193);
+                file.SetField(TiffTag.SAMPLESPERPIXEL, 3);
+                file.SetField(TiffTag.BITSPERSAMPLE, 8);
+                file.SetField(TiffTag.PHOTOMETRIC, Photometric.RGB);
+                file.SetField(TiffTag.PLANARCONFIG, PlanarConfig.CONTIG);
+                file.SetField(TiffTag.ROWSPERSTRIP, 193);
+                file.SetField(TiffTag.COMPRESSION, Compression.ADOBE_DEFLATE);
+                var random = new Random(42);
+                byte[] row = new byte[257 * 3];
+                for (int y = 0; y < 193; y++)
+                {
+                    random.NextBytes(row);
+                    Assert.True(file.WriteScanline(row, y));
+                }
+            }
+            using var probe = Tiff.Open(path, "r")!;
+            long compressed = probe.RawStripSize(0);
+            var layout = TiffIO.EstimateDecodeInfo(path);
+            Assert.Equal(compressed, layout.MaxStripBytes);
+            Assert.True(compressed > 100_000);
+            Assert.True(ImageIo.EstimateTiffDecodeBytes(path, 1234) >= (64L << 20) + 1234 + compressed);
+        }
+        finally { File.Delete(path); }
+    }
 
     [Theory]
     [InlineData(".tif")]

@@ -1,3 +1,4 @@
+using OpenRevelare.Application;
 using OpenRevelare.Core;
 using OpenRevelare.Gui.Models;
 
@@ -13,13 +14,28 @@ internal sealed class PreviewWarmupCoordinator(IList<RollFrame> frames, Prepared
 
     private static readonly bool Enabled = Environment.GetEnvironmentVariable("OPENREVELARE_PREVIEW_WARMUP") != "0";
     private CancellationTokenSource? _pending;
-    private bool _disposed;
+    private volatile bool _disposed;
+    private volatile MemoryLimits _limits = RuntimeMemoryCoordinator.Shared.Limits;
+
+    internal void ApplyLimits(MemoryLimits limits)
+    {
+        if (_limits == limits) return;
+        _limits = limits;
+        Cancel();
+    }
+
+    internal void TrimForPressure() => Cancel();
+    internal bool Snapshot() => !CurrentTask.IsCompleted;
     internal Task CurrentTask { get; private set; } = Task.CompletedTask;
 
-    private RollFrame? EligibleFrame => !_disposed && Enabled && activeFrame() is { } active &&
+    private RollFrame? EligibleFrame => !_disposed && Enabled && _limits.WarmupNeighbors > 0 && activeFrame() is { } active &&
         availableBytes() is not (>= 0 and < (1L << 30)) ? active : null;
 
-    internal void Cancel() => _pending?.Cancel();
+    internal void Cancel()
+    {
+        try { Volatile.Read(ref _pending)?.Cancel(); }
+        catch (ObjectDisposedException) { } // The idle job just completed.
+    }
 
     public void Dispose()
     {
@@ -37,18 +53,19 @@ internal sealed class PreviewWarmupCoordinator(IList<RollFrame> frames, Prepared
     {
         if (EligibleFrame is not { } active) return;
         using var pending = new CancellationTokenSource();
-        _pending = pending;
+        Volatile.Write(ref _pending, pending);
         var ct = pending.Token;
         long generation = cache.Generation;
         int token = switchToken();
         bool StillCurrent() => token == switchToken() && ReferenceEquals(active, EligibleFrame);
         try
         {
-            await Task.Delay(350, ct);
+            var limits = _limits;
+            await Task.Delay(limits.WarmupDelayMs, ct);
             if (!StillCurrent()) return;
             int index = frames.IndexOf(active);
             if (index < 0) return;
-            foreach (int adjacent in new[] { index + 1, index - 1 })
+            foreach (int adjacent in new[] { index + 1, index - 1 }.Take(limits.WarmupNeighbors))
             {
                 ct.ThrowIfCancellationRequested();
                 if (!StillCurrent()) return;
@@ -77,6 +94,6 @@ internal sealed class PreviewWarmupCoordinator(IList<RollFrame> frames, Prepared
         }
         catch (OperationCanceledException) { RenderTrace.Count("preview.warm.cancelled"); }
         catch (Exception) { RenderTrace.Count("preview.warm.failed"); } // Speculation never reports a foreground error.
-        finally { if (_pending == pending) _pending = null; }
+        finally { Interlocked.CompareExchange(ref _pending, null, pending); }
     }
 }

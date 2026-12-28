@@ -21,6 +21,10 @@ public sealed class DecodeScheduler
     private readonly int _waitSliceMs;
     private readonly int _exportWaitSliceMs;
     private readonly AsyncLocal<ExportLease?> _ownsExport = new();
+    private readonly Func<MemoryLimits> _policy;
+    private readonly Action<long>? _preTrim;
+    private readonly Action _reclaim;
+    private bool _preparing;
     private int _inFlight;
     private long _inFlightBytes;
     private int _waitingExports;
@@ -36,16 +40,27 @@ public sealed class DecodeScheduler
         Func<long>? clockMs = null,
         int? processorCount = null,
         int waitSliceMs = 250,
-        int exportWaitSliceMs = 100)
+        int exportWaitSliceMs = 100,
+        Func<MemoryLimits>? policyProvider = null,
+        Action<long>? preTrim = null,
+        Action? reclaimMemory = null)
     {
         _manualConcurrency = manualConcurrency ?? (() => 0);
         _availableMemoryBytes = availableMemoryBytes ?? (() =>
             PhysicalMemory.TryGetAvailableBytes(out long bytes) ? bytes : null);
         _totalMemoryBytes = totalMemoryBytes ?? PhysicalMemory.TotalBytes;
         _clockMs = clockMs ?? (() => Environment.TickCount64);
-        _processorCount = processorCount ?? Environment.ProcessorCount;
+        _processorCount = Math.Max(1, processorCount ?? Environment.ProcessorCount);
         _waitSliceMs = waitSliceMs;
         _exportWaitSliceMs = exportWaitSliceMs;
+        if (policyProvider is null)
+        {
+            var defaults = RuntimeMemoryPolicy.Resolve(MemoryProfile.Auto, _totalMemoryBytes());
+            policyProvider = () => defaults;
+        }
+        _policy = policyProvider;
+        _preTrim = preTrim;
+        _reclaim = reclaimMemory ?? CachePressureCoordinator.Reclaim;
     }
 
     public bool OwnsExport => _ownsExport.Value is { IsActive: true };
@@ -56,17 +71,18 @@ public sealed class DecodeScheduler
         get
         {
             int manual = _manualConcurrency();
-            return manual > 0
+            return Math.Min(ConcurrencyCap(_policy()), manual > 0
                 ? Math.Clamp(manual, 1, HardCap)
-                : Math.Clamp(_processorCount * 2 / 3, 2, HardCap);
+                : Math.Clamp(_processorCount * 2 / 3, 2, HardCap));
         }
     }
 
     public (int AutoPreview, int AutoFull, long? FreeBytes) AutoConcurrencyInfo()
     {
         long? free = _availableMemoryBytes();
-        long budget = AutoBudget(free);
-        int cap = Math.Min(_processorCount, HardCap);
+        var policy = _policy();
+        long budget = AutoBudget(free, policy);
+        int cap = ConcurrencyCap(policy);
         int preview = (int)Math.Clamp(budget / PreviewSlotBytes, 1, cap);
         int full = (int)Math.Clamp(budget / FullSlotBytes, 1, cap);
         return (preview, full, free);
@@ -77,18 +93,65 @@ public sealed class DecodeScheduler
 
     public T RunDecode<T>(long slotBytes, Func<T> decode, CancellationToken ct = default)
     {
-        if (OwnsExport) return decode();
-
-        lock (_gateLock)
+        ArgumentOutOfRangeException.ThrowIfNegative(slotBytes);
+        bool trimmed = false, reclaimed = false;
+        using var wake = ct.Register(() => { lock (_gateLock) Monitor.PulseAll(_gateLock); });
+        while (true)
         {
-            while (!Admits(slotBytes))
+            bool reclaim;
+            lock (_gateLock)
             {
                 ct.ThrowIfCancellationRequested();
-                Monitor.Wait(_gateLock, _waitSliceMs);
+                if (_preparing || !OwnsExport && (_exportActive || _waitingExports > 0))
+                {
+                    Monitor.Wait(_gateLock, _waitSliceMs);
+                    continue;
+                }
+
+                var policy = _policy();
+                long? free = _availableMemoryBytes();
+                ct.ThrowIfCancellationRequested();
+                bool tight = free is long available && slotBytes > Math.Max(0, available - policy.DecodeReserveBytes);
+                bool large = slotBytes >= (1L << 30);
+                int manual = _manualConcurrency();
+                int limit = Math.Min(ConcurrencyCap(policy), manual > 0 ? manual : HardCap);
+                if (_inFlight > 0 && (tight || !CanShareDecodeSlot(_inFlight, limit,
+                    _inFlightBytes, slotBytes, CurrentBudget(free, policy))))
+                {
+                    Monitor.Wait(_gateLock, _waitSliceMs);
+                    continue;
+                }
+
+                reclaim = tight && large && !reclaimed;
+                if (!reclaim && (trimmed || !large && !tight))
+                {
+                    if (large && tight)
+                        throw new InsufficientMemoryException(
+                            $"Decode needs {slotBytes >> 20:N0} MiB plus {policy.DecodeReserveBytes >> 20:N0} MiB reserve. " +
+                            $"Only {free >> 20:N0} MiB is available after trimming caches. Free memory and retry.");
+                    if (_inFlight == 0) _ = CurrentBudget(free, policy);
+                    _inFlight++;
+                    _inFlightBytes += slotBytes;
+                    break;
+                }
+                _preparing = true;
             }
-            ct.ThrowIfCancellationRequested();
-            _inFlight++;
-            _inFlightBytes += slotBytes;
+
+            try
+            {
+                if (!trimmed) _preTrim?.Invoke(slotBytes);
+                trimmed = true;
+                ct.ThrowIfCancellationRequested();
+                if (reclaim) { _reclaim(); reclaimed = true; }
+            }
+            finally
+            {
+                lock (_gateLock)
+                {
+                    _preparing = false;
+                    Monitor.PulseAll(_gateLock);
+                }
+            }
         }
 
         try { return decode(); }
@@ -114,7 +177,7 @@ public sealed class DecodeScheduler
             _waitingExports++;
             try
             {
-                while (_exportActive || _inFlight != 0)
+                while (_exportActive || _preparing || _inFlight != 0)
                 {
                     ct.ThrowIfCancellationRequested();
                     Monitor.Wait(_gateLock, _exportWaitSliceMs);
@@ -147,28 +210,20 @@ public sealed class DecodeScheduler
         }
     }
 
-    private bool Admits(long slotBytes)
+    public (int Count, long Bytes) Snapshot()
     {
-        if (_exportActive || _waitingExports > 0) return false;
-        if (_inFlight == 0)
-        {
-            // Sample before any allocation. An oversized first decode can always proceed.
-            _budgetKnown = false;
-            _ = CurrentBudget();
-            return true;
-        }
-
-        int limit = Math.Clamp(_manualConcurrency(), 0, HardCap);
-        if (limit == 0) limit = Math.Min(_processorCount, HardCap);
-        return CanShareDecodeSlot(_inFlight, limit, _inFlightBytes, slotBytes, CurrentBudget());
+        lock (_gateLock) return (_inFlight, _inFlightBytes);
     }
 
-    private long CurrentBudget()
+    private int ConcurrencyCap(MemoryLimits policy) =>
+        Math.Min(_processorCount, Math.Min(HardCap, policy.DecodeConcurrencyCap));
+
+    private long CurrentBudget(long? free, MemoryLimits policy)
     {
         long now = _clockMs();
         if (_budgetKnown && now - _budgetStamp < LimitRefreshMs) return _cachedBudget;
 
-        long budget = AutoBudget(_availableMemoryBytes(), _inFlightBytes);
+        long budget = AutoBudget(free, policy, _inFlightBytes);
         // In-flight estimates can overstate allocations on later probes. A wave's budget
         // can shrink while decodes are active and can grow again once the wave drains.
         _cachedBudget = _budgetKnown ? Math.Min(_cachedBudget, budget) : budget;
@@ -177,10 +232,10 @@ public sealed class DecodeScheduler
         return _cachedBudget;
     }
 
-    private long AutoBudget(long? free, long runningBytes = 0)
+    private long AutoBudget(long? free, MemoryLimits policy, long runningBytes = 0)
     {
         // Add back in-flight estimates to express the budget as total capacity for decodes.
-        if (free is long available) return available + runningBytes - ReserveBytes;
+        if (free is long available) return available - policy.DecodeReserveBytes + runningBytes;
 
         // Keep the total-memory fallback conservative when free memory cannot be sampled.
         double gb = _totalMemoryBytes() / (1024.0 * 1024 * 1024);

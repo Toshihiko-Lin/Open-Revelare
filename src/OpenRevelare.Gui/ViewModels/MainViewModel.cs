@@ -56,7 +56,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     private readonly Lazy<IColorManagementEngine> _colorManagement = new(
         static () => new LittleCmsEngine(),
         LazyThreadSafetyMode.ExecutionAndPublication);
-    private bool _disposed;
+    private volatile bool _disposed;
 
     private IColorManagementEngine ColorManagement => _colorManagement.Value;
 
@@ -410,8 +410,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         }
         _preparedPreviews.Clear();
         _filmPreviews.Clear();
-        _fullSlot = null;
-        _regionSlot = null;
+        ClearZoomSlots();
         SplitMargin = margin;
         CurrentFrame = Frames[anchor];
         ResetUndoAfterStructural();
@@ -686,16 +685,6 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         }
     }
 
-    private void TrimPreviewCachesForExport()
-    {
-        _previews.TrimToProtected();
-        _tiles.TrimResident();
-        _preparedPreviews.Clear();
-        _filmPreviews.Clear();
-        ImageIo.ClearParentDecode();
-        RawDecode.ClearSourceCache();
-    }
-
     private void ProtectNearbyPreviews(RollFrame frame)
     {
         int index = Frames.IndexOf(frame);
@@ -708,8 +697,9 @@ public partial class MainViewModel : ViewModelBase, IDisposable
             RollFrame candidate = Frames[neighbour];
             keys.Add(PreviewKey(candidate.Path, SplitCropOf(candidate)));
         }
-        _previews.Protect(keys);
-        _tiles.Protect(keys);
+        string currentKey = PreviewKey(frame.Path, SplitCropOf(frame));
+        _previews.Protect(keys, currentKey);
+        _tiles.Protect(keys, currentKey);
     }
 
     /// <summary>One full-resolution buffer for sharp patches and dust analysis. Photo export
@@ -723,7 +713,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         WorkingFrame Working,
         SourceStamp Source,
         (double X, double Y, double W, double H)? Box);
-    private FullSlot? _fullSlot;
+    private volatile FullSlot? _fullSlot;
 
     [ObservableProperty] private Bitmap? _previewImage;
 
@@ -3995,7 +3985,8 @@ public partial class MainViewModel : ViewModelBase, IDisposable
                 CancellationToken = ct,
                 // The shared pass replaces two sets of in-flight preview requests. Keep
                 // its analysis and thumbnail buffers bounded while the decode gate weighs RAWs.
-                MaxDegreeOfParallelism = Math.Min(ImageIo.PreviewWorkers, warmPreviews ? 2 * AnalysisWorkers : AnalysisWorkers),
+                MaxDegreeOfParallelism = Math.Min(ImageIo.PreviewWorkers, warmPreviews
+                    ? Math.Min(Math.Max(1, Memory.Limits.RollWarmWorkers), 2 * AnalysisWorkers) : AnalysisWorkers),
             }, async (batch, token) =>
             {
                 PreviewCache.Entry[]? batchEntries = null;
@@ -4890,10 +4881,33 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     // reference was checked against. The optional model is installed in the user data directory,
     // or supplied beside the app for offline use: onnxruntime maps it directly instead of the GUI
     // inflating it through a MemoryStream into a 17 MB managed array first.
-    private OpenRevelare.DeepWb.Onnx.OnnxDeepWbCorrector? _deepWb;
+    private IDeepWbCorrector? _deepWb;
 
-    private OpenRevelare.DeepWb.Onnx.OnnxDeepWbCorrector GetDeepWb()
-        => _deepWb ??= new OpenRevelare.DeepWb.Onnx.OnnxDeepWbCorrector();
+    private readonly object _deepWbGate = new();
+    private int _deepWbUsers;
+
+    private void DisposeDeepWb()
+    {
+        (_deepWb as IDisposable)?.Dispose();
+        _deepWb = null;
+    }
+
+    private (ImageBuffer Input, ImageBuffer Output) CorrectDeepWb(ImageBuffer source)
+    {
+        IDeepWbCorrector corrector;
+        lock (_deepWbGate)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            corrector = _deepWb ??= new OpenRevelare.DeepWb.Onnx.OnnxDeepWbCorrector();
+            _deepWbUsers++;
+        }
+        try { return corrector.CorrectOnce(source); }
+        finally
+        {
+            lock (_deepWbGate)
+                if (--_deepWbUsers == 0 && _disposed) DisposeDeepWb();
+        }
+    }
 
     /// <summary>Stage-1 render params for the Deep-WB net input: BASIC (colour-restored, sRGB, no
     /// print LUT), current calibration with the trial highlight endpoint, Stage-2 reset to defaults
@@ -5041,7 +5055,6 @@ public partial class MainViewModel : ViewModelBase, IDisposable
             var (wbHigh, converged, rounds, residual) = await Task.Run(() =>
             {
                 ct.ThrowIfCancellationRequested();
-                OpenRevelare.DeepWb.Onnx.OnnxDeepWbCorrector corr = GetDeepWb();
 
                 // d_highlight: the density of the roll's ONE brightest real picture point — where
                 // the band the net's gains are measured over sits, and therefore the density the
@@ -5091,7 +5104,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
                         renderParams,
                         pipelineVersion,
                         ColorManagement).Pixels;
-                    var (inp, outp) = corr.CorrectOnce(pos);
+                    var (inp, outp) = CorrectDeepWb(pos);
                     var (li, lo) = MeanLinearHighlight(inp, outp);
 
                     var logGains = new double[3];
@@ -5564,7 +5577,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         _previewAvailableBytes = previewAvailableBytes ?? (() =>
             SystemMemory.TryGetAvailableBytes(out long free) ? free : null);
         _previews = new PreviewCache(_previewAvailableBytes);
-        long tileBudget = Math.Clamp(SystemMemory.TotalBytes() / 256, 16L << 20, 64L << 20);
+        long tileBudget = Memory.Limits.TileRamBytes;
         _tiles = new RollTileCache(tileBudget, _previewAvailableBytes);
         _preparedPreviews = new PreparedPreviewCache(availableBytes: _previewAvailableBytes);
         _filmPreviews = new FilmPreviewCache(_previewAvailableBytes);
@@ -5575,7 +5588,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
             (request, ct) => PrepareDisplayData(request.Source, request.Parameters, request.Key.Pipeline, ct));
         _cachePressure = new CachePressureCoordinator(
             clearAll: ClearPreviewCacheLayers,
-            trimForPressure: TrimPreviewCachesForExport,
+            trimForPressure: Memory.PreLargeDecodeTrim,
             availableMemoryBytes: _previewAvailableBytes);
         Frames.CollectionChanged += (_, _) =>
         {
@@ -5606,12 +5619,19 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         // contact-sheet dialog has to dirty the roll like any other change.
         Notes.PropertyChanged += (_, _) => { MarkRollDirty(); OnPropertyChanged(nameof(ArchivalSummary)); };
         Loc.Changed += RetranslateText;
+        _memoryRegistration = Memory.Register(this);
     }
 
     public void Dispose()
     {
         if (_disposed) return;
         _disposed = true;
+        _memoryRegistration.Dispose();
+        _patchIdleCts?.Cancel();
+        _patchCts?.Cancel();
+        ClearZoomSlots();
+        lock (_deepWbGate)
+            if (_deepWbUsers == 0) DisposeDeepWb();
         _dragSmall = _dragSource = null;
         _darkroomTools.Dispose();
         _history.Dispose();

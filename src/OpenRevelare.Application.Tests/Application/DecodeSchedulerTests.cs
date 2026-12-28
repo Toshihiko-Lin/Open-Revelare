@@ -6,15 +6,63 @@ namespace OpenRevelare.Tests;
 public sealed class DecodeSchedulerTests
 {
     private static readonly TimeSpan TestTimeout = TimeSpan.FromSeconds(10);
+    private static MemoryLimits TestLimits() => RuntimeMemoryPolicy.Resolve(MemoryProfile.HighPerformance, 32L << 30);
     private const long Slot = DecodeScheduler.PreviewSlotBytes;
     private const long Reserve = DecodeScheduler.ReserveBytes;
 
     [Fact]
-    public void First_decode_can_exceed_the_budget()
+    public void Oversized_first_decode_retries_once_outside_lock_and_fails_before_allocating()
     {
-        var scheduler = new DecodeScheduler(availableMemoryBytes: () => 256L << 20);
+        int trims = 0, collections = 0;
+        DecodeScheduler scheduler = null!;
+        void CheckUnlocked()
+        {
+            var snapshot = StartWorker(() => scheduler.Snapshot());
+            BlockUntil(snapshot);
+        }
+        scheduler = new DecodeScheduler(availableMemoryBytes: () => 6L << 30,
+            preTrim: _ => { trims++; CheckUnlocked(); }, reclaimMemory: () => { collections++; CheckUnlocked(); });
+        var error = Assert.Throws<InsufficientMemoryException>(() =>
+            scheduler.RunDecode<int>(10L << 30, () => throw new InvalidOperationException()));
+        Assert.Contains("MiB", error.Message);
+        Assert.Equal((1, 1), (trims, collections));
+        Assert.Equal((0, 0L), scheduler.Snapshot());
+    }
 
-        Assert.Equal(42, scheduler.RunDecode(DecodeScheduler.FullSlotBytes, () => 42));
+    [Fact]
+    public void Small_first_request_can_proceed_serially_and_large_request_can_recover()
+    {
+        long free = 256L << 20;
+        int trims = 0;
+        var scheduler = new DecodeScheduler(availableMemoryBytes: () => free,
+            preTrim: _ => trims++, reclaimMemory: () => free = 8L << 30);
+        Assert.Equal(42, scheduler.RunDecode(Slot, () => 42));
+        Assert.Equal(256L << 20, free);
+        Assert.Equal(43, scheduler.RunDecode(1L << 30, () => 43));
+        Assert.Equal(2, trims);
+    }
+
+    [Fact]
+    public async Task Cancelled_preparation_wakes_exclusive_export_and_queued_workers()
+    {
+        using var cts = new CancellationTokenSource();
+        var entered = Signal();
+        var resume = Signal();
+        var scheduler = new DecodeScheduler(availableMemoryBytes: () => 8L << 30,
+            preTrim: _ => { entered.SetResult(); BlockUntil(resume.Task); });
+        var decode = StartWorker(() => scheduler.RunDecode(1L << 30, () => 0, cts.Token));
+        await entered.Task.WaitAsync(TestTimeout);
+        try
+        {
+            var export = await StartWaiting(() => scheduler.RunExclusiveExport(default, () => 1));
+            var worker = await StartWaiting(() => scheduler.RunDecode(Slot, () => 2));
+            cts.Cancel();
+            resume.SetResult();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => decode.WaitAsync(TestTimeout));
+            Assert.Equal(1, await export.WaitAsync(TestTimeout));
+            Assert.Equal(2, await worker.WaitAsync(TestTimeout));
+        }
+        finally { resume.TrySetResult(); }
     }
 
     [Theory]
@@ -51,12 +99,39 @@ public sealed class DecodeSchedulerTests
     }
 
     [Fact]
+    public async Task Fresh_headroom_and_runtime_cap_both_constrain_an_active_wave()
+    {
+        long free = Reserve + 4 * Slot;
+        var limits = TestLimits();
+        var scheduler = new DecodeScheduler(() => 8, () => Interlocked.Read(ref free),
+            processorCount: 8, policyProvider: () => Volatile.Read(ref limits), waitSliceMs: 10);
+        var entered = Signal();
+        var release = Signal();
+        var first = StartWorker(() => HoldDecode(scheduler, entered, release));
+        try
+        {
+            await entered.Task.WaitAsync(TestTimeout);
+            Interlocked.Exchange(ref free, Reserve + Slot - 1);
+            var second = await StartWaiting(() => scheduler.RunDecode(Slot, () => 2));
+            Volatile.Write(ref limits, RuntimeMemoryPolicy.Resolve(MemoryProfile.LowMemory, 8L << 30));
+            Interlocked.Exchange(ref free, Reserve + 4 * Slot);
+            Assert.Equal(1, scheduler.PreviewWorkers);
+            var third = await StartWaiting(() => scheduler.RunDecode(Slot, () => 3));
+            Assert.False(second.IsCompleted);
+            Volatile.Write(ref limits, TestLimits());
+            Assert.Equal(2, await second.WaitAsync(TestTimeout));
+            Assert.Equal(3, await third.WaitAsync(TestTimeout));
+        }
+        finally { release.TrySetResult(); await first.WaitAsync(TestTimeout); }
+    }
+
+    [Fact]
     public async Task Active_wave_cannot_grow_its_budget_until_all_decodes_finish()
     {
         long free = Reserve + Slot;
         long time = 0;
         var scheduler = new DecodeScheduler(() => 4, () => Interlocked.Read(ref free),
-            clockMs: () => Interlocked.Read(ref time));
+            clockMs: () => Interlocked.Read(ref time), policyProvider: TestLimits);
         var entered = Signal();
         var release = Signal();
         Task first = StartWorker(() => HoldDecode(scheduler, entered, release));
@@ -229,7 +304,7 @@ public sealed class DecodeSchedulerTests
     public void Automatic_concurrency_reports_the_available_memory_sample_and_caps_workers()
     {
         long free = Reserve + 3 * DecodeScheduler.FullSlotBytes;
-        var scheduler = new DecodeScheduler(availableMemoryBytes: () => free, processorCount: 4);
+        var scheduler = new DecodeScheduler(availableMemoryBytes: () => free, processorCount: 4, policyProvider: TestLimits);
 
         Assert.Equal((4, 3, (long?)free), scheduler.AutoConcurrencyInfo());
         Assert.Equal(2, scheduler.PreviewWorkers);
@@ -238,7 +313,7 @@ public sealed class DecodeSchedulerTests
     [Theory]
     [InlineData(8, 8, 2, 1)]
     [InlineData(12, 8, 4, 2)]
-    [InlineData(24, 8, 7, 3)]
+    [InlineData(24, 8, 6, 3)]
     [InlineData(32, 2, 2, 2)]
     public void Automatic_concurrency_falls_back_to_total_memory(int totalGiB, int cores, int preview, int full)
     {
@@ -246,12 +321,12 @@ public sealed class DecodeSchedulerTests
             () => (long)totalGiB << 30, processorCount: cores);
 
         Assert.Equal((preview, full, (long?)null), scheduler.AutoConcurrencyInfo());
-        Assert.Equal(DecodeScheduler.HardCap, scheduler.PreviewWorkers);
+        Assert.Equal(Math.Min(cores, RuntimeMemoryPolicy.Resolve(MemoryProfile.Auto, (long)totalGiB << 30).DecodeConcurrencyCap), scheduler.PreviewWorkers);
     }
 
     private static DecodeScheduler SchedulerWithBudget(int manualLimit, int budgetSlots, int waitSliceMs = 250) =>
         new(() => manualLimit, () => Reserve + budgetSlots * Slot, clockMs: () => 0,
-            processorCount: 8, waitSliceMs: waitSliceMs, exportWaitSliceMs: 20);
+            processorCount: 8, waitSliceMs: waitSliceMs, exportWaitSliceMs: 20, policyProvider: TestLimits);
 
     private static TaskCompletionSource Signal() => new(TaskCreationOptions.RunContinuationsAsynchronously);
 

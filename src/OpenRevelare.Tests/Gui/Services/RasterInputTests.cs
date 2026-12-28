@@ -14,6 +14,44 @@ namespace OpenRevelare.Tests;
 
 public sealed class RasterInputTests
 {
+    [Fact]
+    public void Four_cell_photo_reduction_matches_cropped_boxes_without_allocating_the_crops()
+    {
+        string path = Path.Combine(TestDataIsolation.Root, $"{Guid.NewGuid():N}.png");
+        try
+        {
+            using var photo = new Image<Rgb24>(1027, 773);
+            photo.ProcessPixelRows(rows =>
+            {
+                var random = new Random(28);
+                for (int y = 0; y < rows.Height; y++)
+                    random.NextBytes(System.Runtime.InteropServices.MemoryMarshal.AsBytes(rows.GetRowSpan(y)));
+            });
+            photo.SaveAsPng(path);
+            using var engine = new LittleCmsEngine();
+            const ColorPipelineVersion version = ColorPipelineVersion.ManagedV2;
+            const TiffInputAssumption assumption = TiffInputAssumption.Unspecified;
+            var requests = new[] { new TiffIO.RegionRequest((0,0,.5,.5), 91),
+                new((.5,0,.5,.5), 91), new((0,.5,.5,.5), 91), new((.5,.5,.5,.5), 91) };
+            var full = RasterInput.LoadWorkingFrame(path, assumption, version, engine).Pixels;
+            var frames = RasterInput.LoadWorkingRegionBatch(path, requests, assumption, version, engine);
+            for (int i = 0; i < requests.Length; i++)
+            {
+                var expected = Resample.Box(Geometry.ApplyCrop(full, requests[i].Rect), 91);
+                Assert.Equal(expected.Data, frames[i].Pixels.Data);
+                Assert.Equal(expected.SourceQuantisationStep, frames[i].Pixels.SourceQuantisationStep);
+            }
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            foreach (var request in requests) Resample.BoxRegion(full, request.Rect, 91);
+            long direct = GC.GetAllocatedBytesForCurrentThread() - before;
+            before = GC.GetAllocatedBytesForCurrentThread();
+            foreach (var request in requests) Resample.Box(Geometry.ApplyCrop(full, request.Rect), 91);
+            long copied = GC.GetAllocatedBytesForCurrentThread() - before;
+            Assert.True(copied - direct > full.Data.LongLength * 3);
+        }
+        finally { File.Delete(path); }
+    }
+
     [Theory]
     [InlineData(".JPG")]
     [InlineData(".jpeg")]

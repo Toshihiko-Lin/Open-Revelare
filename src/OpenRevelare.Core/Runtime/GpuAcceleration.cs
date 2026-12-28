@@ -5,6 +5,9 @@ using Microsoft.Win32.SafeHandles;
 
 namespace OpenRevelare.Core;
 
+internal readonly record struct GpuMemoryGate(bool AllowCompute, bool AllowResidentFilm,
+    bool BlockCalibration, long MaxResidentFilmBytes);
+
 public enum GpuAccelerationMode { Auto, Off, On }
 public sealed record GpuWorkloadMeasurement(string Workload, double CpuMs, double GpuMs, bool Profitable)
 {
@@ -29,7 +32,12 @@ public static class GpuAcceleration
 {
     private static readonly object Gate = new();
     private static readonly Dictionary<string, GpuWorkloadMeasurement> Decisions = new();
-    private static GpuComputeSession? _session;
+    private static volatile GpuComputeSession? _session;
+    internal static Func<GpuMemoryGate>? MemoryGate { get; set; }
+    public static bool IsSessionActive => _session is not null;
+    public static long EstimatedResidentBytes => _session?.EstimatedResidentBytes ?? 0;
+    private static long _releaseGeneration, _releasedGeneration;
+    private static int _releaseWorker;
     private static volatile bool _unavailable;
     private static string? _failure;
     private static long _gpuRuns;
@@ -66,6 +74,39 @@ public static class GpuAcceleration
     public static void ReleaseResources()
     {
         lock (Gate) { _session?.Dispose(); _session = null; }
+    }
+
+    // Every dispatch consumes pending requests before creating a new session and on exit.
+    // The worker covers requests racing Monitor.Exit or a diagnostics/mode lock holder.
+    public static void RequestReleaseResources()
+    {
+        Interlocked.Increment(ref _releaseGeneration);
+        if (Monitor.IsEntered(Gate)) return; // reentrant request during calibration
+        if (Monitor.TryEnter(Gate))
+        {
+            try { ReleasePending(); }
+            finally { Monitor.Exit(Gate); }
+        }
+        else if (Interlocked.Exchange(ref _releaseWorker, 1) == 0)
+        {
+            ThreadPool.UnsafeQueueUserWorkItem(static _ =>
+            {
+                lock (Gate)
+                {
+                    Interlocked.Exchange(ref _releaseWorker, 0);
+                    ReleasePending();
+                }
+            }, null);
+        }
+    }
+
+    private static void ReleasePending()
+    {
+        long generation = Interlocked.Read(ref _releaseGeneration);
+        if (generation == _releasedGeneration) return;
+        _releasedGeneration = generation;
+        _session?.Dispose();
+        _session = null;
     }
 
     public static GpuWorkloadMeasurement[] Measurements()
@@ -149,9 +190,14 @@ public static class GpuAcceleration
         if (pixels > 100_000_000 || !Monitor.TryEnter(Gate)) return false;
         try
         {
+            ReleasePending();
             mode = Mode;
             if (_unavailable || mode == GpuAccelerationMode.Off) return false;
+            var memory = MemoryGate?.Invoke() ?? new GpuMemoryGate(true, true, false, 32L << 20);
+            if (!memory.AllowCompute || filmFinish && (!memory.AllowResidentFilm ||
+                pixels * 12 > memory.MaxResidentFilmBytes)) return false;
             bool calibrated = Decisions.TryGetValue(key, out var decision);
+            if (!calibrated && memory.BlockCalibration) return false;
             if (mode == GpuAccelerationMode.Auto && calibrated && !decision!.Profitable) return false;
             _session ??= new GpuComputeSession();
             ulong uploads = filmFinish && calibrated ? _session.FilmUploads : 0;
@@ -225,7 +271,11 @@ public static class GpuAcceleration
             Disable(ex.Message);
             return false;
         }
-        finally { Monitor.Exit(Gate); }
+        finally
+        {
+            try { ReleasePending(); }
+            finally { Monitor.Exit(Gate); }
+        }
     }
 
     private static void Disable(string reason)
@@ -297,6 +347,11 @@ internal sealed class GpuComputeSession : SafeHandleZeroOrMinusOneIsInvalid
 
     protected override bool ReleaseHandle() { Native.or_gpu_destroy(handle); return true; }
 
+    // Mirror the two native LRU film identities without retaining managed pixel buffers.
+    private (long Id, long Bytes) _recent, _previous;
+    private long _residentBytes;
+    internal long EstimatedResidentBytes => Interlocked.Read(ref _residentBytes);
+
     internal ulong FilmUploads => Native.or_gpu_film_uploads(this);
     internal void ReleaseFilm(long id) => Native.or_gpu_release_film(this, id);
 
@@ -305,6 +360,12 @@ internal sealed class GpuComputeSession : SafeHandleZeroOrMinusOneIsInvalid
     {
         CheckStatus(Native.or_gpu_upload_film(this, film.ResidentGpuId, film.Pixels.Data,
             film.Pixels.PixelCount, error, error.Capacity), error);
+        if (_recent.Id != film.ResidentGpuId)
+        {
+            _previous = _recent;
+            _recent = (film.ResidentGpuId, film.Pixels.Data.LongLength * sizeof(float));
+            Interlocked.Exchange(ref _residentBytes, _recent.Bytes + _previous.Bytes);
+        }
         return GC.AllocateUninitializedArray<float>(film.Pixels.Data.Length);
     }
 

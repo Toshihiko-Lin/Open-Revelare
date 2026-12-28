@@ -97,6 +97,10 @@ public static class RawDecode
         => RawLibRawSession.SourceCacheStatistics();
 
     /// <inheritdoc cref="RawFormatProbe.EstimateDecodePixels"/>
+    public static (long Pixels, bool CanHalfSize) EstimateDecodeInfo(string path) => RawFormatProbe.EstimateDecodeInfo(path);
+    public static long EffectiveSourceCacheCapacity => RawLibRawSession.EffectiveSourceCacheCapacity;
+    public static void SetSourceCacheCapacity(long bytes) => RawLibRawSession.ApplyLimit(bytes);
+
     public static long EstimateDecodePixels(string path) => RawFormatProbe.EstimateDecodePixels(path);
 
     /// <inheritdoc cref="RawFormatProbe.IsRawExtension"/>
