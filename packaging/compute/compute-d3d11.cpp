@@ -23,20 +23,28 @@ struct Buffer {
 struct Session {
     ComPtr<ID3D11Device> device;
     ComPtr<ID3D11DeviceContext> context;
-    ComPtr<ID3D11ComputeShader> resize, horizontal, vertical, film;
+    ComPtr<ID3D11ComputeShader> resize, horizontal, vertical, film, finish;
     ComPtr<ID3D11Buffer> constants, staging;
     size_t staging_bytes = 0;
-    std::array<Buffer,8> buffers;
+    std::array<Buffer,12> buffers;
     ComPtr<IDXGIAdapter3> adapter;
 
-    void clear_buffers() {
-        context->ClearState();
-        buffers = {};
+    FilmCache cache;
+    static constexpr bool staging_required = true;
+    void clear_scratch() {
+        for (int i = 0; i < 8; ++i) buffers[i] = {};
         staging.Reset();
         staging_bytes = 0;
+    }
+    void clear_buffers() {
+        clear_scratch();
+        for (int i = 8; i < 12; ++i) buffers[i] = {};
+        cache.slots[0] = cache.slots[1] = {};
+        cache.paper_valid = cache.srgb_valid = false;
+        context->ClearState();
         context->Flush();
     }
-    void prepare(const BufferPlan& required) {
+    void prepare(BufferPlan required, bool resident = false) {
         // Query the process budget each time: other applications may consume VRAM.
         size_t budget = 512ull * 1024 * 1024;
         DXGI_QUERY_VIDEO_MEMORY_INFO info{};
@@ -47,12 +55,30 @@ struct Session {
             size_t available = info.Budget > other ? size_t(info.Budget) - other : 0;
             budget = std::min(size_t(info.Budget / 2), available > 128ull*1024*1024 ? available - 128ull*1024*1024 : size_t(0));
         }
-        plan_bytes(required, std::numeric_limits<UINT>::max(), budget);
-        BufferPlan retained{};
-        for (size_t i = 0; i < buffers.size(); ++i) retained[i] = std::max(required[i], buffers[i].bytes);
+        const size_t limit = (size_t(1) << D3D11_REQ_BUFFER_RESOURCE_TEXEL_COUNT_2_TO_EXP) * sizeof(float);
+        plan_bytes(required, limit, budget);
+        BufferPlan retained = required;
+        for (size_t i = 0; i < buffers.size(); ++i) {
+            size_t index = i < 8 ? i : i + 1;
+            retained[index] = std::max(required[index], buffers[i].bytes);
+            if (i >= 8 && resident) required[index] = retained[index];
+        }
         retained[8] = std::max(required[8], staging_bytes);
-        try { plan_bytes(retained, std::numeric_limits<UINT>::max(), budget); }
-        catch (const resource_unavailable&) { clear_buffers(); }
+        try { plan_bytes(retained, limit, budget); }
+        catch (const resource_unavailable&) {
+            if (!resident) clear_buffers();
+            else {
+                clear_scratch();
+                // Evict the other film before rejecting a single-film working set.
+                int victim = cache.oldest;
+                if (cache.slots[victim].id) {
+                    cache.slots[victim] = {};
+                    buffers[8 + victim] = {};
+                    required[9 + victim] = 0;
+                }
+                plan_bytes(required, limit, budget);
+            }
+        }
     }
 
     Session() {
@@ -77,6 +103,7 @@ struct Session {
         compile("sharpen_horizontal", horizontal);
         compile("sharpen_vertical", vertical);
         compile("film_lut", film);
+        compile("film_finish", finish);
         D3D11_BUFFER_DESC desc{};
         desc.ByteWidth = sizeof(Params);
         desc.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
@@ -125,7 +152,7 @@ struct Session {
         context->CSSetUnorderedAccessViews(0,1,&no_uav,nullptr);
         context->CSSetShaderResources(0,4,no_views);
     }
-    void read(int slot, float* destination, size_t count) {
+    void read(int slot, float* destination, size_t count, bool resident = false) {
         size_t bytes = count * sizeof(float);
         if (staging_bytes < bytes) {
             staging.Reset();
@@ -146,11 +173,11 @@ struct Session {
         size_t retained = staging_bytes;
         for (const auto& b : buffers) retained += b.bytes;
         // Cache modest preview buffers, but do not retain gigabytes after an export.
-        if (retained > 128 * 1024 * 1024) {
-            buffers = {};
-            staging.Reset();
-            staging_bytes = 0;
-        }
+        if (!resident && retained > 128 * 1024 * 1024) clear_scratch();
+    }
+    void render(Params p, int src, int aux, int trc, float* output) {
+        dispatch(finish.Get(), p, src, aux, 3, trc, 2);
+        read(2, output, size_t(p.dw) * 3, true);
     }
 };
 }
@@ -244,3 +271,5 @@ OR_GPU int or_gpu_resize_sharpen(void* session, const float* input, int sw, int 
     catch (const std::bad_alloc& e) { static_cast<Session*>(session)->clear_buffers(); set_error(error,error_size,e.what()); return 2; }
     catch (const std::exception& e) { set_error(error,error_size,e.what()); return 1; }
 }
+
+#include "resident.h"

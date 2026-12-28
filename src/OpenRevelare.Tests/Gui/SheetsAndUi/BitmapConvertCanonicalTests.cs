@@ -11,6 +11,50 @@ namespace OpenRevelare.Tests;
 
 public sealed class BitmapConvertCanonicalTests
 {
+    [Fact]
+    public void Locked_bitmaps_match_original_quantization_for_all_codes_and_half_patterns()
+    {
+        using var scope = TestSkiaScope.Enter();
+        const int width = 512, height = 256;
+        var image = new ImageBuffer(width, height);
+        using var cmm = new LittleCmsEngine();
+        var scene = CanonicalPreviewConverter.Convert(RenderedLinearFrame(width, height), cmm, 1);
+        var rgba = ImmutableCollectionsMarshal.AsArray(scene.LinearExtendedSrgbRgba)!;
+        var linear = new byte[rgba.Length];
+        var encoded = new byte[rgba.Length];
+        for (int i = 0; i < 65536; i++)
+            Assert.Equal(To8(Srgb.ForwardLut[i]), BitmapConvert.ForwardLutByte[i]);
+        for (int i = 0; i < image.PixelCount; i++)
+        {
+            for (int c = 0; c < 3; c++)
+            {
+                ushort code = (ushort)(i + c * 12347);
+                Half value = BitConverter.UInt16BitsToHalf(code);
+                rgba[4 * i + c] = value;
+                float sample = i < 65536 ? code / 65535f : (float)value;
+                image.Data[3 * i + c] = sample;
+                linear[4 * i + 2 - c] = To8(Srgb.ForwardLut[Srgb.LutIndex((float)value)]);
+                encoded[4 * i + 2 - c] = To8(sample);
+            }
+            encoded[i * 4 + 3] = linear[i * 4 + 3] = 255;
+        }
+        using var fallback = BitmapConvert.FromCanonicalScene(scene);
+        using var direct = BitmapConvert.ToBitmap(image);
+        Check(fallback, linear);
+        Check(direct, encoded);
+
+        static void Check(Avalonia.Media.Imaging.WriteableBitmap bitmap, byte[] expected)
+        {
+            using var fb = bitmap.Lock();
+            var row = new byte[width * 4];
+            for (int y = 0; y < height; y++)
+            {
+                Marshal.Copy(fb.Address + y * fb.RowBytes, row, 0, row.Length);
+                Assert.True(row.AsSpan().SequenceEqual(expected.AsSpan(y * row.Length, row.Length)), $"Row {y}");
+            }
+        }
+    }
+
     [Theory]
     [InlineData(19, 7, 0)]
     [InlineData(19, 7, 13)]

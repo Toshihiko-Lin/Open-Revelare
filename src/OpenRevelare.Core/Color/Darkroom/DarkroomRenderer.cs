@@ -99,6 +99,11 @@ internal readonly struct ReflectanceTable
         }
     }
 
+    internal float[] Samples => _samples;
+    internal double Min => _min;
+    internal double Scale => _scale;
+    internal bool IsUniform => _refinements is null;
+
     internal float At(double h)
     {
         double index = (h - _min) * _scale;
@@ -127,6 +132,12 @@ public static class DarkroomRenderer
         if (space != ColorSpaces.Srgb) OutputRender.Convert(data, ColorSpaces.Srgb, space, GamutMapping.Desaturate);
         OutputRender.Encode(data, space);
     }
+
+    internal static (ReflectanceTable Red, ReflectanceTable Green, ReflectanceTable Blue) ColorTables(
+        DarkroomPaperStock paper, DarkroomModeSettings settings) =>
+        (new PaperResponse(paper, settings, 0).BuildTable(),
+         new PaperResponse(paper, settings, 1).BuildTable(),
+         new PaperResponse(paper, settings, 2).BuildTable());
 
     public static void RenderToOutput(float[] data, FrameParams cal, OutputTarget target,
         IColorManagementEngine colorManagement)
@@ -169,9 +180,7 @@ public static class DarkroomRenderer
         }
         else
         {
-            var red = new PaperResponse(paper, settings, 0).BuildTable();
-            var green = new PaperResponse(paper, settings, 1).BuildTable();
-            var blue = new PaperResponse(paper, settings, 2).BuildTable();
+            var (red, green, blue) = ColorTables(paper, settings);
             double ur = u[0], ug = u[1], ub = u[2];
             ParallelSweep.OverPixels(data.Length / 3, (from, to) =>
             {

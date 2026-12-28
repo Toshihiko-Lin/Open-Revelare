@@ -11,6 +11,7 @@ elseif(APPLE)
   target_compile_options(OpenRevelare.Compute.Native PRIVATE -fobjc-arc)
   target_link_libraries(OpenRevelare.Compute.Native PRIVATE "-framework Metal" "-framework Foundation")
   set_target_properties(OpenRevelare.Compute.Native PROPERTIES
+    OBJCXX_STANDARD 17 OBJCXX_STANDARD_REQUIRED YES
     INSTALL_NAME_DIR "@loader_path" BUILD_WITH_INSTALL_NAME_DIR TRUE)
 else()
   message(FATAL_ERROR "GPU compute currently supports Windows and macOS")

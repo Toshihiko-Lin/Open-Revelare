@@ -2,6 +2,12 @@ using System.Diagnostics;
 using System.Text.Json;
 using OpenRevelare.Core;
 
+if (args.FirstOrDefault() == "--resident")
+{
+    ResidentBenchmark.Run();
+    return;
+}
+
 if (args.FirstOrDefault() == "--raw-roll")
 {
     string? mode = args.ElementAtOrDefault(4);

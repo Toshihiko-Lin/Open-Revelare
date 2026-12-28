@@ -12,7 +12,7 @@ public static class CanonicalPreviewConverter
 {
     private const int ParallelPixelThreshold = 128 * 1024;
     private const int MinimumPixelsPerWorker = 64 * 1024;
-    private const int MaximumWorkers = 4;
+    private const int MaximumWorkers = 8;
     // ColorSpaces.Srgb.FromXyz() * Adaptation(D50, Srgb.White), pre-multiplied once.
     // The reference tests independently perform both original colorimetric steps.
     private const double M00 = 3.1342627174311906;
@@ -55,18 +55,19 @@ public static class CanonicalPreviewConverter
         // one that the extended render exists to carry are exactly what such a round trip is
         // entitled to discard. Doing nothing preserves them by construction.
         if (IsCanonicalCarrier(renderedFrame))
-            return PresentationScene.FromOwnedPixels(ToOpaqueRgbaHalf(renderedFrame), size, referenceWhiteScale);
+            return PresentationScene.FromOpaquePreview(ToOpaqueRgbaHalf(renderedFrame), size, referenceWhiteScale);
 
         // Only the bundled engine's exact built-in profiles have a managed equivalent.
         // Wrappers, mocks, and arbitrary ICC payloads retain their normal lease contract.
         if (colorManagement is LittleCmsEngine &&
             renderedFrame.Encoding.Transfer == TransferState.ProfileEncoded &&
-            BuiltInPreviewTransform.Find(renderedFrame.OutputProfile.Identity) is { } builtIn)
+            BuiltInPreviewTransform.Find(renderedFrame.OutputProfile.Identity) is { } builtIn &&
+            builtIn.Supports(renderedFrame.Pixels.Data))
         {
-            var pixels = new Half[checked(size.PixelCount * 4)];
+            var pixels = GC.AllocateUninitializedArray<Half>(checked(size.PixelCount * 4));
             RunPixels(size.PixelCount, (first, count) =>
                 builtIn.Pack(renderedFrame.Pixels.Data, pixels, first, count));
-            return PresentationScene.FromOwnedPixels(pixels, size, referenceWhiteScale);
+            return PresentationScene.FromOpaquePreview(pixels, size, referenceWhiteScale);
         }
 
         var request = new ColorTransformRequest(
@@ -79,29 +80,16 @@ public static class CanonicalPreviewConverter
             sourceFormat: PixelFormatDescriptor.RgbFloat32,
             destinationFormat: PixelFormatDescriptor.XyzFloat32);
 
-        var rgba = new Half[checked(size.PixelCount * 4)];
+        var rgba = GC.AllocateUninitializedArray<Half>(checked(size.PixelCount * 4));
         // Only the bundled engine guarantees independent thread-local native transforms.
         // Keep other implementations on their original calling thread. Every worker acquires,
         // uses and releases its own lease; no native handle or XYZ scratch is shared.
-        int workers = colorManagement is LittleCmsEngine && size.PixelCount >= ParallelPixelThreshold
-            ? Math.Min(MaximumWorkers, Math.Min(Environment.ProcessorCount,
-                (size.PixelCount + MinimumPixelsPerWorker - 1) / MinimumPixelsPerWorker))
-            : 1;
-        if (workers == 1)
-        {
-            ConvertRange(0, size.PixelCount);
-        }
+        if (colorManagement is LittleCmsEngine)
+            RunPixels(size.PixelCount, ConvertRange);
         else
-        {
-            Parallel.For(0, workers, new ParallelOptions { MaxDegreeOfParallelism = workers }, worker =>
-            {
-                int first = (int)((long)size.PixelCount * worker / workers);
-                int end = (int)((long)size.PixelCount * (worker + 1) / workers);
-                ConvertRange(first, end - first);
-            });
-        }
+            ConvertRange(0, size.PixelCount);
 
-        return PresentationScene.FromOwnedPixels(rgba, size, referenceWhiteScale);
+        return PresentationScene.FromOpaquePreview(rgba, size, referenceWhiteScale);
 
         void ConvertRange(int firstPixel, int count)
         {
@@ -132,12 +120,17 @@ public static class CanonicalPreviewConverter
             double y50 = d50Xyz[rgbOffset + 1];
             double z50 = d50Xyz[rgbOffset + 2];
 
-            int rgbaOffset = (firstPixel + pixel) * 4;
-            rgba[rgbaOffset] = (Half)(M00 * x50 + M01 * y50 + M02 * z50);
-            rgba[rgbaOffset + 1] = (Half)(M10 * x50 + M11 * y50 + M12 * z50);
-            rgba[rgbaOffset + 2] = (Half)(M20 * x50 + M21 * y50 + M22 * z50);
-            rgba[rgbaOffset + 3] = (Half)1f;
+            PackXyz(rgba, (firstPixel + pixel) * 4, x50, y50, z50);
         }
+    }
+
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+    internal static void PackXyz(Half[] rgba, int offset, double x, double y, double z)
+    {
+        rgba[offset] = (Half)(M00 * x + M01 * y + M02 * z);
+        rgba[offset + 1] = (Half)(M10 * x + M11 * y + M12 * z);
+        rgba[offset + 2] = (Half)(M20 * x + M21 * y + M22 * z);
+        rgba[offset + 3] = (Half)1f;
     }
 
     /// <summary>
@@ -164,17 +157,17 @@ public static class CanonicalPreviewConverter
     {
         float[] rgb = frame.Pixels.Data;
         int pixelCount = rgb.Length / 3;
-        var rgba = new Half[checked(pixelCount * 4)];
+        var rgba = GC.AllocateUninitializedArray<Half>(checked(pixelCount * 4));
         RunPixels(pixelCount, (first, count) =>
         {
-            for (int pixel = first; pixel < first + count; pixel++)
+            int source = first * 3, destination = first * 4;
+            int end = source + count * 3;
+            for (; source < end; source += 3, destination += 4)
             {
-            int source = pixel * 3;
-            int destination = pixel * 4;
-            rgba[destination] = (Half)rgb[source];
-            rgba[destination + 1] = (Half)rgb[source + 1];
-            rgba[destination + 2] = (Half)rgb[source + 2];
-            rgba[destination + 3] = (Half)1f;
+                rgba[destination] = (Half)rgb[source];
+                rgba[destination + 1] = (Half)rgb[source + 1];
+                rgba[destination + 2] = (Half)rgb[source + 2];
+                rgba[destination + 3] = (Half)1f;
             }
         });
 

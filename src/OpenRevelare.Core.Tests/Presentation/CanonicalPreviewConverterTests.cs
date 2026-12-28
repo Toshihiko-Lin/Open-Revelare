@@ -251,6 +251,8 @@ public class CanonicalPreviewConverterTests
             maxDifference = Math.Max(maxDifference, Math.Abs(value - reference));
         }
         Assert.InRange(maxDifference, 0f, 0.001f);
+        Assert.True(System.Runtime.InteropServices.MemoryMarshal.AsBytes(expected.LinearExtendedSrgbRgba.AsSpan())
+            .SequenceEqual(System.Runtime.InteropServices.MemoryMarshal.AsBytes(actual.LinearExtendedSrgbRgba.AsSpan())));
         Assert.Equal(expected.Size, actual.Size);
         Assert.Equal(expected.ReferenceWhiteScale, actual.ReferenceWhiteScale);
         Assert.Equal(0, cmm.GetDiagnostics().ActiveOperations);
@@ -328,6 +330,57 @@ public class CanonicalPreviewConverterTests
         Assert.True(cmm.GetDiagnostics().TransformCalls > frames.Length);
         Assert.Equal(0, cmm.GetDiagnostics().ActiveOperations);
         Assert.Equal(0, cmm.GetDiagnostics().NativeErrors);
+    }
+
+    [Theory]
+    [InlineData("sRGB")]
+    [InlineData("P3")]
+    [InlineData("Adobe")]
+    [InlineData("Rec709")]
+    [InlineData("DciP3")]
+    public void Built_in_grid_and_device_code_boundaries_match_native_half_bits(string name)
+    {
+        var profile = name switch
+        {
+            "P3" => BuiltInColorProfiles.DisplayP3(),
+            "Adobe" => BuiltInColorProfiles.AdobeRgb(),
+            "Rec709" => BuiltInColorProfiles.Rec709(),
+            "DciP3" => BuiltInColorProfiles.DciP3(ProfileRole.Output),
+            _ => BuiltInColorProfiles.Srgb(),
+        };
+        var rgb = new float[3 * (65 * 65 * 65 + 3 * 65536)];
+        int index = 0;
+        for (int r = 0; r <= 64; r++)
+        for (int g = 0; g <= 64; g++)
+        for (int b = 0; b <= 64; b++)
+        {
+            rgb[index++] = r / 64f;
+            rgb[index++] = g / 64f;
+            rgb[index++] = b / 64f;
+        }
+        for (int code = 0; code <= 65535; code++)
+        {
+            float edge = Math.Min((code + .5f) / 65535f, 1f);
+            rgb[index++] = MathF.BitDecrement(edge);
+            rgb[index++] = edge;
+            rgb[index++] = Math.Min(MathF.BitIncrement(edge), 1f);
+        }
+        var random = new Random(174);
+        for (int code = 0; code <= 65535; code++)
+        {
+            rgb[index++] = code / 65535f;
+            rgb[index++] = (65535 - code) / 65535f;
+            rgb[index++] = ((code * 71) & 65535) / 65535f;
+        }
+        while (index < rgb.Length) rgb[index++] = random.NextSingle();
+        using var cmm = new LittleCmsEngine();
+        var frame = Rendered(profile, rgb);
+        var actual = CanonicalPreviewConverter.Convert(frame, cmm, 1).LinearExtendedSrgbRgba;
+        Assert.Equal(0, cmm.GetDiagnostics().TransformCalls);
+        var expected = CanonicalPreviewConverter.Convert(frame, new ForwardingEngine(cmm), 1).LinearExtendedSrgbRgba;
+        for (int i = 0; i < actual.Length; i++)
+            if (BitConverter.HalfToUInt16Bits(expected[i]) != BitConverter.HalfToUInt16Bits(actual[i]))
+                Assert.Fail($"Component {i}: expected {expected[i]}, actual {actual[i]}");
     }
 
     // A forwarding implementation retains the real CMM and forces the converter's lease path.

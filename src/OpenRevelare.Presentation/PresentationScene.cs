@@ -1,3 +1,4 @@
+using System.Numerics;
 using System.Collections.Immutable;
 using System.Runtime.InteropServices;
 
@@ -120,6 +121,21 @@ public sealed class PresentationScene
             referenceWhiteScale,
             validatePixels: true,
             knownOpaque: false);
+
+    // The canonical packers write alpha = 1 unconditionally. Check every Half
+    // exponent in parallel lanes, keeping the detailed scalar exception on failure.
+    internal static PresentationScene FromOpaquePreview(Half[] rgba, PixelSize size, float scale)
+    {
+        var bits = MemoryMarshal.Cast<Half, ushort>(rgba);
+        var exponent = new Vector<ushort>(0x7c00);
+        int i = 0;
+        for (; i <= bits.Length - Vector<ushort>.Count; i += Vector<ushort>.Count)
+            if (Vector.EqualsAny(new Vector<ushort>(bits[i..]) & exponent, exponent))
+                return FromOwnedPixels(rgba, size, scale);
+        for (; i < bits.Length; i++)
+            if (!Half.IsFinite(rgba[i])) return FromOwnedPixels(rgba, size, scale);
+        return new(rgba, size, scale, validatePixels: false, knownOpaque: true);
+    }
 
     /// <summary>
     /// Adopts output produced by the closed compositor. Every write there checks finite-half

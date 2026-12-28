@@ -7,7 +7,7 @@ publishing requires the native backend to be built, but runtime device failure f
 macOS supports both Apple Silicon and Intel; its dylib uses a portable `@loader_path` ID.
 
 Accelerated operations are exact-size area/Catmull-Rom resampling, output unsharp masking,
-combined resize/sharpen and tetrahedral print-LUT interpolation. LUT interpolation is shared
+combined resize/sharpen, tetrahedral print-LUT interpolation and prepared DiV3 film finishing. LUT interpolation is shared
 by preview and export; the GUI's eligible SDR deliveries use the combined resize/sharpen
 route with one upload and one readback across four compute passes. The source and resized
 buffers are reused after their last read to bound peak allocations. RAW decode, negative inversion, ICC conversion, grading and image compression retain
@@ -41,14 +41,14 @@ This implementation does not copy its OpenCL code. The relevant principles are:
 - Keep intermediate images on the device between dependent passes; synchronize at readback.
 - Use CPU immediately when another caller holds the GPU, rather than queue an interactive
   task behind an export. Auto thresholds are 4 MP for individual resize/sharpen, 1 MP
-  for combined delivery and 0.5 MP for print cubes; profitability is still required.
+  for combined delivery, 0.5 MP for print cubes and 131,072 pixels for prepared film.
 - Check every calibration result against CPU, including nonfinite values, with absolute
   tolerance `1e-6` plus relative tolerance `2e-6`. Failure disables the backend for the session.
   Print cubes require exact float equality instead, because a tiny LUT difference can
-  cross a downstream ICC curve boundary. Matrix conversion and Cineon logarithms remain
-  CPU reference operations; the rejected fused-log experiment exceeded final render parity.
+  cross a downstream ICC curve boundary. Prepared film uses an absolute limit of `1e-5`.
 - Retain compiled pipelines and modest buffers, but release export-sized device buffers
-  after readback when the total retained resources exceed 128 MiB.
+  after stateless readback when the total retained resources exceed 128 MiB.
+  Resident finish retains its output and staging buffers for repeated drags within the budget.
 - Preflight the complete working set, including the full-height resize intermediate,
   taps, cached buffers and D3D readback. Windows queries the current DXGI process budget
   on each operation, uses at most half that budget and leaves at least 128 MiB available
@@ -83,8 +83,42 @@ Workloads over 100 MP, device allocation failures and unavailable backends use C
 Resizing and combined delivery currently require their full device working sets.
 If a combined delivery cannot fit, the managed caller retries the individual operations.
 Sharpening supports overlapping strips and print cubes support independent pixel chunks.
-There is no GPU-resident full grading pipeline. Further expansion should follow profiling
-rather than imply that every stage is faster.
+
+## Resident DiV3 film
+
+`Pipeline.RenderPreparedFilm` assigns the density upload to the immutable preparation.
+Each session caches two films by 64-bit identity in least-recently-used order. The
+`or_gpu_upload_film` call checks identity and size on every finish and transfers the
+density only on a miss. `or_gpu_film_uploads` counts actual transfers.
+`or_gpu_release_film` accepts a single identity or zero for all buffers. Destroying
+the session also releases every slot. Both APIs budget the two slots, cached tables,
+scratch and any staging storage together. Pressure can evict the older film or return
+status 2, which lets the current operation finish on CPU without disabling the device.
+
+`or_gpu_render_modern` and `or_gpu_render_darkroom_color` each submit one
+`film_finish` dispatch and read back one interleaved RGB float buffer. The shader uses
+the CPU's matrix, luma, exposure and tone constants. The sRGB table is uploaded once
+per cache lifetime. Darkroom caches three 4,096-sample reflectance curves by content
+and passes split high/low coordinates to preserve interpolation precision. Monochrome
+paper, flash and matte adjustments use the CPU because their curves can need local
+refinements or toning. Stage 2, final bounds, layout fill and recipe generation are
+shared with the CPU route.
+
+Modern SDR is a hybrid. GPU log and power functions can move a sample across a
+quantization boundary, particularly after gamut compression. For over-range inputs
+and sensitive toe pixels the shader returns the original density in the same RGB
+slot with a sign flag. The native wrapper corrects those pixels using host math
+before returning. This cost depends on the image and is included in all timings.
+The extended path keeps linear RGB and needs no SDR quantization.
+
+The first GPU timing includes upload. The second uses the same resident ID and
+includes parameter setup, allocation, dispatch, readback and any CPU correction.
+The comparator includes cloning the preparation and applying the Phase 2A output
+transform. Auto requires both parity checks and a warm time below 90% of CPU.
+A later film upload does not count as a slow resident drag. The two-slow-run
+retirement rule still applies to resident hits.
+
+See [Phase 2B measurements](phase2b-results.md) for scope and measured results.
 
 ## Validation
 
@@ -93,6 +127,8 @@ python packaging/compute/build.py
 $env:OPENREVELARE_REQUIRE_GPU = '1'
 dotnet test src/OpenRevelare.Core.Tests -c Release --filter FullyQualifiedName~GpuComputeTests
 dotnet run --project benchmarks/OpenRevelare.ComputeBenchmark -c Release
+dotnet run --project benchmarks/OpenRevelare.ComputeBenchmark -c Release -- --resident
+dotnet run --project benchmarks/OpenRevelare.PreviewBenchmark -c Release -- --phase2b
 dotnet run --project benchmarks/OpenRevelare.ComputeBenchmark -c Release -- --workflow scratch/performance/gpu-workflow.json
 ```
 

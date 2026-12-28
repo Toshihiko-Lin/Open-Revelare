@@ -437,6 +437,27 @@ public static class Pipeline
     {
         var cal = plan.Parameters;
         ImageBuffer original = prepared.Pixels;
+        if (plan.Version == ColorPipelineVersion.DiV3 && !cal.IsPositiveFilm && cal.OutputIntent != OutputIntent.None
+            && GpuAcceleration.Mode != GpuAccelerationMode.Off
+            && cal.RenderWorkflow is RenderWorkflowMode.Modern or RenderWorkflowMode.Darkroom)
+        {
+            var target = cal.ResolvedOutputTarget;
+            float[] Cpu()
+            {
+                var reference = (float[])original.Data.Clone();
+                ColorPipeline.ApplyManagedOutput(reference, plan, target, colorManagement);
+                return reference;
+            }
+            bool finished = cal.RenderWorkflow == RenderWorkflowMode.Modern
+                ? GpuAcceleration.TryRenderPreparedModern(prepared, cal, target, Cpu, out var data)
+                : GpuAcceleration.TryRenderPreparedDarkroomColor(prepared, cal, target, Cpu, out data);
+            if (finished)
+            {
+                var rendered = new ImageBuffer(original.Width, original.Height, data).InheritSourceFrom(original);
+                FinishAfterTarget(rendered, prepared.Fill, plan, target);
+                return DescribeRenderedPixels(rendered, plan);
+            }
+        }
         var pixels = new ImageBuffer(original.Width, original.Height, (float[])original.Data.Clone())
             .InheritSourceFrom(original);
         if (plan.Version != ColorPipelineVersion.LegacyV1)
@@ -461,6 +482,13 @@ public static class Pipeline
         }
         OutputTarget target = cal.ResolvedOutputTarget;
         ColorPipeline.ApplyManagedOutput(pixels.Data, plan, target, colorManagement);
+        FinishAfterTarget(pixels, fill, plan, target);
+    }
+
+    private static void FinishAfterTarget(ImageBuffer pixels, bool[]? fill, ResolvedRenderPlan plan, OutputTarget target)
+    {
+        var cal = plan.Parameters;
+        var version = plan.Version;
 
         if (target.IsExtended)
         {

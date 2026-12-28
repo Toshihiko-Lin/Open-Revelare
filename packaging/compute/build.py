@@ -15,9 +15,7 @@ if rid not in ("win-x64", "osx-x64", "osx-arm64"):
     raise RuntimeError("Unsupported compute target: " + rid)
 work = ROOT / "scratch/compute-build" / rid
 destination = ROOT / "native" / rid
-common = ["-DCMAKE_BUILD_TYPE=Release"]
-if system == "Windows":
-    common += ["-A", "x64"]
+common = ["-A", "x64"] if system == "Windows" else ["-DCMAKE_BUILD_TYPE=Release"]
 subprocess.run(["cmake", "-S", str(ROOT / "packaging/compute"), "-B", str(work), *common], check=True)
 subprocess.run(["cmake", "--build", str(work), "--config", "Release", "--parallel", "4"], check=True)
 suffix = ".dll" if system == "Windows" else ".dylib"

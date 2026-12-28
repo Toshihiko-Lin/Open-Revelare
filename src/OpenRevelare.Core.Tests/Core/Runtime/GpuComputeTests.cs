@@ -37,6 +37,158 @@ public sealed class GpuComputeTests
     }
 
     [GpuFact]
+    public void Resident_film_modern_matches_cpu_when_white_balance_exposure_and_target_change() =>
+        CompareFilm(RenderWorkflowMode.Modern);
+
+    [GpuFact]
+    public void Resident_film_color_paper_matches_cpu_when_enlarger_and_filtration_change() =>
+        CompareFilm(RenderWorkflowMode.Darkroom);
+
+    private static void CompareFilm(RenderWorkflowMode workflow)
+    {
+        using var session = new GpuComputeSession();
+        using var cmm = new LittleCmsEngine();
+        var source = Fixture(769, 401);
+        source.Data[0] = float.NaN;
+        source.Data[1] = float.NegativeInfinity;
+        source.Data[2] = float.PositiveInfinity;
+        source.Data[3] = float.Epsilon;
+        source.Data[4] = 1;
+        source.Data[5] = 0;
+        var film = new PreparedFilmFrame(source, null, ColorPipelineVersion.DiV3);
+        var errors = new List<string>();
+        foreach (string space in new[] { "sRGB", "DisplayP3", "AdobeRGB", "HDR" })
+        {
+            if (space == "HDR" && workflow == RenderWorkflowMode.Darkroom) continue;
+            foreach (double adjust in new[] { -.42, .35 })
+            {
+                var plan = EffectiveFrameParameters.ResolvePlan(new FrameParams
+                {
+                    RenderWorkflow = workflow, OutputSpace = space == "HDR" ? "sRGB" : space,
+                    HdrPeakNits = space == "HDR" ? 1000 : 0, ExposureEv = adjust,
+                    WbGains = [1 + adjust, 1, 1 - adjust],
+                    DarkroomSettings = new() { EnlargerLogExposure = [adjust, adjust * .5, -adjust] },
+                }, ColorPipelineVersion.DiV3);
+                var cal = plan.Parameters;
+                var target = cal.ResolvedOutputTarget;
+                var expected = (float[])source.Data.Clone();
+                ColorPipeline.ApplyManagedOutput(expected, plan, target, cmm);
+                var actual = workflow == RenderWorkflowMode.Modern
+                    ? session.RenderModern(film, cal, target)
+                    : session.RenderDarkroomColor(film, cal, target, DarkroomPaperCatalog.Get(cal.DarkroomSettings.PaperStock));
+                Assert.Equal(1UL, session.FilmUploads);
+                int worst = 0;
+                float max = 0;
+                for (int i = 0; i < expected.Length; i++)
+                {
+                    float error = Math.Abs(expected[i] - actual[i]);
+                    if (!float.IsFinite(error)) Assert.Fail($"Nonfinite result at {i}");
+                    if (error > max) { max = error; worst = i; }
+                }
+                if (max > 1e-5f)
+                    errors.Add($"{space} {adjust} worst={max} at {worst}, expected={expected[worst]}, got={actual[worst]}");
+            }
+        }
+        Assert.True(errors.Count == 0, string.Join(Environment.NewLine, errors));
+    }
+
+    [GpuFact]
+    public void Resident_film_scheduler_preserves_stage_two_and_fill_and_skips_unsupported_paper()
+    {
+        var previous = GpuAcceleration.Mode;
+        try
+        {
+            using var cmm = new LittleCmsEngine();
+            var source = Fixture(513, 257);
+            var original = (float[])source.Data.Clone();
+            var mask = new bool[source.PixelCount];
+            mask[0] = mask[^1] = true;
+            var film = new PreparedFilmFrame(source, mask, ColorPipelineVersion.DiV3);
+            foreach (var workflow in new[] { RenderWorkflowMode.Modern, RenderWorkflowMode.Darkroom })
+            {
+                var cal = new FrameParams { RenderWorkflow = workflow, ExposureEv = .25, Contrast = .12 };
+                cal.ActiveFinish.Saturation = .08;
+                RenderedFrame Render() => Pipeline.RenderPreparedFilm(film, cal, ColorPipelineVersion.DiV3, cmm);
+                GpuAcceleration.Mode = GpuAccelerationMode.Off;
+                var expected = Render();
+                Assert.Empty(GpuAcceleration.Measurements());
+                GpuAcceleration.Mode = GpuAccelerationMode.On;
+                var actual = Render();
+                Assert.Single(GpuAcceleration.Measurements());
+                Assert.True(GpuAcceleration.Equivalent(expected.Pixels.Data, actual.Pixels.Data, filmFinish: true));
+                Assert.Equal([1f, 1f, 1f], actual.Pixels.Data[..3]);
+                Assert.Equal([1f, 1f, 1f], actual.Pixels.Data[^3..]);
+                Assert.Equal(original, source.Data);
+            }
+            GpuAcceleration.Mode = GpuAccelerationMode.On;
+            var settings = new FrameParams { RenderWorkflow = RenderWorkflowMode.Darkroom };
+            settings.DarkroomSettings.PaperPreflash = .03;
+            Pipeline.RenderPreparedFilm(film, settings, ColorPipelineVersion.DiV3, cmm);
+            Assert.Empty(GpuAcceleration.Measurements());
+        }
+        finally { GpuAcceleration.ReleaseResources(); GpuAcceleration.Mode = previous; }
+    }
+
+    [GpuFact]
+    public void Resident_film_paper_cache_switches_stock_without_uploading_density()
+    {
+        using var session = new GpuComputeSession();
+        using var cmm = new LittleCmsEngine();
+        var film = new PreparedFilmFrame(Fixture(257, 131), null, ColorPipelineVersion.DiV3);
+        var cal = new FrameParams { RenderWorkflow = RenderWorkflowMode.Darkroom, OutputSpace = "DisplayP3" };
+        var target = cal.ResolvedOutputTarget;
+        foreach (var stock in DarkroomPaperCatalog.ColorPapers.Append(DarkroomPaperCatalog.ColorPapers[0]))
+        {
+            cal.DarkroomSettings.PaperStock = stock.Id;
+            var expected = film.Density.ToArray();
+            DarkroomRenderer.RenderToOutput(expected, cal, target, cmm);
+            var actual = session.RenderDarkroomColor(film, cal, target, DarkroomPaperCatalog.Get(stock.Id));
+            Assert.True(GpuAcceleration.Equivalent(expected, actual, filmFinish: true), stock.Id);
+            Assert.Equal(1UL, session.FilmUploads);
+        }
+    }
+
+    [GpuFact]
+    public void Resident_film_LRU_release_and_resource_pressure_allow_reupload()
+    {
+        using var session = new GpuComputeSession();
+        var cal = new FrameParams();
+        PreparedFilmFrame Frame(int width) => new(Fixture(width, 19), null, ColorPipelineVersion.DiV3);
+        var a = Frame(43);
+        var b = Frame(53);
+        var c = Frame(59);
+        float[] Finish(PreparedFilmFrame film) => session.RenderModern(film, cal, cal.ResolvedOutputTarget);
+        float[] first = Finish(a);
+        Finish(b);
+        Assert.Equal(first, Finish(a));
+        Finish(c);
+        Assert.Equal(first, Finish(a));
+        Assert.Equal(3UL, session.FilmUploads);
+        Finish(b);
+        Assert.Equal(4UL, session.FilmUploads);
+        session.ReleaseFilm(b.ResidentGpuId);
+        Finish(b);
+        Assert.Equal(5UL, session.FilmUploads);
+        session.ReleaseFilm(0);
+        Assert.Equal(first, Finish(a));
+        Assert.Equal(6UL, session.FilmUploads);
+        Assert.Throws<GpuResourceUnavailableException>(() => session.Resize(Fixture(1, 65536), 65536, 1));
+        Assert.Equal(first, Finish(a));
+        Assert.Equal(7UL, session.FilmUploads);
+
+        // Probe the native limit without allocating a multi-gigabyte managed buffer.
+        // The size must be rejected before the backend attempts to read the input.
+        Assert.Equal(2, OversizedUpload(session, a.ResidentGpuId, IntPtr.Zero, int.MaxValue, IntPtr.Zero, 0));
+        Assert.Equal(first, Finish(a));
+        Assert.Equal(8UL, session.FilmUploads);
+    }
+
+    [System.Runtime.InteropServices.DllImport("OpenRevelare.Compute.Native", EntryPoint = "or_gpu_upload_film",
+        CallingConvention = System.Runtime.InteropServices.CallingConvention.Cdecl)]
+    private static extern int OversizedUpload(GpuComputeSession session, long id, IntPtr input, int pixels,
+        IntPtr error, int capacity);
+
+    [GpuFact]
     public void Print_lut_gpu_preserves_complete_managed_render_and_canonical_scene()
     {
         var previous = GpuAcceleration.Mode;
