@@ -205,7 +205,8 @@
                 <TextBlock Text="{i18n:T '没有匹配的结果'}" HorizontalAlignment="Center" />
                 <Button Classes="btnAction" HorizontalAlignment="Center" Content="{i18n:T '清除筛选'}" Click="OnClearFiltersClick" />
             </StackPanel>
-            <ScrollViewer Grid.Row="3" Name="RollWallScroll" Margin="0,4,0,0" IsVisible="{Binding !NoMatches}" HorizontalScrollBarVisibility="Disabled">
+            <ScrollViewer Grid.Row="3" Name="RollWallScroll" Margin="0,4,0,0" IsVisible="{Binding !NoMatches}"
+                          HorizontalScrollBarVisibility="Disabled" BringIntoViewOnFocusChange="False">
                 <ItemsControl Name="Wall" Classes="wall" Classes.list="{Binding ListView}" ItemsSource="{Binding Rows}"
                               Focusable="True" KeyboardNavigation.TabNavigation="Once"
                               KeyDown="OnWallKeyDown" GotFocus="OnWallFocus" AutomationProperties.Name="{i18n:T '图库'}">

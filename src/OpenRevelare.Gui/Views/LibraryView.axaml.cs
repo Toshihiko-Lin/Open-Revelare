@@ -52,6 +52,13 @@ public partial class LibraryView : UserControl
         if (Vm is not { } vm) return;
         if (CardOf(e.Source) is { } card) vm.Selected = card;
         else vm.Selected ??= vm.Rolls.FirstOrDefault();
+
+        if (e.Source == Wall && e.NavigationMethod is NavigationMethod.Tab or NavigationMethod.Directional &&
+            vm.Selected is { } selected)
+        {
+            int index = vm.Rolls.IndexOf(selected);
+            if (index >= 0) Wall.ScrollIntoView(index / vm.Columns);
+        }
     }
 
     private async void OnWallKeyDown(object? sender, KeyEventArgs e)
@@ -120,7 +127,7 @@ public partial class LibraryView : UserControl
     private void OnCardPressed(object? sender, PointerPressedEventArgs e)
     {
         SelectCard(sender);
-        Wall.Focus();
+        Wall.Focus(NavigationMethod.Pointer);
     }
 
     private void OnGridClick(object? sender, RoutedEventArgs e)

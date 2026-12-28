@@ -30,12 +30,207 @@ public sealed class R2WaveBLibraryImportSplitTests
 
     private static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
 
+    private static void PopulateWall(LibraryViewModel vm)
+    {
+        for (int i = 0; i < 100; i++)
+            vm.Rolls.Add(new RollCard(new Catalog.Roll { Title = i.ToString(), ProjectPath = typeof(RollCard).Assembly.Location }));
+        vm.IsEmpty = false;
+    }
+
+    private static void LayoutWall(Window window)
+    {
+        Dispatcher.UIThread.RunJobs();
+        window.UpdateLayout();
+        AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+    }
+
+    private static (Border Card, Point Point) CardAtViewportCenter(Window window, LibraryView view, bool scrolled)
+    {
+        var scroll = view.RollWallScroll;
+        LayoutWall(window);
+        Assert.True(scroll.Extent.Height > scroll.Viewport.Height);
+        scroll.Offset = new Vector(0, scrolled ? 900 : 0);
+        LayoutWall(window);
+        Assert.Equal(scrolled ? 900 : 0, scroll.Offset.Y);
+
+        var origin = scroll.TranslatePoint(default, window)!.Value;
+        var viewport = new Rect(origin, scroll.Viewport);
+        return view.Wall.GetVisualDescendants().OfType<Border>()
+            .Where(b => b.Name == "Card")
+            .Select(b => (Card: b, Point: b.TranslatePoint(new Rect(b.Bounds.Size).Center, window)!.Value))
+            .Where(target => viewport.Contains(target.Point))
+            .OrderBy(target => Math.Abs(target.Point.Y - viewport.Center.Y))
+            .First();
+    }
+
+    private static Border? HitCard(Window window, Point point) => (window.InputHitTest(point) as Visual)?
+        .GetSelfAndVisualAncestors().OfType<Border>().FirstOrDefault(b => b.Name == "Card");
+
+    private static (Vector Offset, Point? Position, Size Viewport, double Width, int Columns) WallGeometry(
+        Window window, LibraryView view, LibraryViewModel vm, Border card) =>
+        (view.RollWallScroll.Offset, card.TranslatePoint(default, window), view.RollWallScroll.Viewport, view.RollCardWidth, vm.Columns);
+
+    private static void ClickCard(Window window, Point point)
+    {
+        window.MouseDown(point, MouseButton.Left);
+        window.MouseUp(point, MouseButton.Left);
+        LayoutWall(window);
+    }
+
+    [AvaloniaTheory]
+    [InlineData(false, false, false)]
+    [InlineData(false, true, false)]
+    [InlineData(true, false, false)]
+    [InlineData(true, true, false)]
+    [InlineData(false, false, true)]
+    [InlineData(false, true, true)]
+    [InlineData(true, false, true)]
+    [InlineData(true, true, true)]
+    public void Wall_click_keeps_the_roll_in_place_and_focuses_it(bool list, bool scrolled, bool fromSearch)
+    {
+        using var main = new MainViewModel { IsLibraryMode = true };
+        var vm = main.Library;
+        vm.ListView = list;
+        PopulateWall(vm);
+        var window = new MainWindow { DataContext = main, Width = 1440, Height = 800 };
+        var view = window.Library;
+        int onboarding = Settings.Current.OnboardingVersion;
+        try
+        {
+            Settings.Current.OnboardingVersion = MainViewModel.CurrentOnboardingVersion;
+            window.Show();
+            LayoutWall(window);
+            Assert.True(view.IsEffectivelyVisible);
+            if (fromSearch)
+            {
+                Assert.True(view.Wall.Focus());
+                var search = view.GetVisualDescendants().OfType<TextBox>().Single();
+                Assert.True(search.Focus());
+                Assert.True(search.IsFocused);
+            }
+            Assert.False(view.Wall.IsFocused);
+
+            var (card, point) = CardAtViewportCenter(window, view, scrolled);
+            var roll = Assert.IsType<RollCard>(card.DataContext);
+            var before = WallGeometry(window, view, vm, card);
+            Assert.Same(card, HitCard(window, point));
+            window.MouseMove(point);
+            ClickCard(window, point);
+
+            Assert.Multiple(
+                () => Assert.Equal(before, WallGeometry(window, view, vm, card)),
+                () => Assert.Same(card, HitCard(window, point)),
+                () => Assert.Same(roll, vm.Selected),
+                () => Assert.True(view.Wall.IsFocused));
+            var selection = card.GetVisualDescendants().OfType<Border>().Single(b => b.Classes.Contains("selection"));
+            Assert.Same(card.FindResource(card.ActualThemeVariant, "FocusRingBrush"),
+                selection.GetBaseValue(Border.BorderBrushProperty).Value);
+            KeyStroke(window, Key.Down);
+            Assert.Same(vm.Rolls[vm.Rolls.IndexOf(roll) + vm.Columns], vm.Selected);
+        }
+        finally
+        {
+            window.Close();
+            Settings.Current.OnboardingVersion = onboarding;
+        }
+    }
+
+    [AvaloniaTheory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void Wall_double_click_opens_the_roll_at_the_pointer(bool list, bool scrolled)
+    {
+        var vm = new LibraryViewModel { ListView = list };
+        PopulateWall(vm);
+        var view = new LibraryView { DataContext = vm };
+        var opened = new List<RollCard>();
+        view.OpenRequested += card => { opened.Add(card); return Task.CompletedTask; };
+        var window = new Window { Content = view, Width = 1440, Height = 800 };
+        window.Show();
+        try
+        {
+            var (card, point) = CardAtViewportCenter(window, view, scrolled);
+            var roll = Assert.IsType<RollCard>(card.DataContext);
+            Assert.False(view.Wall.IsFocused);
+            Assert.Same(card, HitCard(window, point));
+            var before = WallGeometry(window, view, vm, card);
+            window.MouseMove(point);
+            ClickCard(window, point);
+            var afterFirstClick = WallGeometry(window, view, vm, card);
+            var firstHit = HitCard(window, point);
+            ClickCard(window, point);
+
+            Assert.Multiple(
+                () => Assert.Equal(before, afterFirstClick),
+                () => Assert.Same(card, firstHit),
+                () => Assert.Equal(before, WallGeometry(window, view, vm, card)),
+                () => Assert.Same(card, HitCard(window, point)),
+                () => Assert.Same(roll, Assert.Single(opened)));
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaFact]
+    public void Wall_keeps_keyboard_actions_and_reveals_offscreen_selections()
+    {
+        var vm = new LibraryViewModel();
+        PopulateWall(vm);
+        var view = new LibraryView { DataContext = vm };
+        RollCard? opened = null;
+        view.OpenRequested += card => { opened = card; return Task.CompletedTask; };
+        var window = new Window { Content = view, Width = 1440, Height = 520 };
+        window.Show();
+        try
+        {
+            var (card, point) = CardAtViewportCenter(window, view, scrolled: false);
+            var scroll = view.RollWallScroll;
+            var search = view.GetVisualDescendants().OfType<TextBox>().Single();
+            window.MouseMove(point);
+            ClickCard(window, point);
+            KeyStroke(window, Key.Enter);
+            Assert.Same(card.DataContext, opened);
+            KeyStroke(window, Key.F10, RawInputModifiers.Shift);
+            Assert.True(card.ContextMenu!.IsOpen);
+            card.ContextMenu.Close();
+
+            KeyStroke(window, Key.Home);
+            Assert.Same(vm.Rolls[0], vm.Selected);
+            Assert.Equal(0, scroll.Offset.Y);
+            KeyStroke(window, Key.Down);
+            Assert.Same(vm.Rolls[vm.Columns], vm.Selected);
+            Assert.True(scroll.Offset.Y > 0);
+            KeyStroke(window, Key.End);
+            Assert.Same(vm.Rolls[^1], vm.Selected);
+            double endOffset = scroll.Offset.Y;
+            Assert.True(endOffset > scroll.Viewport.Height);
+
+            Assert.True(search.Focus());
+            scroll.Offset = default;
+            LayoutWall(window);
+            Assert.True(view.Wall.Focus(NavigationMethod.Unspecified));
+            LayoutWall(window);
+            Assert.Equal(0, scroll.Offset.Y);
+            foreach (var method in new[] { NavigationMethod.Tab, NavigationMethod.Directional })
+            {
+                Assert.True(search.Focus());
+                scroll.Offset = default;
+                LayoutWall(window);
+                Assert.True(view.Wall.Focus(method));
+                LayoutWall(window);
+                Assert.Same(vm.Rolls[^1], vm.Selected);
+                Assert.Equal(endOffset, scroll.Offset.Y);
+            }
+        }
+        finally { window.Close(); }
+    }
+
     [AvaloniaFact]
     public void Wall_virtualizes_rows_and_opens_the_keyboard_selection()
     {
-        var vm = new LibraryViewModel { IsEmpty = false };
-        for (int i = 0; i < 100; i++)
-            vm.Rolls.Add(new RollCard(new Catalog.Roll { Title = i.ToString(), ProjectPath = typeof(RollCard).Assembly.Location }));
+        var vm = new LibraryViewModel();
+        PopulateWall(vm);
         var view = new LibraryView { DataContext = vm };
         RollCard? opened = null;
         view.OpenRequested += card => { opened = card; return Task.CompletedTask; };
