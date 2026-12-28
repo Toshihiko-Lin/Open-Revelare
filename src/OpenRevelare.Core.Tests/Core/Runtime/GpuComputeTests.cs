@@ -2,6 +2,7 @@ using OpenRevelare.Core;
 using Xunit;
 using OpenRevelare.ColorManagement;
 using OpenRevelare.Presentation;
+using System.Runtime.InteropServices;
 
 namespace OpenRevelare.Tests;
 
@@ -22,6 +23,117 @@ public sealed class GpuSchedulerCollection;
 [Collection("GPU scheduler")]
 public sealed class GpuComputeTests
 {
+    [Fact]
+    public void Darkroom_abi_appends_five_words_without_moving_v1()
+    {
+        Assert.Equal(37 * sizeof(float), Marshal.SizeOf<FilmParams>());
+        Assert.Equal(42 * sizeof(float), Marshal.SizeOf<FilmParamsV2>());
+        Assert.Equal(37 * sizeof(float), (int)Marshal.OffsetOf<FilmParamsV2>(nameof(FilmParamsV2.AppearanceMode)));
+        Assert.Equal(41 * sizeof(float), (int)Marshal.OffsetOf<FilmParamsV2>(nameof(FilmParamsV2.PrePaperContrast)));
+    }
+
+    // Also run in an isolated test host with the previous native library.
+    [GpuFact]
+    public void Darkroom_scheduler_keeps_v1_proof_available_after_v2_request()
+    {
+        var library = NativeLibrary.Load("OpenRevelare.Compute.Native", typeof(GpuAcceleration).Assembly, null);
+        bool hasV2;
+        try { hasV2 = NativeLibrary.TryGetExport(library, "or_gpu_render_darkroom_color_v2", out _); }
+        finally { NativeLibrary.Free(library); }
+        var previous = GpuAcceleration.Mode;
+        try
+        {
+            using var cmm = new LittleCmsEngine();
+            var film = new PreparedFilmFrame(Fixture(257,131), null, ColorPipelineVersion.DiV3);
+            var cal = new FrameParams { RenderWorkflow = RenderWorkflowMode.Darkroom,
+                DarkroomSettings = DarkroomModeSettings.ForNewRoll() };
+            GpuAcceleration.Mode = GpuAccelerationMode.On;
+            foreach (bool balanced in new[] { true, false })
+            {
+                cal.DarkroomSettings.BlackPointMode = balanced ? DarkroomBlackPointMode.DisplayBalanced : DarkroomBlackPointMode.PaperProof;
+                cal.DarkroomSettings.PrePaperContrast = balanced ? 1.33 : 1;
+                float[] Cpu()
+                {
+                    var data = film.Density.ToArray();
+                    DarkroomRenderer.RenderToOutput(data, cal, cal.ResolvedOutputTarget, cmm);
+                    return data;
+                }
+                bool ran = GpuAcceleration.TryRenderPreparedDarkroomColor(film, cal, cal.ResolvedOutputTarget, Cpu, out var rgb);
+                Assert.Equal(!balanced || hasV2, ran);
+                Assert.Equal(!hasV2, GpuComputeSession.MissingDarkroomV2);
+                Assert.True(GpuAcceleration.IsSessionActive);
+                if (ran) Assert.True(GpuAcceleration.Equivalent(Cpu(), rgb, filmFinish: true));
+                else Assert.Empty(GpuAcceleration.Measurements());
+            }
+            Assert.Equal(hasV2 ? 2 : 1, GpuAcceleration.Measurements().Length);
+        }
+        finally { GpuAcceleration.ReleaseResources(); GpuAcceleration.Mode = previous; }
+    }
+
+    [GpuFact]
+    public void Darkroom_v2_matches_cpu_across_papers_contrast_and_targets()
+    {
+        using var session = new GpuComputeSession();
+        using var cmm = new LittleCmsEngine();
+        var pixels = Fixture(257,131);
+        for (int i = 0; i < 4096; i++)
+            pixels.Data.AsSpan(3*i,3).Fill((float)Math.Pow(10, -i / 1024d));
+        pixels.Data[0] = float.NaN;
+        pixels.Data[1] = float.PositiveInfinity;
+        pixels.Data[2] = 1e-4f;
+        var film = new PreparedFilmFrame(pixels, null, ColorPipelineVersion.DiV3);
+        var failures = new List<string>();
+        foreach (var stock in DarkroomPaperCatalog.ColorPapers)
+        foreach (string space in new[] { "sRGB", "DisplayP3", "AdobeRGB" })
+        foreach (var (mode, k) in new[] { (DarkroomBlackPointMode.PaperProof, 1d),
+            (DarkroomBlackPointMode.PaperProof, 1.37), (DarkroomBlackPointMode.DisplayBalanced, 1d),
+            (DarkroomBlackPointMode.DisplayBalanced, .65), (DarkroomBlackPointMode.DisplayBalanced, 2.5) })
+        {
+            var cal = new FrameParams { RenderWorkflow = RenderWorkflowMode.Darkroom, OutputSpace = space,
+                DarkroomSettings = new() { PaperStock = stock.Id, BlackPointMode = mode,
+                    PrePaperContrast = k, EnlargerLogExposure = [.12, -.05, .21] } };
+            var target = cal.ResolvedOutputTarget;
+            var expected = film.Density.ToArray();
+            DarkroomRenderer.RenderToOutput(expected, cal, target, cmm);
+            var actual = session.RenderDarkroomColor(film, cal, target, DarkroomPaperCatalog.Get(stock.Id));
+            float max = 0, counts = 0;
+            for (int i = 0; i < expected.Length; i++)
+            {
+                max = Math.Max(max, Math.Abs(expected[i] - actual[i]));
+                counts = Math.Max(counts, Math.Abs(MathF.Round(expected[i]*255) - MathF.Round(actual[i]*255)));
+            }
+            if (!(max <= 1e-5f && counts <= 1))
+                failures.Add($"{stock.Id} {space} {mode} K={k} max={max}, counts={counts}");
+        }
+        Assert.Equal(1UL, session.FilmUploads);
+        Assert.True(failures.Count == 0, string.Join(Environment.NewLine, failures));
+    }
+
+    [GpuFact]
+    public void Darkroom_contrast_preserves_srgb_table_boundaries_on_steep_paper_curves()
+    {
+        using var session = new GpuComputeSession();
+        using var cmm = new LittleCmsEngine();
+        var random = new Random(137);
+        var image = new ImageBuffer(769,401);
+        for (int i = 0; i < image.Data.Length; i++)
+            image.Data[i] = (float)Math.Pow(10, 3 * random.NextDouble() - 2.6);
+        var film = new PreparedFilmFrame(image, null, ColorPipelineVersion.DiV3);
+        var cal = new FrameParams { RenderWorkflow = RenderWorkflowMode.Darkroom,
+            DarkroomSettings = new() { BlackPointMode = DarkroomBlackPointMode.DisplayBalanced,
+                PaperStock = "kodak-endura-premier", PrePaperContrast = 2.15, EnlargerLogExposure = [.123,-.351,.451] } };
+        foreach (var space in new[] { ColorSpaces.Srgb, ColorSpaces.DisplayP3 })
+        {
+            var target = OutputTarget.Sdr(space);
+            var expected = film.Density.ToArray();
+            DarkroomRenderer.RenderToOutput(expected, cal, target, cmm);
+            var actual = session.RenderDarkroomColor(film, cal, target, DarkroomPaperCatalog.Get(cal.DarkroomSettings.PaperStock));
+            // Settling a preview may switch backends. These two sampled TRCs
+            // must choose the same LUT indices even on the bright side.
+            Assert.True(expected.AsSpan().SequenceEqual(actual), space.Name);
+        }
+    }
+
     [GpuFact]
     public async Task Release_during_dispatch_and_idle_preserves_calibration_and_mode()
     {

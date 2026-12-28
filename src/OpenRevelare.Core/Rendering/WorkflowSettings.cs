@@ -162,8 +162,80 @@ public sealed class ModernModeSettings
     }
 }
 
+public enum CinemaDiRenderBranch { DigitalCinema, FilmPrint }
+public enum DigitalCinemaDrt { ClassicV1, Aces2V1 }
+public enum DarkroomBlackPointMode { PaperProof, DisplayBalanced }
+
 public sealed class CinemaDiModeSettings
 {
+    public const string DefaultStock = "or.vision2383.d65";
+    private CinemaDiRenderBranch _branch;
+    private bool _explicitBranch;
+    public CinemaDiRenderBranch RenderBranch
+    {
+        get => _branch;
+        set { _branch = value; _explicitBranch = true; }
+    }
+
+    // Only callers of the pre-v7 flat API select a stock by assigning a path.
+    // An explicit branch always wins, even if the path is assigned afterwards.
+    internal void SetLegacyPath(string path)
+    {
+        PrintLut = path;
+        if (!_explicitBranch)
+            _branch = string.IsNullOrWhiteSpace(path) ? CinemaDiRenderBranch.DigitalCinema : CinemaDiRenderBranch.FilmPrint;
+    }
+
+    public DigitalCinemaDrt DigitalDrt { get; set; } = DigitalCinemaDrt.Aces2V1;
+    public string SceneAdapter => NegativeSceneAdapter.Id;
+    public FinishAdjustments? PrintFinish { get; set; }
+    public bool DigitalInitialized { get; set; } = true;
+    public bool LegacyDigital { get; set; }
+    public ExternalPrintContract? ExternalContract { get; set; }
+    public string DigitalCreativeLut { get; set; } = "";
+    public double DigitalCreativeLutStrength { get; set; } = 1;
+    public ExternalCreativeLutContract? DigitalCreativeContract { get; set; }
+
+    [JsonIgnore]
+    public FinishAdjustments ActiveFinish => RenderBranch == CinemaDiRenderBranch.FilmPrint
+        ? PrintFinish ?? Finish : Finish;
+
+    public void SwitchBranch(CinemaDiRenderBranch branch)
+    {
+        if (!Enum.IsDefined(branch)) throw new ArgumentOutOfRangeException(nameof(branch));
+        if (branch == CinemaDiRenderBranch.FilmPrint)
+        {
+            PrintFinish ??= Finish.Clone();
+            if (string.IsNullOrWhiteSpace(PrintLut))
+            {
+                PrintLut = DefaultStock;
+                PrintLutOutput = "";
+                ExternalContract = null;
+            }
+        }
+        else if (!DigitalInitialized)
+        {
+            Finish = ActiveFinish.Clone();
+            DigitalDrt = DigitalCinemaDrt.Aces2V1;
+            DigitalInitialized = true;
+        }
+        RenderBranch = branch;
+    }
+
+    internal void MigrateLegacy()
+    {
+        bool print = !string.IsNullOrWhiteSpace(PrintLut);
+        RenderBranch = print ? CinemaDiRenderBranch.FilmPrint : CinemaDiRenderBranch.DigitalCinema;
+        DigitalDrt = DigitalCinemaDrt.ClassicV1;
+        DigitalInitialized = !print;
+        LegacyDigital = !print;
+        DigitalCreativeLut = "";
+        DigitalCreativeLutStrength = 1;
+        DigitalCreativeContract = null;
+        PrintFinish = print ? Finish.Clone() : null;
+        ExternalContract = null;
+    }
+
     public double PrintExposureEv { get; set; }
     public double[] PrinterLights { get; set; } = [0, 0, 0];
     public double PrintContrast { get; set; }
@@ -173,12 +245,25 @@ public sealed class CinemaDiModeSettings
 
     public CinemaDiModeSettings Clone() => new()
     {
+        DigitalCreativeLut = DigitalCreativeLut, DigitalCreativeLutStrength = DigitalCreativeLutStrength,
+        DigitalCreativeContract = DigitalCreativeContract,
+        _branch = _branch, _explicitBranch = _explicitBranch,
+        DigitalDrt = DigitalDrt, PrintFinish = PrintFinish?.Clone(),
+        DigitalInitialized = DigitalInitialized, LegacyDigital = LegacyDigital, ExternalContract = ExternalContract,
         PrintExposureEv = PrintExposureEv, PrinterLights = [.. PrinterLights], PrintContrast = PrintContrast,
         PrintLut = PrintLut, PrintLutOutput = PrintLutOutput, Finish = Finish.Clone(),
     };
 
     public void Validate()
     {
+        if (!Enum.IsDefined(RenderBranch) || !Enum.IsDefined(DigitalDrt))
+            throw new ArgumentException("Invalid Cinema DI branch or DRT.");
+        PrintFinish?.Validate();
+        ExternalContract?.Validate(PrintLut, PrintLutOutput);
+        WorkflowValidation.Scalar(DigitalCreativeLutStrength, nameof(DigitalCreativeLutStrength), 0, 1);
+        if (DigitalCreativeLut == null || DigitalCreativeLut.Length > 0 && DigitalCreativeContract == null)
+            throw new InvalidDataException("Missing creative LUT path or contract.");
+        DigitalCreativeContract?.Validate(DigitalCreativeLut);
         WorkflowValidation.Triple(PrinterLights, nameof(PrinterLights));
         WorkflowValidation.Scalar(PrintExposureEv, nameof(PrintExposureEv));
         WorkflowValidation.Scalar(PrintContrast, nameof(PrintContrast), -1, 1);
@@ -189,6 +274,11 @@ public sealed class CinemaDiModeSettings
 
 public sealed class DarkroomModeSettings
 {
+    public static DarkroomModeSettings ForNewRoll() => new() { BlackPointMode = DarkroomBlackPointMode.DisplayBalanced };
+
+    public DarkroomBlackPointMode BlackPointMode { get; set; }
+    public double PrePaperContrast { get; set; } = 1;
+
     public string PaperStock { get; set; } = "";
     public const int DefaultPaperBorderPercent = 3;
     public int PaperBorderPercent { get; set; } = DefaultPaperBorderPercent;
@@ -201,6 +291,7 @@ public sealed class DarkroomModeSettings
 
     public DarkroomModeSettings Clone() => new()
     {
+        BlackPointMode = BlackPointMode, PrePaperContrast = PrePaperContrast,
         PaperBorderPercent = PaperBorderPercent, PaperStock = PaperStock, PaperSurfaceMatte = PaperSurfaceMatte, PaperGrade = PaperGrade,
         PaperPreflash = PaperPreflash, EnlargerLogExposure = [.. EnlargerLogExposure],
         BwToning = BwToning, Finish = Finish.Clone(),
@@ -208,6 +299,8 @@ public sealed class DarkroomModeSettings
 
     public void Validate()
     {
+        if (!Enum.IsDefined(BlackPointMode)) throw new ArgumentOutOfRangeException(nameof(BlackPointMode));
+        WorkflowValidation.Scalar(PrePaperContrast, nameof(PrePaperContrast), .5, 3);
         WorkflowValidation.Triple(EnlargerLogExposure, nameof(EnlargerLogExposure));
         if (PaperBorderPercent is not (0 or 3 or 6 or 10))
             throw new ArgumentOutOfRangeException(nameof(PaperBorderPercent));

@@ -52,12 +52,9 @@ public sealed class LutContractTests
 
     [Theory]
     [InlineData("#   Input: DaVinci Intermediate")]
-    [InlineData("#   Input: Rec.709 Gamma 2.4")]
     [InlineData("#   Input: ACEScct")]
-    public void A_cube_authored_against_anything_but_Cineon_is_refused(string header)
+    public void Unsupported_log_inputs_are_refused(string header)
     {
-        // The input side is not a choice: this pipeline feeds Cineon and nothing else, so a file
-        // that says it wants something else cannot be made right by any declaration.
         var ex = Assert.Throws<InvalidDataException>(() => CubeLut.Parse(new StringReader(header + "\n" + IdentityCube), "t"));
         Assert.Contains("Cineon", ex.Message);
     }

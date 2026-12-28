@@ -27,8 +27,10 @@ public static class ProjectDependencies
         {
             var frame = data.Frames[i];
             Add(frame.SourcePath, Kind.Original, true, i + 1);
+            if (frame.Params.CinemaDiSettings.DigitalCreativeLut is { Length: > 0 } creative)
+                Add(creative, Kind.PrintLut, frame.Params.UsesCreativeLut(data.ColorPipelineVersion), i + 1);
             if (!string.IsNullOrWhiteSpace(frame.Params.PrintLut) && !PrintLuts.IsBuiltin(frame.Params.PrintLut))
-                Add(frame.Params.PrintLut, Kind.PrintLut, true, i + 1);
+                Add(frame.Params.PrintLut, Kind.PrintLut, frame.Params.AllowsPrintLut(data.ColorPipelineVersion), i + 1);
         }
         bool lccRequired = data.Meta.LccEnabled ?? data.Frames.FirstOrDefault()?.LccEnabled
             ?? !string.IsNullOrWhiteSpace(data.Meta.LccPath);

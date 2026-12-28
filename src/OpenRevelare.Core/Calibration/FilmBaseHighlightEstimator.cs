@@ -264,6 +264,8 @@ internal static class FilmBaseHighlightEstimator
         {
             ImageBuffer img = images[i];
             ImageBuffer mask = masks is not null && i < masks.Count ? masks[i] : img;
+            if (mask.Width != img.Width || mask.Height != img.Height)
+                throw new ArgumentException("Highlight masks and measured samples must be co-sited.", nameof(masks));
 
             // Inset both buffers together so the mask still lines up with the pixels it admits.
             if (edgeInset > 0)

@@ -154,6 +154,40 @@ public static class HighlightRolloff
         });
     }
 
+    public static void BoundBt2020(float[] data, float asymptote)
+    {
+        RequireValidAsymptote(asymptote);
+        ArgumentNullException.ThrowIfNull(data);
+        if (data.Length % 3 != 0)
+            throw new ArgumentException("Expected interleaved RGB samples.", nameof(data));
+        var toWide = ColorSpaces.Convert(ColorSpaces.Srgb, ColorSpaces.Rec2020);
+        var toCarrier = ColorSpaces.Convert(ColorSpaces.Rec2020, ColorSpaces.Srgb);
+        var xyz = ColorSpaces.Rec2020.ToXyz();
+        ParallelSweep.OverPixels(data.Length / 3, (from,to) =>
+        {
+            for (int i = from; i < to; i += 3)
+            {
+                var (r,g,b) = NegativeSceneAdapter.Multiply(toWide, (data[i],data[i+1],data[i+2]));
+                double y = xyz[1,0]*r + xyz[1,1]*g + xyz[1,2]*b;
+                if (!(y > 0)) { data[i] = data[i+1] = data[i+2] = 0; continue; }
+                double min = Math.Min(r, Math.Min(g,b));
+                if (min < 0)
+                {
+                    double k = y / (y-min);
+                    r = y + k*(r-y);
+                    g = y + k*(g-y);
+                    b = y + k*(b-y);
+                }
+                double scale = Math.Min(1, asymptote / Math.Max(r, Math.Max(g,b)));
+                if (scale == 1 && min >= 0) continue;
+                (r,g,b) = NegativeSceneAdapter.Multiply(toCarrier, (scale*r,scale*g,scale*b));
+                data[i] = (float)r;
+                data[i+1] = (float)g;
+                data[i+2] = (float)b;
+            }
+        });
+    }
+
     private static void RequireValidAsymptote(float asymptote)
     {
         if (!float.IsFinite(asymptote) || asymptote <= Knee)

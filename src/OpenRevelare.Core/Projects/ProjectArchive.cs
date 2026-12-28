@@ -47,6 +47,11 @@ public static class ProjectArchive
         Directory.CreateDirectory(stage);
         var remap = new Dictionary<string, string>(comparer);
         var checksums = new List<object>();
+        var expectedLuts = snapshot.Frames.Select(f => f.Params.CinemaDiSettings)
+            .SelectMany(di => new[] { (di.PrintLut, di.ExternalContract?.FileSha256),
+                (di.DigitalCreativeLut, di.DigitalCreativeContract?.FileSha256) })
+            .Where(pair => pair.Item2 != null)
+            .ToLookup(pair => Path.GetFullPath(pair.Item1), pair => pair.Item2!, comparer);
         try
         {
             progress?.Report(new(0, files.Length, 0, total));
@@ -83,17 +88,21 @@ public static class ProjectArchive
                 }
                 if (Revision.Capture(source) != revisions[source])
                     throw new IOException(CoreText.T("归档期间资源发生变化：") + source);
+                string digest = Convert.ToHexString(hash.GetHashAndReset());
+                if (expectedLuts[source].Any(expected => !digest.Equals(expected, StringComparison.OrdinalIgnoreCase)))
+                    throw new IOException("Archived LUT differs from its confirmed revision: " + source);
                 remap[source] = output;
-                checksums.Add(new { Path = relative, Bytes = revisions[source].Length,
-                    Sha256 = Convert.ToHexString(hash.GetHashAndReset()) });
+                checksums.Add(new { Path = relative, Bytes = revisions[source].Length, Sha256 = digest });
                 progress?.Report(new(i + 1, files.Length, copied, total));
             }
             string Map(string path) => remap[Path.GetFullPath(path)];
             foreach (var frame in snapshot.Frames)
             {
                 frame.SourcePath = Map(frame.SourcePath);
+                var di = frame.Params.CinemaDiSettings;
+                if (di.DigitalCreativeLut.Length > 0) di.DigitalCreativeLut = Map(di.DigitalCreativeLut);
                 if (!string.IsNullOrWhiteSpace(frame.Params.PrintLut) && !PrintLuts.IsBuiltin(frame.Params.PrintLut))
-                    frame.Params.PrintLut = Map(frame.Params.PrintLut);
+                    frame.Params.CinemaDiSettings.PrintLut = Map(frame.Params.PrintLut);
             }
             if (!string.IsNullOrWhiteSpace(snapshot.Meta.LccPath)) snapshot.Meta.LccPath = Map(snapshot.Meta.LccPath);
             if (snapshot.Meta.CalRgbPaths is { } paths)

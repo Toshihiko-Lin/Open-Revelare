@@ -4,7 +4,7 @@ using static OpenRevelare.Core.ProjectMigrations;
 namespace OpenRevelare.Core;
 
 /// <summary>
-/// <c>.ncproj</c> project-file serialisation supports format versions 2–6.
+/// <c>.ncproj</c> project-file serialisation supports format versions 2–7.
 /// Version 2 remains byte-schema-compatible with Python's <c>negative/project.py</c>
 /// so a v2 roll edited in either build round-trips.
 ///
@@ -64,6 +64,7 @@ public static class Project
 
     public sealed class Data
     {
+        public int LoadedFormatVersion { get; set; }
         // Preserve portable archives when an opened project is edited and autosaved.
         public bool UseRelativePaths;
         /// <summary>

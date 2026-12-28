@@ -14,14 +14,15 @@ internal static class ProjectCodec
         ArgumentNullException.ThrowIfNull(d);
         ColorPipelineVersion colorPipelineVersion = ProjectMigrations.RequireSupportedColorPipelineVersion(
             d.ColorPipelineVersion);
+        int schema = ProjectMigrations.FormatVersionFor(d);
         return new JsonObject
         {
-            ["version"] = ProjectMigrations.FormatVersionFor(d),
+            ["version"] = schema,
             ["color_pipeline_version"] = (int)colorPipelineVersion,
             ["created"] = DateTime.Now.ToString("yyyy-MM-dd"),
             ["roll_meta"] = SerRollMeta(d.Meta, colorPipelineVersion == ColorPipelineVersion.DiV3
                 && (d.Frames.Count == 0 || d.Frames.Any(f => !f.Params.IsPositiveFilm))),
-            ["frames"] = new JsonArray(d.Frames.Select(f => SerFrame(f, colorPipelineVersion)).ToArray()),
+            ["frames"] = new JsonArray(d.Frames.Select(f => SerFrame(f, colorPipelineVersion, schema)).ToArray()),
             ["export"] = new JsonObject
             {
                 ["format"] = "tiff",
@@ -55,6 +56,7 @@ internal static class ProjectCodec
 
         var d = new Project.Data
         {
+            LoadedFormatVersion = version,
             ColorPipelineVersion = ProjectMigrations.DesColorPipelineVersion(root["color_pipeline_version"]),
             Meta = DesRollMeta(root["roll_meta"]?.AsObject()),
         };
@@ -67,7 +69,7 @@ internal static class ProjectCodec
             foreach (JsonNode? f in frames)
                 if (f is JsonObject fo)
                 {
-                    d.Frames.Add(DesFrame(fo, d.ColorPipelineVersion, d.Meta));
+                    d.Frames.Add(DesFrame(fo, d.ColorPipelineVersion, d.Meta, version));
                     // 任何一帧是旧模型就标记整卷：标定是卷级的，逐帧提示没有意义。
                     if (ProjectMigrations.NeedsRecalibration(fo)) d.NeedsRecalibration = true;
                 }
@@ -80,6 +82,7 @@ internal static class ProjectCodec
 
     internal static Project.Data Snapshot(Project.Data data) => new()
     {
+        LoadedFormatVersion = data.LoadedFormatVersion,
         UseRelativePaths = data.UseRelativePaths, ColorPipelineVersion = data.ColorPipelineVersion,
         NeedsRecalibration = data.NeedsRecalibration, Meta = DesRollMeta(SerRollMeta(data.Meta)),
         Frames = data.Frames.Select(SnapshotFrame).ToList(),
@@ -244,7 +247,7 @@ internal static class ProjectCodec
     }
 
     // ── frame ───────────────────────────────────────────────────────────────────
-    private static JsonObject SerFrame(Project.Frame e, ColorPipelineVersion version)
+    private static JsonObject SerFrame(Project.Frame e, ColorPipelineVersion version, int schema)
     {
         // An original can be deliberately replaced during editing. A new save describes that
         // current source; retain the previous evidence only while the source is unavailable.
@@ -369,9 +372,54 @@ internal static class ProjectCodec
             if (!ModernModeSettings.HasShift(p.ColorBalanceMidtones)) modern.Remove("color_balance_midtones");
             if (!ModernModeSettings.HasShift(p.ColorBalanceHighlights)) modern.Remove("color_balance_highlights");
             o["modern"] = modern;
-            o["cinema_di"] = JsonSerializer.SerializeToNode(p.CinemaDiSettings, WorkflowJson);
-            o["darkroom"] = JsonSerializer.SerializeToNode(p.DarkroomSettings, WorkflowJson);
-            if (p.PrintContrast != 0) o["print_contrast"] = p.PrintContrast;
+            var cinema = p.CinemaDiSettings;
+            var paper = p.DarkroomSettings;
+            if (schema < 7)
+            {
+                // Explicit allowlist keeps the old nested wire format frozen.
+                o["cinema_di"] = JsonSerializer.SerializeToNode(new
+                {
+                    cinema.PrintExposureEv, cinema.PrinterLights, cinema.PrintContrast, cinema.PrintLut,
+                    cinema.PrintLutOutput, Finish = cinema.ActiveFinish,
+                }, WorkflowJson);
+                o["darkroom"] = JsonSerializer.SerializeToNode(new
+                {
+                    paper.PaperStock, paper.PaperBorderPercent, paper.PaperSurfaceMatte, paper.PaperGrade,
+                    paper.PaperPreflash, paper.EnlargerLogExposure, paper.BwToning, paper.Finish,
+                }, WorkflowJson);
+                if (p.PrintContrast != 0) o["print_contrast"] = p.PrintContrast;
+            }
+            else
+            {
+                o.Remove("print_lut");
+                o.Remove("print_lut_output");
+                var nested = JsonSerializer.SerializeToNode(cinema, WorkflowJson)!.AsObject();
+                nested.Remove("print_lut");
+                nested.Remove("print_lut_output");
+                nested.Remove("external_contract");
+                if (cinema.DigitalCreativeLut.Length == 0)
+                {
+                    nested.Remove("digital_creative_lut");
+                    nested.Remove("digital_creative_contract");
+                }
+                if (cinema.DigitalCreativeLutStrength == 1) nested.Remove("digital_creative_lut_strength");
+                nested["film_print"] = new JsonObject
+                {
+                    ["source"] = PrintStockCatalog.Find(cinema.PrintLut) != null ? "pack" : cinema.ExternalContract is null ? "legacy" : "external",
+                    ["path"] = cinema.PrintLut,
+                    ["output"] = cinema.PrintLutOutput,
+                    ["contract"] = JsonSerializer.SerializeToNode(cinema.ExternalContract, WorkflowJson),
+                };
+                if (PrintStockCatalog.Find(cinema.PrintLut) is { } pack)
+                {
+                    var print = nested["film_print"]!;
+                    print["revision"] = PrintStockCatalog.Revision;
+                    print["sdr_sha256"] = pack.Sdr.Sha256;
+                    print["hdr_sha256"] = pack.Hdr.Sha256;
+                }
+                o["cinema_di"] = nested;
+                o["darkroom"] = JsonSerializer.SerializeToNode(paper, WorkflowJson);
+            }
             if (p.Vibrance != 0) o["vibrance"] = p.Vibrance;
         }
         else
@@ -383,7 +431,7 @@ internal static class ProjectCodec
                 new JsonArray(p.ColorBalanceMidtones[0], p.ColorBalanceMidtones[1]),
                 new JsonArray(p.ColorBalanceHighlights[0], p.ColorBalanceHighlights[1]));
         }
-        if (p.PrintExposureEv != 0 || p.PrinterLights.Any(point => point != 0))
+        if ((!di || schema < 7) && (p.PrintExposureEv != 0 || p.PrinterLights.Any(point => point != 0)))
         {
             o["print_exposure_ev"] = p.PrintExposureEv;
             o["printer_lights"] = Arr(p.PrinterLights);
@@ -402,8 +450,28 @@ internal static class ProjectCodec
     private static readonly JsonSerializerOptions WorkflowJson = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower,
-        Converters = { new CurvePointConverter() },
+        Converters =
+        {
+            new CurvePointConverter(),
+            new TokenConverter<CinemaDiRenderBranch>("digital_cinema", "film_print"),
+            new TokenConverter<DigitalCinemaDrt>("classic_v1", "aces2_v1"),
+            new TokenConverter<DarkroomBlackPointMode>("paper_proof", "display_balanced"),
+        },
     };
+
+    private sealed class TokenConverter<T>(params string[] tokens) : System.Text.Json.Serialization.JsonConverter<T>
+        where T : struct, Enum
+    {
+        public override T Read(ref Utf8JsonReader reader, Type type, JsonSerializerOptions options)
+        {
+            int index = reader.TokenType == JsonTokenType.String ? Array.IndexOf(tokens, reader.GetString()) : -1;
+            if (index < 0) throw new JsonException($"Invalid {typeof(T).Name} token.");
+            return (T)Enum.ToObject(typeof(T), index);
+        }
+
+        public override void Write(Utf8JsonWriter writer, T value, JsonSerializerOptions options) =>
+            writer.WriteStringValue(tokens[Convert.ToInt32(value)]);
+    }
 
     private sealed class CurvePointConverter : System.Text.Json.Serialization.JsonConverter<(double X, double Y)>
     {
@@ -434,15 +502,16 @@ internal static class ProjectCodec
         throw new InvalidDataException("Invalid render_workflow.");
     }
 
-    private static Project.Frame DesFrame(JsonObject d, ColorPipelineVersion version, Project.RollMeta meta)
+    private static Project.Frame DesFrame(JsonObject d, ColorPipelineVersion version, Project.RollMeta meta, int schema)
     {
         bool di = version == ColorPipelineVersion.DiV3 && !Bool(d, "is_positive_film", false);
+        bool v7 = di && schema >= 7;
         var explicitMode = ReadWorkflow(d);
         var workflow = di ? meta.RollWorkflow ?? explicitMode : explicitMode;
         var p = new FrameParams
         {
             RenderWorkflow = di ? workflow ?? RenderWorkflowMode.Modern : RenderWorkflowMode.Modern,
-            PrintContrast = di ? Dbl(d, "print_contrast", 0) : 0,
+            PrintContrast = di && !v7 ? Dbl(d, "print_contrast", 0) : 0,
             Vibrance = di ? Dbl(d, "vibrance", 0) : 0,
             // TBase 恒为中性：片基改由黑端以绝对密度承载。旧工程存在 t_base 里的片基由
             // RebaseToNeutral 折进两端——把片基从除数移到减数是同一个仿射变换，所以这一步
@@ -472,8 +541,8 @@ internal static class ProjectCodec
             HdrPeakNits = Dbl(d, "hdr_peak_nits", 0.0),
             // Absent in every project written before print-film emulation existed, and empty
             // means pass-through — so those rolls render bit-identically to before.
-            PrintLut = Str(d, "print_lut", ""),
-            PrintLutOutput = Str(d, "print_lut_output", ""),
+            PrintLut = v7 ? "" : Str(d, "print_lut", ""),
+            PrintLutOutput = v7 ? "" : Str(d, "print_lut_output", ""),
             SprocketEnabled = Bool(d, "sprocket_enabled", false),
             Monochrome = Bool(d, "monochrome", false),
             IsPositiveFilm = Bool(d, "is_positive_film", false),
@@ -498,8 +567,8 @@ internal static class ProjectCodec
             LensCorrectionOrigin = Str(d, "lens_correction_origin", ""),
             LensCorrectionHasVignette = Bool(d, "lens_correction_has_vignette", false),
             WbGains = Vec3(d, "wb_gains", 1, 1, 1),
-            PrintExposureEv = Dbl(d, "print_exposure_ev", 0.0),
-            PrinterLights = Vec3(d, "printer_lights", 0, 0, 0),
+            PrintExposureEv = v7 ? 0 : Dbl(d, "print_exposure_ev", 0.0),
+            PrinterLights = v7 ? [0, 0, 0] : Vec3(d, "printer_lights", 0, 0, 0),
             ExposureEv = Dbl(d, "exposure_ev", 0.0),
             BlackPoint = Dbl(d, "black_point", 0.0),
             WhitePoint = Dbl(d, "white_point", 1.0),
@@ -539,9 +608,39 @@ internal static class ProjectCodec
             p.ModernSettings = d["modern"]?.Deserialize<ModernModeSettings>(WorkflowJson) ?? p.ModernSettings;
             string flatLut = p.PrintLut;
             p.CinemaDiSettings = d["cinema_di"]?.Deserialize<CinemaDiModeSettings>(WorkflowJson) ?? p.CinemaDiSettings;
-            // Portable projects may have been relinked by a tool that edits only the flat path.
-            if (string.IsNullOrEmpty(p.PrintLut)) p.PrintLut = flatLut;
             p.DarkroomSettings = d["darkroom"]?.Deserialize<DarkroomModeSettings>(WorkflowJson) ?? p.DarkroomSettings;
+            var cinema = p.CinemaDiSettings;
+            if (v7)
+            {
+                if (d["cinema_di"]?["render_branch"] is null || d["cinema_di"]?["digital_drt"] is null
+                    || d["darkroom"]?["black_point_mode"] is null)
+                    throw new InvalidDataException("Missing v7 render settings.");
+                if (d["cinema_di"]?["scene_adapter"] is { } adapter &&
+                    adapter.GetValue<string>() != NegativeSceneAdapter.Id)
+                    throw new InvalidDataException("Unsupported Cinema DI scene adapter.");
+                var stock = d["cinema_di"]?["film_print"];
+                cinema.PrintLut = stock?["path"]?.GetValue<string>() ?? "";
+                cinema.PrintLutOutput = stock?["output"]?.GetValue<string>() ?? "";
+                cinema.ExternalContract = stock?["contract"]?.Deserialize<ExternalPrintContract>(WorkflowJson);
+                if (stock != null && stock["source"]?.GetValue<string>() != (PrintStockCatalog.Find(cinema.PrintLut) != null ? "pack" : cinema.ExternalContract == null ? "legacy" : "external"))
+                    throw new InvalidDataException("Inconsistent film_print source.");
+                if (PrintStockCatalog.Find(cinema.PrintLut) is { } pack &&
+                    (cinema.ExternalContract != null || stock?["revision"]?.GetValue<int>() != PrintStockCatalog.Revision ||
+                     stock?["sdr_sha256"]?.GetValue<string>() != pack.Sdr.Sha256 ||
+                     stock?["hdr_sha256"]?.GetValue<string>() != pack.Hdr.Sha256))
+                    throw new InvalidDataException("Print stock revision or member hash mismatch.");
+                if (cinema.RenderBranch == CinemaDiRenderBranch.FilmPrint)
+                    cinema.PrintFinish ??= cinema.Finish.Clone();
+            }
+            else
+            {
+                // Earlier relink tools could update only the flat path.
+                if (string.IsNullOrEmpty(p.PrintLut)) cinema.PrintLut = flatLut;
+                cinema.MigrateLegacy();
+                cinema.LegacyDigital &= p.RenderWorkflow == RenderWorkflowMode.CinemaDi;
+                p.DarkroomSettings.BlackPointMode = DarkroomBlackPointMode.PaperProof;
+                p.DarkroomSettings.PrePaperContrast = 1;
+            }
             p.CalibrationOverride = d["calibration_override"]?.Deserialize<FrameCalibrationOverride>(WorkflowJson);
             p.ModernSettings.Validate();
             p.CinemaDiSettings.Validate();

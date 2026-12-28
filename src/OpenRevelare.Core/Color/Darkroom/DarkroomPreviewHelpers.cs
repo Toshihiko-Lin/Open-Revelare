@@ -4,7 +4,10 @@ namespace OpenRevelare.Core;
 
 /// <summary>Density arrays are channel-major (R,G,B or one silver channel), sampled before toning.</summary>
 public sealed record DarkroomHdPlotData(double[] LogExposure, double[][] Density, double[][] PreflashedDensity,
-    double[] MatteFloorDensity, double[] PaperBaseReflectance, double[] DMax);
+    double[] MatteFloorDensity, double[] PaperBaseReflectance, double[] DMax)
+{
+    public double[] ActualFloorDensity { get; init; } = MatteFloorDensity;
+}
 public sealed record DarkroomTestStripStep(double OffsetStops, double ExposureStops, double TimerSeconds);
 public sealed record DarkroomRingAroundCandidate(string Label, double[] EnlargerLogExposure);
 
@@ -43,6 +46,7 @@ public static class DarkroomPreviewHelpers
         var density = new double[count][];
         var flashed = new double[count][];
         var matte = new double[count];
+        var floor = new double[count];
         var white = new double[count];
         var dMax = new double[count];
         for (int i = 0; i < sampleCount; i++)
@@ -53,10 +57,11 @@ public static class DarkroomPreviewHelpers
             density[c] = Array.ConvertAll(axis, h => response.Density(h, exact: true, flash: false));
             flashed[c] = Array.ConvertAll(axis, h => response.Density(h, exact: true));
             matte[c] = -Math.Log10(response.MatteBlack);
+            floor[c] = -Math.Log10(response.Reflectance(double.PositiveInfinity, exact: true));
             white[c] = response.White;
             dMax[c] = response.Density(double.PositiveInfinity, exact: true);
         }
-        return new(axis, density, flashed, matte, white, dMax);
+        return new(axis, density, flashed, matte, white, dMax) { ActualFloorDensity = floor };
     }
 
     public static float[] PaperBaseDisplayRgb(DarkroomModeSettings settings, bool isMonochrome, ColorSpaceDef outputSpace)

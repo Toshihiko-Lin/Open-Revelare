@@ -11,7 +11,7 @@ internal static class ProjectMigrations
     // absent key as "legacy", which is right, but would read a NEW file's key as absent too and
     // render it through the v1 pipeline without a word. Refusing to open is the only honest
     // answer an old build can give, and it can only give it if the version says so.
-    internal const int FormatVersion = 6;
+    internal const int FormatVersion = 7;
 
     /// <summary>Oldest schema this build still reads. v2 files have no colour-pipeline key.</summary>
     internal const int MinimumSupportedFormatVersion = 2;
@@ -26,10 +26,24 @@ internal static class ProjectMigrations
     /// </summary>
     internal static int FormatVersionFor(Project.Data data)
     {
-        if (data.ColorPipelineVersion == ColorPipelineVersion.DiV3) return FormatVersion;
+        if (data.LoadedFormatVersion >= 7) return FormatVersion;
+        if (data.ColorPipelineVersion == ColorPipelineVersion.DiV3)
+            return data.Frames.Any(f => !f.Params.IsPositiveFilm && RequiresV7(f.Params)) ? 7 : 6;
         if (data.Frames.Any(f => f.Params.AutomaticDustMask is not null)) return 5;
         if (data.Frames.Any(f => f.Params.DustEnabled || f.Params.DustSpots.Count > 0)) return 4;
         return data.ColorPipelineVersion == ColorPipelineVersion.ManagedV2 ? 3 : MinimumSupportedFormatVersion;
+    }
+
+    private static bool RequiresV7(FrameParams p)
+    {
+        var di = p.CinemaDiSettings;
+        var inferredBranch = string.IsNullOrWhiteSpace(di.PrintLut)
+            ? CinemaDiRenderBranch.DigitalCinema : CinemaDiRenderBranch.FilmPrint;
+        return p.DarkroomSettings.BlackPointMode != DarkroomBlackPointMode.PaperProof
+            || p.DarkroomSettings.PrePaperContrast != 1 || di.DigitalDrt != DigitalCinemaDrt.ClassicV1
+            || PrintStockCatalog.Find(di.PrintLut) != null || di.ExternalContract != null || (di.PrintFinish != null && di.DigitalInitialized)
+            || di.DigitalCreativeContract != null || di.DigitalCreativeLutStrength != 1 || di.DigitalCreativeLut.Length > 0
+            || di.RenderBranch != inferredBranch;
     }
 
     internal static void RequireSupportedFormatVersion(int version)

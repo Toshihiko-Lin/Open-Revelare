@@ -107,11 +107,24 @@ public class DMaxEndpointTests
         double[] hi = FilmBase.DetectDMaxPerChannelFromRoll(
             new[] { decoupled }, new[] { 1.0, 1.0, 1.0 }, 90.0,
             new[] { decoupled }, null, edgeInset: 0.0,
-            protectIndependentChannelExtrema: false)!;
+            protectIndependentChannelExtrema: HighlightEndpointPolicy.Resolve(CaptureValueDomain.DecoupledPathA, false))!;
 
         Assert.Equal(2.00, hi[0], 3);
         Assert.Equal(2.00, hi[1], 3);
         Assert.Equal(2.00, hi[2], 3);
+    }
+
+    [Fact]
+    public void Endpoint_policy_follows_only_the_values_domain_and_explicit_replay_choice()
+    {
+        var pathA = HighlightEndpointPolicy.DomainOf(new double[3, 3], false);
+        Assert.Equal(CaptureValueDomain.DecoupledPathA, pathA);
+        Assert.False(HighlightEndpointPolicy.Resolve(pathA, false));
+        Assert.True(HighlightEndpointPolicy.Resolve(pathA, true));
+        Assert.True(HighlightEndpointPolicy.Resolve(CaptureValueDomain.Unknown, false));
+        Assert.True(HighlightEndpointPolicy.Resolve(HighlightEndpointPolicy.DomainOf(null, false), false));
+        Assert.True(HighlightEndpointPolicy.Resolve(pathA, false, HighlightEndpointPolicyMode.ProtectIndependent));
+        Assert.False(HighlightEndpointPolicy.Resolve(CaptureValueDomain.BroadSpectrum, false, HighlightEndpointPolicyMode.CoSitedOnly));
     }
 
     // ── The no-clip rescale, split out of the detector ──────────────────────────────

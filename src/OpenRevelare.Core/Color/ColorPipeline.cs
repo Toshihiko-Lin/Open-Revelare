@@ -438,13 +438,34 @@ public static class ColorPipeline
     {
         ArgumentNullException.ThrowIfNull(cal);
         ArgumentNullException.ThrowIfNull(target);
+        bool cinema = version == ColorPipelineVersion.DiV3 && !cal.IsPositiveFilm
+            && cal.RenderWorkflow == RenderWorkflowMode.CinemaDi;
         if (cal.IsPositiveFilm || !cal.AllowsPrintLut(version)) return null;
-        if (string.IsNullOrWhiteSpace(cal.PrintLut)) return null;
+        if (string.IsNullOrWhiteSpace(cal.PrintLut))
+        {
+            if (cinema) throw new NotSupportedException("Film Print requires a stock. Select or relink a LUT.");
+            return null;
+        }
 
-        CubeLut? lut = PrintLuts.Resolve(cal.PrintLut)
+        if (cinema && PrintStockCatalog.Find(cal.PrintLut) is { } stock)
+        {
+            var member = PrintStockCatalog.Load(target.IsExtended ? stock.Hdr : stock.Sdr);
+            return (member, new LutContract(member.InputEncoding, member.OutputEncoding, version));
+        }
+        CubeLut? lut = PrintLuts.ResolveForPrint(cal.PrintLut)
             ?? throw new NotSupportedException(CoreText.F(
                 $"无法载入胶片 LUT「{cal.PrintLut}」，因此无法确定它渲染到哪个色彩空间。"));
 
+        if (cinema && cal.CinemaDiSettings.ExternalContract is { } external)
+        {
+            PrintLuts.RequireCurrent(cal.PrintLut);
+            external.Verify(lut, cal.PrintLut, cal.PrintLutOutput);
+            if (!target.IsExtended && external.Output == nameof(LutOutputEncoding.Rec2020Pq))
+            {
+                if (!external.DeriveSdr) throw new NotSupportedException("Select derived SDR for this HDR-only stock.");
+                return (lut, cal.LutContractFor(lut, version));
+            }
+        }
         LutContract contract = cal.LutContractFor(lut, version);
         if (contract.Output == LutOutputEncoding.Unknown)
         {
@@ -629,15 +650,90 @@ public static class ColorPipeline
             if (use.Contract.IsExtendedOutput)
             {
                 Pq.DecodeToCarrier(data, OutputTarget.ReferenceWhiteNits);
-                OutputRender.Convert(data, ColorSpaces.Rec2020, target.Space, GamutMapping.PreserveExtended);
+                double? peak = PrintStockCatalog.Find(cal.PrintLut)?.Hdr.PeakNits
+                    ?? cal.CinemaDiSettings.ExternalContract?.MasterPeakNits;
+                if (peak.HasValue)
+                {
+                    if (!target.IsExtended && cal.DerivedFromPeakNits is { } effective)
+                    {
+                        PrintStockCatalog.MapPeak(data, peak.Value, OutputTarget.Hdr((float)effective));
+                        peak = effective;
+                    }
+                    PrintStockCatalog.MapPeak(data, peak.Value, target);
+                }
+                OutputRender.Convert(data, ColorSpaces.Rec2020, target.Space,
+                    target.IsExtended ? GamutMapping.PreserveExtended : GamutMapping.Desaturate);
+                if (!target.IsExtended) OutputRender.Encode(data, target.Space);
             }
             else
                 ConvertPrintLutNativeOutput(data, NativeSpaceOf(use.Contract.Output), target.Space, colorManagement);
             return;
         }
 
+        var di = cal.CinemaDiSettings;
+        if (cal.UsesCreativeLut(ColorPipelineVersion.DiV3, target))
+        {
+            var contract = di.DigitalCreativeContract!;
+            var lut = PrintLuts.ResolveCreative(di.DigitalCreativeLut, contract)!;
+            if (contract.Input == nameof(LutInputEncoding.Rec2020Pq))
+                RenderCreativePq(data, cal, target, lut, contract.MasterPeakNits);
+            else
+            {
+                var input = contract.Input == nameof(LutInputEncoding.Rec709) ? ColorSpaces.Rec709 : ColorSpaces.Srgb;
+                RenderDigital(data, di.DigitalDrt, OutputTarget.Sdr(input));
+                ApplyCreative(data, lut, di.DigitalCreativeLutStrength);
+                ConvertPrintLutNativeOutput(data, NativeSpaceOf(Enum.Parse<LutOutputEncoding>(contract.Output)),
+                    target.Space, colorManagement);
+            }
+            return;
+        }
+        RenderDigital(data, di.DigitalDrt, target);
+    }
+
+    private static void RenderDigital(float[] data, DigitalCinemaDrt drt, OutputTarget target)
+    {
+        if (drt == DigitalCinemaDrt.Aces2V1)
+        {
+            Aces2Output.Render(data, target);
+            return;
+        }
         CineonToDisplay(data, target.HighlightHeadroom);
         OutputRender.Convert(data, Working, target.Space,
+            target.IsExtended ? GamutMapping.PreserveExtended : GamutMapping.Desaturate);
+        if (!target.IsExtended) OutputRender.Encode(data, target.Space);
+    }
+
+    private static void ApplyCreative(float[] data, CubeLut lut, double strength)
+    {
+        float[]? before = strength < 1 ? (float[])data.Clone() : null;
+        lut.Apply(data);
+        if (before == null) return;
+        float weight = (float)strength;
+        for (int i = 0; i < data.Length; i++)
+            data[i] = before[i] + (data[i] - before[i]) * weight;
+    }
+
+    private static void RenderCreativePq(float[] data, FrameParams cal, OutputTarget target,
+        CubeLut lut, double masterPeak)
+    {
+        var hdr = target.IsExtended ? target : OutputTarget.Hdr((float)cal.DerivedFromPeakNits!.Value);
+        bool aces = cal.CinemaDiSettings.DigitalDrt == DigitalCinemaDrt.Aces2V1;
+        if (aces) Aces2Output.RenderRec2020Linear(data, hdr.PeakNits);
+        else
+        {
+            CineonToDisplay(data, hdr.HighlightHeadroom);
+            OutputRender.Convert(data, Working, ColorSpaces.Rec2020, GamutMapping.PreserveExtended);
+        }
+        float scale = aces ? 100 : OutputTarget.ReferenceWhiteNits;
+        ParallelSweep.OverPixels(data.Length / 3, (start, end) =>
+        {
+            for (int i = start; i < end; i++) data[i] = Pq.FromNits(data[i] * scale);
+        });
+        ApplyCreative(data, lut, cal.CinemaDiSettings.DigitalCreativeLutStrength);
+        Pq.DecodeToCarrier(data, OutputTarget.ReferenceWhiteNits);
+        PrintStockCatalog.MapPeak(data, masterPeak, hdr);
+        if (!target.IsExtended) PrintStockCatalog.MapPeak(data, hdr.PeakNits, target);
+        OutputRender.Convert(data, ColorSpaces.Rec2020, target.Space,
             target.IsExtended ? GamutMapping.PreserveExtended : GamutMapping.Desaturate);
         if (!target.IsExtended) OutputRender.Encode(data, target.Space);
     }
@@ -907,6 +1003,7 @@ public static class ColorPipeline
     /// </summary>
     public static void ToOutputSpaceVia(float[] data, CubeLut lut, ColorSpaceDef output)
     {
+        PrintLuts.RequireCineon(lut);
         // Into the cube's own primaries. Rec709 shares sRGB's, so for the common case this is the
         // same matrix the pass-through path applies — what differs is what happens after it.
         OutputRender.Convert(data, Working, LutOutput, GamutMapping.Clip);
@@ -977,6 +1074,7 @@ public static class ColorPipeline
     {
         ArgumentNullException.ThrowIfNull(data);
         ArgumentNullException.ThrowIfNull(lut);
+        PrintLuts.RequireCineon(lut);
         ArgumentNullException.ThrowIfNull(colorManagement);
         if (contract.Output == LutOutputEncoding.Unknown)
         {

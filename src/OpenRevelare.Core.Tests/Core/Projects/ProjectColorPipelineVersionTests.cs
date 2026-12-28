@@ -188,7 +188,7 @@ public sealed class ProjectColorPipelineVersionTests
 
     [Theory]
     [InlineData(1)]
-    [InlineData(7)]
+    [InlineData(8)]
     public void Load_rejects_schema_versions_outside_the_supported_range(int version)
     {
         WithTempProject(path =>
@@ -204,7 +204,7 @@ public sealed class ProjectColorPipelineVersionTests
 
             InvalidDataException error = Assert.Throws<InvalidDataException>(() => Project.Load(path));
             Assert.Contains("2", error.Message, StringComparison.Ordinal);
-            Assert.Contains("2–6", error.Message, StringComparison.Ordinal);
+            Assert.Contains("2–7", error.Message, StringComparison.Ordinal);
         });
     }
 

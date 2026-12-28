@@ -46,6 +46,12 @@ public static class EffectiveFrameParameters
         RequireEnabled(cal.RenderWorkflow);
         if (cal.RenderWorkflow == RenderWorkflowMode.Modern) result.CinemaDiSettings = new();
         else result.ModernSettings = new();
+        if (cal.RenderWorkflow == RenderWorkflowMode.CinemaDi && !result.AllowsPrintLut(version))
+        {
+            result.CinemaDiSettings.PrintLut = "";
+            result.CinemaDiSettings.PrintLutOutput = "";
+            result.CinemaDiSettings.ExternalContract = null;
+        }
         if (cal.RenderWorkflow == RenderWorkflowMode.Darkroom)
         {
             result.CinemaDiSettings = new();
@@ -78,6 +84,14 @@ internal readonly struct ResolvedRenderPlan
     internal FrameParams Parameters { get; }
     internal ColorPipelineVersion Version { get; }
 
+    private ResolvedRenderPlan(FrameParams projected, ColorPipelineVersion version)
+    {
+        Parameters = projected;
+        Version = version;
+    }
+
+    internal ResolvedRenderPlan Sdr(ColorSpaceDef space) => new(Parameters.SdrProjection(space, Version), Version);
+
     internal ResolvedRenderPlan(FrameParams cal, ColorPipelineVersion version, RollCalibration? rollCalibration)
     {
         Parameters = EffectiveFrameParameters.Resolve(cal, version, rollCalibration);
@@ -92,10 +106,11 @@ public static class ExportDependencyCheck
 {
     public static bool RequiresPrintLut(FrameParams cal, ColorPipelineVersion version, ExportDeliveryIntent intent)
     {
-        if (intent != ExportDeliveryIntent.Finished || cal.IsPositiveFilm || !cal.AllowsPrintLut(version)
-            || string.IsNullOrWhiteSpace(cal.PrintLut)) return false;
+        if (intent != ExportDeliveryIntent.Finished || cal.IsPositiveFilm || !cal.AllowsPrintLut(version)) return false;
+        if (string.IsNullOrWhiteSpace(cal.PrintLut)) return version == ColorPipelineVersion.DiV3;
         if (version == ColorPipelineVersion.LegacyV1) return cal.DisplayReferredStage2;
         // Missing or undeclared files are dependencies too. The export preflight reports them.
+        if (version == ColorPipelineVersion.DiV3 && cal.CinemaDiSettings.ExternalContract != null) return true;
         var lut = PrintLuts.Resolve(cal.PrintLut);
         if (lut is null) return true;
         var contract = cal.LutContractFor(lut, version);

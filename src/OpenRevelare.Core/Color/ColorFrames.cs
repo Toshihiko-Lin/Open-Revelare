@@ -111,8 +111,99 @@ public enum RenderSignalKind
     ReconstructedSceneLinear,
 }
 
+/// <summary>Only effective post-v6 transforms get an extension. Dormant grades are excluded.</summary>
+public abstract record RenderTransformIdentity
+{
+    public sealed record Paper(string Stock, double Grade, double Matte, double Flash, string Toning,
+        double Red, double Green, double Blue, double Contrast, DarkroomBlackPointMode Mode, int BorderPixels = 0)
+        : RenderTransformIdentity;
+    public sealed record Digital(double Peak) : RenderTransformIdentity;
+    public sealed record Creative(DigitalCinemaDrt Drt, double Peak, bool Derived, string Path,
+        string FileSha256, string LatticeSha256, string Input, string Output, double MasterPeakNits, double Strength)
+        : RenderTransformIdentity;
+    public sealed record Print(string FileSha256, string LatticeSha256, string Output, double PeakNits)
+        : RenderTransformIdentity;
+    public sealed record Companion(RenderTransformIdentity? Template, RenderTransformIdentity? Master)
+        : RenderTransformIdentity;
+
+    internal static RenderTransformIdentity? For(FrameParams p)
+    {
+        if (p.IsPositiveFilm || p.OutputIntent == OutputIntent.None) return null;
+        if (p.UsesCreativeLut(ColorPipelineVersion.DiV3))
+        {
+            var di = p.CinemaDiSettings;
+            var look = di.DigitalCreativeContract!;
+            return new Creative(di.DigitalDrt, p.DerivedFromPeakNits ?? (p.ResolvedOutputTarget.IsExtended ? p.HdrPeakNits : 100),
+                p.DerivedFromPeakNits.HasValue, di.DigitalCreativeLut, look.FileSha256, look.LatticeSha256,
+                look.Input, look.Output, look.MasterPeakNits, di.DigitalCreativeLutStrength);
+        }
+        if (PrintStockCatalog.UsesWideBound(p))
+        {
+            bool hdr = p.ResolvedOutputTarget.IsExtended;
+            if (p.CinemaDiSettings.RenderBranch == CinemaDiRenderBranch.DigitalCinema)
+                return new Digital(hdr ? p.HdrPeakNits : 100);
+            if (PrintStockCatalog.Find(p.PrintLut) is { } stock)
+            {
+                var member = hdr ? stock.Hdr : stock.Sdr;
+                return new Print(member.Sha256, member.LatticeSha256, member.Output, hdr ? p.HdrPeakNits : 100);
+            }
+            var pq = p.CinemaDiSettings.ExternalContract!;
+            return new Print(pq.FileSha256, pq.LatticeSha256, FormattableString.Invariant(
+                $"Rec2020Pq/{pq.MasterPeakNits:R}/{(hdr ? "native" : "derived")}/{p.DerivedFromPeakNits:R}"), hdr ? p.HdrPeakNits : 100);
+        }
+        var d = p.DarkroomSettings;
+        if (p.RenderWorkflow == RenderWorkflowMode.Darkroom &&
+            (d.BlackPointMode != DarkroomBlackPointMode.PaperProof || d.PrePaperContrast != 1))
+        {
+            var stock = DarkroomPaperCatalog.Resolve(d.PaperStock, p.Monochrome);
+            var u = d.EnlargerLogExposure;
+            return new Paper(stock.Id, stock.IsMonochrome ? d.PaperGrade : 2, d.PaperSurfaceMatte, d.PaperPreflash,
+                stock.IsMonochrome ? d.BwToning : "", u[0], u[1], u[2], d.PrePaperContrast, d.BlackPointMode);
+        }
+        if (p.AllowsPrintLut(ColorPipelineVersion.DiV3) && p.CinemaDiSettings.ExternalContract is { } contract
+            && (contract.Output != nameof(LutOutputEncoding.Rec2020Pq) || p.ResolvedOutputTarget.IsExtended))
+            return new Print(contract.FileSha256, contract.LatticeSha256, contract.Output,
+                p.ResolvedOutputTarget.IsExtended ? p.HdrPeakNits : 0);
+        return null;
+    }
+
+    internal void Write(BinaryWriter writer)
+    {
+        switch (this)
+        {
+            case Paper p:
+                writer.Write("paper/v1");
+                writer.Write(p.Stock); writer.Write(p.Grade); writer.Write(p.Matte); writer.Write(p.Flash);
+                writer.Write(p.Toning); writer.Write(p.Red); writer.Write(p.Green); writer.Write(p.Blue);
+                writer.Write(p.Contrast); writer.Write((int)p.Mode); writer.Write(p.BorderPixels);
+                break;
+            case Creative c:
+                writer.Write("digital/creative/v1/" + NegativeSceneAdapter.Id);
+                writer.Write((int)c.Drt); writer.Write(c.Peak); writer.Write(c.Derived);
+                writer.Write(c.Path); writer.Write(c.FileSha256); writer.Write(c.LatticeSha256);
+                writer.Write(c.Input); writer.Write(c.Output); writer.Write(c.MasterPeakNits); writer.Write(c.Strength);
+                break;
+            case Digital digital:
+                writer.Write("aces2/v1/" + NegativeSceneAdapter.Id);
+                writer.Write(digital.Peak);
+                break;
+            case Print p:
+                writer.Write("film_print/cineon_print_density_full/v1");
+                writer.Write(p.FileSha256); writer.Write(p.LatticeSha256); writer.Write(p.Output); writer.Write(p.PeakNits);
+                break;
+            case Companion c:
+                writer.Write(c.Master is Digital || c.Master is Print print && print.Output.StartsWith("Rec2020Pq", StringComparison.Ordinal) ? "matched_base/v2" : "matched_base/v1");
+                writer.Write(c.Template != null); c.Template?.Write(writer);
+                writer.Write(c.Master != null); c.Master?.Write(writer);
+                break;
+            default: throw new NotSupportedException("Unknown render transform.");
+        }
+    }
+}
+
 public sealed record OutputRecipe
 {
+    public RenderTransformIdentity? TransformIdentity { get; init; }
     public ColorPipelineVersion PipelineVersion { get; }
     public ColorProfileRef RequestedOutputProfile { get; }
     public RenderingIntent Intent { get; }
@@ -218,6 +309,14 @@ public abstract record RenderFingerprint
             AppendInt32(hash, (int)recipe.SignalKind);
             AppendBoolean(hash, recipe.OmitIccOnExport);
             if (!recipe.IsPositiveFilm) AppendInt32(hash, (int)recipe.DeliveryIntent);
+            if (recipe.TransformIdentity is { } transform)
+            {
+                using var block = new MemoryStream();
+                using (var writer = new BinaryWriter(block, Encoding.UTF8, leaveOpen: true)) transform.Write(writer);
+                AppendString(hash, "OpenRevelare.RenderTransform/v1");
+                AppendInt32(hash, checked((int)block.Length));
+                hash.AppendData(block.GetBuffer().AsSpan(0, (int)block.Length));
+            }
         }
 
         return new Computed(Convert.ToHexString(hash.GetHashAndReset()).ToLowerInvariant());
@@ -327,6 +426,7 @@ public sealed class RenderedFrame
     private readonly Func<RenderFingerprint>? _deferredFingerprint;
     private readonly RenderFingerprint? _eagerFingerprint;
     private RenderFingerprint? _fingerprint;
+    internal CinemaMasterStamp? CinemaStamp { get; set; }
 
     public ImageBuffer Pixels { get; }
     public CharacterizedPixelEncoding Encoding { get; }
@@ -403,7 +503,18 @@ public sealed class RenderedFrame
     /// Retains the exact encoding/profile/recipe identity when a post-render spatial operation
     /// (for example export downsampling) replaces only the pixel storage.
     /// </summary>
-    public RenderedFrame WithPixels(ImageBuffer pixels)
+    public RenderedFrame WithPixels(ImageBuffer pixels) => WithPixels(pixels, Recipe);
+
+    public RenderedFrame WithPaperBorder(ImageBuffer pixels)
+    {
+        if (Recipe.TransformIdentity is not RenderTransformIdentity.Paper paper) return WithPixels(pixels);
+        return WithPixels(pixels, Recipe with
+        {
+            TransformIdentity = paper with { BorderPixels = (pixels.Width - Pixels.Width) / 2 },
+        });
+    }
+
+    private RenderedFrame WithPixels(ImageBuffer pixels, OutputRecipe recipe)
     {
         ArgumentNullException.ThrowIfNull(pixels);
         // HasComputedFingerprint, not Fingerprint: the export path calls this for every
@@ -413,9 +524,9 @@ public sealed class RenderedFrame
             ? new RenderedFrame(
                 pixels,
                 Encoding,
-                Recipe,
-                () => RenderFingerprint.ComputeManaged(pixels, Encoding, Recipe))
-            : new RenderedFrame(pixels, Encoding, Recipe, Fingerprint);
+                recipe,
+                () => RenderFingerprint.ComputeManaged(pixels, Encoding, recipe))
+            : new RenderedFrame(pixels, Encoding, recipe, Fingerprint);
     }
 }
 

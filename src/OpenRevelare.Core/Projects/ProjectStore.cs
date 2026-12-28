@@ -22,6 +22,7 @@ internal static class ProjectStore
             // idle pause, and a process killed mid-write would otherwise leave a truncated project —
             // i.e. lose the whole roll's edit rather than the last few seconds of it.
             AtomicFile.WriteAllText(path, json);
+            d.LoadedFormatVersion = root["version"]!.GetValue<int>();
             return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(json)));
         }
         finally { gate.ReleaseMutex(); }

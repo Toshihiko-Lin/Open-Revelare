@@ -53,19 +53,19 @@ public static class Pipeline
             colorManagement, baseSpace, ct);
     }
 
-    private static (RenderedFrame Master, RenderedFrame SdrBase) RenderHdrWithSdrBase(
+    internal static (RenderedFrame Master, RenderedFrame SdrBase) RenderHdrWithSdrBase(
         WorkingFrame source, ResolvedRenderPlan plan, IColorManagementEngine colorManagement,
-        ColorSpaceDef baseSpace, CancellationToken ct)
+        ColorSpaceDef baseSpace, CancellationToken ct, RenderedFrame? verifiedMaster = null)
     {
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(colorManagement);
         PreparedFilmFrame physical = PrepareFilm(source, plan);
         ct.ThrowIfCancellationRequested();
-        RenderedFrame master = RenderPreparedFilm(physical, plan, colorManagement);
+        RenderedFrame master = verifiedMaster ?? RenderPreparedFilm(physical, plan, colorManagement);
         ct.ThrowIfCancellationRequested();
         // The preparation is local to this call. Once the master owns its copy, finish
         // the preparation's buffer in place for the SDR template.
-        plan.Parameters.ApplySdrRendition(baseSpace, plan.Version);
+        plan = plan.Sdr(baseSpace);
         FinishManaged(physical.Pixels, physical.Fill, plan, colorManagement);
         var template = DescribeRenderedPixels(physical.Pixels, plan);
         ct.ThrowIfCancellationRequested();
@@ -251,7 +251,7 @@ public static class Pipeline
             }
             else
             {
-                gamutPolicy = applied is { } sdrLut
+                gamutPolicy = applied is { Contract.IsExtendedOutput: true } ? "PQ print, derived SDR" : applied is { } sdrLut
                     ? $"print-LUT {sdrLut.Contract} native {ColorPipeline.NativeSpaceOf(sdrLut.Contract.Output).Name} -> exact output ICC (relative colorimetric, BPC off)"
                     : "managed exact built-in output profile";
                 encoding = new CharacterizedPixelEncoding(
@@ -293,6 +293,7 @@ public static class Pipeline
             pixelProfileMismatch: false)
         {
             SignalKind = signal,
+            TransformIdentity = di ? RenderTransformIdentity.For(cal) : null,
             IsPositiveFilm = di && cal.IsPositiveFilm,
             DeliveryIntent = signal != RenderSignalKind.CineonPrintingDensityLog ? ExportDeliveryIntent.Finished
                 : native || darkroom ? ExportDeliveryIntent.CineonBase : ExportDeliveryIntent.CineonGraded,
@@ -394,7 +395,10 @@ public static class Pipeline
         bool trackFill = plan.Parameters.OutputIntent != OutputIntent.None;
         var pixels = ProcessPhysical(source.Pixels, plan, trackFill, out var fill);
         FinishManaged(pixels, fill, plan, colorManagement);
-        return DescribeRenderedPixels(pixels, plan);
+        var rendered = DescribeRenderedPixels(pixels, plan);
+        if (trackFill && plan.Version == ColorPipelineVersion.DiV3 && PrintStockCatalog.UsesWideBound(plan.Parameters))
+            rendered.CinemaStamp = CinemaMasterStamp.Capture(source, plan, pixels);
+        return rendered;
     }
 
     /// <summary>Prepare the physical and geometric stage. No output look or creative controls
@@ -499,7 +503,9 @@ public static class Pipeline
             // multiplicative and levels/contrast/curves are open-ended above, so they can push
             // a rendered value back past the ceiling the shoulder established.
             Stage2.ApplyManagedToExtendedTarget(pixels.Data, cal, target.HighlightHeadroom, version);
-            HighlightRolloff.BoundAbove(pixels.Data, target.HighlightHeadroom);
+            if (version == ColorPipelineVersion.DiV3 && PrintStockCatalog.UsesWideBound(cal))
+                HighlightRolloff.BoundBt2020(pixels.Data, target.HighlightHeadroom);
+            else HighlightRolloff.BoundAbove(pixels.Data, target.HighlightHeadroom);
 
         }
         else

@@ -4,6 +4,93 @@ using System.Runtime.CompilerServices;
 
 namespace OpenRevelare.Core;
 
+/// <summary>A new external import binds both the exact file and the parsed lattice to its contract.</summary>
+public sealed record ExternalPrintContract(string FileSha256, string LatticeSha256, string InputOrigin,
+    string OutputOrigin, string Output)
+{
+    public bool DeriveSdr { get; init; }
+    public double MasterPeakNits { get; init; } = 1000;
+
+    internal void Validate(string path, string output)
+    {
+        static bool Digest(string? value) => value is { Length: 64 } && value.All(Uri.IsHexDigit);
+        if (MasterPeakNits is not (> 203 and <= 10000) || DeriveSdr && Output != nameof(LutOutputEncoding.Rec2020Pq)
+            || string.IsNullOrWhiteSpace(path) || PrintLuts.IsBuiltin(path) || !Digest(FileSha256) || !Digest(LatticeSha256)
+            || InputOrigin is not ("header" or "user") || OutputOrigin is not ("header" or "user")
+            || Output != output || !Enum.TryParse<LutOutputEncoding>(Output, out var encoding)
+            || !Enum.IsDefined(encoding) || encoding == LutOutputEncoding.Unknown || encoding.ToString() != Output)
+            throw new InvalidDataException("Invalid external LUT contract.");
+    }
+
+    public void Verify(CubeLut lut, string path, string output)
+    {
+        PrintLuts.RequireCineon(lut);
+        Validate(path, output);
+        if (Output == nameof(LutOutputEncoding.Rec2020Pq) &&
+            (lut.MinimumCode < 0 || lut.MaximumCode > Pq.FromNits((float)MasterPeakNits) + 1e-5f))
+            throw new InvalidDataException("PQ lattice exceeds its declared mastering range.");
+        if (lut.FileSha256 != FileSha256 || lut.ContentIdentity != LatticeSha256 || lut.ImportError != null
+            || (InputOrigin == "header") != lut.HasDeclaredInput
+            || (OutputOrigin == "header") != (lut.OutputEncoding != LutOutputEncoding.Unknown)
+            || OutputOrigin == "header" && Output != lut.OutputEncoding.ToString())
+            throw new InvalidDataException("LUT revision or declaration changed. Relink or import the file again.");
+    }
+}
+
+/// <summary>A creative transform operates on display codes after the digital rendering transform.</summary>
+public sealed record ExternalCreativeLutContract(string FileSha256, string LatticeSha256, string InputOrigin,
+    string Input, string OutputOrigin, string Output, double MasterPeakNits = 1000)
+{
+    public bool AppliesTo(bool hdr) => hdr == (Input == nameof(LutInputEncoding.Rec2020Pq));
+
+    public void Validate(string path)
+    {
+        if (string.IsNullOrWhiteSpace(path) || PrintLuts.IsBuiltin(path))
+            throw new InvalidDataException("Expected an external creative LUT file.");
+        ValidateFields();
+    }
+
+    private void ValidateFields()
+    {
+        static bool Digest(string? s) => s is { Length: 64 } && s.All(Uri.IsHexDigit);
+        if (!Digest(FileSha256) || !Digest(LatticeSha256)
+            || InputOrigin is not ("header" or "user") || OutputOrigin is not ("header" or "user")
+            || Input is not ("Rec709" or "Srgb" or "Rec2020Pq")
+            || Output is not ("Rec709" or "DciP3" or "Srgb" or "Rec2020Pq"))
+            throw new InvalidDataException(CoreText.T("数字电影需要 Rec.709、sRGB 或 Rec.2020 PQ 显示域 LUT。"));
+        if ((Input == "Rec2020Pq") != (Output == "Rec2020Pq"))
+            throw new InvalidDataException(CoreText.T("创意 LUT 的输入与输出必须同为 SDR 或同为 PQ。"));
+        if (Output == "Rec2020Pq" && MasterPeakNits is not (> 203 and <= 10000))
+            throw new InvalidDataException("203 < PQ ≤ 10000 nits");
+    }
+
+    public void Verify(CubeLut lut, string path)
+    {
+        Validate(path);
+        VerifySnapshot(lut);
+    }
+
+    internal void VerifyImport(CubeLut lut)
+    {
+        ValidateFields();
+        VerifySnapshot(lut);
+    }
+
+    internal void VerifySnapshot(CubeLut lut)
+    {
+        if (Output == "Rec2020Pq" && (lut.MinimumCode < 0 || lut.MaximumCode > 1))
+            throw new InvalidDataException(CoreText.T("PQ 码值必须在 0 到 1 之间。"));
+        if (lut.FileSha256 != FileSha256 || lut.ContentIdentity != LatticeSha256 || lut.ImportError != null
+            || (InputOrigin == "header") != lut.HasDeclaredInput
+            || lut.HasDeclaredInput && CubeLut.ParseInput(lut.DeclaredInputText!)?.ToString() != Input
+            || lut.InputEncodingSource == LutInputEncodingSource.CallerSpecified && lut.InputEncoding.ToString() != Input
+            || (OutputOrigin == "header") != (lut.DeclaredOutput != LutOutputEncoding.Unknown)
+            || lut.DeclaredOutput != LutOutputEncoding.Unknown && lut.DeclaredOutput.ToString() != Output
+            || lut.OutputEncoding != LutOutputEncoding.Unknown && lut.OutputEncoding.ToString() != Output)
+            throw new InvalidDataException(CoreText.T("LUT 文件或声明已更改，请重新链接或导入。"));
+    }
+}
+
 /// <summary>
 /// Resolves <see cref="FrameParams.PrintLut"/> paths to loaded cubes, once each.
 ///
@@ -41,10 +128,18 @@ public static class PrintLuts
         return lut;
     }
 
+    public static LutProbeResult Inspect(string path)
+    {
+        if (!IsBuiltin(path)) return CubeLut.Inspect(path);
+        var stock = PrintStockCatalog.Find(path);
+        var result = CubeLut.Probe(path, () => (ResolveRaw(path) ?? LoadBuiltin(path)).Describe());
+        return result with { IsBuiltin = true, IsPairedStock = stock != null, Title = stock?.Name ?? result.Title };
+    }
+
     public static bool IsCurrent(string? path)
     {
         if (string.IsNullOrWhiteSpace(path)) return true;
-        CubeLut? lut = Resolve(path);
+        CubeLut? lut = ResolveRaw(path);
         if (lut is null) return false;
         if (IsBuiltin(path)) return true;
         try { return Revisions.TryGetValue(lut, out var revision) && revision == RevisionOf(path); }
@@ -100,13 +195,14 @@ public static class PrintLuts
     public static IReadOnlyList<(string Id, string Name)> Bundled()
     {
         var list = new List<(string Id, string Name)>();
-        foreach ((_, string name) in Builtins)
-            list.Add((BundledPrefix + name + ".cube", name));
+        foreach ((string id, string name) in Builtins)
+            if (typeof(PrintLuts).Assembly.GetManifestResourceInfo($"OpenRevelare.Core.Assets.Luts.{id[1..]}.cube") != null)
+                list.Add((BundledPrefix + name + ".cube", name));
         foreach (string file in InFolder(BundledDir))
         {
             string name = Path.GetFileName(file);
             // Older installations/build directories may still contain the external copies.
-            if (FindEmbeddedBundled(name) is not null) continue;
+            if (list.Any(stock => string.Equals(stock.Id, BundledPrefix + name, StringComparison.OrdinalIgnoreCase))) continue;
             list.Add((BundledPrefix + name, Path.GetFileNameWithoutExtension(name)));
         }
         list.Sort((a, b) => StringComparer.OrdinalIgnoreCase.Compare(a.Name, b.Name));
@@ -115,7 +211,7 @@ public static class PrintLuts
 
     /// <summary>Whether <paramref name="path"/> names a built-in or bundled cube rather than a file the user picked.</summary>
     public static bool IsBuiltin(string? path) =>
-        !string.IsNullOrWhiteSpace(path) && path[0] == ':'
+        PrintStockCatalog.Find(path) != null || !string.IsNullOrWhiteSpace(path) && path[0] == ':'
         && (FindBuiltin(path) is not null || IsBundledSentinel(path));
 
     private static bool IsBundledSentinel(string path) =>
@@ -144,11 +240,13 @@ public static class PrintLuts
     /// </summary>
     private static CubeLut LoadBuiltin(string id)
     {
+        if (PrintStockCatalog.Find(id) is { } stock) return PrintStockCatalog.Load(stock.Sdr);
         if (IsBundledSentinel(id))
         {
             string fileName = id[BundledPrefix.Length..];
             string? embeddedId = FindEmbeddedBundled(fileName);
-            if (embeddedId is null)
+            if (embeddedId is null || typeof(PrintLuts).Assembly.GetManifestResourceInfo(
+                $"OpenRevelare.Core.Assets.Luts.{embeddedId[1..]}.cube") == null)
                 return CubeLut.Load(Path.Combine(BundledDir, fileName));
             id = embeddedId;
         }
@@ -204,7 +302,17 @@ public static class PrintLuts
     /// missing should still render — as a pass-through, which is what it did before the LUT was
     /// chosen — rather than fail to open. <see cref="Validate"/> is the call that reports why.
     /// </summary>
-    public static CubeLut? Resolve(string? path)
+    public static CubeLut? Resolve(string? path) =>
+        ResolveRaw(path) is { InputEncoding: LutInputEncoding.Cineon } lut ? lut : null;
+
+    internal static CubeLut? ResolveForPrint(string path)
+    {
+        var lut = ResolveRaw(path);
+        if (lut != null) RequireCineon(lut);
+        return lut;
+    }
+
+    private static CubeLut? ResolveRaw(string? path)
     {
         if (string.IsNullOrWhiteSpace(path)) return null;
         return Cache.GetOrAdd(path, static p =>
@@ -221,8 +329,79 @@ public static class PrintLuts
     public static CubeLut Validate(string path)
     {
         var lut = ReadDetached(path);
+        RequireCineon(lut);
+        if (lut.ImportError is { } error) throw new InvalidDataException(error);
         Cache[path] = lut;
         return lut;
+    }
+
+    public static ExternalPrintContract ConfirmImport(CubeLut lut, bool confirmCineon, LutOutputEncoding output)
+    {
+        RequireCineon(lut);
+        if (lut.ImportError is { } error) throw new InvalidDataException(error);
+        if (!lut.HasDeclaredInput && !confirmCineon)
+            throw new InvalidDataException("Confirm full-range Cineon printing density with --lut-input cineon-print-density.");
+        if (!Enum.IsDefined(output) || output == LutOutputEncoding.Unknown)
+            throw new InvalidDataException("Select the LUT output encoding (--lut-output).");
+        if (lut.OutputEncoding != LutOutputEncoding.Unknown && lut.OutputEncoding != output)
+            throw new InvalidDataException("The selected output conflicts with the LUT header.");
+        return new(lut.FileSha256 ?? throw new InvalidDataException("Missing LUT file identity."), lut.ContentIdentity,
+            lut.HasDeclaredInput ? "header" : "user", lut.OutputEncoding == LutOutputEncoding.Unknown ? "user" : "header",
+            output.ToString());
+    }
+
+    internal static void RequireCineon(CubeLut lut)
+    {
+        if (lut.InputEncoding != LutInputEncoding.Cineon ||
+            lut.DeclaredInputText is { } declared && CubeLut.ParseInput(declared) != LutInputEncoding.Cineon)
+            throw new InvalidDataException(CoreText.T("模拟拷贝片仅支持 Cineon 输入，请切至「现代数字电影」使用显示域 LUT。"));
+    }
+
+    public static ExternalCreativeLutContract ConfirmCreativeImport(CubeLut lut, LutInputEncoding input,
+        LutOutputEncoding output, double masterPeakNits = 1000)
+    {
+        if (lut.ImportError is { } error) throw new InvalidDataException(error);
+        if (output == LutOutputEncoding.Unknown) throw new InvalidDataException(CoreText.T("请选择输出编码"));
+        if (lut.HasDeclaredInput && lut.InputEncoding == LutInputEncoding.Cineon)
+            throw new InvalidDataException(CoreText.T("Cineon 拷贝片 LUT，请切至「模拟拷贝片」分支使用"));
+        var contract = new ExternalCreativeLutContract(
+            lut.FileSha256 ?? throw new InvalidDataException("Missing LUT file identity."), lut.ContentIdentity,
+            lut.HasDeclaredInput ? "header" : "user", input.ToString(),
+            lut.DeclaredOutput == LutOutputEncoding.Unknown ? "user" : "header", output.ToString(), masterPeakNits);
+        contract.VerifyImport(lut);
+        return contract;
+    }
+
+    public static ExternalCreativeLutContract? DeclaredCreativeContract(string path)
+    {
+        var lut = ResolveRaw(path);
+        return lut is { HasDeclaredInput: true, ImportError: null, OutputEncoding: not LutOutputEncoding.Unknown }
+            ? ConfirmCreativeImport(lut, lut.InputEncoding, lut.OutputEncoding) : null;
+    }
+
+    public static bool IsCreativeCurrent(string path, ExternalCreativeLutContract? contract)
+    {
+        if (contract == null || !IsCurrent(path) || ResolveRaw(path) is not { } lut) return false;
+        try { contract.Verify(lut, path); return true; }
+        catch (InvalidDataException) { return false; }
+    }
+
+    public static CubeLut? ResolveCreative(string? path, ExternalCreativeLutContract? contract)
+    {
+        if (string.IsNullOrWhiteSpace(path) && contract == null) return null;
+        if (contract == null || string.IsNullOrWhiteSpace(path)) throw new InvalidDataException("Missing creative LUT contract or path.");
+        contract.Validate(path);
+        var lut = ResolveRaw(path) ?? throw new IOException(CoreText.T("LUT 不可用：") + path);
+        RequireCurrent(path);
+        contract.VerifySnapshot(lut);
+        return lut.WithCreativeEncoding(Enum.Parse<LutInputEncoding>(contract.Input), Enum.Parse<LutOutputEncoding>(contract.Output));
+    }
+
+    public static void PublishImport(string path, CubeLut lut)
+    {
+        if (!Revisions.TryGetValue(lut, out var revision) || revision != RevisionOf(path))
+            throw new IOException("LUT changed during import.");
+        Cache[path] = lut;
     }
 
     /// <summary>Drops a cached entry so an edited file is picked up again.</summary>

@@ -17,8 +17,10 @@ internal static class ProjectResourceResolver
         foreach (Project.Frame frame in data.Frames)
         {
             frame.SourcePath = Resolve(frame.SourcePath)!;
+            var di = frame.Params.CinemaDiSettings;
+            di.DigitalCreativeLut = Resolve(di.DigitalCreativeLut)!;
             if (!string.IsNullOrWhiteSpace(frame.Params.PrintLut) && !PrintLuts.IsBuiltin(frame.Params.PrintLut))
-                frame.Params.PrintLut = Resolve(frame.Params.PrintLut)!;
+                frame.Params.CinemaDiSettings.PrintLut = Resolve(frame.Params.PrintLut)!;
         }
     }
 
@@ -37,8 +39,16 @@ internal static class ProjectResourceResolver
             foreach (var frame in frames)
             {
                 Map(frame, "source_path");
-                Map(frame, "print_lut", lut: true);
-                Map(frame?["cinema_di"], "print_lut", lut: true);
+                if ((int?)root["version"] >= 7 && frame?["cinema_di"] is { } cinema)
+                {
+                    Map(cinema["film_print"], "path", lut: true);
+                    Map(cinema, "digital_creative_lut");
+                }
+                else
+                {
+                    Map(frame, "print_lut", lut: true);
+                    Map(frame?["cinema_di"], "print_lut", lut: true);
+                }
             }
     }
 

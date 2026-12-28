@@ -8,6 +8,12 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <!-- Only the redistributable members in pack revision 1 may enter a published assembly. -->
+    <PrintStock Include="or.vision2383.d65;or.vision2393.d65;or.eterna3513di.d65;or.eterna3523xd.d65;or.bw2302.d65" />
+    <!-- Historical color release prints, with the same paired output contract. -->
+    <PrintStock Include="or.kodak5383.d65;or.kodak5384.d65;or.exr5386.d65" />
+    <EmbeddedResource Include="Assets/PrintStocks/pack.json;@(PrintStock->'Assets/PrintStocks/%(Identity).sdr.cube');@(PrintStock->'Assets/PrintStocks/%(Identity).hdr.cube')"
+                      LogicalName="OpenRevelare.PrintStocks.%(Filename)%(Extension)" />
     <EmbeddedResource Include="Assets/Papers/*.json" LogicalName="OpenRevelare.Core.Papers.%(Filename)%(Extension)" />
     <EmbeddedResource Include="Assets\Lensfun\database.zip" LogicalName="OpenRevelare.Core.Lensfun.database.zip" />
     <None Update="Assets\Lensfun\SOURCE.txt;Assets\Lensfun\COPYING.CC_BY-SA_3.0"
@@ -27,16 +33,17 @@
     <None Include="..\..\packaging\metadata\licenses\*.txt" Link="licenses\metadata\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 
-  <!--
-    随程序发行的 LUT 文件夹：Assets\Luts\*.cube 原样复制到产物的 luts\ 下（Gui / Cli / Tests
-    引用 Core 时一并带走），选片器把这个文件夹列在最前面，工程里存的是 :luts/<文件名> 这样的
-    记号而不是本机绝对路径——换台机器打开照样渲染。见 PrintLuts.BundledDir / PrintLuts.Bundled。
-
-    两张 D65 只嵌进程序集，不再复制一份到 luts/。旧版 :kodak-2383 / :fujifilm-3513di
-    和新版 :luts/<文件名> 均解析到同一份资源，选片器仍列出全部六张 LUT。
-  -->
-  <ItemGroup>
-    <None Include="Assets\Luts\*.cube" Link="luts\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  <!-- Local builds retain six legacy fixtures and both D65 sentinels. A publish must
+       never reuse a previously compiled assembly containing the embedded fixtures. -->
+  <PropertyGroup Condition="'$(_IsPublishing)' == 'true'">
+    <IntermediateOutputPath>obj/$(Configuration)/publish-clean/</IntermediateOutputPath>
+    <OutputPath>bin/$(Configuration)/publish-clean/</OutputPath>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(_IsPublishing)' == 'true'">
+    <None Include="..\..\THIRD_PARTY_NOTICES.txt" Link="THIRD_PARTY_NOTICES.txt" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(_IsPublishing)' != 'true'">
+    <None Include="Assets\Luts\*.cube" Link="luts\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="Never" />
     <None Update="Assets\Luts\Rec709 Kodak 2383 D65.cube;Assets\Luts\Rec709 Fujifilm 3513DI D65.cube" CopyToOutputDirectory="Never" CopyToPublishDirectory="Never" />
     <EmbeddedResource Include="Assets\Luts\Rec709 Kodak 2383 D65.cube" LogicalName="OpenRevelare.Core.Assets.Luts.kodak-2383.cube" />
     <EmbeddedResource Include="Assets\Luts\Rec709 Fujifilm 3513DI D65.cube" LogicalName="OpenRevelare.Core.Assets.Luts.fujifilm-3513di.cube" />

@@ -338,6 +338,9 @@ public sealed class HdrGainMap
         RequireHdr(hdr);
         if (template.Pixels.Width != hdr.Pixels.Width || template.Pixels.Height != hdr.Pixels.Height)
             throw new ArgumentException("SDR template and HDR master must share one geometry.");
+        bool v2 = hdr.Recipe.TransformIdentity is RenderTransformIdentity.Digital or RenderTransformIdentity.Creative ||
+            hdr.Recipe.TransformIdentity is RenderTransformIdentity.Print print &&
+            print.Output.StartsWith("Rec2020Pq", StringComparison.Ordinal);
         float[] sdr = template.Pixels.Data;
         var decode = new OutputRender.SampleDecoder(baseSpace);
         float[] pixels = HdrInBaseGamut(hdr, baseSpace);
@@ -349,6 +352,7 @@ public sealed class HdrGainMap
                 float ys = wr * decode.Decode(sdr[i]) + wg * decode.Decode(sdr[i + 1]) + wb * decode.Decode(sdr[i + 2]);
                 float yh = wr * pixels[i] + wg * pixels[i + 1] + wb * pixels[i + 2];
                 float scale = yh > 1e-10f && float.IsFinite(ys) ? Math.Max(0, ys) / yh : 0;
+                if (v2) scale = Math.Min(1, scale);
                 pixels[i] *= scale; pixels[i + 1] *= scale; pixels[i + 2] *= scale;
             }
         });
@@ -366,8 +370,13 @@ public sealed class HdrGainMap
         var buffer = new ImageBuffer(template.Pixels.Width, template.Pixels.Height, pixels).InheritSourceFrom(template.Pixels);
         var recipe = new OutputRecipe(template.Recipe.PipelineVersion, template.OutputProfile,
             template.Recipe.Intent, template.Recipe.BlackPointCompensation,
-            "HDR-master chroma / SDR-template luminance v1; uniform gamut bound", hdr.Recipe.PrintLutIdentity,
-            pixelProfileMismatch: false) { SignalKind = RenderSignalKind.DisplayReferred };
+            v2 ? "Matched Base v2" : "HDR-master chroma / SDR-template luminance v1; uniform gamut bound", hdr.Recipe.PrintLutIdentity,
+            pixelProfileMismatch: false)
+        {
+            SignalKind = RenderSignalKind.DisplayReferred,
+            TransformIdentity = template.Recipe.TransformIdentity == null && hdr.Recipe.TransformIdentity == null
+                ? null : new RenderTransformIdentity.Companion(template.Recipe.TransformIdentity, hdr.Recipe.TransformIdentity),
+        };
         return new RenderedFrame(buffer, template.Encoding, recipe,
             () => RenderFingerprint.ComputeManaged(buffer, template.Encoding, recipe));
     }

@@ -100,13 +100,14 @@ public sealed class FrameParams
 
     public RenderWorkflowMode RenderWorkflow { get; set; } = RenderWorkflowMode.Modern;
     public ModernModeSettings ModernSettings { get; set; } = new();
-    public CinemaDiModeSettings CinemaDiSettings { get; set; } = new();
+    // The original flat API is used to reconstruct pre-v7 grades. Roll creation supplies new settings.
+    public CinemaDiModeSettings CinemaDiSettings { get; set; } = new() { DigitalDrt = DigitalCinemaDrt.ClassicV1 };
     public DarkroomModeSettings DarkroomSettings { get; set; } = new();
     public FrameCalibrationOverride? CalibrationOverride { get; set; }
 
     public FinishAdjustments ActiveFinish => RenderWorkflow switch
     {
-        RenderWorkflowMode.CinemaDi => CinemaDiSettings.Finish,
+        RenderWorkflowMode.CinemaDi => CinemaDiSettings.ActiveFinish,
         RenderWorkflowMode.Darkroom => DarkroomSettings.Finish,
         _ => ModernSettings.Finish,
     };
@@ -120,7 +121,8 @@ public sealed class FrameParams
 
     /// <summary>Whether the stored LUT is a rendering dependency in this pipeline (D-039).</summary>
     public bool AllowsPrintLut(ColorPipelineVersion version) =>
-        version != ColorPipelineVersion.DiV3 || (!IsPositiveFilm && RenderWorkflow == RenderWorkflowMode.CinemaDi);
+        version != ColorPipelineVersion.DiV3 || (!IsPositiveFilm && RenderWorkflow == RenderWorkflowMode.CinemaDi
+            && CinemaDiSettings.RenderBranch == CinemaDiRenderBranch.FilmPrint);
 
     /// <summary>DiV3 negative exposure in stops, before the LUT or analytic rendering.</summary>
     public double PrintExposureEv { get => CinemaDiSettings.PrintExposureEv; set => CinemaDiSettings.PrintExposureEv = value; }
@@ -358,19 +360,59 @@ public sealed class FrameParams
         return q;
     }
 
+    internal FrameParams SdrProjection(ColorSpaceDef space, ColorPipelineVersion version)
+    {
+        // Source corrections and geometry are read-only, shared by the two finished plans.
+        var projected = (FrameParams)MemberwiseClone();
+        projected.CinemaDiSettings = CinemaDiSettings.Clone();
+        projected.ApplySdrRendition(space, version);
+        return projected;
+    }
+
+    public bool UsesCreativeLut(ColorPipelineVersion version, OutputTarget? target = null) =>
+        version == ColorPipelineVersion.DiV3 && !IsPositiveFilm && RenderWorkflow == RenderWorkflowMode.CinemaDi
+        && CinemaDiSettings.RenderBranch == CinemaDiRenderBranch.DigitalCinema
+        && CinemaDiSettings.DigitalCreativeLutStrength > 0
+        && CinemaDiSettings.DigitalCreativeContract?.AppliesTo((target ?? ResolvedOutputTarget).IsExtended || DerivedFromPeakNits.HasValue) == true;
+
+    // Only the projected SDR template carries this value. A standalone SDR request
+    // derives directly from the authored peak, without a delivery-specific shoulder.
+    internal double? DerivedFromPeakNits { get; private set; }
+
     // For a render-owned projection only, once the master has been finished.
     internal void ApplySdrRendition(ColorSpaceDef baseSpace, ColorPipelineVersion version)
     {
         if (!ResolvedOutputTarget.IsExtended) return;
+        // The companion follows the HDR grade, including bypass of dormant SDR looks.
+        if (version == ColorPipelineVersion.DiV3 && RenderWorkflow == RenderWorkflowMode.CinemaDi
+            && CinemaDiSettings.RenderBranch == CinemaDiRenderBranch.DigitalCinema)
+        {
+            if (UsesCreativeLut(version)) DerivedFromPeakNits = HdrPeakNits;
+            else if (CinemaDiSettings.DigitalCreativeContract != null) CinemaDiSettings.DigitalCreativeLutStrength = 0;
+        }
+        if (version == ColorPipelineVersion.DiV3 && AllowsPrintLut(version) &&
+            CinemaDiSettings.ExternalContract is { DeriveSdr: true } pq && HdrPeakNits < pq.MasterPeakNits)
+            DerivedFromPeakNits = HdrPeakNits;
         HdrPeakNits = 0d;
         OutputSpace = baseSpace.Name;
         if (!AllowsPrintLut(version)) return;
+        if (version == ColorPipelineVersion.DiV3 && (CinemaDiSettings.ExternalContract != null ||
+            PrintStockCatalog.Find(PrintLut) != null)) return;
         // Resolve rather than parse: whether the cube is an HDR LUT is a fact about the file
         // (or the roll's declaration), and an unloadable cube is dropped exactly as before so
         // the SDR surfaces still render.
         CubeLut? lut = PrintLuts.Resolve(PrintLut);
         if (lut is null || LutContractFor(lut).IsExtendedOutput)
         {
+            // Legacy PQ-only companions use the analytic SDR transform with the SAME trim.
+            if (version == ColorPipelineVersion.DiV3)
+            {
+                CinemaDiSettings.Finish = ActiveFinish;
+                CinemaDiSettings.RenderBranch = CinemaDiRenderBranch.DigitalCinema;
+                CinemaDiSettings.DigitalDrt = DigitalCinemaDrt.ClassicV1;
+                CinemaDiSettings.DigitalCreativeLutStrength = 0;
+                CinemaDiSettings.ExternalContract = null;
+            }
             PrintLut = "";
             PrintLutOutput = "";
         }
@@ -402,7 +444,11 @@ public sealed class FrameParams
     /// with the app — vendors license them individually — and because a path generalises to any
     /// stock the user owns without this enum growing a case per film.
     /// </summary>
-    public string PrintLut { get => CinemaDiSettings.PrintLut; set => CinemaDiSettings.PrintLut = value; }
+    public string PrintLut
+    {
+        get => CinemaDiSettings.PrintLut;
+        set => CinemaDiSettings.SetLegacyPath(value);
+    }
 
     /// <summary>
     /// The roll's declaration of what <see cref="PrintLut"/> emits — a
@@ -422,6 +468,7 @@ public sealed class FrameParams
     public LutContract LutContractFor(CubeLut lut, ColorPipelineVersion version = ColorPipelineVersion.ManagedV2)
     {
         ArgumentNullException.ThrowIfNull(lut);
+        PrintLuts.RequireCineon(lut);
         LutOutputEncoding output = Enum.TryParse(PrintLutOutput, ignoreCase: true, out LutOutputEncoding o)
                                    && Enum.IsDefined(o)
             ? o : lut.OutputEncoding;
@@ -654,6 +701,7 @@ public sealed class FrameParams
         DisplayReferredStage2 = DisplayReferredStage2,
         OutputSpace = OutputSpace,
         HdrPeakNits = HdrPeakNits,
+        DerivedFromPeakNits = DerivedFromPeakNits,
         RenderWorkflow = RenderWorkflow,
         ModernSettings = ModernSettings.Clone(),
         CinemaDiSettings = CinemaDiSettings.Clone(),

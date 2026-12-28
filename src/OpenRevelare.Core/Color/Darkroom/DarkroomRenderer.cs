@@ -146,6 +146,10 @@ public static class DarkroomRenderer
         if (target.IsExtended) throw new ArgumentException("Paper requires an SDR output.", nameof(target));
         var settings = cal.DarkroomSettings;
         var paper = DarkroomPaperCatalog.Resolve(settings.PaperStock, cal.Monochrome);
+        var appearance = PaperAppearance.Create(paper, settings);
+        double k = settings.PrePaperContrast;
+        const double grey = DarkroomPaperCurve.Grey;
+        double Expose(double h, double offset) => (k == 1 ? h : grey + k * (h - grey)) + offset;
         var u = settings.EnlargerLogExposure;
         var output = new OutputRender.PixelOutput(ColorSpaces.Srgb, target);
         if (paper.IsMonochrome)
@@ -157,14 +161,7 @@ public static class DarkroomRenderer
             // Fractional grades mix densities. Their lightest print can be slightly
             // darker than the linearly interpolated base used for the matte mapping.
             double printWhite = response.Reflectance(double.NegativeInfinity);
-            // Zero-luminance offsets in linear Rec.709, faded to zero at paper white.
-            (double red, double blue) = settings.BwToning switch
-            {
-                "warm" => (.08, -.12),
-                "selenium" => (.035, .075),
-                _ => (0d, 0d)
-            };
-            double green = -(.2126 * red + .0722 * blue) / .7152;
+            var offsets = PaperAppearance.Toning(settings.BwToning);
             ParallelSweep.OverPixels(data.Length / 3, (from, to) =>
             {
                 for (int p = from; p < to; p += 3)
@@ -172,9 +169,9 @@ public static class DarkroomRenderer
                     double h = NegativeExposure(data[p + 1]);
                     if (!monochrome) h = .2126 * NegativeExposure(data[p]) + .7152 * h
                         + .0722 * NegativeExposure(data[p + 2]);
-                    double r = table.At(h + exposure);
-                    double tint = r * (1 - r / printWhite);
-                    output.Write(data, p, (float)(r + tint * red), (float)(r + tint * green), (float)(r + tint * blue));
+                    var (r, g, b) = PaperAppearance.Tone(table.At(Expose(h, exposure)), printWhite, offsets);
+                    var rgb = appearance.Apply(r, g, b);
+                    output.Write(data, p, (float)rgb.R, (float)rgb.G, (float)rgb.B);
                 }
             });
         }
@@ -185,8 +182,12 @@ public static class DarkroomRenderer
             ParallelSweep.OverPixels(data.Length / 3, (from, to) =>
             {
                 for (int p = from; p < to; p += 3)
-                    output.Write(data, p, red.At(NegativeExposure(data[p]) + ur),
-                        green.At(NegativeExposure(data[p + 1]) + ug), blue.At(NegativeExposure(data[p + 2]) + ub));
+                {
+                    var rgb = appearance.Apply(red.At(Expose(NegativeExposure(data[p]), ur)),
+                        green.At(Expose(NegativeExposure(data[p + 1]), ug)),
+                        blue.At(Expose(NegativeExposure(data[p + 2]), ub)));
+                    output.Write(data, p, (float)rgb.R, (float)rgb.G, (float)rgb.B);
+                }
             });
         }
     }

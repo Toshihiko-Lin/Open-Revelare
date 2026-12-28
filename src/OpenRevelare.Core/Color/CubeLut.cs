@@ -2,30 +2,20 @@
 
 namespace OpenRevelare.Core;
 
-/// <summary>
-/// What encoding a LUT expects on its input, i.e. what has to be true of the data before the
-/// cube is sampled.
-///
-/// ONLY CINEON, BY DECISION (D-033). This pipeline's image processing is Cineon-based: Stage 1
-/// ends in the shape Cineon names, and every cube it renders through is fed that signal. A LUT
-/// authored against anything else — ACEScct, Log-C, DaVinci Intermediate, a finished Rec709
-/// picture — would produce a plausible-looking but wrong picture, the worst failure mode there
-/// is, because nothing errors. So the input side is not a choice the user is offered: a cube is
-/// either made for Cineon (Resolve: timeline colour space <c>Cineon Film Log</c>) or it is not
-/// usable here, and a header that declares otherwise is refused at parse time
-/// (<see cref="CubeLut.NoteDeclaredInput"/>). The output side is where the contract lives
-/// (<see cref="LutOutputEncoding"/>).
-///
-/// Kept as an enum rather than a constant so the declaration has a name and a source
-/// (<see cref="LutInputEncodingSource"/>) and so a second member is an addition, not a rethink.
-/// </summary>
-public enum LutInputEncoding
+/// <summary>Print stocks consume Cineon. Digital creative cubes consume encoded display RGB.</summary>
+public enum LutInputEncoding { Cineon = 0, Rec709 = 1, Srgb = 2, Rec2020Pq = 3 }
+
+public enum LutProbeStatus { Valid, Missing, Unsupported1D, UnsupportedDeclaredInput, InvalidFormat, ReadError }
+
+public sealed record LutProbeResult(LutProbeStatus Status, string Title, int Size = 0,
+    string? DeclaredInputText = null, LutInputEncoding InputEncoding = LutInputEncoding.Cineon,
+    LutOutputEncoding OutputEncoding = LutOutputEncoding.Unknown, string? ErrorMessage = null,
+    bool IsBuiltin = false, bool IsPairedStock = false)
 {
-    /// <summary>
-    /// Cineon printing density, 10-bit code values normalised by 1023. Black at code 95, white at
-    /// code 1023 in DiV3. The frozen v1/v2 convention places white at 1032.
-    /// </summary>
-    Cineon,
+    public bool HasDeclaredInput => DeclaredInputText != null;
+    public bool IsDisplayReferredInput => InputEncoding is LutInputEncoding.Rec709 or LutInputEncoding.Srgb or LutInputEncoding.Rec2020Pq;
+    public bool IsDeclaredCineon => HasDeclaredInput && InputEncoding == LutInputEncoding.Cineon
+        && Status != LutProbeStatus.UnsupportedDeclaredInput;
 }
 
 /// <summary>
@@ -153,6 +143,8 @@ public sealed class CubeLut
     /// <summary>Flat RGB triples, red-fastest. Length is <c>Size³ · 3</c>.</summary>
     private readonly float[] _data;
     internal float[] Table => _data;
+    internal float MaximumCode { get; }
+    internal float MinimumCode { get; }
 
     internal float[] GpuParameters()
     {
@@ -177,22 +169,41 @@ public sealed class CubeLut
     public float[] DomainMax { get; }
 
     /// <summary>What the cube expects on its input; see <see cref="LutInputEncoding"/>.</summary>
-    public LutInputEncoding InputEncoding { get; }
+    public LutInputEncoding InputEncoding { get; private set; }
 
     /// <summary>
     /// How <see cref="InputEncoding"/> was arrived at. Only
     /// <see cref="LutInputEncodingSource.ConventionalDefault"/> is an assumption; the other two
     /// are statements by the file or by the caller.
     /// </summary>
-    public LutInputEncodingSource InputEncodingSource { get; }
-    public bool HasDeclaredInput => InputEncodingSource != LutInputEncodingSource.ConventionalDefault;
+    public LutInputEncodingSource InputEncodingSource { get; private set; }
+    public bool HasDeclaredInput => DeclaredInputText != null;
+    public string? DeclaredInputText { get; private init; }
+    internal LutOutputEncoding DeclaredOutput { get; private init; }
     public bool HasExtendedInputDomain => DomainMax[0] > 1f || DomainMax[1] > 1f || DomainMax[2] > 1f;
 
     /// <summary>
     /// The characterized encoding produced by the cube. External files default to
     /// <see cref="LutOutputEncoding.Unknown"/> because the file format cannot prove it.
     /// </summary>
-    public LutOutputEncoding OutputEncoding { get; }
+    public LutOutputEncoding OutputEncoding { get; private set; }
+
+    // Share the read-only lattice, but never publish a user's interpretation to the raw file cache.
+    internal CubeLut WithCreativeEncoding(LutInputEncoding input, LutOutputEncoding output)
+    {
+        if (InputEncoding == input && OutputEncoding == output) return this;
+        var view = (CubeLut)MemberwiseClone();
+        if (!HasDeclaredInput)
+        {
+            view.InputEncoding = input;
+            view.InputEncodingSource = LutInputEncodingSource.CallerSpecified;
+        }
+        view.OutputEncoding = output;
+        return view;
+    }
+
+    public string? FileSha256 { get; private set; }
+    public string? ImportError { get; private init; }
 
     /// <summary>Display name, from the file's <c>TITLE</c> or else its filename.</summary>
     public string Title { get; }
@@ -212,6 +223,8 @@ public sealed class CubeLut
     {
         Size = size;
         _data = data;
+        MaximumCode = data.Max();
+        MinimumCode = data.Min();
         DomainMin = domainMin;
         DomainMax = domainMax;
         InputEncoding = encoding;
@@ -247,8 +260,49 @@ public sealed class CubeLut
         LutInputEncoding? encoding = null,
         LutOutputEncoding outputEncoding = LutOutputEncoding.Unknown)
     {
-        using var reader = new StreamReader(path);
-        return Parse(reader, Path.GetFileNameWithoutExtension(path), encoding, outputEncoding);
+        // Parse and fingerprint the same snapshot, including the declaration comments.
+        return LoadSnapshot(File.ReadAllBytes(path), path, encoding, outputEncoding);
+    }
+
+    public static LutProbeResult Inspect(string path) => Probe(path, () =>
+    {
+        using var reader = File.OpenText(path);
+        ParseCore(reader, Path.GetFileNameWithoutExtension(path), null, LutOutputEncoding.Unknown,
+            inspectOnly: true, out var result);
+        return result;
+    });
+
+    internal LutProbeResult Describe() => new(ImportError == null ? LutProbeStatus.Valid : LutProbeStatus.InvalidFormat,
+        Title, Size, DeclaredInputText, InputEncoding, OutputEncoding, ImportError);
+
+    internal static LutProbeResult Probe(string path, Func<LutProbeResult> load)
+    {
+        string title = path ?? "";
+        try
+        {
+            title = Path.GetFileNameWithoutExtension(title);
+            return load();
+        }
+        catch (InvalidDataException ex)
+        {
+            var status = ex.Data[nameof(LutProbeStatus)] is LutProbeStatus kind ? kind : LutProbeStatus.InvalidFormat;
+            string reason = ex.Message.Length > 240 ? ex.Message[..240] + "…" : ex.Message;
+            return new(status, title, DeclaredInputText: ex.Data[nameof(DeclaredInputText)] as string, ErrorMessage: reason);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            return new(ex is FileNotFoundException or DirectoryNotFoundException ? LutProbeStatus.Missing :
+                LutProbeStatus.ReadError, title, ErrorMessage: ex.Message);
+        }
+    }
+
+    internal static CubeLut LoadSnapshot(byte[] bytes, string path, LutInputEncoding? encoding = null,
+        LutOutputEncoding outputEncoding = LutOutputEncoding.Unknown)
+    {
+        using var reader = new StreamReader(new MemoryStream(bytes, writable: false));
+        var lut = Parse(reader, Path.GetFileNameWithoutExtension(path), encoding, outputEncoding);
+        lut.FileSha256 = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes)).ToLowerInvariant();
+        return lut;
     }
 
     /// <summary>
@@ -266,7 +320,12 @@ public sealed class CubeLut
         TextReader reader,
         string fallbackTitle,
         LutInputEncoding? encoding = null,
-        LutOutputEncoding outputEncoding = LutOutputEncoding.Unknown)
+        LutOutputEncoding outputEncoding = LutOutputEncoding.Unknown) =>
+        ParseCore(reader, fallbackTitle, encoding, outputEncoding, inspectOnly: false, out _)!;
+
+    // Inspection validates every row with the same grammar, without retaining or hashing a lattice.
+    private static CubeLut? ParseCore(TextReader reader, string fallbackTitle, LutInputEncoding? encoding,
+        LutOutputEncoding outputEncoding, bool inspectOnly, out LutProbeResult result)
     {
         if (!Enum.IsDefined(outputEncoding))
             throw new ArgumentOutOfRangeException(nameof(outputEncoding));
@@ -277,10 +336,11 @@ public sealed class CubeLut
         float[] domainMin = { 0f, 0f, 0f };
         float[] domainMax = { 1f, 1f, 1f };
         float[]? data = null;
-        int written = 0;
+        int written = 0, expected = 0;
         LutOutputEncoding declaredOutput = LutOutputEncoding.Unknown;
         bool outputDeclarationSeen = false;
         string? declaredInput = null;
+        string? importError = null, unsupportedInput = null;
 
         for (string? raw = reader.ReadLine(); raw is not null; raw = reader.ReadLine())
         {
@@ -292,7 +352,30 @@ public sealed class CubeLut
                 // Read the comment before discarding it: BOTH characterizations live there and
                 // nowhere else.
                 string comment = line[(hash + 1)..];
-                NoteDeclaredOutput(comment, ref declaredOutput, ref outputDeclarationSeen);
+                // Keep the historic first-declaration parser for saved projects. New imports
+                // must also reject conflicting or unsupported secondary declarations.
+                string? headerInput = null;
+                NoteDeclaredInput(comment, ref headerInput);
+                if (headerInput != null)
+                {
+                    var parsed = ParseInput(headerInput);
+                    if (parsed == null || declaredInput != null && parsed != ParseInput(declaredInput))
+                    {
+                        unsupportedInput = headerInput;
+                        importError = CoreText.F($"不支持的 LUT 输入「{headerInput}」。支持 Cineon、Rec.709、sRGB 或 Rec.2020 PQ。");
+                    }
+                }
+                string header = comment.TrimStart();
+                if (header.StartsWith("Display", StringComparison.OrdinalIgnoreCase) && header[7..].TrimStart().StartsWith(':'))
+                {
+                    string declaration = header.ToLowerInvariant();
+                    var output = ParseDisplayDeclaration(declaration);
+                    int spaces = (declaration.Contains("709") ? 1 : 0) + (declaration.Contains("p3") ? 1 : 0)
+                        + (declaration.Contains("srgb") ? 1 : 0) + (declaration.Contains("2020") || declaration.Contains("2100") ? 1 : 0);
+                    if (spaces != 1 || output == LutOutputEncoding.Unknown || outputDeclarationSeen && declaredOutput != output)
+                        importError = "Unsupported or conflicting LUT display declaration.";
+                }
+                if (headerInput == null) NoteDeclaredOutput(comment, ref declaredOutput, ref outputDeclarationSeen);
                 NoteDeclaredInput(comment, ref declaredInput);
                 line = line[..hash];
             }
@@ -310,16 +393,18 @@ public sealed class CubeLut
                     continue;
 
                 case "LUT_3D_SIZE":
-                    if (tok.Length < 2 || !int.TryParse(tok[1], out size) || size < 2 || size > 256)
+                    if (size > 0 || tok.Length != 2 || !int.TryParse(tok[1], out size) || size < 2 || size > 256)
                         throw new InvalidDataException($"LUT_3D_SIZE 无效：{line}");
-                    data = new float[size * size * size * 3];
+                    expected = size * size * size * 3;
+                    if (!inspectOnly) data = new float[expected];
                     continue;
 
                 case "LUT_1D_SIZE":
                     // A 1D cube is a valid .cube file but not what this path is for: a print-film
                     // emulation is inherently three-dimensional (its cross-channel coupling is the
                     // look). Rejecting is better than silently applying it per channel.
-                    throw new InvalidDataException("这是 1D LUT，此处需要 3D LUT（LUT_3D_SIZE）。");
+                    throw new InvalidDataException(CoreText.T("不支持 1D LUT，请使用 3D .cube 文件"))
+                    { Data = { [nameof(LutProbeStatus)] = LutProbeStatus.Unsupported1D } };
 
                 case "DOMAIN_MIN":
                     ReadTriple(tok, line, domainMin);
@@ -336,7 +421,7 @@ public sealed class CubeLut
                 // declares something else silently sampled the wrong part of itself.
                 case "LUT_3D_INPUT_RANGE":
                 case "LUT_1D_INPUT_RANGE":
-                    if (tok.Length < 3
+                    if (tok.Length != 3
                         || !float.TryParse(tok[1], NumberStyles.Float, CultureInfo.InvariantCulture,
                                            out float lo)
                         || !float.TryParse(tok[2], NumberStyles.Float, CultureInfo.InvariantCulture,
@@ -348,11 +433,11 @@ public sealed class CubeLut
             }
 
             // Anything else must be a data row.
-            if (data == null)
+            if (size < 2)
                 throw new InvalidDataException("文件在 LUT_3D_SIZE 之前就出现了数据行。");
-            if (tok.Length < 3)
-                throw new InvalidDataException($"数据行不足三个数值：{line}");
-            if (written + 3 > data.Length)
+            if (tok.Length != 3)
+                throw new InvalidDataException($"数据行需要三个数值：{line}");
+            if (written + 3 > expected)
                 throw new InvalidDataException($"数据行数超过 LUT_3D_SIZE={size} 所要求的 {size * size * size} 行。");
 
             for (int c = 0; c < 3; c++)
@@ -360,18 +445,21 @@ public sealed class CubeLut
                 if (!float.TryParse(tok[c], NumberStyles.Float, CultureInfo.InvariantCulture,
                                     out float v))
                     throw new InvalidDataException($"无法解析数值：{line}");
-                data[written++] = v;
+                if (!float.IsFinite(v)) importError = "LUT samples must be finite.";
+                if (data != null) data[written] = v;
+                written++;
             }
         }
 
-        if (data == null || size < 2)
+        if (size < 2)
             throw new InvalidDataException("文件里没有 LUT_3D_SIZE。");
-        if (written != data.Length)
+        if (written != expected)
             throw new InvalidDataException(
                 $"数据行数不足：LUT_3D_SIZE={size} 需要 {size * size * size} 行，实际 {written / 3} 行。");
 
         for (int c = 0; c < 3; c++)
-            if (!(domainMax[c] > domainMin[c]))
+            if (!(domainMax[c] > domainMin[c]) || !float.IsFinite(domainMax[c] - domainMin[c])
+                || !float.IsFinite((size - 1) / (domainMax[c] - domainMin[c])))
                 throw new InvalidDataException("DOMAIN_MAX 必须大于 DOMAIN_MIN。");
 
         // An explicit argument is out-of-band knowledge from a trusted manifest and outranks the
@@ -380,9 +468,21 @@ public sealed class CubeLut
             ? outputEncoding
             : declaredOutput;
 
+        if (inspectOnly && unsupportedInput != null)
+        {
+            result = new(LutProbeStatus.UnsupportedDeclaredInput, title, size, unsupportedInput,
+                OutputEncoding: resolvedOutput, ErrorMessage: importError);
+            return null;
+        }
         (LutInputEncoding input, LutInputEncodingSource inputSource) = ResolveInput(encoding, declaredInput);
-
-        return new CubeLut(size, data, domainMin, domainMax, input, inputSource, resolvedOutput, title);
+        var status = importError == null ? LutProbeStatus.Valid : LutProbeStatus.InvalidFormat;
+        result = new(status, title, size, unsupportedInput ?? declaredInput, input, resolvedOutput, importError);
+        if (inspectOnly) return null;
+        return new CubeLut(size, data!, domainMin, domainMax, input, inputSource, resolvedOutput, title)
+        {
+            ImportError = importError,
+            DeclaredInputText = declaredInput, DeclaredOutput = declaredOutput,
+        };
     }
 
     /// <summary>
@@ -430,7 +530,8 @@ public sealed class CubeLut
     /// </summary>
     private static LutOutputEncoding ParseDisplayDeclaration(string text)
     {
-        bool gamma24 = text.Contains("gamma", StringComparison.Ordinal) && text.Contains("2.4", StringComparison.Ordinal);
+        bool gamma24 = (text.Contains("gamma", StringComparison.Ordinal) || text.Contains('γ'))
+            && text.Contains("2.4", StringComparison.Ordinal);
         bool gamma26 = text.Contains("gamma", StringComparison.Ordinal) && text.Contains("2.6", StringComparison.Ordinal);
         bool pq = text.Contains("2084", StringComparison.Ordinal) || text.Contains("pq", StringComparison.Ordinal);
 
@@ -499,18 +600,35 @@ public sealed class CubeLut
 
         if (declared is null) return (LutInputEncoding.Cineon, LutInputEncodingSource.ConventionalDefault);
 
-        if (declared.Contains("cineon", StringComparison.OrdinalIgnoreCase))
-            return (LutInputEncoding.Cineon, LutInputEncodingSource.Declared);
+        if (ParseInput(declared) is { } input) return (input, LutInputEncodingSource.Declared);
 
-        throw new InvalidDataException(
-            CoreText.F($"这个 LUT 的文件头声明它的输入是「{declared}」，而本程序只能提供 Cineon 编码的输入。")
-            + CoreText.T("按 Cineon 喂给它会得到一张看起来正常、但颜色是错的图，所以这里直接拒绝。"
-                         + "请在 Resolve 里把时间线色彩空间设为 Cineon Film Log 后重新生成 LUT。"));
+        throw new InvalidDataException(CoreText.F($"不支持的 LUT 输入「{declared}」。支持 Cineon、Rec.709、sRGB 或 Rec.2020 PQ。"))
+        {
+            Data = { [nameof(LutProbeStatus)] = LutProbeStatus.UnsupportedDeclaredInput, [nameof(DeclaredInputText)] = declared }
+        };
+    }
+
+    internal static LutInputEncoding? ParseInput(string declared)
+    {
+        string text = declared.ToLowerInvariant();
+        if (text is "cineon" or "cineon log" or "cineon film log" or "cineon printing density"
+            or "cineon print density" or "cineon printing density full range") return LutInputEncoding.Cineon;
+        // Restrict the entire declaration. A camera log plus a mention of its display is not a display LUT.
+        string token = text.Replace(" ", "").Replace(",", "").Replace("itu-", "").Replace("γ", "gamma")
+            .Replace("rec.2020/rec.2100", "rec.2100").Replace("(pq)", "pq");
+        return token switch
+        {
+            "rec.709" or "rec709" or "bt.709" or "bt709" => LutInputEncoding.Rec709,
+            "srgb" => LutInputEncoding.Srgb,
+            _ when System.Text.RegularExpressions.Regex.IsMatch(token, @"^(rec|bt)\.?709gamma2\.4$") => LutInputEncoding.Rec709,
+            _ when System.Text.RegularExpressions.Regex.IsMatch(token, @"^(rec|bt)\.?(2020|2100)(pq|(st-?)?2084(pq)?)$") => LutInputEncoding.Rec2020Pq,
+            _ => null
+        };
     }
 
     private static void ReadTriple(string[] tok, string line, float[] into)
     {
-        if (tok.Length < 4)
+        if (tok.Length != 4)
             throw new InvalidDataException($"需要三个数值：{line}");
         for (int c = 0; c < 3; c++)
             if (!float.TryParse(tok[c + 1], NumberStyles.Float, CultureInfo.InvariantCulture,

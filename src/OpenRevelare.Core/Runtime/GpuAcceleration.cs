@@ -127,9 +127,11 @@ public static class GpuAcceleration
         var settings = cal.DarkroomSettings;
         var paper = DarkroomPaperCatalog.Resolve(settings.PaperStock, cal.Monochrome);
         // Flash/matte tables can contain additional sub-intervals between samples.
-        if (paper.IsMonochrome || target.IsExtended || settings.PaperPreflash != 0 || settings.PaperSurfaceMatte != 0)
+        if (cal.Monochrome || paper.IsMonochrome || target.IsExtended || settings.PaperPreflash != 0 ||
+            settings.PaperSurfaceMatte != 0 || (FilmParamsV2.Required(settings) && GpuComputeSession.MissingDarkroomV2))
             return false;
-        return TryRun($"darkroom:{Bucket(film.Pixels.PixelCount)}:{target.Space.Name}:{paper.Id}",
+        return TryRun($"darkroom:{Bucket(film.Pixels.PixelCount)}:{target.Space.Name}:{paper.Id}:" +
+            $"{settings.BlackPointMode}:{settings.PrePaperContrast != 1}",
             film.Pixels.PixelCount, () => _session!.RenderDarkroomColor(film, cal, target, paper), cpu,
             out result, minimumPixels: 128 * 1024, filmFinish: true);
     }
@@ -333,6 +335,16 @@ internal struct FilmParams
     }
 }
 
+[StructLayout(LayoutKind.Sequential)]
+internal struct FilmParamsV2
+{
+    internal FilmParams Base;
+    internal float AppearanceMode, BlackFloor, Pivot, Delta, PrePaperContrast;
+
+    internal static bool Required(DarkroomModeSettings settings) =>
+        settings.BlackPointMode == DarkroomBlackPointMode.DisplayBalanced || settings.PrePaperContrast != 1;
+}
+
 internal sealed class GpuResourceUnavailableException(string message) : Exception(message);
 
 /// <summary>Calls are serialized by the scheduler. SafeHandle owns the device and cached pipelines.</summary>
@@ -379,6 +391,10 @@ internal sealed class GpuComputeSession : SafeHandleZeroOrMinusOneIsInvalid
         return result;
     }
 
+    internal static bool MissingDarkroomV2 => _missingDarkroomV2;
+    private static volatile bool _missingDarkroomV2;
+    private static volatile bool _missingPaperPrecision;
+
     internal float[] RenderDarkroomColor(PreparedFilmFrame film, FrameParams cal, OutputTarget target,
         DarkroomPaperStock paper)
     {
@@ -400,6 +416,36 @@ internal sealed class GpuComputeSession : SafeHandleZeroOrMinusOneIsInvalid
         p.ScaleLoB = (float)(b.Scale - p.ScaleB);
         var error = new StringBuilder(512);
         var result = UploadFilm(film, error);
+        if (FilmParamsV2.Required(settings))
+        {
+            double floor = PaperAppearance.Create(paper, settings).Black;
+            var v2 = new FilmParamsV2
+            {
+                Base = p, AppearanceMode = (float)settings.BlackPointMode,
+                BlackFloor = (float)floor,
+                Pivot = (float)PaperAppearance.Pivot, Delta = (float)PaperAppearance.Delta,
+                PrePaperContrast = (float)settings.PrePaperContrast,
+            };
+            // The optional companion preserves double precision at ambiguous
+            // TRC ties without changing any of the 37 shared parameter words.
+            if (!_missingPaperPrecision)
+            {
+                try { Native.or_gpu_set_paper_precision(this, floor, settings.PrePaperContrast); }
+                catch (EntryPointNotFoundException) { _missingPaperPrecision = true; }
+            }
+            try
+            {
+                CheckStatus(Native.or_gpu_render_darkroom_color_v2(this, film.ResidentGpuId, result, film.Pixels.PixelCount,
+                    r.Samples, g.Samples, b.Samples, DarkroomPaperCurve.TableSize, in v2, error, error.Capacity), error);
+            }
+            catch (EntryPointNotFoundException)
+            {
+                // An older library still supports proof, Modern, LUT and delivery kernels.
+                _missingDarkroomV2 = true;
+                throw new GpuResourceUnavailableException("Native library lacks Darkroom v2");
+            }
+            return result;
+        }
         CheckStatus(Native.or_gpu_render_darkroom_color(this, film.ResidentGpuId, result, film.Pixels.PixelCount,
             r.Samples, g.Samples, b.Samples, DarkroomPaperCurve.TableSize, in p, error, error.Capacity), error);
         return result;
@@ -535,6 +581,11 @@ internal sealed class GpuComputeSession : SafeHandleZeroOrMinusOneIsInvalid
         [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
         internal static extern int or_gpu_render_darkroom_color(GpuComputeSession session, long id, [Out] float[] output,
             int pixels, float[] r, float[] g, float[] b, int length, in FilmParams parameters, [Out] StringBuilder error, int size);
+        [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+        internal static extern void or_gpu_set_paper_precision(GpuComputeSession session, double black, double contrast);
+        [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+        internal static extern int or_gpu_render_darkroom_color_v2(GpuComputeSession session, long id, [Out] float[] output,
+            int pixels, float[] r, float[] g, float[] b, int length, in FilmParamsV2 parameters, [Out] StringBuilder error, int size);
         [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
         internal static extern int or_gpu_resize_sharpen(GpuComputeSession session, float[] input, int sw, int sh,
             [Out] float[] output, int dw, int dh, int[] xm, float[] xw, int xcount, int[] ym, float[] yw, int ycount,
