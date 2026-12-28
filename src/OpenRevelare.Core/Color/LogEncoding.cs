@@ -1,3 +1,6 @@
+using System.Runtime.CompilerServices;
+using System.Runtime.Intrinsics;
+
 namespace OpenRevelare.Core;
 
 /// <summary>
@@ -13,56 +16,98 @@ public static class LogEncoding
     /// float. NOT 1024: the code range is 0..1023, so 1023 is what maps to 1.0.</summary>
     private const double CodeFullScale = FrameParams.CineonStandardWhiteCode;
 
-    private static (float[] Shift, float ContrastScale) DiGrade(FrameParams? cal)
+    private const float Pivot = (float)FrameParams.CineonGreyCode;
+    private const float CodesPerDensity = (float)(1 / DensityPerCode);
+
+    private static (float Red, float Green, float Blue, float Contrast) DiGrade(FrameParams? cal)
     {
-        var shifts = new float[3];
-        if (cal is null || cal.IsPositiveFilm || cal.RenderWorkflow != RenderWorkflowMode.CinemaDi) return (shifts, 1f);
-        for (int c = 0; c < 3; c++)
-        {
-            double points = cal.Monochrome ? 0 : cal.PrinterLights[c];
-            shifts[c] = (float)(cal.PrintExposureEv * FrameParams.CineonCodesPerStop
-                + points * FrameParams.CineonCodesPerPrinterPoint);
-        }
-        return (shifts, MathF.Pow(2f, (float)cal.PrintContrast));
+        if (cal is null || cal.IsPositiveFilm || cal.RenderWorkflow != RenderWorkflowMode.CinemaDi)
+            return (0, 0, 0, 1);
+        double exposure = cal.PrintExposureEv * FrameParams.CineonCodesPerStop;
+        float Shift(int c) => (float)(exposure + (cal.Monochrome ? 0 : cal.PrinterLights[c])
+            * FrameParams.CineonCodesPerPrinterPoint);
+        return (Shift(0), Shift(1), Shift(2), MathF.Pow(2f, (float)cal.PrintContrast));
     }
 
     /// <summary>Encode positive exponential density as signed q/1023. Only cube sampling
     /// limits valid codes to the declared domain.</summary>
     public static void ToCineonDi(float[] data, FrameParams? cal = null)
     {
-        var (shift, contrast) = DiGrade(cal);
-        const float pivot = (float)FrameParams.CineonGreyCode;
-        const float codesPerDensity = (float)(1 / DensityPerCode);
-        ParallelSweep.Over(data.Length, (from, to) =>
+        var (r, g, b, contrast) = DiGrade(cal);
+        // Three vectors advance by exactly eight RGB pixels. Keep the code-space
+        // pivot and division in their original order for signed grades and round trips.
+        var (rgb, brg, gbr) = FastColorMath.RepeatRgb(r, g, b);
+        ParallelSweep.OverPixels(data.Length / 3, (from, to) =>
         {
-            for (int i = from; i < to; i++)
+            int i = from;
+            if (Vector256.IsHardwareAccelerated)
             {
-                float v = data[i];
-                if (!float.IsFinite(v) || v <= 0f)
+                for (; i <= to - 24; i += 24)
                 {
-                    data[i] = 0f;
-                    continue;
+                    EncodeEight(data, i, rgb, contrast);
+                    EncodeEight(data, i + 8, brg, contrast);
+                    EncodeEight(data, i + 16, gbr, contrast);
                 }
-                float code = (float)CodeFullScale + MathF.Log10(v) * codesPerDensity + shift[i % 3];
-                data[i] = (pivot + contrast * (code - pivot)) / (float)CodeFullScale;
+            }
+            for (; i < to; i += 3)
+            {
+                data[i] = Encode(data[i], r, contrast);
+                data[i + 1] = Encode(data[i + 1], g, contrast);
+                data[i + 2] = Encode(data[i + 2], b, contrast);
             }
         });
+        // This public API also accepts individual samples and partial triples.
+        int end = data.Length / 3 * 3;
+        if (end < data.Length) data[end] = Encode(data[end], r, contrast);
+        if (end + 1 < data.Length) data[end + 1] = Encode(data[end + 1], g, contrast);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static float Encode(float v, float shift, float contrast)
+    {
+        if (!float.IsFinite(v) || v <= 0) return 0;
+        float code = (float)CodeFullScale + FastColorMath.FastLog10(v) * CodesPerDensity + shift;
+        return (Pivot + contrast * (code - Pivot)) / (float)CodeFullScale;
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void EncodeEight(float[] data, int i, Vector256<float> shift, float contrast)
+    {
+        var v = Vector256.LoadUnsafe(ref data[i]);
+        // One unsigned range check excludes negative, zero, subnormal and non-finite lanes.
+        if (!Vector256.LessThanAll(v.AsUInt32() - Vector256.Create(0x00800000u), Vector256.Create(0x7f000000u)))
+        {
+            for (int j = 0; j < 8; j++) data[i + j] = Encode(data[i + j], shift[j], contrast);
+            return;
+        }
+        var full = Vector256.Create((float)CodeFullScale);
+        var pivot = Vector256.Create(Pivot);
+        var code = full + FastColorMath.Log10PositiveNormal(v) * CodesPerDensity + shift;
+        ((pivot + contrast * (code - pivot)) / full).StoreUnsafe(ref data[i]);
     }
 
     /// <summary>Undo contrast first, then printer offsets, including signed codes below zero.</summary>
     public static void FromCineonDi(float[] data, FrameParams? cal = null)
     {
-        var (shift, contrast) = DiGrade(cal);
-        const float pivot = (float)FrameParams.CineonGreyCode;
+        var (r, g, b, contrast) = DiGrade(cal);
         float inverse = 1f / contrast;
-        ParallelSweep.Over(data.Length, (from, to) =>
+        float Decode(float v, float shift)
         {
-            for (int i = from; i < to; i++)
+            float code = Pivot + (v * (float)CodeFullScale - Pivot) * inverse - shift;
+            return MathF.Pow(10f, (code - (float)CodeFullScale) * (float)DensityPerCode);
+        }
+        ParallelSweep.OverPixels(data.Length / 3, (from, to) =>
+        {
+            for (int i = from; i < to; i += 3)
             {
-                float code = pivot + (data[i] * (float)CodeFullScale - pivot) * inverse - shift[i % 3];
-                data[i] = MathF.Pow(10f, (code - (float)CodeFullScale) * (float)DensityPerCode);
+                data[i] = Decode(data[i], r);
+                data[i + 1] = Decode(data[i + 1], g);
+                data[i + 2] = Decode(data[i + 2], b);
             }
         });
+        int end = data.Length / 3 * 3;
+        if (end < data.Length) data[end] = Decode(data[end], r);
+        if (end + 1 < data.Length) data[end + 1] = Decode(data[end + 1], g);
     }
 
     /// <summary>

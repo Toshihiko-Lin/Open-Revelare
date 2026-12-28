@@ -1,3 +1,5 @@
+using System.Numerics;
+using System.Runtime.Intrinsics;
 ﻿using OpenRevelare.ColorManagement;
 
 namespace OpenRevelare.Core;
@@ -212,11 +214,24 @@ public static class ColorPipeline
         return float.IsFinite(raw) && raw > 0 ? raw : 0;
     }
 
+    // 10^((1023 + log10(d)/.002 - 685) * .002 / .6) = scale * d^(5/3).
+    private static readonly float DensityScale = (float)Math.Pow(10, (FrameParams.CineonStandardWhiteCode
+        - FrameParams.CineonDiffuseWhiteCode) * FrameParams.CineonDensityPerCode / ResponseGamma);
+
     public static float DecodeSceneLinearFromDensity(float exponentialDensity)
     {
         if (!float.IsFinite(exponentialDensity) || exponentialDensity <= 0) return 0;
-        const float invCodeSpan = (float)(1 / (FrameParams.CineonDensityPerCode * FrameParams.CineonStandardWhiteCode));
-        return DecodeSceneLinearFromCineon(1f + MathF.Log10(exponentialDensity) * invCodeSpan);
+        // Over-range codes amplify the original float log/code rounding by several
+        // ppm. Preserve those codes exactly above the calibrated white endpoint.
+        if (exponentialDensity > 1f)
+        {
+            const float invCodeSpan = (float)(1 / (FrameParams.CineonDensityPerCode * FrameParams.CineonStandardWhiteCode));
+            return DecodeSceneLinearFromCineon(1f + MathF.Log10(exponentialDensity) * invCodeSpan);
+        }
+        float root = FastColorMath.FastCbrt(exponentialDensity);
+        float power = exponentialDensity * root * root;
+        float raw = (DensityScale * power - CineonBlackLinear) / CineonLinearSpan;
+        return float.IsFinite(raw) && raw > 0 ? raw : 0;
     }
 
     public static float DecodeSceneLinearSample(float exponentialDensity) =>
@@ -507,6 +522,38 @@ public static class ColorPipeline
             ToExtendedOutputTarget(data, target, cal.IsPositiveFilm);
     }
 
+    private static float MapModern(float density, float gain, float headroom)
+    {
+        float e = DecodeSceneLinearFromDensity(density) * gain;
+        return HighlightRolloff.Of(Toe(e > 0 ? e : 0), headroom);
+    }
+
+    private static void MapEight(Vector256<float> d, Vector256<float> gain, float headroom, Span<float> mapped)
+    {
+        var root = FastColorMath.CbrtNonNegative(d);
+        var linear = (DensityScale * (d * root * root) - Vector256.Create(CineonBlackLinear))
+            / Vector256.Create(CineonLinearSpan);
+        var e = Vector256.Max(linear * gain, Vector256<float>.Zero);
+        var knee = Vector256.Create(HighlightRolloff.Knee);
+        var span = Vector256.Create(headroom) - knee;
+        var delta = e - knee;
+        var rolled = knee + span * delta / (delta + span);
+        Vector256.ConditionalSelect(Vector256.GreaterThan(e, knee), rolled, e).CopyTo(mapped);
+
+        // Keep the original toe power and over-range code rounding. Invalid
+        // densities and overflow also go through the scalar guards.
+        var outside = Vector256.GreaterThan(d.AsUInt32(), Vector256.Create(0x3f800000u)).AsSingle();
+        var toe = Vector256.GreaterThan(e, Vector256<float>.Zero) & Vector256.LessThan(e, Vector256.Create(ToeKnee));
+        uint mask = (outside | toe | Vector256.Equals(e, Vector256.Create(float.PositiveInfinity))).ExtractMostSignificantBits();
+        while (mask != 0)
+        {
+            int lane = BitOperations.TrailingZeroCount(mask);
+            mapped[lane] = d[lane] is >= 0 and <= 1 ? HighlightRolloff.Of(Toe(e[lane]), headroom)
+                : MapModern(d[lane], gain[lane], headroom);
+            mask &= mask - 1;
+        }
+    }
+
     private static void ToDiTarget(float[] data, FrameParams cal, OutputTarget target,
         IColorManagementEngine colorManagement)
     {
@@ -525,23 +572,28 @@ public static class ColorPipeline
                 return exposure * (float.IsFinite(wb) && wb > 0 ? wb : 1f);
             }
             float red = Gain(0), green = Gain(1), blue = Gain(2);
-            float Map(float density, float gain)
-            {
-                float e = DecodeSceneLinearFromDensity(density) * gain;
-                return HighlightRolloff.Of(Toe(e > 0 ? e : 0), target.HighlightHeadroom);
-            }
+            var output = new OutputRender.PixelOutput(Working, target);
+            float headroom = target.HighlightHeadroom;
+            var (rgb, brg, gbr) = FastColorMath.RepeatRgb(red, green, blue);
             ParallelSweep.OverPixels(data.Length / 3, (from, to) =>
             {
-                for (int p = from; p < to; p += 3)
+                int p = from;
+                if (Vector256.IsHardwareAccelerated)
                 {
-                    data[p] = Map(data[p], red);
-                    data[p + 1] = Map(data[p + 1], green);
-                    data[p + 2] = Map(data[p + 2], blue);
+                    Span<float> block = stackalloc float[24];
+                    for (; p <= to - 24; p += 24)
+                    {
+                        MapEight(Vector256.LoadUnsafe(ref data[p]), rgb, headroom, block);
+                        MapEight(Vector256.LoadUnsafe(ref data[p + 8]), brg, headroom, block[8..]);
+                        MapEight(Vector256.LoadUnsafe(ref data[p + 16]), gbr, headroom, block[16..]);
+                        for (int i = 0; i < 24; i += 3)
+                            output.Write(data, p + i, block[i], block[i + 1], block[i + 2]);
+                    }
                 }
+                for (; p < to; p += 3)
+                    output.Write(data, p, MapModern(data[p], red, headroom), MapModern(data[p + 1], green, headroom),
+                        MapModern(data[p + 2], blue, headroom));
             });
-            OutputRender.Convert(data, Working, target.Space,
-                target.IsExtended ? GamutMapping.PreserveExtended : GamutMapping.Desaturate);
-            if (!target.IsExtended) OutputRender.Encode(data, target.Space);
             return;
         }
         var applied = PrintLutFor(cal, target, ColorPipelineVersion.DiV3);

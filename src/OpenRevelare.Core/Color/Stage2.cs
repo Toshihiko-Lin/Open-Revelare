@@ -111,6 +111,14 @@ public static class Stage2
             return;
         }
 
+        // With vibrance alone, avoid testing every other operation on every pixel.
+        if (vibrance is not null && !encodeExit && !light.HasAny && !plan.DoLevels && !plan.DoContrast
+            && !plan.DoHighlightsShadows && !plan.DoCurves && !plan.DoColorBalance && !plan.DoSaturation)
+        {
+            ParallelSweep.OverPixels(d.Length / 3, (from, to) => vibrance.ApplyRange(d, from, to));
+            return;
+        }
+
         // The LUT fast path only exists for the piecewise sRGB/P3 curve. Every other space is a
         // power curve, applied as a separate sweep after the chain — one extra pass over the
         // frame, which is the honest cost of not having a table for it.

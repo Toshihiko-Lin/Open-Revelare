@@ -1,3 +1,5 @@
+using System.Runtime.CompilerServices;
+
 namespace OpenRevelare.Core;
 
 /// <summary>
@@ -54,6 +56,78 @@ public enum GamutMapping
 /// </summary>
 public static class OutputRender
 {
+    internal readonly struct RgbMatrix(double[,] m)
+    {
+        private readonly float _00 = (float)m[0, 0], _01 = (float)m[0, 1], _02 = (float)m[0, 2];
+        private readonly float _10 = (float)m[1, 0], _11 = (float)m[1, 1], _12 = (float)m[1, 2];
+        private readonly float _20 = (float)m[2, 0], _21 = (float)m[2, 1], _22 = (float)m[2, 2];
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        internal void Apply(ref float r, ref float g, ref float b)
+        {
+            float nr = _00 * r + _01 * g + _02 * b;
+            float ng = _10 * r + _11 * g + _12 * b;
+            b = _20 * r + _21 * g + _22 * b;
+            r = nr;
+            g = ng;
+        }
+    }
+
+    /// <summary>Pointwise equivalent of Convert followed by the target's SDR encoding.</summary>
+    internal readonly struct PixelOutput
+    {
+        private readonly bool _convert, _extended;
+        private readonly RgbMatrix _matrix;
+        private readonly Stage2Luma _y;
+        private readonly float[]? _lut;
+        private readonly float _inverseGamma;
+
+        internal PixelOutput(ColorSpaceDef from, OutputTarget target)
+        {
+            var space = target.Space;
+            _extended = target.IsExtended;
+            _convert = from != space;
+            if (_convert)
+            {
+                _matrix = new(ColorSpaces.Convert(from, space));
+                _y = Stage2Luma.For(space);
+            }
+            if (space.Transfer == TransferFunction.SrgbPiecewise) _lut = Srgb.ForwardLut;
+            if (space.Transfer == TransferFunction.Power) _inverseGamma = 1f / (float)space.Gamma;
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        internal void Write(float[] data, int i, float r, float g, float b)
+        {
+            if (_convert) _matrix.Apply(ref r, ref g, ref b);
+            if (!_extended)
+            {
+                if (_convert) Desaturate(ref r, ref g, ref b, _y.R, _y.G, _y.B);
+                if (_lut is not null)
+                {
+                    r = _lut[Srgb.LutIndex(r)];
+                    g = _lut[Srgb.LutIndex(g)];
+                    b = _lut[Srgb.LutIndex(b)];
+                }
+                else
+                {
+                    r = Math.Clamp(r, 0, 1);
+                    g = Math.Clamp(g, 0, 1);
+                    b = Math.Clamp(b, 0, 1);
+                    if (_inverseGamma != 0)
+                    {
+                        r = MathF.Pow(r, _inverseGamma);
+                        g = MathF.Pow(g, _inverseGamma);
+                        b = MathF.Pow(b, _inverseGamma);
+                    }
+                }
+            }
+            data[i] = r;
+            data[i + 1] = g;
+            data[i + 2] = b;
+        }
+    }
+
     /// <summary>
     /// Converts linear RGB in <paramref name="from"/> to linear RGB in <paramref name="to"/>,
     /// in place, applying <paramref name="mapping"/> to colours that fall outside the
@@ -76,9 +150,7 @@ public static class OutputRender
     public static void ApplyMatrix(float[] data, double[,] m, ColorSpaceDef destination,
                                    GamutMapping mapping = GamutMapping.Desaturate)
     {
-        float m00 = (float)m[0, 0], m01 = (float)m[0, 1], m02 = (float)m[0, 2];
-        float m10 = (float)m[1, 0], m11 = (float)m[1, 1], m12 = (float)m[1, 2];
-        float m20 = (float)m[2, 0], m21 = (float)m[2, 1], m22 = (float)m[2, 2];
+        var matrix = new RgbMatrix(m);
 
         // Luminance weights OF THE DESTINATION space — the Y row of its RGB→XYZ matrix. Using
         // sRGB's familiar 0.2126/0.7152/0.0722 here would be wrong for any other destination:
@@ -93,11 +165,8 @@ public static class OutputRender
         {
             for (int p = from; p < to; p += 3)
             {
-                float r = data[p], g = data[p + 1], b = data[p + 2];
-
-                float nr = m00 * r + m01 * g + m02 * b;
-                float ng = m10 * r + m11 * g + m12 * b;
-                float nb = m20 * r + m21 * g + m22 * b;
+                float nr = data[p], ng = data[p + 1], nb = data[p + 2];
+                matrix.Apply(ref nr, ref ng, ref nb);
 
                 if (preserveExtended)
                 {

@@ -7,7 +7,9 @@ public sealed class DarkroomPaperCurve
     internal const double Grey = (FrameParams.CineonStandardWhiteCode - FrameParams.CineonGreyCode)
         * FrameParams.CineonDensityPerCode;
     private readonly Func<double, double> _evaluate;
-    private readonly float[] _lut = new float[4096];
+    internal const int TableSize = 4096;
+    private readonly float[] _lut = new float[TableSize];
+    internal ReflectanceTable Reflectance { get; }
     public double ZeroPoint { get; }
     public double ToeExposure { get; }
     public double DMin { get; }
@@ -25,6 +27,7 @@ public sealed class DarkroomPaperCurve
         ZeroPoint = ExposureAtDensity(-Math.Log10(.18)) - Grey;
         ToeExposure = Math.Pow(10, ExposureAtDensity(DMin + .04));
         for (int i = 0; i < _lut.Length; i++) _lut[i] = (float)Evaluate(i / (double)(_lut.Length - 1));
+        Reflectance = new(-ZeroPoint, L - ZeroPoint, h => Math.Pow(10, -Density(h, 0, false)));
     }
 
     public double Evaluate(double x) => _evaluate(Math.Clamp(x, 0, 1));
