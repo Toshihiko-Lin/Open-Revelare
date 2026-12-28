@@ -306,6 +306,7 @@ public partial class MainWindow : Window
                     if (args.PropertyName is nameof(MainViewModel.ShowEaselBlades) or nameof(MainViewModel.DarkroomBorderPercent)
                         or nameof(MainViewModel.Rotation) or nameof(MainViewModel.IsDarkroomRotationEditing)
                         or nameof(MainViewModel.DarkroomOpticalMagnification) or nameof(MainViewModel.EnlargerHeadMode)
+                        or nameof(MainViewModel.CropFrameSize)
                         or nameof(MainViewModel.CurrentFrame) or nameof(MainViewModel.ObservationMode) or nameof(MainViewModel.IsDarkroomWorkflow)
                         or nameof(MainViewModel.ActiveWorkbenchView) or nameof(MainViewModel.HasImage) or nameof(MainViewModel.CurrentOutputSpace)
                         or nameof(MainViewModel.DarkroomPaperBaseDisplayRgb)) UpdateEasel();
@@ -701,6 +702,7 @@ public partial class MainWindow : Window
     {
         if (PreviewBitmap is not { } bmp) return 1;
         double iw = bmp.PixelSize.Width, ih = bmp.PixelSize.Height;
+        if (PreviewImg.LogicalSize is { } print) ih = iw * print.Height / print.Width;
         double vw = ViewPort.Bounds.Width, vh = ViewPort.Bounds.Height;
         return iw <= 0 || ih <= 0 || vw <= 0 || vh <= 0 ? 1 : Math.Min(vw / iw, vh / ih);
     }
@@ -725,6 +727,7 @@ public partial class MainWindow : Window
     {
         if (PreviewBitmap is not { } bmp) return null;
         double iw = bmp.PixelSize.Width, ih = bmp.PixelSize.Height;
+        if (PreviewImg.LogicalSize is { } print) (iw, ih) = (print.Width, print.Height);
         double vw = Overlay.Bounds.Width, vh = Overlay.Bounds.Height;
         if (vw <= 0 || vh <= 0) { vw = ViewPort.Bounds.Width; vh = ViewPort.Bounds.Height; }
         if (iw <= 0 || ih <= 0 || vw <= 0 || vh <= 0) return null;

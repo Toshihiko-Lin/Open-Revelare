@@ -75,7 +75,15 @@ public partial class MainWindow
         Closed += (_, _) => CancelContactsTransition();
         ActualThemeVariantChanged += (_, _) => UpdateContactTheme();
         UpdateContactTheme();
-        ViewPort.SizeChanged += (_, _) => LayoutEasel();
+        EaselPaper.RenderTransform = _paperTranslation;
+        EaselBladesOverlay.RenderTransform = _bladeTranslation;
+        ScalingChanged += (_, _) => EaselBladesOverlay.Child?.InvalidateVisual();
+        ViewPort.SizeChanged += (_, _) =>
+        {
+            if (_composition is { } drag && LetterboxRect() is { } box)
+                _composition = drag with { Box = box };
+            LayoutEasel();
+        };
         AddHandler(KeyDownEvent, (_, e) => HandleDarkroomKey(e), RoutingStrategies.Tunnel);
     }
 
@@ -110,6 +118,9 @@ public partial class MainWindow
     }
 
     private bool _easelPending;
+    private readonly TranslateTransform _paperTranslation = new();
+    private readonly TranslateTransform _bladeTranslation = new();
+
     private void UpdateEasel()
     {
         if (Vm is not { } vm) return;
@@ -120,6 +131,18 @@ public partial class MainWindow
         bool print = active && vm.HasImage && vm.ObservationMode == PreviewObservationMode.Normal;
         EaselPaper.IsVisible = print && vm.DarkroomBorderPercent > 0;
         EaselBladesOverlay.IsVisible = print && vm.ShowEaselBlades;
+        // Proxy renders round both crop endpoints independently. Fit the photo and easel
+        // to the oriented, unrounded crop, including when the settled render arrives.
+        Size? printSize = null;
+        if (print && vm.CarrierSource != null)
+        {
+            double aspect = vm.OrientedFrameAspect;
+            if (!vm.CropEditing && vm.CurrentCrop is { W: > 0, H: > 0 } crop)
+                aspect *= crop.W / crop.H;
+            printSize = new Size(aspect, 1);
+        }
+        PreviewImg.LogicalSize = printSize;
+        PreviewImg.UseLayoutRounding = printSize == null;
         double blade = EaselBladesOverlay.IsVisible ? Controls.EaselBladesOverlay.Blade : 0;
         double fraction = print ? vm.DarkroomBorderPercent / 100d : 0;
         double available = Math.Max(0, Math.Min(PreviewViewport.Bounds.Width, PreviewViewport.Bounds.Height) - 16 - 2 * blade);
@@ -146,19 +169,21 @@ public partial class MainWindow
             Vm is { ObservationMode: PreviewObservationMode.Negative, HasDarkroomOpticalCrop: true });
         if (Vm is not { IsDarkroomWorkflow: true } vm) return;
         vm.SetDarkroomViewport(_zoom > 1 && VisibleRoiNorm(0) is { } roi ? (roi.X, roi.Y, roi.W, roi.H) : null);
-        if (LetterboxRect() is not { } box) return;
+        if ((_composition?.Box ?? LetterboxRect()) is not { } box) return;
         if (PrintComposition.IsVisible) PrintComposition.Update(null, box, _composition == null ? CropBox(vm) : null,
             _composition != null, _composition?.Angle != null ? vm.Rotation : null);
         double edge = vm.DarkroomBorderPercent / 100d * Math.Min(box.Width, box.Height) * _zoom;
-        void Place(Control control, double pad)
+        void Place(Control control, TranslateTransform translation, double pad)
         {
-            Canvas.SetLeft(control, ViewPort.Bounds.X + box.X * _zoom + _pan.X - pad);
-            Canvas.SetTop(control, ViewPort.Bounds.Y + box.Y * _zoom + _pan.Y - pad);
-            control.Width = box.Width * _zoom + pad * 2;
-            control.Height = box.Height * _zoom + pad * 2;
+            double width = box.Width * _zoom + pad * 2, height = box.Height * _zoom + pad * 2;
+            if (double.IsNaN(control.Width) || Math.Abs(control.Width - width) > 1e-3) control.Width = width;
+            if (double.IsNaN(control.Height) || Math.Abs(control.Height - height) > 1e-3) control.Height = height;
+            // ApplyTransform updates these in the same turn as ZoomGrid, without arranging the canvas.
+            translation.X = ViewPort.Bounds.X + box.X * _zoom + _pan.X - pad;
+            translation.Y = ViewPort.Bounds.Y + box.Y * _zoom + _pan.Y - pad;
         }
-        if (EaselPaper.IsVisible) Place(EaselPaper, edge);
-        if (EaselBladesOverlay.IsVisible) Place(EaselBladesOverlay, edge + Controls.EaselBladesOverlay.Blade);
+        if (EaselPaper.IsVisible) Place(EaselPaper, _paperTranslation, edge);
+        if (EaselBladesOverlay.IsVisible) Place(EaselBladesOverlay, _bladeTranslation, edge + Controls.EaselBladesOverlay.Blade);
     }
 
     private void UpdateProofingDock()

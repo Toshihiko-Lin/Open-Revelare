@@ -69,29 +69,48 @@ public sealed class NegativeCarrierWindow : Control
     }
 }
 
-public sealed class EaselBladesOverlay : Control
+public sealed class EaselBladesOverlay : Decorator
 {
     internal const double Blade = 16;
-    private static readonly Pen Edge = new(Brushes.DimGray);
-    private static readonly Pen Tick = new(Brushes.DarkGray);
+    internal int RulerRenderCount { get; private set; }
+    private readonly Pen _edge = new(Brushes.DimGray);
+    private readonly Pen _tick = new(Brushes.DarkGray);
     private static readonly IBrush Metal = new SolidColorBrush(Color.FromRgb(26, 26, 26));
 
-    public override void Render(DrawingContext context)
+    // Avalonia invalidates the translated visual's own draw list on every transform change.
+    // Translate the decorator so the ruler's retained drawing survives a pan.
+    public EaselBladesOverlay() => Child = new Ruler(this);
+
+    private sealed class Ruler(EaselBladesOverlay owner) : Control
+    {
+        public override void Render(DrawingContext context)
+        {
+            owner.RulerRenderCount++;
+            owner.DrawBlades(context, TopLevel.GetTopLevel(this)?.RenderScaling ?? 1);
+        }
+    }
+
+    internal void DrawBlades(DrawingContext context, double scale)
     {
         double w = Bounds.Width, h = Bounds.Height;
         if (w < 2 * Blade || h < 2 * Blade) return;
-        foreach (bool vertical in new[] { false, true })
-        foreach (bool far in new[] { false, true })
+        double pixel = 1 / scale;
+        if (_edge.Thickness != pixel) _edge.Thickness = _tick.Thickness = pixel;
+        for (int side = 0; side < 4; side++)
         {
+            bool vertical = side >= 2, far = (side & 1) != 0;
             double length = vertical ? h : w;
             double start = far ? (vertical ? w : h) - Blade : 0;
-            context.DrawRectangle(Metal, Edge, vertical ? new Rect(start, 0, Blade, length) : new Rect(0, start, length, Blade));
+            var blade = vertical ? new Rect(start, 0, Blade, length) : new Rect(0, start, length, Blade);
+            // Inset the stroke, leaving the full metal backing right up to the paper.
+            context.FillRectangle(Metal, blade);
+            context.DrawRectangle(null, _edge, blade.Deflate(pixel / 2));
             double edge = start + (far ? 2 : Blade - 2);
             for (int i = 0; i * 5 < length - 2 * Blade; i++)
             {
-                double p = Blade + i * 5 + .5;
+                double p = (Math.Floor((Blade + i * 5) * scale) + .5) * pixel;
                 double end = edge + (far ? 1 : -1) * (i % 10 == 0 ? 8 : i % 5 == 0 ? 5 : 3);
-                context.DrawLine(Tick, vertical ? new(edge, p) : new(p, edge), vertical ? new(end, p) : new(p, end));
+                context.DrawLine(_tick, vertical ? new(edge, p) : new(p, edge), vertical ? new(end, p) : new(p, end));
             }
         }
     }

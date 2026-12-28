@@ -64,6 +64,20 @@ public class ColorManagedImage : Control
         set => SetValue(StretchProperty, value);
     }
 
+    // A print can have several raster resolutions with slightly different rounded aspects.
+    private Size? _logicalSize;
+    internal Size? LogicalSize
+    {
+        get => _logicalSize;
+        set
+        {
+            if (_logicalSize == value) return;
+            _logicalSize = value;
+            InvalidateMeasure();
+            InvalidateVisual();
+        }
+    }
+
     static ColorManagedImage()
     {
         AffectsRender<ColorManagedImage>(SourceProperty, StretchProperty);
@@ -104,20 +118,20 @@ public class ColorManagedImage : Control
     protected override Size MeasureOverride(Size availableSize)
     {
         IImage? src = Source;
-        return src is null ? default : Stretch.CalculateSize(availableSize, src.Size, StretchDirection.Both);
+        return src is null ? default : Stretch.CalculateSize(availableSize, LogicalSize ?? src.Size, StretchDirection.Both);
     }
 
     protected override Size ArrangeOverride(Size finalSize)
     {
         IImage? src = Source;
-        return src is null ? default : Stretch.CalculateSize(finalSize, src.Size, StretchDirection.Both);
+        return src is null ? default : Stretch.CalculateSize(finalSize, LogicalSize ?? src.Size, StretchDirection.Both);
     }
 
     public override void Render(DrawingContext context)
     {
         if (Source is not Bitmap bmp) return;
 
-        Rect dest = DestRect(bmp.Size, Bounds.Size);
+        Rect dest = DestRect(LogicalSize ?? bmp.Size, Bounds.Size);
         if (dest.Width <= 0 || dest.Height <= 0) return;
 
         context.Custom(new Op(dest, bmp, SpaceOf(bmp)));

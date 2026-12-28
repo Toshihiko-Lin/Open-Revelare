@@ -1938,9 +1938,12 @@
                         </ContextMenu>
                     </Border.ContextMenu>
                     <Grid>
-                        <Canvas IsHitTestVisible="False" ClipToBounds="True">
-                            <ctl:EaselBladesOverlay Name="EaselBladesOverlay" IsHitTestVisible="False" IsVisible="False" />
-                            <Border Name="EaselPaper" IsHitTestVisible="False" IsVisible="False">
+                        <!-- PreviewViewport clips the whole stage, including its padding. -->
+                        <Canvas IsHitTestVisible="False" UseLayoutRounding="False">
+                            <ctl:EaselBladesOverlay Name="EaselBladesOverlay" Canvas.Left="0" Canvas.Top="0"
+                                                    RenderTransformOrigin="0,0" IsHitTestVisible="False" IsVisible="False" />
+                            <Border Name="EaselPaper" Canvas.Left="0" Canvas.Top="0"
+                                    RenderTransformOrigin="0,0" IsHitTestVisible="False" IsVisible="False">
                                 <ctl:ColorManagedImage Name="PaperBaseFill" Stretch="Fill" />
                             </Border>
                         </Canvas>
