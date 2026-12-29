@@ -222,6 +222,7 @@ public partial class MainWindow
             Items =
             {
                 Item(Loc.T("操作指引 / 技术原理…"), OnDocsClick),
+                Item(Loc.T("2.0 欢迎与更新说明…"), OnWelcome20Click),
                 Item(Loc.T("使用引导…"), OnTourClick),
                 Item(Loc.T("快捷键…"), OnHelpClick),
                 Sub(Loc.T("资源与文件夹"), new NativeMenu

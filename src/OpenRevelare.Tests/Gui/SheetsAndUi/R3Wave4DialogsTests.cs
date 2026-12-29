@@ -32,7 +32,11 @@ public sealed class R3Wave4DialogsTests
             Assert.DoesNotContain(dialog.GetLogicalDescendants().OfType<TextBlock>(),
                 block => block.Text == "OPENREVELARE   /   2.0");
             var buttons = dialog.GetLogicalDescendants().OfType<Button>().ToArray();
-            var start = Assert.Single(buttons, button => button.Classes.Contains("primary"));
+            var next = Assert.Single(buttons, button => button.IsDefault);
+            Assert.Contains("primary", next.Classes);
+            Assert.True(next.IsVisible);
+            dialog.GoToPage(3);
+            var start = Assert.Single(buttons, button => button.IsVisible && button.Classes.Contains("primary"));
             Assert.Equal(Loc.T("开始使用"), start.Content);
             Assert.Same(start, Assert.Single(buttons, button => button.IsDefault));
             Assert.True(dialog.RememberChoice);

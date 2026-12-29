@@ -17,12 +17,11 @@ public partial class MainWindow
         if (await welcome.ShowDialog<bool>(this)) vm.StartOnboardingTour(welcome.RememberChoice);
         else vm.DismissWelcome20(welcome.RememberChoice);
     }
-
+    private void OnWelcome20Click(object? sender, RoutedEventArgs e) => _ = Welcome20Dialog.ShowFromMenuAsync(this, Vm);
     private void OnTourClick(object? sender, RoutedEventArgs e) => Vm?.StartOnboardingTour();
     private void OnTourSkip(object? sender, RoutedEventArgs e) => Vm?.CompleteOnboarding();
     private void OnTourBack(object? sender, RoutedEventArgs e) => Vm?.PreviousOnboardingStep();
     private void OnTourNext(object? sender, RoutedEventArgs e) => Vm?.NextOnboardingStep();
-
     private void OnTourKey(object? sender, KeyEventArgs e)
     {
         if (Vm?.IsOnboardingActive != true) return;

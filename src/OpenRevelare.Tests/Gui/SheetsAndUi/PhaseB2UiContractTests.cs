@@ -902,6 +902,7 @@ public sealed class PhaseB2UiContractTests
         Assert.Same(checkedFrame, Assert.Single(vm.FilmstripSelection.CheckedFrames));
         Assert.Equal(RenderWorkflowMode.CinemaDi, vm.RenderWorkflow);
         Assert.Null(window.FindControl<Button>("OnboardingTourButton"));
+        Assert.NotNull(Get<MenuItem>("Welcome20MenuItem"));
         Assert.NotNull(Get<MenuItem>("OnboardingTourMenuItem"));
         vm.StartOnboardingTour(remember: false);
         Assert.True(Get<Grid>("OnboardingOverlay").IsVisible);

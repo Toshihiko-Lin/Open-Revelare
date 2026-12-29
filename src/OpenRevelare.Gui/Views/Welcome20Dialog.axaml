@@ -1,11 +1,72 @@
 <Window Classes="dialog" xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:ctl="using:OpenRevelare.Gui.Controls" xmlns:i18n="using:OpenRevelare.Gui.Markup" x:Class="OpenRevelare.Gui.Views.Welcome20Dialog"
-        Width="640" MinWidth="500" MaxHeight="620" SizeToContent="Height" CanResize="True" WindowStartupLocation="CenterOwner"
+        Width="680" Height="560" MinWidth="540" MinHeight="460" CanResize="True" WindowStartupLocation="CenterOwner"
         Title="OpenRevelare 2.0" Background="{DynamicResource PanelBrush}">
-    <ScrollViewer VerticalContentAlignment="Center">
-    <StackPanel Margin="22" Spacing="18" VerticalAlignment="Center">
-        <Border Background="{DynamicResource Panel2Brush}" BorderBrush="{DynamicResource BorderSoftBrush}"
-                BorderThickness="1" Padding="20,16" CornerRadius="6">
+    <Window.Styles>
+        <Style Selector="Border.card">
+            <Setter Property="Background" Value="{DynamicResource Panel2Brush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource BorderSoftBrush}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CornerRadius" Value="6" />
+            <Setter Property="Padding" Value="14,12" />
+        </Style>
+        <Style Selector="Button.step">
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="Padding" Value="6,0" />
+            <Setter Property="BorderThickness" Value="0,0,0,2" />
+            <Setter Property="CornerRadius" Value="4,4,0,0" />
+        </Style>
+        <Style Selector="Button.step /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Transitions" Value="{x:Null}" />
+            <Setter Property="BorderThickness" Value="0,0,0,2" />
+        </Style>
+        <Style Selector="Button.step:not(.active)">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderBrush" Value="Transparent" />
+            <Setter Property="FontWeight" Value="Normal" />
+            <Setter Property="Foreground" Value="{DynamicResource TextDimBrush}" />
+        </Style>
+        <Style Selector="Button.step:not(.active):pointerover /template/ ContentPresenter#PART_ContentPresenter,
+                         Button.step:not(.active):focus-visible /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
+        </Style>
+        <Style Selector="Button.step.active">
+            <Setter Property="Background" Value="{DynamicResource ElevatedBrush}" />
+            <Setter Property="Foreground" Value="{DynamicResource AccentTextBrush}" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+        </Style>
+        <Style Selector="Button.step:not(.active) /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderBrush" Value="Transparent" />
+        </Style>
+        <Style Selector="Button.step.active /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource ElevatedBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+            <Setter Property="Foreground" Value="{DynamicResource AccentTextBrush}" />
+        </Style>
+        <Style Selector="TextBlock.eyebrow">
+            <Setter Property="FontSize" Value="11" />
+            <Setter Property="LetterSpacing" Value="1.2" />
+            <Setter Property="Foreground" Value="{DynamicResource AccentTextBrush}" />
+        </Style>
+        <Style Selector="TextBlock.headline, TextBlock.label">
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+            <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
+        </Style>
+        <Style Selector="TextBlock.headline">
+            <Setter Property="FontSize" Value="18" />
+        </Style>
+        <Style Selector="TextBlock.body">
+            <Setter Property="FontSize" Value="13" />
+            <Setter Property="LineHeight" Value="22" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+            <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
+        </Style>
+    </Window.Styles>
+    <Grid RowDefinitions="Auto,*,Auto" Margin="24,20">
+        <Border Classes="card" Padding="16,12" Margin="0,0,0,16">
             <Border.Resources>
                 <ResourceDictionary>
                     <ResourceDictionary.ThemeDictionaries>
@@ -18,39 +79,149 @@
                     </ResourceDictionary.ThemeDictionaries>
                 </ResourceDictionary>
             </Border.Resources>
-            <StackPanel Spacing="8" HorizontalAlignment="Center">
-                <Image Source="{DynamicResource WelcomeWordmark}" Stretch="Uniform" MaxHeight="72" />
-                <TextBlock Foreground="{DynamicResource TextDimBrush}" Text="{i18n:T '底片校准 → 冲印 → 导出'}"
-                           HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" />
-            </StackPanel>
-        </Border>
-        <TextBlock Classes="sectionHead" Text="{i18n:T '先校准底片，再选择冲印方式'}" TextWrapping="Wrap" />
-        <Grid ColumnDefinitions="*,16,*,16,*">
-            <StackPanel Grid.Column="0" Spacing="7">
-                <Border Height="1" Background="{DynamicResource BorderSoftBrush}" />
-                <TextBlock FontWeight="SemiBold" Text="{i18n:T '标准'}" />
-                <TextBlock Classes="dialogNote" Text="{i18n:T '调整白平衡、光影与色彩。'}" />
-            </StackPanel>
-            <StackPanel Grid.Column="2" Spacing="7">
-                <Border Height="1" Background="{DynamicResource BorderSoftBrush}" />
-                <TextBlock FontWeight="SemiBold" Text="{i18n:T '电影 DI'}" />
-                <TextBlock Classes="dialogNote" Text="{i18n:T '用印片光和 LUT 调色。'}" />
-            </StackPanel>
-            <StackPanel Grid.Column="4" Spacing="7">
-                <Border Height="1" Background="{DynamicResource BorderSoftBrush}" />
-                <TextBlock FontWeight="SemiBold" Text="{i18n:T '相纸放印'}" />
-                <TextBlock Classes="dialogNote" Text="{i18n:T '选相纸，用试条校准曝光。'}" />
-            </StackPanel>
-        </Grid>
-        <Grid ColumnDefinitions="*,Auto,Auto" Margin="0,8,0,0">
-            <CheckBox Name="Remember" IsChecked="True" Content="{i18n:T '下次不再自动显示'}" />
-            <Button Grid.Column="1" Classes="btnAction" Margin="8,0" Click="OnGuide">
-                <StackPanel Orientation="Horizontal" Spacing="6">
-                    <TextBlock Text="{i18n:T '查看引导'}" /><ctl:Icon Data="{StaticResource IcoChevronRight}" />
+            <Grid ColumnDefinitions="*,Auto">
+                <Grid ColumnDefinitions="*,Auto" HorizontalAlignment="Left" Margin="0,0,10,0">
+                    <Image Source="{DynamicResource WelcomeWordmark}" Stretch="Uniform" MaxHeight="30" HorizontalAlignment="Left" />
+                    <TextBlock Grid.Column="1" Text="2.0" Classes="eyebrow" LetterSpacing="1.6" VerticalAlignment="Center" Margin="6,0" />
+                </Grid>
+                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                    <Button Name="StepBtn0" Classes="quiet step" Content="{i18n:T '01 缘起'}" />
+                    <Button Name="StepBtn1" Classes="quiet step" Content="{i18n:T '02 变化'}" />
+                    <Button Name="StepBtn2" Classes="quiet step" Content="{i18n:T '03 三条路径'}" />
+                    <Button Name="StepBtn3" Classes="quiet step" Content="{i18n:T '04 致你'}" />
                 </StackPanel>
-            </Button>
-            <Button Grid.Column="2" Classes="primary btnPrimary" Content="{i18n:T '开始使用'}" Click="OnStart" IsDefault="True" />
-        </Grid>
-    </StackPanel>
-    </ScrollViewer>
+            </Grid>
+        </Border>
+
+        <ScrollViewer Grid.Row="1" Name="PageScroller" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" VerticalContentAlignment="Stretch">
+            <Grid>
+                <StackPanel Name="Page0" Spacing="14">
+                    <TextBlock Classes="eyebrow" Text="{i18n:T '致这个时代的胶片玩家'}" />
+                    <TextBlock Classes="headline" Text="{i18n:T '在高效工具的时代，为胶片多留一点时间'}" />
+                    <TextBlock Classes="body" Text="{i18n:T '在这个 AI 快速发展的时代，很高兴看到胶片社区对去色罩原理持续求知，越来越多优秀的开源与闭源工具不断涌现，把去色罩做得又快又准。'}" />
+                    <TextBlock Classes="body" Text="{i18n:T '但让我们今天依然选择胶片的，正是这份「慢」——怀着虔诚与谨慎对待每一次过片与快门，焦急而期待地等待冲洗，直到终于看见画面时的迫不及待。摄影不止于十秒钟完成去色罩；如何表达、如何呈现倾注心血的照片，同样是不可或缺的一环。'}" Foreground="{DynamicResource TextDimBrush}" />
+                    <Border Classes="card">
+                        <Border BorderThickness="3,0,0,0" BorderBrush="{DynamicResource AccentBrush}" Padding="12,0,0,0">
+                            <TextBlock Classes="body" Text="{i18n:T '在 1.0 基本实现科学的去色罩路径之后，OpenRevelare 2.0 希望慢下来，为胶片处理增添更多可玩性与表达空间——把这份快乐延续得更久一点。'}" />
+                        </Border>
+                    </Border>
+                </StackPanel>
+
+                <StackPanel Name="Page1" Spacing="10">
+                    <TextBlock Classes="eyebrow" Text="{i18n:T '2.0 重构概览'}" />
+                    <TextBlock Classes="headline" Text="{i18n:T '底片物理校准，与成片表达彻底分离'}" />
+                    <Border Classes="card">
+                        <Grid ColumnDefinitions="*,Auto,*">
+                            <StackPanel Spacing="4">
+                                <TextBlock Classes="label" Text="{i18n:T '01 底片物理校准'}" />
+                                <TextBlock Classes="dialogNote" Text="{i18n:T '在密度域一次性对齐整卷片基、通道平衡与密度端点并锁定；曝光异常的帧可单帧覆盖。'}" />
+                            </StackPanel>
+                            <ctl:Icon Data="{StaticResource IcoChevronRight}" Grid.Column="1" Margin="10,0" VerticalAlignment="Center" />
+                            <StackPanel Grid.Column="2" Spacing="4">
+                                <TextBlock Classes="label" Text="{i18n:T '02 三条独立处理路线'}" />
+                                <TextBlock Classes="dialogNote" Text="{i18n:T '标准、电影 DI、相纸放印是三条各自忠于底层原理的独立路线；其中标准保留 1.0 管线，切换模式各自保留参数，互不覆盖。'}" />
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+                    <Border Background="{DynamicResource AccentSoftBrush}" CornerRadius="6" Padding="12,10">
+                        <Grid ColumnDefinitions="Auto,*">
+                            <ctl:Icon Data="{StaticResource IcoCheck}" Foreground="{DynamicResource AccentTextBrush}" Margin="0,2,10,0" VerticalAlignment="Top" />
+                            <StackPanel Grid.Column="1" Spacing="4">
+                                <TextBlock Classes="label" Text="{i18n:T '1.x 旧工程原样保留，迁移完全可选'}" />
+                                <TextBlock Classes="dialogNote" Text="{i18n:T '打开或保存旧版工程不会改变原有渲染效果；准备体验新管线时，可随时按需迁至 DiV3。'}" />
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+                    <Grid ColumnDefinitions="*,12,*" RowDefinitions="Auto,10,Auto">
+                        <StackPanel Grid.Row="0" Grid.Column="0" Spacing="4">
+                            <TextBlock Classes="label" Text="{i18n:T '设备与色彩校准中心'}" />
+                            <TextBlock Classes="dialogNote" Text="{i18n:T '统一管理相机与扫描仪参考配置，支持 ColorChecker 色卡求解。'}" />
+                        </StackPanel>
+                        <StackPanel Grid.Row="0" Grid.Column="2" Spacing="4">
+                            <TextBlock Classes="label" Text="{i18n:T '32-bit 科学交接与 HDR'}" />
+                            <TextBlock Classes="dialogNote" Text="{i18n:T '导出场景线性正像 DNG 1.4、Cineon 印片密度 TIFF 与自适应 HDR。'}" />
+                        </StackPanel>
+                        <StackPanel Grid.Row="2" Grid.Column="0" Spacing="4">
+                            <TextBlock Classes="label" Text="{i18n:T '悬浮工具与三栏拆帧'}" />
+                            <TextBlock Classes="dialogNote" Text="{i18n:T '除尘裁切可悬浮或拆为独立窗口，长条扫描配备三栏拆帧工作台。'}" />
+                        </StackPanel>
+                        <StackPanel Grid.Row="2" Grid.Column="2" Spacing="4">
+                            <TextBlock Classes="label" Text="{i18n:T 'GPU 复用与内存档位'}" />
+                            <TextBlock Classes="dialogNote" Text="{i18n:T '提供自动 / 低内存 / 高性能档位，可实时查看占用并释放缓存。'}" />
+                        </StackPanel>
+                    </Grid>
+                </StackPanel>
+
+                <StackPanel Name="Page2" Spacing="14">
+                    <TextBlock Classes="eyebrow" Text="{i18n:T '三条冲印与呈现路径'}" />
+                    <TextBlock Classes="headline" Text="{i18n:T '三条独立路线，各自忠于其底层原理'}" />
+                    <Grid ColumnDefinitions="*,12,*,12,*">
+                        <Border Grid.Column="0" Classes="card">
+                            <StackPanel Spacing="9">
+                                <Border Height="2" Background="{DynamicResource BorderSoftBrush}" />
+                                <TextBlock Text="{i18n:T '01 · 保留 1.0 管线'}" FontSize="11" Foreground="{DynamicResource TextMuteBrush}" />
+                                <TextBlock Classes="label" Text="{i18n:T '标准'}" FontSize="14" />
+                                <TextBlock Classes="dialogNote" Text="{i18n:T '完整保留 1.0 的场景线性处理管线，用熟悉的白平衡、影调、三区色彩与曲线稳健出片，兼顾 SDR 与 HDR 的自然高光过渡。'}" LineHeight="19" />
+                            </StackPanel>
+                        </Border>
+                        <Border Grid.Column="2" Classes="card">
+                            <StackPanel Spacing="9">
+                                <Border Height="2" Background="{DynamicResource AccentBrush}" />
+                                <TextBlock Text="{i18n:T '02 · 电影工业管线'}" FontSize="11" Foreground="{DynamicResource AccentTextBrush}" />
+                                <TextBlock Classes="label" Text="{i18n:T '电影 DI'}" FontSize="14" />
+                                <TextBlock Classes="dialogNote" Text="{i18n:T '忠于电影工业的胶转数与印片逻辑：在 01–04 串行节点调色台体验诺兰等胶片拥趸导演的数字化放映流程（ACES 2），或回到拷贝片年代挑选 8 款 MIT 印片分发画面。'}" LineHeight="19" />
+                            </StackPanel>
+                        </Border>
+                        <Border Grid.Column="4" Classes="card">
+                            <StackPanel Spacing="9">
+                                <Border Height="2" Background="{DynamicResource AccentBrush}" />
+                                <TextBlock Text="{i18n:T '03 · 传统暗房管线'}" FontSize="11" Foreground="{DynamicResource AccentTextBrush}" />
+                                <TextBlock Classes="label" Text="{i18n:T '相纸放印'}" FontSize="14" />
+                                <TextBlock Classes="dialogNote" Text="{i18n:T '忠于放大机光学与相纸物理特性：挑选实测特性曲线相纸，用 YMC/RGB 滤色片、灰卡测光与试条校样，重温没有 PS 与 LR 年代的传统暗房后期与呈现。'}" LineHeight="19" />
+                            </StackPanel>
+                        </Border>
+                    </Grid>
+                    <Grid ColumnDefinitions="Auto,*">
+                        <ctl:Icon Data="{StaticResource IcoInfo}" VerticalAlignment="Top" Margin="0,2,8,0" />
+                        <TextBlock Classes="dialogNote" Text="{i18n:T '电影 DI 与相纸放印会随着作者摄影知识体系的积累持续完善，欢迎电影调色与传统暗房前辈指正或参与开源贡献。'}" Grid.Column="1" LineHeight="19" />
+                    </Grid>
+                </StackPanel>
+
+                <Border Name="Page3" Classes="card" CornerRadius="8" Padding="28" VerticalAlignment="Center">
+                    <StackPanel Spacing="18">
+                        <TextBlock Classes="eyebrow" Text="OPENREVELARE 2.0" LetterSpacing="2" HorizontalAlignment="Center" />
+                        <Border Width="48" Height="2" Background="{DynamicResource AccentBrush}" CornerRadius="1" />
+                        <TextBlock Classes="label" Text="{i18n:T '把灯光调暗吧，放起爵士吧，祝你和你的底片度过一个美好的晚上。'}" FontSize="17" LineHeight="28" TextAlignment="Center" />
+                        <TextBlock Text="{i18n:T '可以先跟随 5 步实景引导快速熟悉新工作台，也可以直接导入底片开始冲印。随时可在「帮助 → 2.0 欢迎与更新说明…」再次打开。'}" FontSize="12" LineHeight="20" TextAlignment="Center" TextWrapping="Wrap" Foreground="{DynamicResource TextDimBrush}" MaxWidth="460" />
+                    </StackPanel>
+                </Border>
+            </Grid>
+        </ScrollViewer>
+
+        <StackPanel Grid.Row="2">
+            <Border Height="1" Background="{DynamicResource BorderSoftBrush}" Margin="0,14" />
+            <Grid ColumnDefinitions="*,Auto">
+                <CheckBox Name="Remember" IsChecked="True" VerticalAlignment="Center" Content="{i18n:T '下次不再自动显示'}" />
+                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+                    <Button Name="PrevBtn" Classes="quiet" Click="OnPrevious">
+                        <StackPanel Orientation="Horizontal" Spacing="4">
+                            <ctl:Icon Data="{StaticResource IcoChevronLeft}" /> <TextBlock Text="{i18n:T '上一步'}" />
+                        </StackPanel>
+                    </Button>
+                    <Button Name="SkipBtn" Classes="quiet" Click="OnStart" Content="{i18n:T '跳过'}" />
+                    <Button Name="NextBtn" Classes="primary btnPrimary" Click="OnNext">
+                        <StackPanel Orientation="Horizontal" Spacing="4">
+                            <TextBlock Text="{i18n:T '下一步'}" /> <ctl:Icon Data="{StaticResource IcoChevronRight}" />
+                        </StackPanel>
+                    </Button>
+                    <Button Name="GuideBtn" Classes="btnAction" Click="OnGuide">
+                        <StackPanel Orientation="Horizontal" Spacing="4">
+                            <TextBlock Text="{i18n:T '5 步实景引导'}" /> <ctl:Icon Data="{StaticResource IcoChevronRight}" />
+                        </StackPanel>
+                    </Button>
+                    <Button Name="StartBtn" Classes="primary btnPrimary" Click="OnStart" Content="{i18n:T '开始使用'}" />
+                </StackPanel>
+            </Grid>
+        </StackPanel>
+    </Grid>
 </Window>

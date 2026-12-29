@@ -217,6 +217,7 @@
                             </MenuItem>
                             <MenuItem Header="{i18n:T '帮助'}">
                                 <MenuItem Header="{i18n:T '操作指引 / 技术原理…'}" Click="OnDocsClick" />
+                                <MenuItem Name="Welcome20MenuItem" Header="{i18n:T '2.0 欢迎与更新说明…'}" Click="OnWelcome20Click" />
                                 <MenuItem Name="OnboardingTourMenuItem" Header="{i18n:T '使用引导…'}" Click="OnTourClick" />
                                 <MenuItem Header="{i18n:T '快捷键…'}" Click="OnHelpClick" />
                                 <MenuItem Header="{i18n:T '诊断'}">
