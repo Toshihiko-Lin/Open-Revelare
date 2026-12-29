@@ -245,7 +245,7 @@ internal static class WorkspacePreview
         if (cinema && (window.PreviewWorkspace.Bounds.Width < 420 ||
             window.PreviewWorkspace.Bounds.Right > window.CinemaToolPane.Bounds.Left ||
             window.DustFloatingPalette.IsVisible || window.CropFloatingPalette.IsVisible ||
-            (Grid.GetRow(window.SerialGraph) == 0) != (window.Width <= 1280)))
+            (Grid.GetRow(window.SerialGraph) == 0) != (window.Width <= 1440)))
             throw new Exception("Cinema tool covered the viewer or failed to fold the graph");
         if (dust)
         {

@@ -224,7 +224,7 @@ public partial class MainWindow
 
     private void SizeProofingDock()
     {
-        bool compact = _compactProofing ?? (Bounds.Height > 0 ? Bounds.Height : Height) <= 720;
+        bool compact = _compactProofing ?? (Bounds.Height > 0 ? Bounds.Height : Height) <= 820;
         CompactProofingBtn.IsVisible = _proofWindow == null;
         CompactProofingBtn.IsChecked = compact;
         CompactProofingBtn.Content = compact ? Loc.T("紧凑") : Loc.T("标准");
@@ -662,7 +662,7 @@ public partial class MainWindow
     {
         Vm?.StartMeter();
         if (Vm?.MeterState == MainViewModel.MeterStep.Grey)
-            EnterMode(SampleMode.MeterGrey, Loc.T("框选中性灰"), false);
+            EnterMode(SampleMode.MeterGrey, Vm.MeterConclusion, false);
     }
 
     private void OnMeterCancel(object? sender, RoutedEventArgs e)

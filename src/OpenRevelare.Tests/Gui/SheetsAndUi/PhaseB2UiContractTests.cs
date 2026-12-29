@@ -362,7 +362,7 @@ public sealed class PhaseB2UiContractTests
         var window = new MainWindow { DataContext = vm, Width = 1280, Height = 840 };
         T Get<T>(string name) where T : Control => window.FindControl<T>(name)!;
         void Click(string name) => Get<Button>(name).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        bool collapsed = Settings.Current.DiTimelineCollapsed;
+        var saved = (Settings.Current.DiTimelineCollapsed, Settings.Current.DiTimelineManualExpanded);
         try
         {
             vm.RenderWorkflow = RenderWorkflowMode.CinemaDi;
@@ -390,13 +390,17 @@ public sealed class PhaseB2UiContractTests
             {
                 Assert.True(Get<Button>("TimelinePrevious").IsVisible);
                 Assert.True(Get<Button>("TimelineNext").IsVisible);
-                Assert.Equal(!Settings.Current.DiTimelineCollapsed, Get<ListBox>("DiTimelineList").IsVisible);
+                bool expanded = Get<ListBox>("DiTimelineList").IsVisible;
                 Click("TimelineToggle");
+                Assert.Equal(!expanded, Get<ListBox>("DiTimelineList").IsVisible);
+                Assert.Equal(!expanded, Settings.Current.DiTimelineManualExpanded);
+                Assert.True(Get<Button>("TimelinePrevious").IsVisible);
+                Assert.True(Get<Button>("TimelineNext").IsVisible);
             }
         }
         finally
         {
-            Settings.Current.DiTimelineCollapsed = collapsed;
+            (Settings.Current.DiTimelineCollapsed, Settings.Current.DiTimelineManualExpanded) = saved;
             Settings.Save();
             window.Close();
         }
@@ -406,7 +410,8 @@ public sealed class PhaseB2UiContractTests
     public void Cinema_timeline_drag_and_reset_keep_the_preview_flexible_and_footers_aligned()
     {
         var settings = Settings.Current;
-        var saved = (settings.DiTimelineCollapsed, settings.DiTimelineResized, settings.DiTimelineHeight);
+        var saved = (settings.DiTimelineCollapsed, settings.DiTimelineResized, settings.DiTimelineHeight,
+            settings.DiTimelineManualExpanded);
         using var vm = new MainViewModel { HasImage = true };
         vm.Frames.Add(new RollFrame("scan.tif"));
         vm.EnterDevelop();
@@ -414,6 +419,7 @@ public sealed class PhaseB2UiContractTests
         {
             settings.DiTimelineCollapsed = settings.DiTimelineResized = false;
             settings.DiTimelineHeight = 108;
+            settings.DiTimelineManualExpanded = true;
             var window = new MainWindow { DataContext = vm };
             Border Get(string name) => window.FindControl<Border>(name)!;
             var workspace = window.FindControl<Grid>("CinemaWorkspace")!;
@@ -481,8 +487,8 @@ public sealed class PhaseB2UiContractTests
                 window.UpdateLayout();
                 Assert.Equal(1280, window.Bounds.Width);
                 vm.RenderWorkflow = RenderWorkflowMode.CinemaDi;
-                CheckLayout(112);
-                Drag(-120, 220);
+                CheckLayout(96);
+                Drag(-140, 220);
                 Drag(160, 68);
                 var point = Center();
                 window.MouseMove(point);
@@ -493,7 +499,7 @@ public sealed class PhaseB2UiContractTests
                 }
                 Assert.False(settings.DiTimelineResized);
                 Assert.Equal(108, settings.DiTimelineHeight);
-                CheckLayout(112);
+                CheckLayout(96);
                 vm.RenderWorkflow = RenderWorkflowMode.Modern;
                 CheckLayout(0);
             }
@@ -501,7 +507,8 @@ public sealed class PhaseB2UiContractTests
         }
         finally
         {
-            (settings.DiTimelineCollapsed, settings.DiTimelineResized, settings.DiTimelineHeight) = saved;
+            (settings.DiTimelineCollapsed, settings.DiTimelineResized, settings.DiTimelineHeight,
+                settings.DiTimelineManualExpanded) = saved;
             Settings.Save();
         }
     }
@@ -512,10 +519,11 @@ public sealed class PhaseB2UiContractTests
         Assert.Equal(68, MainWindow.ClampTimelineDragHeight(160, 300));
         Assert.Equal(110, MainWindow.ClampTimelineDragHeight(160, 350));
         var settings = new Settings.Model();
-        Assert.Equal(96, MainWindow.TimelineHeight(1199, settings));
-        Assert.Equal(112, MainWindow.TimelineHeight(1200, settings));
-        Assert.Equal(112, MainWindow.TimelineHeight(1399, settings));
-        Assert.Equal(124, MainWindow.TimelineHeight(1400, settings));
+        Assert.Equal(88, MainWindow.TimelineHeight(1199, settings));
+        Assert.Equal(96, MainWindow.TimelineHeight(1200, settings));
+        Assert.Equal(96, MainWindow.TimelineHeight(1399, settings));
+        Assert.Equal(96, MainWindow.TimelineHeight(1679, settings));
+        Assert.Equal(112, MainWindow.TimelineHeight(1680, settings));
         settings.DiTimelineHeight = 131;
         Assert.Equal(131, MainWindow.TimelineHeight(1100, settings));
         settings.DiTimelineResized = true;

@@ -12,10 +12,11 @@ namespace OpenRevelare.Gui.Views;
 public partial class MainWindow
 {
     private WorkspaceLayoutKey? _workspaceLayout;
+    private int? _measuredWorkspaceTier;
     private bool _compactFilmRail;
     private double? _railWidth = Settings.Current.FilmRailWidth;
     private double? _inspectorWidth = Settings.Current.InspectorWidth;
-    private bool _timelineCollapsed, _compactTimelineExpanded;
+    private bool _timelineCollapsed;
     private bool? _shortWorkspace;
     private bool _scopeAutoFolded;
     private bool _scopeBeforeFold = true;
@@ -30,8 +31,7 @@ public partial class MainWindow
 
     private void OnTimelineToggle(object? sender, RoutedEventArgs e)
     {
-        _compactTimelineExpanded = _timelineCollapsed;
-        Settings.Current.DiTimelineCollapsed = !_timelineCollapsed;
+        Settings.Current.DiTimelineManualExpanded = _timelineCollapsed;
         Settings.Save();
         UpdateWorkspaceLayout();
     }
@@ -66,7 +66,34 @@ public partial class MainWindow
 
     internal static double TimelineHeight(double width, Settings.Model settings) =>
         settings.DiTimelineResized || settings.DiTimelineHeight != 108 ? settings.DiTimelineHeight :
-        width < 1200 ? 96 : width < 1400 ? 112 : 124;
+        width < 1200 ? 88 : width < 1680 ? 96 : 112;
+
+    private static int WorkspaceTier(double width, int? previous)
+    {
+        const double halfBand = 12;
+        double narrow = 1040 + (previous is null ? 0 : previous == 0 ? halfBand : -halfBand);
+        double wide = 1400 + (previous is null ? 0 : previous < 2 ? halfBand : -halfBand);
+        return width < narrow ? 0 : width < wide ? 1 : width < 1680 ? 2 : 3;
+    }
+
+    private void UpdateStandardSections()
+    {
+        if (Vm is not { IsDevelopOpen: true, ShowStandardFinish: true } ||
+            !FinishingToneSection.IsEffectivelyVisible || PanelScroll.Viewport.Height <= 0) return;
+
+        // The viewport already excludes the pinned inspector header, scopes, tabs and sync footer.
+        static double Occupied(Control control) => control.IsEffectivelyVisible ? control.DesiredSize.Height : 0;
+        double remaining = PanelScroll.Viewport.Height - Occupied(StandardContextStrip)
+            - Occupied(FinishingToneSection) - Occupied(WhiteBalanceSection);
+        bool updating = _updatingSections;
+        _updatingSections = true;
+        try
+        {
+            if (!_userToggledColourSection) FinishingColourSection.IsExpanded = remaining >= 100;
+            if (!_userToggledCurvesSection) WorkflowCurves.IsExpanded = remaining >= 220;
+        }
+        finally { _updatingSections = updating; }
+    }
 
     internal static double ClampTimelineDragHeight(double requested, double workspaceHeight) =>
         Math.Clamp(requested, 68, Math.Max(68, Math.Min(220, workspaceHeight - 240)));
@@ -116,7 +143,8 @@ public partial class MainWindow
         _shortWorkspace = height < 650;
         UpdateCalibrationPreviewTools();
 
-        int mode = width < 1040 ? 0 : width < 1400 ? 1 : 2;
+        int mode = WorkspaceTier(width, _measuredWorkspaceTier);
+        if (Bounds.Width > 0) _measuredWorkspaceTier = mode;
         NavigationBar.Classes.Set("compactNav", mode == 0);
         var workflow = cinema ? RenderWorkflowMode.CinemaDi : darkroom ? RenderWorkflowMode.Darkroom : RenderWorkflowMode.Modern;
         var tool = Vm?.IsFilmCalibrationOpen == true ? ContextToolKind.FilmCalibration : ContextToolKind.None;
@@ -128,11 +156,6 @@ public partial class MainWindow
         {
             _suspension.Sync(Vm, console, darkroom, _contactsOpen, IsCropPanelOpen);
             ConfigureCinema(console, width, height);
-            if (Vm is { IsDevelopOpen: true, ShowStandardFinish: true })
-            {
-                if (!_userToggledColourSection) FinishingColourSection.IsExpanded = height >= 760;
-                if (!_userToggledCurvesSection) WorkflowCurves.IsExpanded = height >= 860;
-            }
         }
         finally { _updatingSections = updating; }
         var key = new WorkspaceLayoutKey(mode, workflow, tool, _contactsOpen, _timelineCollapsed, _compactFilmRail);
@@ -189,8 +212,8 @@ public partial class MainWindow
         WorkspaceScroll.Offset = default;
     }
 
-    private static int DefaultRail(int tier) => tier == 2 ? 124 : 116;
-    private static int DefaultInspector(int tier) => tier switch { 0 => 336, 1 => 328, _ => 344 };
+    private static int DefaultRail(int tier) => tier switch { 0 or 1 => 112, 2 => 120, _ => 124 };
+    private static int DefaultInspector(int tier) => tier switch { 0 or 1 => 320, 2 => 336, _ => 344 };
 
     private void ApplyPaneWidths(int mode, bool rail)
     {

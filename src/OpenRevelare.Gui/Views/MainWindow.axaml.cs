@@ -132,6 +132,12 @@ public partial class MainWindow : Window
         ApplyScopeHeight();
         InspectorWorkspace.SizeChanged += (_, _) => ApplyScopeHeight();
         ScopeCollapseBtn.IsCheckedChanged += (_, _) => ApplyScopeHeight();
+        PanelScroll.ScrollChanged += (_, e) =>
+        {
+            if (e.ViewportDelta != default) UpdateStandardSections();
+        };
+        foreach (var control in new Control[] { FinishingToneSection, WhiteBalanceSection, StandardContextStrip })
+            control.SizeChanged += (_, _) => UpdateStandardSections();
         SyncQuickPreferenceControls();
         SyncAutoCalibrationModeUi();
         Loc.Changed += SyncAutoCalibrationModeUi;
@@ -156,7 +162,12 @@ public partial class MainWindow : Window
         RollProgressOverlay.SizeChanged += (_, _) => UpdateRollProgressPlacement();
         WorkspaceScroll.ScrollChanged += (_, _) => UpdateRollProgressPlacement();
         Library.SizeChanged += (_, _) => UpdateRollProgressPlacement();
-        Opened += (_, _) => UpdateRollProgressPlacement();
+        Opened += (_, _) =>
+        {
+            // Some platforms first report a provisional client size before applying Width.
+            _measuredWorkspaceTier = WorkspaceTier(double.IsNaN(Width) ? Bounds.Width : Width, null);
+            UpdateRollProgressPlacement();
+        };
         Library.OpenRequested += OnLibraryOpenRequested;
         Library.NewRollRequested += ImportNewRollAsync;
         Library.OpenProjectRequested += OnOpenProjectClick;
@@ -291,6 +302,7 @@ public partial class MainWindow : Window
                 }
                 void Changed(object? sender, PropertyChangedEventArgs args)
                 {
+                    if (args.PropertyName == nameof(MainViewModel.IsMeterActive)) UpdateMeterBench();
                     if (args.PropertyName is nameof(MainViewModel.HasImage) or nameof(MainViewModel.HasLongTask))
                         _suspension.SyncSmartActions(Vm);
                     if (args.PropertyName is nameof(MainViewModel.IsLibraryMode) or nameof(MainViewModel.HasImage)
@@ -1722,6 +1734,14 @@ public partial class MainWindow : Window
         else if (ctrl && shift && e.Key == Key.T) { OnToggleThemeClick(this, e); e.Handled = true; }
         else if (ctrl && e.Key == Key.OemComma) { OnPreferencesClick(this, e); e.Handled = true; }
         base.OnKeyDown(e);
+    }
+
+    private void OnViewHdrClick(object? sender, RoutedEventArgs e) => ToggleWorkspaceHdr();
+
+    private void OnOpenTopHdrSettings(object? sender, RoutedEventArgs e)
+    {
+        RenderSummaryButton.Flyout?.Hide();
+        HdrQuickSettingsButton.Flyout?.ShowAt(HdrQuickSettingsButton);
     }
 
     private bool ToggleWorkspaceHdr()

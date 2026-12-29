@@ -56,7 +56,7 @@ public partial class MainWindow
         double toolWidth = Math.Min(settings.CinemaToolWidth ?? 312, Math.Max(260, width - 420 - 6));
         // Prefer the full viewer at laptop widths. Wider desks still need a 420 DIP floor
         // when the user has enlarged either side pane.
-        bool autoRibbonForTool = hasCinemaTool && (width <= 1280 || width - toolWidth - 6 - settings.DiGraphWidth - 6 < 420);
+        bool autoRibbonForTool = hasCinemaTool && (width <= 1440 || width - toolWidth - 6 - settings.DiGraphWidth - 6 < 420);
         bool ribbon = width < 1040 || settings.DiGraphCollapsed || focus || autoRibbonForTool;
         bool two = width < 960;
         double ribbonHeight = active && ribbon ? 46 : 0;
@@ -65,15 +65,17 @@ public partial class MainWindow
         _cinemaNoticeHeight = PreviewWorkspace.RowDefinitions[1].ActualHeight;
         double budget = workspaceHeight - PreviewToolbar.Height - ribbonHeight - consoleGrip - _cinemaNoticeHeight;
         const double collapsedTimeline = 28;
-        double preferredHeight = focus ? Math.Clamp(Math.Floor(budget - collapsedTimeline - height / 2), 170, 190) :
-            width < 1040 && settings.DiConsoleHeight == 256 ? 242 : settings.DiConsoleHeight;
+        double preferredHeight = focus ? (height <= 740 ? 116 : 120) :
+            settings.DiConsoleHeight != 256 ? settings.DiConsoleHeight :
+            width < 1120 ? 220 : width < 1360 ? 232 : width < 1680 ? 240 : 256;
         const double timelineGrip = 6;
         double expanded = TimelineHeight(width, settings);
         double remaining = budget - preferredHeight - timelineGrip;
         bool fits = remaining - expanded >= 256;
-        if (active && !focus && fits) _compactTimelineExpanded = false;
+        bool? manualExpanded = settings.DiTimelineManualExpanded
+            ?? (settings.DiTimelineCollapsed ? false : settings.DiTimelineResized ? true : (bool?)null);
         bool canExpand = !focus && budget - timelineGrip >= 240 + 180 + 68;
-        _timelineCollapsed = !canExpand || settings.DiTimelineCollapsed || (!fits && !_compactTimelineExpanded);
+        _timelineCollapsed = !canExpand || !(manualExpanded ?? (width > 1360 && height > 820 && fits));
         DiGraphSplitter.IsVisible = active && !ribbon;
         DiTimelineSplitter.IsVisible = DiTimelineList.IsVisible = active && !_timelineCollapsed;
         DiConsoleSplitter.IsVisible = active && !focus;
@@ -110,9 +112,12 @@ public partial class MainWindow
         rows[3].Height = new(timeline);
         double room = Math.Max(1, budget - timeline - 240);
         double consoleHeight = Math.Min(preferredHeight, room);
-        // Focus hides the two grade sliders so the faders and step buttons stay at device scale.
-        double scale = Math.Min(1, consoleHeight / (focus ? 170 : 220));
-        ConsoleScale.LayoutTransform = scale < 1 ? new Avalonia.Media.ScaleTransform(scale, scale) : null;
+        GradingConsole.Width = width;
+        GradingConsole.Height = consoleHeight;
+        GradingConsole.Classes.Set("focusConsole", focus);
+        GradingConsole.Classes.Set("compactConsole", focus || consoleHeight < 192);
+        ConsoleScale.LayoutTransform = null;
+        TrimScale.LayoutTransform = null;
         rows[5].Height = new(consoleHeight);
         TimelineToggle.IsEnabled = canExpand;
         RefreshTimeline();
@@ -126,12 +131,10 @@ public partial class MainWindow
         double left = Math.Min(preferredLeft, Math.Max(300, available - (two ? 0 : 280)));
         double preferredRight = width < 1040 && settings.DiConsoleRightWidth == 368 ? 290 : settings.DiConsoleRightWidth;
         double right = Math.Min(preferredRight, Math.Max(280, available - left));
-        deck[0].Width = new(left / scale);
-        // Compensate for the console transform so both grip hit areas stay six DIPs wide.
-        DiLeftSplitter.Width = DiRightSplitter.Width = 6 / scale;
-        deck[1].Width = new(Math.Ceiling(DiLeftSplitter.Width));
-        deck[3].Width = new(two ? 0 : Math.Ceiling(DiRightSplitter.Width));
-        deck[4].Width = new(two ? 0 : right / scale);
+        deck[0].Width = new(left);
+        deck[1].Width = new(6);
+        deck[3].Width = new(two ? 0 : 6);
+        deck[4].Width = new(two ? 0 : right);
         Grid.SetColumn(CinemaScopes, two ? 2 : 4);
         CinemaScopes.Margin = new Thickness(6, two ? 28 : 0, 6, 0);
         ScopesTab.IsVisible = two;
@@ -162,12 +165,10 @@ public partial class MainWindow
             v => settings.DiConsoleHeight = v ?? 256);
         Attach(DiTimelineSplitter, Dock.Bottom, () => DiTimelineContainer.Bounds.Height, v =>
         {
-            _compactTimelineExpanded = settings.DiTimelineResized = v.HasValue;
+            settings.DiTimelineResized = v.HasValue;
             settings.DiTimelineHeight = v ?? 108;
         });
-        double ScaledWidth(int column) => GradingConsole.ColumnDefinitions[column].ActualWidth *
-            (ConsoleScale.LayoutTransform?.Value.M11 ?? 1);
-        Attach(DiLeftSplitter, Dock.Left, () => ScaledWidth(0), v => settings.DiConsoleLeftWidth = v ?? 380);
-        Attach(DiRightSplitter, Dock.Right, () => ScaledWidth(4), v => settings.DiConsoleRightWidth = v ?? 368);
+        Attach(DiLeftSplitter, Dock.Left, () => GradingConsole.ColumnDefinitions[0].ActualWidth, v => settings.DiConsoleLeftWidth = v ?? 380);
+        Attach(DiRightSplitter, Dock.Right, () => GradingConsole.ColumnDefinitions[4].ActualWidth, v => settings.DiConsoleRightWidth = v ?? 368);
     }
 }

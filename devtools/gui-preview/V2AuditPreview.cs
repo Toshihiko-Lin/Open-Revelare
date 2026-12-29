@@ -278,6 +278,18 @@ internal static class V2AuditPreview
                     typeof(MainViewModel).GetField("_previewWorking", Instance)!.SetValue(vm, null);
                     vm.HideCineonLogView();
                     Seed("_previewWorking", scan);
+                    vm.SelectedDiNode = 2;
+                    window.CinemaFocusViewerBtn.IsChecked = true;
+                    Click("CinemaFocusViewerBtn");
+                    Capture("cinema-di-focus", "PreviewViewport", "FocusLutBar", "DiLightR", "DiLightG", "DiLightB", "ScopePlotHost");
+                    double share = window.PreviewViewport.Bounds.Width * window.PreviewViewport.Bounds.Height / (w * (double)h);
+                    double minimum = w == 1000 ? .58 : w == 1280 ? .63 : w == 1440 ? .67 : .72;
+                    if (window.ConsoleScale.LayoutTransform != null || window.TrimScale.LayoutTransform != null || share < minimum)
+                        throw new Exception($"Cinema Focus proportions or native scaling failed at {w}x{h}: {share:P2}");
+                    foreach (var control in new Control[] { window.DiLightR, window.DiLightG, window.DiLightB, window.ScopePlotHost })
+                        Inside(control, window.GradingConsole);
+                    window.CinemaFocusViewerBtn.IsChecked = false;
+                    Click("CinemaFocusViewerBtn");
                     vm.PreviewImage = null;
                 }
                 typeof(MainViewModel).GetField("_previewWorking", Instance)!.SetValue(vm, null);
@@ -305,6 +317,20 @@ internal static class V2AuditPreview
                 window.Width = 1000; window.Height = 700;
                 Capture("darkroom", "CarrierStack", "BenchScroll");
                 Inside(window.CarrierStack, window.DarkroomBench);
+                double rig = window.DarkroomEnlargerRig.Height;
+                vm.StartMeter();
+                Capture("darkroom-meter-grey", "MeterStepBar", "MeterConclusionText", "MeterFooterBar", "MeterCancelBtn");
+                vm.SampleMeter((.16, .1, .15, .2), false);
+                vm.SampleMeter((.16, .1, .15, .2), true);
+                Capture("darkroom-meter-invalid", "MeterConclusionText", "MeterFooterBar", "MeterReselectShadowBtn", "MeterCancelBtn");
+                if (window.DarkroomEnlargerRig.Height != 110 || window.MeterComparisonBox.IsVisible ||
+                    window.MeterComparisonBox.DesiredSize.Height != 0)
+                    throw new Exception("Darkroom Meter rig or empty comparison occupied space");
+                foreach (var control in new Control[] { window.MeterConclusionText, window.MeterReselectShadowBtn, window.MeterCancelBtn })
+                    Inside(control, window.DarkroomBench);
+                vm.CancelMeter();
+                Settle(window);
+                if (window.DarkroomEnlargerRig.Height != rig) throw new Exception("Darkroom Meter did not restore the rig");
                 Click("DarkroomCarrierButton");
                 Capture("darkroom-lightbox-negative", "ContactSheetLayer");
                 Click("ReturnToPrint");

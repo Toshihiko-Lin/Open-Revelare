@@ -37,7 +37,7 @@ public sealed class DarkroomCarrierStack : Panel
 {
     private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromMilliseconds(16) };
     private readonly Stopwatch _clock = Stopwatch.StartNew();
-    private double _fanStart, _from, _target, _swapStart, _slide;
+    private double _fanStart, _from, _target, _swapStart, _slideFrom, _slide;
     private int _current = -1;
     internal bool Animating => _timer.IsEnabled;
     internal double FanProgress { get; private set; }
@@ -72,7 +72,7 @@ public sealed class DarkroomCarrierStack : Panel
         int index = vm.CurrentFrame is { } frame ? vm.Frames.IndexOf(frame) : -1;
         if (advance && _current >= 0 && index >= 0 && index != _current && IsEffectivelyVisible && !MotionPreferences.IsReducedMotionEnabled())
         {
-            _slide = Math.Sign(index - _current) * 26;
+            _slideFrom = _slide = Math.Sign(index - _current) * 26;
             _swapStart = _clock.Elapsed.TotalMilliseconds;
             _timer.Start();
         }
@@ -156,7 +156,12 @@ public sealed class DarkroomCarrierStack : Panel
     {
         double now = _clock.Elapsed.TotalMilliseconds;
         FanProgress = DarkroomCarrierStackMath.Interpolate(_from, _target, now - _fanStart, 210);
-        if (now - _swapStart >= 160) _slide = 0;
+        if (Math.Abs(FanProgress - _target) < 1e-4) FanProgress = _target;
+        if (_slide != 0)
+        {
+            _slide = DarkroomCarrierStackMath.Interpolate(_slideFrom, 0, now - _swapStart, 160);
+            if (Math.Abs(_slide) < 0.05) _slide = 0;
+        }
         if (FanProgress == _target && _slide == 0) _timer.Stop();
         InvalidateMeasure();
     }
@@ -184,7 +189,7 @@ public sealed class DarkroomCarrierStack : Panel
     {
         double pitch = size.Width / 5;
         var (width, height) = CardSize(size);
-        double slide = DarkroomCarrierStackMath.Interpolate(_slide, 0, _clock.Elapsed.TotalMilliseconds - _swapStart, 160);
+        double slide = _slide;
         for (int i = 0; i < Children.Count; i++)
         {
             var card = Children[i];

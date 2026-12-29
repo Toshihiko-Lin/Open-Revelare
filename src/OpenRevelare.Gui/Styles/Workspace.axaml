@@ -215,6 +215,12 @@
         <Setter Property="Width" Value="12" />
         <Setter Property="Height" Value="12" />
     </Style>
+    <Style Selector="StackPanel#DevelopInspector Expander.inspectorSection /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Margin" Value="12,0,12,2" />
+    </Style>
+    <Style Selector="StackPanel#DevelopInspector Expander.inspectorSection /template/ ToggleButton#PART_toggle /template/ Border#SectionFace">
+        <Setter Property="Padding" Value="12,4,12,2" />
+    </Style>
     <Style Selector="Expander.inspectorSection /template/ ToggleButton#PART_toggle:focus-visible /template/ Border#SectionFace">
         <Setter Property="Background" Value="{DynamicResource HoverSoftBrush}" />
     </Style>
@@ -263,32 +269,28 @@
         <Setter Property="MinHeight" Value="24" />
         <Setter Property="CornerRadius" Value="{DynamicResource RadiusSm}" />
     </Style>
-    <Style Selector="ToggleButton.hdrQuickToggle, Button.hdrQuickSettings, ToggleButton.hdrInlineToggle">
+    <Style Selector="ToggleButton.hdrQuickToggle, Button.hdrQuickSettings">
         <Setter Property="Background" Value="{DynamicResource Panel2Brush}" />
         <Setter Property="BorderBrush" Value="{DynamicResource BorderSoftBrush}" />
         <Setter Property="HorizontalContentAlignment" Value="Center" />
         <Setter Property="MinWidth" Value="0" />
     </Style>
     <Style Selector="ToggleButton.hdrQuickToggle:pointerover /template/ ContentPresenter#PART_ContentPresenter,
-                     Button.hdrQuickSettings:pointerover /template/ ContentPresenter#PART_ContentPresenter,
-                     ToggleButton.hdrInlineToggle:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+                     Button.hdrQuickSettings:pointerover /template/ ContentPresenter#PART_ContentPresenter">
         <Setter Property="Background" Value="{DynamicResource ControlHoverBrush}" />
         <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush2}" />
     </Style>
-    <Style Selector="ToggleButton.hdrQuickToggle.hdrActive, Button.hdrQuickSettings.hdrActive, ToggleButton.hdrInlineToggle.hdrActive,
-                     Button.renderSummary.hdrActive">
+    <Style Selector="ToggleButton.hdrQuickToggle.hdrActive, Button.hdrQuickSettings.hdrActive">
         <Setter Property="Foreground" Value="{DynamicResource AccentTextBrush}" />
     </Style>
     <Style Selector="ToggleButton.hdrQuickToggle.hdrActive /template/ ContentPresenter#PART_ContentPresenter,
-                     Button.hdrQuickSettings.hdrActive /template/ ContentPresenter#PART_ContentPresenter,
-                     ToggleButton.hdrInlineToggle.hdrActive /template/ ContentPresenter#PART_ContentPresenter">
+                     Button.hdrQuickSettings.hdrActive /template/ ContentPresenter#PART_ContentPresenter">
         <Setter Property="Background" Value="{DynamicResource AccentSoftBrush}" />
         <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
         <Setter Property="Foreground" Value="{DynamicResource AccentTextBrush}" />
     </Style>
     <Style Selector="ToggleButton.hdrQuickToggle:focus-visible /template/ ContentPresenter#PART_ContentPresenter,
-                     Button.hdrQuickSettings:focus-visible /template/ ContentPresenter#PART_ContentPresenter,
-                     ToggleButton.hdrInlineToggle:focus-visible /template/ ContentPresenter#PART_ContentPresenter">
+                     Button.hdrQuickSettings:focus-visible /template/ ContentPresenter#PART_ContentPresenter">
         <Setter Property="BorderBrush" Value="{DynamicResource FocusBrush}" />
     </Style>
     <Style Selector="Ellipse.hdrStatusDot">
@@ -299,9 +301,24 @@
         <Setter Property="Stroke" Value="{DynamicResource AccentBrush}" />
         <Setter Property="Fill" Value="{DynamicResource AccentBrush}" />
     </Style>
-    <Style Selector="Button.renderSummary.hdrActive /template/ ContentPresenter#PART_ContentPresenter">
+    <Style Selector="Border.meterStep">
+        <Setter Property="Background" Value="{DynamicResource Panel2Brush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource BorderSoftBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="4" />
+        <Setter Property="Padding" Value="4,3" />
+    </Style>
+    <Style Selector="Border.meterStep > TextBlock">
+        <Setter Property="HorizontalAlignment" Value="Center" />
+        <Setter Property="Foreground" Value="{DynamicResource TextDimBrush}" />
+    </Style>
+    <Style Selector="Border.meterStep.current">
         <Setter Property="Background" Value="{DynamicResource AccentSoftBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+    </Style>
+    <Style Selector="Border.meterStep.current > TextBlock">
         <Setter Property="Foreground" Value="{DynamicResource AccentTextBrush}" />
+        <Setter Property="FontWeight" Value="SemiBold" />
     </Style>
     <Style Selector="Border.taskRow">
         <Setter Property="Background" Value="{DynamicResource Panel2Brush}" />
@@ -808,6 +825,14 @@
         <Setter Property="Width" Value="24" />
         <Setter Property="MinHeight" Value="24" />
         <Setter Property="MinWidth" Value="24" />
+    </Style>
+    <Style Selector="Grid.compactConsole Grid.hasPrinterLights ctl|SliderRow.printGrade,
+                     Grid.compactConsole Grid.hasPrinterLights Grid#PrinterLightActions">
+        <Setter Property="IsVisible" Value="False" />
+    </Style>
+    <Style Selector="Grid.compactConsole ctl|PrinterLightWheel">
+        <Setter Property="MaxWidth" Value="76" />
+        <Setter Property="MaxHeight" Value="76" />
     </Style>
     <Style Selector="Grid#SerialGraph Button.icon">
         <Setter Property="Padding" Value="0" />

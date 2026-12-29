@@ -4,6 +4,7 @@ using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using OpenRevelare.Core;
 using OpenRevelare.Gui.Controls;
 using OpenRevelare.Gui.Models;
@@ -73,7 +74,9 @@ public class R25CinemaAdaptiveTests(ITestOutputHelper output)
         var deck = w.TrimDeck;
         var curve = w.DiCurvesHost;
         var sliders = w.TrimSliders;
-        Rect pair = Inside(deck, slot), left = Inside(curve, slot), right = Inside(sliders, slot);
+        var curveScroll = curve.GetVisualAncestors().OfType<ScrollViewer>().First();
+        var sliderScroll = sliders.GetVisualAncestors().OfType<ScrollViewer>().First();
+        Rect pair = Inside(deck, slot), left = Inside(curveScroll, slot), right = Inside(sliderScroll, slot);
         var plot = w.Curves.FindControl<CurveCanvas>("Canvas")!;
         double gap = right.Left - left.Right;
         output.WriteLine($"{w.Bounds.Size} slot={slot.Bounds.Size} pair={pair} curve={left.Size} gap={gap:F1} sliders={right.Size} plot={Inside(plot, slot).Size} viewer={w.PreviewViewport.Bounds.Size} graph={w.GraphWires.Topology} {w.GraphNetwork.Bounds.Size}");
@@ -82,15 +85,17 @@ public class R25CinemaAdaptiveTests(ITestOutputHelper output)
         Assert.InRange(Math.Abs(pair.Left - left.Left) + Math.Abs(pair.Right - right.Right), 0, 1);
         Assert.InRange(gap, 7, 21);
         Assert.InRange(left.Width / pair.Width, .28, .45);
-        Assert.InRange(sliders.Bounds.Width, 215, 461);
+        Assert.InRange(sliders.Bounds.Width, 168, 461);
+        Assert.Null(w.ConsoleScale.LayoutTransform);
+        Assert.Null(w.TrimScale.LayoutTransform);
         Assert.Equal(5, sliders.Children.Count);
         foreach (var row in sliders.Children.Cast<SliderRow>())
         {
             Assert.Equal(sliders.Bounds.Width, row.Bounds.Width);
-            Inside(row.FindControl<NumericUpDown>("Spin")!, slot);
+            Inside(row.FindControl<NumericUpDown>("Spin")!, sliders);
         }
         Assert.Same(w.WorkflowCurves, curve.Child);
-        Assert.InRange(plot.Bounds.Width / plot.Bounds.Height, .75, 1.5);
+        if (slot.Bounds.Height >= 192) Assert.InRange(plot.Bounds.Width / plot.Bounds.Height, .75, 1.5);
         var canvas = Inside(plot, curve);
         double edge = 0;
         foreach (string name in new[] { "BtnW", "BtnR", "BtnG", "BtnB", "BtnReset" })
@@ -107,7 +112,7 @@ public class R25CinemaAdaptiveTests(ITestOutputHelper output)
     {
         vm.ShowCineonLogView();
         Layout(w);
-        CheckGraph(w, Grid2x2);
+        CheckGraph(w, Vertical);
         Drag(w, w.DiGraphSplitter, new(130, 0));
         Assert.Equal(190, w.SerialGraph.Bounds.Width);
         CheckGraph(w, Vertical);
@@ -121,9 +126,10 @@ public class R25CinemaAdaptiveTests(ITestOutputHelper output)
         Drag(w, w.DiGraphSplitter, new(-450, 0));
         Assert.Equal(640, w.SerialGraph.Bounds.Width);
         CheckGraph(w, Grid2x2);
-        Drag(w, w.DiTimelineSplitter, new(0, -50));
+        Drag(w, w.TimelineToggle, default);
+        Drag(w, w.DiTimelineSplitter, new(0, -116));
         CheckGraph(w, Horizontal);
-        Drag(w, w.DiConsoleSplitter, new(0, 36));
+        Drag(w, w.DiConsoleSplitter, new(0, 52));
         CheckGraph(w, Grid2x2);
         Drag(w, w.CinemaFocusViewerBtn, default);
         CheckGraph(w, Horizontal, ribbon: true);
@@ -169,7 +175,7 @@ public class R25CinemaAdaptiveTests(ITestOutputHelper output)
                 }
             }
         }
-        Check(Grid2x2);
+        Check(Vertical);
         Drag(w, w.DiGraphSplitter, new(130, 0));
         Check(Vertical);
         w.Height = 520;
@@ -267,12 +273,13 @@ public class R25CinemaAdaptiveTests(ITestOutputHelper output)
         vm.RenderWorkflow = RenderWorkflowMode.CinemaDi;
         var s = Settings.Current;
         var saved = (s.DiGraphWidth, s.DiConsoleHeight, s.DiConsoleLeftWidth, s.DiConsoleRightWidth,
-            s.DiTimelineHeight, s.DiTimelineResized, s.DiGraphCollapsed, s.DiTimelineCollapsed);
+            s.DiTimelineHeight, s.DiTimelineResized, s.DiGraphCollapsed, s.DiTimelineCollapsed, s.DiTimelineManualExpanded);
         var window = new MainWindow { DataContext = vm, Width = 1280, Height = 800 };
         try
         {
             (s.DiGraphWidth, s.DiConsoleHeight, s.DiConsoleLeftWidth, s.DiConsoleRightWidth) = (320, 256, 380, 368);
             (s.DiTimelineHeight, s.DiTimelineResized, s.DiGraphCollapsed, s.DiTimelineCollapsed) = (108, false, false, false);
+            s.DiTimelineManualExpanded = null;
             V4Wave2CinemaDiTests.ShowCinemaWindow(window);
             Layout(window);
             check(window, vm);
@@ -281,7 +288,7 @@ public class R25CinemaAdaptiveTests(ITestOutputHelper output)
         {
             window.Close();
             (s.DiGraphWidth, s.DiConsoleHeight, s.DiConsoleLeftWidth, s.DiConsoleRightWidth,
-                s.DiTimelineHeight, s.DiTimelineResized, s.DiGraphCollapsed, s.DiTimelineCollapsed) = saved;
+                s.DiTimelineHeight, s.DiTimelineResized, s.DiGraphCollapsed, s.DiTimelineCollapsed, s.DiTimelineManualExpanded) = saved;
             Settings.Save();
         }
     }

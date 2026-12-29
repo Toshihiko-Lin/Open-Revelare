@@ -153,6 +153,7 @@ public static class Settings
         // Older settings always serialized 108, even before the splitter was used.
         public bool DiTimelineResized { get; set; }
         public bool DiTimelineCollapsed { get; set; }
+        public bool? DiTimelineManualExpanded { get; set; }
         [JsonConverter(typeof(JsonStringEnumConverter))]
         public RawDecode.RawBackend DecodeBackend { get; set; } = RawDecode.RawBackend.Auto;
         [JsonConverter(typeof(JsonStringEnumConverter))]

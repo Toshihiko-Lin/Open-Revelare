@@ -275,7 +275,7 @@ public partial class MainWindow
         RenderSummaryButton.IsVisible = develop && !dust && !print;
         DarkroomOutputSummary.IsVisible = develop && !dust && print;
         if (print && Vm is { } vm)
-            DarkroomOutputSummaryText.Text = Loc.F($"相纸放印 · 反射式 SDR · {vm.ActiveDarkroomPaperName}");
+            DarkroomOutputSummaryText.Text = Loc.F($"SDR · 反射相纸 · {vm.ActiveDarkroomPaperName}");
     }
 
     private void UpdateDustToolbar()

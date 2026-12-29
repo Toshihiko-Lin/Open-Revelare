@@ -31,20 +31,52 @@ public partial class MainViewModel
     [ObservableProperty] private bool _allowMeterSlope;
     [ObservableProperty] private bool _filterMeterGrey;
     [ObservableProperty] private bool _extendMeterSlope;
-    [ObservableProperty] private string _meterReport = "";
+    private string _meterConclusion = "", _meterTechnicalDetails = "";
     [ObservableProperty] private bool _meterCanApply;
     [ObservableProperty] private double[]? _meterMarkers;
-    [ObservableProperty] private Bitmap? _meterBefore, _meterAfter, _greyRoi, _shadowRoi;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasMeterComparison))]
+    private Bitmap? _meterBefore, _meterAfter;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasMeterRois))]
+    private Bitmap? _greyRoi, _shadowRoi;
     private MeterPatch _meterGrey, _meterShadow;
     private PaperFitResult? _meterFit;
     private RenderCacheKey _meterKey;
     private int _meterFrame;
     public bool ReviewingMeter => MeterState == MeterStep.Review;
     public bool IsMeterActive => MeterState != MeterStep.Idle;
+    public bool IsMeterGreyStep => MeterState == MeterStep.Grey;
+    public bool IsMeterShadowStep => MeterState == MeterStep.Shadow;
+    public bool HasMeterComparison => MeterBefore != null || MeterAfter != null;
+    public bool HasMeterRois => GreyRoi != null || ShadowRoi != null;
+    public bool HasMeterTechnicalDetails => MeterTechnicalDetails.Length != 0;
+    public string MeterReport => HasMeterTechnicalDetails ? MeterConclusion + "\n" + MeterTechnicalDetails : MeterConclusion;
+    public string MeterConclusion
+    {
+        get => _meterConclusion;
+        private set
+        {
+            if (SetProperty(ref _meterConclusion, value)) OnPropertyChanged(nameof(MeterReport));
+        }
+    }
+    public string MeterTechnicalDetails
+    {
+        get => _meterTechnicalDetails;
+        private set
+        {
+            if (!SetProperty(ref _meterTechnicalDetails, value)) return;
+            OnPropertyChanged(nameof(HasMeterTechnicalDetails));
+            OnPropertyChanged(nameof(MeterReport));
+        }
+    }
+
     partial void OnMeterStateChanged(MeterStep value)
     {
         OnPropertyChanged(nameof(ReviewingMeter));
         OnPropertyChanged(nameof(IsMeterActive));
+        OnPropertyChanged(nameof(IsMeterGreyStep));
+        OnPropertyChanged(nameof(IsMeterShadowStep));
     }
     partial void OnMeterTargetIndexChanged(int value) => ReviewMeter();
     partial void OnAllowMeterSlopeChanged(bool value) => ReviewMeter();
@@ -57,7 +89,7 @@ public partial class MainViewModel
         MeterState = MeterStep.Idle;
         MeterCanApply = false;
         _meterFit = null;
-        MeterReport = "";
+        MeterConclusion = MeterTechnicalDetails = "";
         MeterMarkers = null;
         Retire(MeterBefore); Retire(MeterAfter); Retire(GreyRoi); Retire(ShadowRoi);
         MeterBefore = MeterAfter = GreyRoi = ShadowRoi = null;
@@ -73,7 +105,7 @@ public partial class MainViewModel
         _meterFrame = _switchToken;
         _meterKey = PreviewParametersKey.Render(ForPreview(BuildParams()), _colorPipelineVersion);
         MeterState = MeterStep.Grey;
-        MeterReport = Loc.T("框选中性灰");
+        MeterConclusion = Loc.T("框选中性灰");
     }
 
     private bool CheckMeter()
@@ -91,14 +123,14 @@ public partial class MainViewModel
         var p = ForPreview(BuildParams());
         if (CurrentFilm(p) is not { } film) return;
         var patch = CineonPlacement.Meter(film, rect, ActivePaper.IsMonochrome, Monochrome);
-        if (patch.Count < 25) { MeterReport = Loc.T("至少需要 25 个有效像素"); return; }
+        if (patch.Count < 25) { MeterConclusion = Loc.T("至少需要 25 个有效像素"); return; }
         var tile = BuildFallbackBitmap(DarkroomPreviewHelpers.RenderPreparedTile(film,p,ColorManagement,rect,80));
         if (!shadow)
         {
             _meterGrey = patch;
             GreyRoi = tile;
             MeterState = MeterStep.Shadow;
-            MeterReport = Loc.T("框选接近黑色的暗部");
+            MeterConclusion = Loc.T("框选接近黑色的暗部");
             return;
         }
         _meterShadow = patch;
@@ -116,7 +148,8 @@ public partial class MainViewModel
         MeterMarkers = null;
         _meterFit = null;
         MeterState = MeterStep.Shadow;
-        MeterReport = Loc.T("框选接近黑色的暗部");
+        MeterTechnicalDetails = "";
+        MeterConclusion = Loc.T("框选接近黑色的暗部");
         if (IsHdCurveOpen) HdPlotData = DarkroomPreviewHelpers.SampleHdCurve(_darkroomSettings, Monochrome);
     }
 
@@ -134,19 +167,24 @@ public partial class MainViewModel
         Retire(MeterBefore); Retire(MeterAfter);
         MeterBefore = MeterAfter = null;
         MeterMarkers = null;
-        MeterReport = string.Join(" · ",fit.Warnings.Select(w => Loc.T(w)));
+        MeterTechnicalDetails = "";
+        string warnings = string.Join(" · ", fit.Warnings.Select(Loc.T));
+        MeterConclusion = warnings;
         if (fit.GreyRgb.Length == 0) return;
         var head = DarkroomEnlargerMath.ToSubtractiveYmc(fit.U);
         MeterCanApply = fit.CanApply && Math.Abs(head.ExposureStops) <= 4 &&
             Math.Max(Math.Abs(head.YellowCc),Math.Max(Math.Abs(head.MagentaCc),Math.Abs(head.CyanCc))) <= 100;
-        if (fit.CanApply && !MeterCanApply) MeterReport += Loc.T("超出范围");
-        MeterReport = $"{ActivePaper.Info.DisplayName} · {fit.Grade:0.#} · {head.TimerSeconds:F2} s\n" +
+        if (fit.CanApply && !MeterCanApply)
+            warnings = string.Join(" · ", new[] { warnings, Loc.T("超出范围") }.Where(w => w.Length != 0));
+        MeterConclusion = Loc.F($"{ActivePaper.Info.DisplayName} · 号数 {fit.Grade:0.#} · {head.TimerSeconds:F2} s · Y/M/C {head.YellowCc:F1}/{head.MagentaCc:F1}/{head.CyanCc:F1} · K {fit.Slope:F2} · 高光裁切 {fit.HighlightAfter:P1}")
+            + (warnings.Length == 0 ? "" : "\n" + warnings);
+        MeterTechnicalDetails =
             $"log H {_meterGrey.G:F3} → {_meterShadow.G:F3} · Δ {_meterShadow.G-_meterGrey.G:F3}\n" +
-            $"C {1023-500*_meterGrey.G:F1} → {1023-500*_meterShadow.G:F1} · Y/M/C {head.YellowCc:F1}/{head.MagentaCc:F1}/{head.CyanCc:F1}\n" +
+            $"C {1023-500*_meterGrey.G:F1} → {1023-500*_meterShadow.G:F1}\n" +
             $"MAD {_meterGrey.Mad:F3} / {_meterShadow.Mad:F3} · n {_meterGrey.Count} / {_meterShadow.Count}\n" +
             $"K {fit.Slope:F3} / {Loc.T("所需")} {fit.RequiredSlope:F3} · D/Dmax " +
             string.Join(" / ",fit.ShadowDensityFraction.Select(x => $"{x:P2}")) +
-            $"\n{Loc.T("高光裁切")} ≈ {fit.HighlightBefore:P2} → {fit.HighlightAfter:P2}\n" + MeterReport;
+            $"\n{Loc.T("高光裁切变化")} ≈ {fit.HighlightBefore:P2} → {fit.HighlightAfter:P2}";
         MeterBefore = BuildFallbackBitmap(DarkroomPreviewHelpers.RenderPreparedTile(film,p,ColorManagement,maxLongEdge:180));
         SetFit(p.DarkroomSettings,fit);
         MeterAfter = BuildFallbackBitmap(DarkroomPreviewHelpers.RenderPreparedTile(film,p,ColorManagement,maxLongEdge:180));

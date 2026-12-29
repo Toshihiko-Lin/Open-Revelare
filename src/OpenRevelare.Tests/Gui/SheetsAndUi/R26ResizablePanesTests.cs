@@ -123,8 +123,8 @@ public class R26ResizablePanesTests
             Drag(w, w.InspectorSplitter, 0, 0, 2);
             Assert.Null(Saved().FilmRailWidth);
             Assert.Null(Saved().InspectorWidth);
-            Assert.Equal(124, w.FilmRail.Bounds.Width);
-            Assert.Equal(344, w.InspectorWorkspace.Bounds.Width);
+            Assert.Equal(120, w.FilmRail.Bounds.Width);
+            Assert.Equal(336, w.InspectorWorkspace.Bounds.Width);
             w.ScopeCollapseBtn.IsChecked = true;
             Layout(w);
             Press(w, w.ScopeResizeGrip, Key.Down);
@@ -155,7 +155,7 @@ public class R26ResizablePanesTests
             w.Show();
             Assert.False(w.DarkroomProofSplitter.IsVisible);
             vm.IsTestStripOpen = true;
-            Drag(w, w.DarkroomBenchSplitter, 150, 0);
+            Drag(w, w.DarkroomBenchSplitter, 170, 0);
             Drag(w, w.DarkroomRigSplitter, 0, 90);
             Drag(w, w.DarkroomCarrierSplitter, 0, -100);
             Drag(w, w.DarkroomProofSplitter, 0, -160);
@@ -179,7 +179,7 @@ public class R26ResizablePanesTests
             Drag(w, w.DarkroomRigSplitter, 0, 0, 2);
             Press(w, w.DarkroomCarrierSplitter, Key.Enter);
             Drag(w, w.DarkroomProofSplitter, 0, 0, 2);
-            Assert.Equal(388, w.DarkroomBench.Bounds.Width);
+            Assert.Equal(368, w.DarkroomBench.Bounds.Width);
             Assert.Equal(200, w.DarkroomEnlargerRig.Bounds.Height);
             Assert.Equal(164, w.DarkroomCarrierBar.Bounds.Height);
             Assert.Equal(206, w.ProofingBody.Bounds.Height);
@@ -247,7 +247,7 @@ public class R26ResizablePanesTests
             Assert.Equal((256d, 108d, 380d, 368d, 320d), (s.DiConsoleHeight, s.DiTimelineHeight,
                 s.DiConsoleLeftWidth, s.DiConsoleRightWidth, s.DiGraphWidth));
             Assert.False(Saved().DiTimelineResized);
-            Assert.Equal(124, w.DiTimelineContainer.Bounds.Height);
+            Assert.Equal(112, w.DiTimelineContainer.Bounds.Height);
         }
         finally
         {

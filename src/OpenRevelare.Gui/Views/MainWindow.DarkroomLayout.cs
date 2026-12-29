@@ -4,6 +4,7 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
+using Avalonia.Threading;
 using OpenRevelare.Gui.Controls;
 using OpenRevelare.Gui.Models;
 using OpenRevelare.Gui.Services;
@@ -24,6 +25,7 @@ public partial class MainWindow
     private static readonly Cursor RotateCursor = new(StandardCursorType.Cross);
 
     private bool _benchResized;
+    private Vector? _benchOffsetBeforeMeter;
 
     private void SetupBenchGrips()
     {
@@ -55,21 +57,48 @@ public partial class MainWindow
     {
         var settings = Settings.Current;
         double bench = settings.DarkroomBenchWidth;
-        if (width <= 1040 && !_benchResized && bench == 388) bench = 340;
+        if (!_benchResized && bench == 388)
+            bench = width <= 1040 ? 340 : width <= 1360 ? 352 : width <= 1680 ? 368 : 388;
         DarkroomWorkspace.ColumnDefinitions[0].Width = new(Math.Min(bench, Math.Max(320, width - 460)));
 
         double height = Bounds.Height > 0 ? Bounds.Height : Height;
         NegativeCarrierWindow.Height = height < 820 ? 54 : 66;
+        bool metering = Vm?.IsMeterActive == true;
+        DarkroomRigSplitter.IsEnabled = !metering;
         double available = height - ((Border)NavigationBar.Parent!).Height - StatusBar.Height
             - NegativeCarrierWindow.Height - DarkroomRigSplitter.Height - DarkroomCarrierSplitter.Height
-            - DarkroomCarrierBar.Margin.Top - DarkroomCarrierBar.Margin.Bottom;
+            - DarkroomCarrierBar.Margin.Top - DarkroomCarrierBar.Margin.Bottom - (metering ? MeterFooterBar.Height : 0);
         double budget = available - BenchScroll.MinHeight;
-        double rig = settings.DarkroomRigHeight ?? (height <= 700 ? 182 : 200);
+        double rig = metering ? 110 : settings.DarkroomRigHeight ?? (height <= 700 ? 182 : 200);
         double carrier = settings.DarkroomCarrierHeight ?? (height < 820 ? 136 : 164);
         // Keep the preferred dimensions intact when the window shrinks.
         DarkroomEnlargerRig.Height = Math.Min(rig, Math.Max(110, budget - 104));
         DarkroomCarrierBar.Height = Math.Min(carrier, Math.Max(104, budget - DarkroomEnlargerRig.Height));
         BenchScroll.MaxHeight = Math.Max(BenchScroll.MinHeight, available - DarkroomEnlargerRig.Height - DarkroomCarrierBar.Height);
+    }
+
+    private void UpdateMeterBench()
+    {
+        if (Vm?.IsMeterActive == true)
+        {
+            if (!DarkroomWorkspace.IsVisible || _benchOffsetBeforeMeter.HasValue) return;
+            _benchOffsetBeforeMeter = BenchScroll.Offset;
+            WorkspaceControlHost.Transfer(MeterLauncher, MeterActivePanel, 0);
+            MeterAdvancedExpander.IsExpanded = MeterDiagnosticsExpander.IsExpanded = false;
+            SizeBench(Bounds.Width);
+            BenchScroll.Offset = default;
+        }
+        else if (_benchOffsetBeforeMeter is { } offset)
+        {
+            _benchOffsetBeforeMeter = null;
+            WorkspaceControlHost.Transfer(MeterLauncher, MeterLauncherHost);
+            SizeBench(Bounds.Width);
+            // Wait for the regular bench content to contribute its scroll extent again.
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (Vm?.IsMeterActive != true) BenchScroll.Offset = offset;
+            }, DispatcherPriority.Loaded);
+        }
     }
 
     private void ConfigureBench(bool active, double width)

@@ -144,19 +144,16 @@ public partial class MainWindow
     private void LayoutTrimDeck(Size size)
     {
         if (size.Width <= 0 || size.Height <= 0) return;
-        // Leave room for the channel bar, plot margins and preserve-hue row even in focus mode.
-        double scale = Math.Clamp(Math.Min(size.Width / 410, size.Height / 192), .5, 1);
-        double currentScale = (TrimScale.LayoutTransform as ScaleTransform)?.ScaleX ?? 1;
-        if (currentScale != scale)
-            TrimScale.LayoutTransform = scale < 1 ? new ScaleTransform(scale, scale) : null;
-        double height = size.Height / scale;
-        double pairWidth = Math.Min(size.Width / scale, Math.Clamp(height * 3.1, 620, 820));
-        double curveWidth = Math.Clamp(Math.Min(height - 6, pairWidth * .44), 176, 280);
+        double height = size.Height;
+        TrimCurvesScroll.MaxHeight = TrimSlidersScroll.MaxHeight = height;
+        bool compact = GradingConsole.Classes.Contains("focusConsole") || height < 192;
+        double pairWidth = Math.Min(size.Width, Math.Clamp(height * 3.1, 620, 820));
+        double curveWidth = Math.Clamp(Math.Min(height - 10, pairWidth * .44), 146, 280);
         double gap = pairWidth < 460 ? 10 : pairWidth >= 660 ? 20 : 16;
         TrimDeck.Width = Math.Min(pairWidth, curveWidth + gap + 460);
         TrimDeck.ColumnDefinitions[1].Width = new(gap);
         DiCurvesHost.Width = curveWidth;
-        DiCurvesHost.Height = Math.Clamp(height - 4, 168, curveWidth + 44);
+        DiCurvesHost.Height = Math.Clamp(height - 4, compact ? 100 : 168, Math.Min(260, curveWidth + 44));
     }
 
     private void SetGraphLayout(bool ribbon)

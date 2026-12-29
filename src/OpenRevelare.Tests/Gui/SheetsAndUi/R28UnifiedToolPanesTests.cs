@@ -117,7 +117,7 @@ public sealed class R28UnifiedToolPanesTests
     [AvaloniaTheory]
     [InlineData(1000, 700, true)]
     [InlineData(1280, 800, true)]
-    [InlineData(1440, 900, false)]
+    [InlineData(1440, 900, true)]
     [InlineData(1920, 1080, false)]
     public void Cinema_shares_one_tile_and_restores_the_graph_on_detach_and_exit(int width, int height, bool ribbon)
     {
@@ -228,7 +228,7 @@ public sealed class R28UnifiedToolPanesTests
             Assert.Equal(440, w.CinemaToolPane.Bounds.Width);
             Drag(260);
             Assert.Equal(260, settings.CinemaToolWidth);
-            Assert.Equal(1, Grid.GetRow(w.SerialGraph));
+            Assert.Equal(0, Grid.GetRow(w.SerialGraph));
             var center = Center();
             w.MouseMove(center);
             for (int i = 0; i < 2; i++)

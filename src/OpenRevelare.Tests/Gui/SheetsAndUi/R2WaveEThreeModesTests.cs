@@ -168,11 +168,11 @@ public class R2WaveEThreeModesTests
             Settings.Current.DarkroomBenchWidth = 388;
             window.Show();
             Layout(window, 1280, 800);
-            Assert.Equal(388, window.DarkroomBench.Bounds.Width);
+            Assert.Equal(352, window.DarkroomBench.Bounds.Width);
             Assert.Equal(30, window.ProofingDock.Bounds.Height);
             vm.IsTestStripOpen = true;
             window.UpdateLayout();
-            Assert.Equal(206, window.ProofingBody.Bounds.Height);
+            Assert.Equal(144, window.ProofingBody.Bounds.Height);
             Layout(window, 1040, 720);
             Assert.Equal(340, window.DarkroomBench.Bounds.Width);
             Layout(window, 1000, 700);
@@ -206,12 +206,13 @@ public class R2WaveEThreeModesTests
     {
         using var vm = Develop(RenderWorkflowMode.CinemaDi);
         var settings = Settings.Current;
-        var saved = (settings.DiGraphCollapsed, settings.DiTimelineCollapsed, settings.DiTimelineResized,
+        var saved = (settings.DiGraphCollapsed, settings.DiTimelineCollapsed, settings.DiTimelineResized, settings.DiTimelineManualExpanded,
             settings.DiTimelineHeight, settings.DiGraphWidth, settings.DiConsoleHeight);
         var window = new MainWindow { DataContext = vm };
         try
         {
             settings.DiGraphCollapsed = settings.DiTimelineCollapsed = settings.DiTimelineResized = false;
+            settings.DiTimelineManualExpanded = null;
             settings.DiTimelineHeight = 108;
             settings.DiGraphWidth = 320;
             settings.DiConsoleHeight = 256;
@@ -244,17 +245,13 @@ public class R2WaveEThreeModesTests
             Assert.Equal(manual, (viewer.Bounds, window.DiTimelineContainer.Bounds));
             Layout(window, 1000, 800);
 
-            // With a 46 DIP ribbon and 242 DIP console, 754 is the first safe expanded height.
-            Layout(window, 1000, 753);
-            Assert.Equal(28, window.DiTimelineContainer.Bounds.Height);
-            Layout(window, 1000, 754);
-            Assert.Equal(96, window.DiTimelineContainer.Bounds.Height);
-            Assert.Equal(256, viewer.Bounds.Height);
+            Assert.Equal(88, window.DiTimelineContainer.Bounds.Height);
+            Assert.True(viewer.Bounds.Height >= 256);
 
             Click(window, window.TimelineToggle);
             Assert.Equal(28, window.DiTimelineContainer.Bounds.Height);
             Click(window, window.TimelineToggle);
-            Assert.Equal(96, window.DiTimelineContainer.Bounds.Height);
+            Assert.Equal(88, window.DiTimelineContainer.Bounds.Height);
 
             settings.DiGraphWidth = 333;
             settings.DiConsoleHeight = 265;
@@ -279,7 +276,7 @@ public class R2WaveEThreeModesTests
         finally
         {
             window.Close();
-            (settings.DiGraphCollapsed, settings.DiTimelineCollapsed, settings.DiTimelineResized,
+            (settings.DiGraphCollapsed, settings.DiTimelineCollapsed, settings.DiTimelineResized, settings.DiTimelineManualExpanded,
                 settings.DiTimelineHeight, settings.DiGraphWidth, settings.DiConsoleHeight) = saved;
             Settings.Save();
         }
@@ -296,7 +293,7 @@ public class R2WaveEThreeModesTests
             // Lay out below the automatic Colour threshold before explicitly opening it.
             Layout(window, 1000, 700);
             window.FinishingToneSection.IsExpanded = window.FinishingColourSection.IsExpanded = true;
-            foreach (var (w, h, rail, inspector) in new[] { (1000, 700, 0, 336), (1280, 800, 116, 328), (1440, 900, 124, 344) })
+            foreach (var (w, h, rail, inspector) in new[] { (1000, 700, 0, 320), (1280, 800, 112, 320), (1440, 900, 120, 336) })
             {
                 Layout(window, w, h);
                 Assert.Equal(rail, window.WorkspaceGrid.ColumnDefinitions[0].ActualWidth);

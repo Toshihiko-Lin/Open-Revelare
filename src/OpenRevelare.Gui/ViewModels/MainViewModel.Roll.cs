@@ -471,6 +471,7 @@ public partial class MainViewModel
     private void NotifyHdrText()
     {
         OnPropertyChanged(nameof(HdrQuickToggleLabel));
+        OnPropertyChanged(nameof(HdrStatusSummary));
         OnPropertyChanged(nameof(RenderSettingsSummary));
         OnPropertyChanged(nameof(OutputTargetSummary));
         OnPropertyChanged(nameof(HdrLimitText));
@@ -572,11 +573,11 @@ public partial class MainViewModel
         set { if (CanToggleHdr) HdrEnabled = value; }
     }
     public string HdrQuickToggleLabel => IsEffectiveHdrEnabled ? Loc.F($"HDR +{HdrLimitStops:0.0}") : "HDR";
+    public string HdrStatusSummary => IsEffectiveHdrEnabled ? HdrQuickToggleLabel : "SDR";
 
     /// <summary>The toggle's hover text: what the control is, then where the roll stands on this display.</summary>
     public string HdrToggleTooltip => !CanToggleHdr ? HdrLimitHint :
-        Loc.T("关：印相渲染，高光收进纸白，一直以来的行为；不确定就关。开：纸白之上的宽容度铺到【HDR 上限】所设的档数，导出随之。预览在本机余量内自动软校样。")
-        + "\n" + Loc.T("开启时【输出空间】不参与：扩展渲染不裁到任何色域（D-024）。【胶片风格】照常参与：印片取其颜色，影调由解析肩部打开、拐点以下与印片逐位相同（D-034）；声明为 Rec2020 PQ 输出的 LUT 则是 HDR 渲染本身（D-033）。")
+        Loc.T("HDR 保留参考白以上的高光。上限决定导出峰值，预览会适配当前显示器。")
         + "\n" + HdrLimitHint;
 
     /// <summary>
@@ -618,11 +619,11 @@ public partial class MainViewModel
 
             string graded = CurrentFrame is { } frame &&
                             Stage2.HasDisplayReferredAdjustments(frame.Params)
-                ? Loc.T("高光阴影与曲线在 HDR 下跨到这个上限（曲线右端 = 峰值），改上限会一起改它们的影调；反差／色阶／饱和度锚在 SDR 白，与 SDR 下相同（D-036）。")
+                ? Loc.T("HDR 上限也是曲线右端。调整上限会改变高光、阴影和曲线的影调。")
                 : string.Empty;
 
             string ignored = !CanChooseRenderWorkflow && (_outputSpaceIndex != 0 || _printLutIndex != 0)
-                ? Loc.T("本卷选的输出空间／胶片风格在 HDR 下不参与渲染（D-024 / D-021）。")
+                ? Loc.T("HDR 渲染使用扩展色域，整卷输出空间选择暂不生效。")
                 : string.Empty;
 
             return DescribeDisplayFit(_hdrLimitStops)

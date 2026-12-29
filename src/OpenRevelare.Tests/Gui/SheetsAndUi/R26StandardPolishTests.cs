@@ -57,13 +57,15 @@ public class R26StandardPolishTests(ITestOutputHelper output)
         var w = Open(vm);
         try
         {
-            foreach (var (width, height) in new[] { (1000, 700), (1280, 800), (1440, 900) })
+            foreach (var (width, height, colourExpanded, curvesExpanded) in new[]
+                { (1000, 700, false, false), (1280, 800, true, false),
+                  (1440, 900, true, false), (1920, 1080, true, true) })
             {
                 (w.Width, w.Height) = (width, height);
                 Layout(w);
                 Assert.Equal(new Size(width, height), w.Bounds.Size);
-                Assert.Equal(height >= 760, w.FinishingColourSection.IsExpanded);
-                Assert.Equal(height >= 860, w.WorkflowCurves.IsExpanded);
+                Assert.Equal(colourExpanded, w.FinishingColourSection.IsExpanded);
+                Assert.Equal(curvesExpanded, w.WorkflowCurves.IsExpanded);
                 Assert.False(w.ColorBalanceSection.IsExpanded);
                 Assert.True(w.StandardContextStrip.IsEffectivelyVisible);
                 Assert.Equal(25, w.StandardContextStrip.Bounds.Height);
@@ -72,36 +74,31 @@ public class R26StandardPolishTests(ITestOutputHelper output)
                 Assert.True(w.PanelScroll.Extent.Width <= w.PanelScroll.Viewport.Width + 1);
                 output.WriteLine($"{w.Bounds.Size} viewer {w.PreviewViewport.Bounds.Size} inspector {w.InspectorWorkspace.Bounds.Width} scroll {w.PanelScroll.Extent} / {w.PanelScroll.Viewport}");
             }
-            w.Height = 760;
-            Layout(w);
-            Assert.True(w.FinishingColourSection.IsExpanded);
-            Assert.False(w.WorkflowCurves.IsExpanded);
-            w.Height = 759;
+            (w.Width, w.Height) = (1440, 700);
             Layout(w);
             Assert.False(w.FinishingColourSection.IsExpanded);
-            w.FinishingColourSection.IsExpanded = true;
-            vm.RenderWorkflow = RenderWorkflowMode.CinemaDi;
-            w.Height = 860;
-            Layout(w);
-            Assert.Same(w.WorkflowCurves, w.DiCurvesHost.Child);
-            vm.RenderWorkflow = RenderWorkflowMode.Modern;
-            Layout(w);
-            Assert.True(w.WorkflowCurves.IsExpanded);
-            w.WorkflowCurves.IsExpanded = false;
-            w.Height = 700;
-            Layout(w);
-            Assert.True(w.FinishingColourSection.IsExpanded);
-            vm.RenderWorkflow = RenderWorkflowMode.CinemaDi;
-            Layout(w);
-            vm.RenderWorkflow = RenderWorkflowMode.Modern;
-            w.Height = 900;
-            Layout(w);
-            Assert.Same(w.WorkflowCurves, w.StandardCurvesHost.Child);
             Assert.False(w.WorkflowCurves.IsExpanded);
-            w.FinishingColourSection.IsExpanded = false;
-            w.Height = 800;
-            Layout(w);
-            Assert.False(w.FinishingColourSection.IsExpanded);
+            foreach (bool expanded in new[] { true, false })
+            {
+                w.FinishingColourSection.IsExpanded = expanded;
+                w.WorkflowCurves.IsExpanded = expanded;
+                foreach (int height in new[] { 700, 800, 900, 1080 })
+                {
+                    w.Height = height;
+                    Layout(w);
+                    Assert.Equal(expanded, w.FinishingColourSection.IsExpanded);
+                    Assert.Equal(expanded, w.WorkflowCurves.IsExpanded);
+                    vm.RenderWorkflow = RenderWorkflowMode.CinemaDi;
+                    Layout(w);
+                    Assert.Same(w.WorkflowCurves, w.DiCurvesHost.Child);
+                    Assert.True(w.WorkflowCurves.IsExpanded);
+                    vm.RenderWorkflow = RenderWorkflowMode.Modern;
+                    Layout(w);
+                    Assert.Same(w.WorkflowCurves, w.StandardCurvesHost.Child);
+                    Assert.Equal(expanded, w.FinishingColourSection.IsExpanded);
+                    Assert.Equal(expanded, w.WorkflowCurves.IsExpanded);
+                }
+            }
         }
         finally { w.Close(); }
     }
