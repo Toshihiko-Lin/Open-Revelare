@@ -1,4 +1,5 @@
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Media;
@@ -11,7 +12,12 @@ public abstract class PrinterLightControl : Control
     private Point _origin;
     public event Action? InteractionStarted;
     public event Action? InteractionEnded;
+    protected PrinterLightControl() => Focusable = true;
+
+    static PrinterLightControl() => AffectsRender<PrinterLightControl>(IsFocusedProperty);
+
     protected abstract void Grab();
+    protected abstract bool Nudge(Key key, bool fine);
     protected abstract void Drag(Vector delta, bool fine);
     protected abstract void Reset();
     protected void Commit(Action action)
@@ -20,10 +26,31 @@ public abstract class PrinterLightControl : Control
         action();
         InteractionEnded?.Invoke();
     }
+    protected override void OnKeyDown(KeyEventArgs e)
+    {
+        base.OnKeyDown(e);
+        if (e.Handled || _pointer != null || (e.KeyModifiers & ~KeyModifiers.Shift) != 0) return;
+        if (e.Key is Key.Home or Key.D0 or Key.NumPad0 or Key.Delete)
+        {
+            Commit(Reset);
+            e.Handled = true;
+        }
+        else e.Handled = Nudge(e.Key, e.KeyModifiers.HasFlag(KeyModifiers.Shift));
+    }
+
+    protected void DrawFocusRing(DrawingContext context)
+    {
+        if (!IsFocused || Bounds.Width < 3 || Bounds.Height < 3) return;
+        var brush = this.TryFindResource("FocusRingBrush", ActualThemeVariant, out var value) && value is IBrush ink
+            ? ink : Brushes.Gold;
+        context.DrawRectangle(null, new Pen(brush, 2), new Rect(Bounds.Size).Deflate(1), 3, 3);
+    }
+
     protected override void OnPointerPressed(PointerPressedEventArgs e)
     {
         if (_pointer != null || !e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
         e.Handled = true;
+        Focus();
         if (e.ClickCount == 2) { Commit(Reset); return; }
         Grab();
         _origin = e.GetPosition(this);
@@ -71,13 +98,33 @@ public sealed class PrinterLightWheel : PrinterLightControl
     public void SetLights(double r, double g, double b)
     {
         _lights = (r, g, b);
+        AutomationProperties.SetHelpText(this, $"R {r:0.0} · G {g:0.0} · B {b:0.0}");
         InvalidateVisual();
     }
     protected override void Grab() => _start = _lights;
     protected override void Reset() => PrinterLightsChanging?.Invoke(0, 0, 0);
-    protected override void Drag(Vector delta, bool fine)
+    protected override void Drag(Vector delta, bool fine) =>
+        Move(_start, delta.X / Radius, -delta.Y / Radius, fine);
+
+    protected override bool Nudge(Key key, bool fine)
     {
-        var (r, g, b) = PrinterLightWheelMath.Drag(_start.R, _start.G, _start.B, delta.X / Radius, -delta.Y / Radius, fine);
+        Vector direction = key switch
+        {
+            Key.Left => new(-1, 0),
+            Key.Right => new(1, 0),
+            Key.Up => new(0, 1),
+            Key.Down => new(0, -1),
+            _ => default,
+        };
+        if (direction == default) return false;
+        double step = fine ? .1 / 3 : .5 / 12;
+        Commit(() => Move(_lights, direction.X * step, direction.Y * step, fine));
+        return true;
+    }
+
+    private void Move((double R, double G, double B) from, double x, double y, bool fine)
+    {
+        var (r, g, b) = PrinterLightWheelMath.Drag(from.R, from.G, from.B, x, y, fine);
         PrinterLightsChanging?.Invoke(r, g, b);
     }
     public override void Render(DrawingContext c)
@@ -93,5 +140,6 @@ public sealed class PrinterLightWheel : PrinterLightControl
         c.DrawLine(pen, center - new Vector(0, radius), center + new Vector(0, radius));
         var (x, y) = PrinterLightWheelMath.Project(_lights.R, _lights.G, _lights.B);
         c.DrawEllipse(Brushes.Black, new Pen(Brushes.White, 2), center + new Vector(x, y) * radius, 4, 4);
+        DrawFocusRing(c);
     }
 }

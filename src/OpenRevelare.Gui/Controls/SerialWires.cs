@@ -8,13 +8,17 @@ public enum SerialGraphTopology { Horizontal, Grid2x2, Vertical }
 
 public sealed class SerialGraphGrid : Control
 {
-    private static readonly IBrush Dots = Brush.Parse("#40888888");
+    public static readonly StyledProperty<IBrush> DotBrushProperty =
+        AvaloniaProperty.Register<SerialGraphGrid, IBrush>(nameof(DotBrush), Brushes.Gray);
+    public IBrush DotBrush { get => GetValue(DotBrushProperty); set => SetValue(DotBrushProperty, value); }
+
+    static SerialGraphGrid() => AffectsRender<SerialGraphGrid>(DotBrushProperty);
 
     public override void Render(DrawingContext context)
     {
         for (int y = 6; y < Bounds.Height; y += 14)
             for (int x = 6; x < Bounds.Width; x += 14)
-                context.DrawEllipse(Dots, null, new(x, y), 1, 1);
+                context.DrawEllipse(DotBrush, null, new(x, y), 1, 1);
     }
 }
 

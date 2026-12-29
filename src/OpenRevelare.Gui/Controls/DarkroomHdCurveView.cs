@@ -1,5 +1,6 @@
 using System.Globalization;
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Media;
 using OpenRevelare.Core;
@@ -48,6 +49,15 @@ public sealed class DarkroomHdCurveView : Control
     static DarkroomHdCurveView() => AffectsRender<DarkroomHdCurveView>(
         DataProperty, MarkersProperty, FlashProperty, MatteProperty, AxisBrushProperty, GridBrushProperty, TextBrushProperty,
         CurveLumaBrushProperty, CurveRBrushProperty, CurveGBrushProperty, CurveBBrushProperty, LabelFontFamilyProperty);
+
+    protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
+    {
+        base.OnPropertyChanged(change);
+        if (change.Property == DataProperty)
+            AutomationProperties.SetHelpText(this, Data is { LogExposure.Length: > 0, DMax.Length: > 0 } data
+                ? Loc.F($"相纸 H&D 曲线，log H {data.LogExposure[0]:0.0}–{data.LogExposure[^1]:0.0}，最大密度 {data.DMax.Max():0.00}")
+                : Loc.T("暂无相纸曲线"));
+    }
 
     public override void Render(DrawingContext context)
     {

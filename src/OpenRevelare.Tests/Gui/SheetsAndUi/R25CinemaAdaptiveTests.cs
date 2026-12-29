@@ -171,7 +171,7 @@ public class R25CinemaAdaptiveTests(ITestOutputHelper output)
                 if (i != 2)
                 {
                     var power = Inside(w.FindControl<Button>($"DiPower0{i}")!, card);
-                    Assert.True(tap.Top >= power.Bottom, $"{topology} {card.Bounds} tap {tap} power {power}");
+                    Assert.True(tap.Left >= power.Right && tap.Top == power.Top, $"{topology} {card.Bounds} tap {tap} power {power}");
                 }
             }
         }

@@ -656,6 +656,7 @@ public partial class MainWindow
         _timerPulse.Start();
     }
 
+    private void OnResetDarkroomFinishing(object? sender, RoutedEventArgs e) => Vm?.ResetDarkroomFinishing();
     private void OnResetDarkroomEnlarger(object? sender, RoutedEventArgs e) => Vm?.ResetDarkroomEnlarger();
     private void OnGradeClick(object? sender, RoutedEventArgs e) => Vm?.SelectGradeStripGrade(ToolValue(sender));
     private void OnMeterStart(object? sender, RoutedEventArgs e)

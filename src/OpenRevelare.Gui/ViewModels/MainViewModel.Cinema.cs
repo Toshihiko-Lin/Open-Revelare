@@ -502,6 +502,11 @@ public partial class MainViewModel
         NotifyProjectDependencies();
     }
 
+    internal bool HasModifiedCinemaImaging => IsFilmPrint
+        ? !string.IsNullOrEmpty(ActiveCinemaLut)
+        : _cinemaDiSettings.DigitalDrt == DigitalCinemaDrt.ClassicV1 || IsAces2CinemaReference ||
+          (HasCreativeLook && !CreativeBypassed && DigitalCreativeLutStrength > 0);
+
     internal string ActiveCinemaLut => IsFilmPrint ? _storedPrintLut : _cinemaDiSettings.DigitalCreativeLut;
 
     internal void SelectCinemaCard(CinemaStock stock)

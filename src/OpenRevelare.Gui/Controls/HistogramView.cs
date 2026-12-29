@@ -1,9 +1,12 @@
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Media;
 using System.Globalization;
 using OpenRevelare.ColorManagement;
 using OpenRevelare.Core;
+
+using OpenRevelare.Gui.Services;
 
 namespace OpenRevelare.Gui.Controls;
 
@@ -226,6 +229,18 @@ public sealed class HistogramView : Control
         AffectsRender<HistogramView>(BackgroundProperty, GridBrushProperty, AxisBrushProperty, WhiteMarkerBrushProperty, ClipMarkerBrushProperty);
     }
 
+    protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
+    {
+        base.OnPropertyChanged(change);
+        if (change.Property == DataProperty)
+            AutomationProperties.SetHelpText(this, Data switch
+            {
+                { IsExtended: true } hdr => Loc.F($"HDR 直方图，0–1 与白点以上 {hdr.ExtendedStops:0.#} 档"),
+                { } => Loc.T("RGB 直方图，0–1"),
+                null => null,
+            });
+    }
+
     private static readonly (Color Fill, Color Stroke)[] Channels =
     {
         (Color.FromArgb(60, 200, 60, 60),  Color.FromArgb(200, 200, 60, 60)),
@@ -240,7 +255,7 @@ public sealed class HistogramView : Control
     /// FINE scale — every stop, the encoded-value quarters, the numbers — lives in a ruler under
     /// the plot, because a row of ticks through the bars read as features of the picture.
     /// </summary>
-    private const double RulerHeight = 14d;
+    private const double RulerHeight = 16d;
 
     public override void Render(DrawingContext ctx)
     {
@@ -276,8 +291,9 @@ public sealed class HistogramView : Control
         ctx.DrawLine(new Pen(GridBrush, 1),
                      new Point(0, ph - 0.5), new Point(w, ph - 0.5));
 
-        if (d is { IsExtended: true }) DrawExtendedRuler(ctx, d, w, ph, h);
-        else DrawSdrRuler(ctx, w, ph, h);
+        bool compact = h <= 100 || w < 150;
+        if (d is { IsExtended: true }) DrawExtendedRuler(ctx, d, w, ph, h, compact);
+        else DrawSdrRuler(ctx, w, ph, h, compact);
     }
 
     private static double SdrWhiteX(HistogramData d, double w) => w * d.SdrBinCount / 256d;
@@ -316,17 +332,17 @@ public sealed class HistogramView : Control
         ctx.FillRectangle(new SolidColorBrush(Color.FromArgb(40, 255, 80, 60)), new Rect(xClip, 0, w - xClip, h));
     }
 
-    private const double LabelSize = 9d;
+    private const double LabelSize = 11d;
 
     /// <summary>Encoded value 0–1, quarter ticks, labelled at 0 / 0.5 / 1.</summary>
-    private void DrawSdrRuler(DrawingContext ctx, double w, double top, double bottom)
+    private void DrawSdrRuler(DrawingContext ctx, double w, double top, double bottom, bool compact)
     {
-        for (int q = 0; q <= 4; q++)
+        for (int q = 0; q <= 4; q += compact ? 2 : 1)
         {
             double x = Math.Clamp(w * q / 4d, 0.5, w - 0.5);
             bool major = q % 2 == 0;
             Tick(ctx, AxisBrush, x, top, major ? 5 : 3);
-            if (major) Label(ctx, q == 0 ? "0" : q == 4 ? "1" : "0.5", x, top, bottom, w);
+            if (major && (q != 2 || w >= 45)) Label(ctx, q == 0 ? "0" : q == 4 ? "1" : "0.5", x, top, bottom, w);
         }
     }
 
@@ -335,23 +351,24 @@ public sealed class HistogramView : Control
     /// left, then one tick per stop above it — as many stops as the target's headroom needs. The
     /// panel's limit, when known, is the same red mark the plot carries, continued down here.
     /// </summary>
-    private void DrawExtendedRuler(DrawingContext ctx, HistogramData d, double w, double top, double bottom)
+    private void DrawExtendedRuler(DrawingContext ctx, HistogramData d, double w, double top, double bottom, bool compact)
     {
         double x0 = SdrWhiteX(d, w);
         ctx.FillRectangle(new SolidColorBrush(Color.FromArgb(34, 255, 210, 120)), new Rect(x0, top, w - x0, bottom - top));
 
         Tick(ctx, AxisBrush, 0.5, top, 5);
         Label(ctx, "0", 0.5, top, bottom, w);
-        Tick(ctx, AxisBrush, x0 / 2d, top, 3);
+        if (!compact) Tick(ctx, AxisBrush, x0 / 2d, top, 3);
         Tick(ctx, WhiteMarkerBrush, x0, top, 7);
         Label(ctx, "1", x0, top, bottom, w);
 
         int stops = (int)d.ExtendedStops;
-        for (int stop = 1; stop <= stops; stop++)
+        for (int stop = compact ? stops : 1; stop > 0 && stop <= stops; stop++)
         {
             double x = Math.Min(x0 + (w - x0) * stop / d.ExtendedStops, w - 0.5);
             Tick(ctx, AxisBrush, x, top, 5);
-            Label(ctx, "+" + stop, x, top, bottom, w);
+            if ((!compact && (w - x0) / stops >= 23) || (stop == stops && w - x0 >= 30))
+                Label(ctx, "+" + stop, x, top, bottom, w);
         }
 
         if (ClipX(d, w) is not { } xClip) return;
@@ -365,6 +382,7 @@ public sealed class HistogramView : Control
     /// <summary>A label centred under its tick, pulled inside the edges at either end.</summary>
     private void Label(DrawingContext ctx, string text, double x, double top, double bottom, double w)
     {
+        if (w < 24) return;
         var ft = new FormattedText(text, CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
                                    Typeface.Default, LabelSize, AxisBrush);
         double left = Math.Clamp(x - ft.Width / 2d, 1d, Math.Max(1d, w - ft.Width - 1d));

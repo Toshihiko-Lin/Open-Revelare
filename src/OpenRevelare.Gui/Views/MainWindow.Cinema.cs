@@ -113,7 +113,7 @@ public partial class MainWindow
         if (sender is not Button b || !int.TryParse(b.Tag?.ToString(), out int id) || Vm is not { } vm) return;
         if (id == 0)
         {
-            vm.StatusText = Loc.T("底片校准为前置锁定节点，请在「底片校准」工作区调整");
+            vm.EnterFilmCalibration();
             return;
         }
         vm.SelectedDiNode = id;
@@ -260,15 +260,15 @@ public partial class MainWindow
             bool cut = downstream || i > 0 && vm.ObservationMode is PreviewObservationMode.Negative or PreviewObservationMode.BeforeEdits;
             taps[i].Classes.Set("tapped", vm.IsDiNodeTapActive && id == vm.DiMonitorNode);
             bool skipped = vm.PreviewBypass.IsStageModified(id);
-            bool modified = i == 2 ? !cut : stages.IsStageModified(id);
+            bool modified = i == 2 ? vm.HasModifiedCinemaImaging : stages.IsStageModified(id);
             dots[i].IsVisible = modified;
             frames[i].Classes.Set("selected", i == vm.SelectedDiNode);
             frames[i].Classes.Set("cut", cut);
-            cards[i].Opacity = cut ? .55 : skipped ? .75 : 1;
+            frames[i].Classes.Set("bypassed", skipped);
             string status = downstream ? Loc.T("未进入此步") : cut ? vm.DiSignalStatusText :
                 id == DiNodeId.FilmCal ? vm.DiCalibrationStatus :
                 id == DiNodeId.PrintFilm ? vm.ImagingStatus :
-                !modified ? Loc.T("直通") : skipped ? Loc.T("已旁路") :
+                skipped ? Loc.T("已旁路") : !modified ? Loc.T("直通") :
                 id == DiNodeId.PrinterLights ? vm.DiLightsStatus : vm.DiTrimStatus;
             statuses[i].Text = status;
             ToolTip.SetTip(statuses[i], status);

@@ -136,8 +136,7 @@ public partial class MainWindow
         DustCompareBtn.PointerCaptureLost += (_, e) =>
         {
             if (!ReferenceEquals(_dustComparisonPointer, e.Pointer)) return;
-            _dustComparisonPointer = null;
-            UpdateDustReviewDisplay();
+            EndDustComparison();
         };
         DustCompareBtn.AddHandler(InputElement.KeyDownEvent, (_, e) =>
         {
@@ -153,12 +152,7 @@ public partial class MainWindow
         // Consume the matching release before its new focus target sees it. Otherwise
         // Space-up can click a different tool after focus leaves the comparison button.
         AddHandler(InputElement.KeyUpEvent, OnDustKeyUp, RoutingStrategies.Tunnel, handledEventsToo: true);
-        DustCompareBtn.LostFocus += (_, _) =>
-        {
-            if (!_dustComparisonButtonKeyDown) return;
-            _dustComparisonButtonKeyDown = false;
-            UpdateDustReviewDisplay();
-        };
+        DustCompareBtn.LostFocus += (_, _) => EndDustComparison();
     }
 
     private void OnDustKeyUp(object? sender, KeyEventArgs e)
@@ -297,7 +291,7 @@ public partial class MainWindow
         });
         if (support != InfraredDust.Support.Supported || !open) PureNegMethod.IsChecked = true;
         bool infrared = InfraredDustButton.IsChecked == true;
-        InfraredReason.IsVisible = support != InfraredDust.Support.Supported;
+        InfraredReason.IsVisible = infrared && support != InfraredDust.Support.Supported;
         InfraredReason.Text = ToolTip.GetTip(InfraredDustButton)?.ToString();
         PureNegMethod.IsEnabled = idle;
         DetectionSettings.IsVisible = !infrared;

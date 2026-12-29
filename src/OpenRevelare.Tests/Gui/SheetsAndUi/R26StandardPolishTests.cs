@@ -116,12 +116,14 @@ public class R26StandardPolishTests(ITestOutputHelper output)
             vm.OutputSpaceIndex = 0;
             vm.DMinR = .1;
             Layout(w);
-            Assert.Equal($"Portra 400 · 35mm · {Loc.T("已校准")} · sRGB", label.Text);
+            Assert.Equal($"Portra 400 · 35mm · {Loc.T("已校准")}", label.Text);
+            Assert.Contains("sRGB", vm.OutputTargetSummary);
             vm.Notes.FilmStock = " ";
             vm.Notes.Format = "";
             vm.OutputSpaceIndex = 1;
             Layout(w);
-            Assert.Equal($"{Loc.T("彩色负片")} · {Loc.T("已校准")} · Display P3", label.Text);
+            Assert.Equal($"{Loc.T("彩色负片")} · {Loc.T("已校准")}", label.Text);
+            Assert.Contains("DisplayP3", vm.OutputTargetSummary);
             vm.CurrentFrame = vm.Frames[1];
             await PhaseBRoll.Settle(vm);
             Layout(w);
