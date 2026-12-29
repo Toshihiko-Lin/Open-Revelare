@@ -119,6 +119,15 @@ internal static class V2AuditPreview
             if (Get<Expander>("CapturePrep").IsExpanded || Get<TextBlock>("DMinLevelReadout").Text != vm.DMinLevel.ToString("F3") ||
                 Get<TextBlock>("DMaxLevelReadout").Text != vm.DMaxLevel.ToString("F3"))
                 throw new Exception("Unexpected calibration drawer or endpoint precision");
+            if (width == 1280)
+            {
+                window.Width = 1000;
+                window.Height = 700;
+                Capture("calibration", "CalibrationProvenanceBar", "DustToolBtn", "CalibrationFooter");
+                window.Width = width;
+                window.Height = height;
+                Settle(window);
+            }
             CaptureTool("crop-calibration", window.FilmCalibrationPanel, false);
             CaptureTool("dust-calibration", window.FilmCalibrationPanel, true);
             vm.EnterDevelop();
@@ -432,6 +441,7 @@ internal static class V2AuditPreview
         void Render(string name, Window dialog, params string[] controls)
         {
             if (narrow) dialog.Width = Math.Max(dialog.MinWidth, Math.Min(dialog.Width, 540));
+            if (narrow && dialog is DeviceCalibrationDialog) dialog.Height = dialog.MinHeight;
             dialog.Show();
             Save(dialog, output, name + "-" + suffix, controls);
             if (dialog is ContactSheetDialog sheet)
@@ -445,8 +455,12 @@ internal static class V2AuditPreview
             }
             if (dialog is DeviceCalibrationDialog calibration)
             {
-                calibration.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "GoalScannerIcc")
+                void Click(string id) => calibration.GetVisualDescendants().OfType<Button>().Single(b => b.Name == id)
                     .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Click("GoalFilmSystemColorChecker");
+                Save(calibration, output, "colorchecker-" + suffix, []);
+                Click("NewProfileButton");
+                Click("GoalScannerIcc");
                 Save(calibration, output, "scanner-" + suffix, []);
             }
             if (dialog is ImportDialog import)

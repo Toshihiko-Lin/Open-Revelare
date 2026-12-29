@@ -19,9 +19,17 @@ internal sealed partial class DeviceCalibrationDialog
     internal static FilmSystemProfileStore SystemStore() => new(Path.Combine(Settings.DataDir, "film-system-profiles"));
     private readonly FilmSystemProfileStore _systemStore = SystemStore();
     private readonly ListBox _systemProfiles = new() { Name = "SystemProfileListBox", Margin = new Thickness(0, 8) };
-    private readonly StackPanel _chartEditor = new() { Name = "ColorCheckerEditor", Spacing = 10 };
-    private readonly ColorCheckerCornerCanvas _trainingCanvas = new() { Name = "TrainingCorners", Height = 320 };
-    private readonly ColorCheckerCornerCanvas _validationCanvas = new() { Name = "ValidationCorners", Height = 320 };
+    private readonly StackPanel _chartEditor = new() { Name = "ColorCheckerEditor", Spacing = 6, VerticalAlignment = VerticalAlignment.Top };
+    private readonly ColorCheckerCornerCanvas _trainingCanvas = new() { Name = "TrainingCorners", Height = 280 };
+    private readonly ColorCheckerCornerCanvas _validationCanvas = new() { Name = "ValidationCorners", Height = 280 };
+    private readonly StackPanel _alignment = new() { Spacing = 4 }, _report = new() { Spacing = 8 };
+    private readonly Grid _stageTools = new(), _solveBar = new() { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
+    private readonly UniformGrid _steps = new() { Name = "ColorCheckerStepBar", Columns = 3, Rows = 1 };
+    private readonly ToggleButton _trainingTab = Segment("ChartTabTraining", "训练图"),
+        _validationTab = Segment("ChartTabValidation", "验证图");
+    private readonly TextBlock _emptyChart = Note();
+    private Control _saveStep = null!;
+    private ColorCheckerCornerCanvas ActiveCanvas => _validationTab.IsChecked == true ? _validationCanvas : _trainingCanvas;
     private readonly TextBlock _trainingFile = Note(), _validationFile = Note(), _validationSummary = Note();
     private readonly UniformGrid _swatches = new() { Name = "ColorCheckerSwatches", Rows = 4, Columns = 6 };
     private readonly ComboBox _baseDevice = new() { Name = "BaseDeviceProfile" }, _process = new(),
@@ -44,8 +52,37 @@ internal sealed partial class DeviceCalibrationDialog
         return text;
     }
 
+    private static ToggleButton Segment(string name, string title) => new()
+    {
+        Name = name, Content = Loc.T(title), Classes = { "scopePill" }, FontSize = 12,
+        HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Center,
+        Padding = new Thickness(6, 0), Margin = new Thickness(1, 0), MinHeight = 30,
+    };
+
+    private void ShowStep(int step)
+    {
+        for (int i = 0; i < _steps.Children.Count; i++)
+            ((ToggleButton)_steps.Children[i]).IsChecked = i + 1 == step;
+        _alignment.IsVisible = step == 1;
+        _report.IsVisible = step == 2;
+        _saveStep.IsVisible = step == 3;
+        _solveBar.IsVisible = step != 3;
+        _scroll.Offset = default;
+    }
+
+    private void ShowChart(bool validation)
+    {
+        _trainingTab.IsChecked = !validation;
+        _trainingCanvas.IsVisible = _stageTools.Children[0].IsVisible = _trainingFile.IsVisible = !validation;
+        _validationTab.IsChecked = validation;
+        _validationCanvas.IsVisible = _stageTools.Children[1].IsVisible = _validationFile.IsVisible = validation;
+        _emptyChart.Text = validation ? Loc.T("可选 · 载入同条件下的第二张色卡负片") : Loc.T("载入训练负片，将金色 A1 对准色卡左上角");
+        UpdateChartControls();
+    }
+
     private void UpdateChartControls()
     {
+        _emptyChart.IsVisible = !ActiveCanvas.HasImage;
         _resetTraining.IsEnabled = _rotateTraining.IsEnabled = !_busy && _trainingCanvas.HasImage;
         _resetValidation.IsEnabled = _rotateValidation.IsEnabled = !_busy && _validationCanvas.HasImage;
         _removeValidation.IsEnabled = !_busy && (_validation != null || _validationCanvas.HasImage);
@@ -92,20 +129,27 @@ internal sealed partial class DeviceCalibrationDialog
                 ChartEdited();
             };
 
-        StackPanel Chart(bool validation, ColorCheckerCornerCanvas canvas, TextBlock file)
+        WrapPanel Tools(bool validation, ColorCheckerCornerCanvas canvas, TextBlock file)
         {
             canvas.Changed += InvalidateChart;
+            Avalonia.Automation.AutomationProperties.SetName(canvas, Loc.T(validation ? "验证图" : "训练图"));
+            file.TextTrimming = TextTrimming.CharacterEllipsis;
+            file.TextWrapping = TextWrapping.NoWrap;
+            file.VerticalAlignment = VerticalAlignment.Center;
             var controls = new WrapPanel();
             void Add(Button button)
             {
-                button.Margin = new Thickness(0, 0, 6, 4);
+                button.Margin = new Thickness(0, 0, 4, 0);
+                button.Padding = new Thickness(7, 0);
+                button.MinHeight = 28;
+                button.FontSize = 12;
                 controls.Children.Add(button);
             }
-            Add(Action(validation ? "载入独立验证负片（可选）…" : "载入训练负片…",
+            Add(Action("载入…",
                 () => PickChart(validation), validation ? "PickValidationChart" : "PickTrainingChart"));
             var reset = Action("重置四角", () => { canvas.ResetCorners(); return Task.CompletedTask; },
                 validation ? "ResetValidationCornersButton" : "ResetTrainingCornersButton");
-            var rotate = Action("旋转 90°", () => { canvas.Rotate(); return Task.CompletedTask; },
+            var rotate = Action("旋转色卡方向", () => { canvas.Rotate(); return Task.CompletedTask; },
                 validation ? "RotateValidationCornersButton" : "RotateTrainingCornersButton");
             Add(reset);
             Add(rotate);
@@ -126,21 +170,64 @@ internal sealed partial class DeviceCalibrationDialog
                 }, "RemoveValidationChartButton"));
             }
             else (_resetTraining, _rotateTraining) = (reset, rotate);
-            return new StackPanel { Spacing = 4, Children = { controls, file, canvas } };
+            return controls;
         }
 
-        _chartName.Watermark = DefaultChartName();
-        _chartEditor.Children.Add(PreferenceCard("步骤 1 · 载入色卡负片与四角定位",
-            Row("采集设备配置", _baseDevice), _missingBaseDeviceWarning, Row("胶片型号", _stock), Row("冲洗工艺", _process),
-            Row("光源与工作模式（可选）", _chartLight),
-            Note("选择拍摄在胶片上的 ColorChecker Classic 负片（RAW / TIFF）。拖动四角对齐色卡外框，金色 TL 对应 A1，灰阶在底行。青色框内为采样区。"),
-            Chart(false, _trainingCanvas, _trainingFile), Chart(true, _validationCanvas, _validationFile)));
+        void Step(int number, string label)
+        {
+            var tab = Segment($"ColorCheckerStep{number}Btn", label);
+            tab.Click += (_, _) => ShowStep(number);
+            _steps.Children.Add(tab);
+        }
+        Step(1, "① 素材与角点定位");
+        Step(2, "② 验证与 24 色块");
+        Step(3, "③ 命名与保存");
+        _trainingTab.Click += (_, _) => ShowChart(false);
+        _validationTab.Click += (_, _) => ShowChart(true);
+        var tabs = new StackPanel { Orientation = Orientation.Horizontal, Children = { _trainingTab, _validationTab } };
+        DockPanel.SetDock(tabs, Dock.Left);
+        var zoom = new StackPanel { Orientation = Orientation.Horizontal };
+        void ZoomButton(string label, double factor)
+        {
+            var button = new Button { Content = label, Classes = { "quiet" }, FontSize = 12 };
+            button.Click += (_, _) =>
+            {
+                if (factor == 0) ActiveCanvas.ResetView();
+                else ActiveCanvas.SetPixelZoom(factor);
+            };
+            zoom.Children.Add(button);
+        }
+        ZoomButton(Loc.T("适合"), 0);
+        ZoomButton("100%", 1);
+        ZoomButton("200%", 2);
+        DockPanel.SetDock(zoom, Dock.Right);
+        var files = new Grid { Margin = new Thickness(8, 0), Children = { _trainingFile, _validationFile } };
+        _stageTools.Children.Add(Tools(false, _trainingCanvas, _trainingFile));
+        _stageTools.Children.Add(Tools(true, _validationCanvas, _validationFile));
+        _emptyChart.HorizontalAlignment = HorizontalAlignment.Center;
+        _emptyChart.VerticalAlignment = VerticalAlignment.Center;
+        _emptyChart.IsHitTestVisible = false;
+        _emptyChart.Foreground = Brushes.LightGray;
+        var stage = new Grid { Name = "ColorCheckerCanvasStage", Background = Brushes.Black,
+            Children = { _trainingCanvas, _validationCanvas, _emptyChart } };
+        SizeChanged += (_, e) =>
+            _trainingCanvas.Height = _validationCanvas.Height = Math.Clamp(e.NewSize.Height - 400, 150, 280);
+        _alignment.Children.Add(Row("采集设备配置", _baseDevice));
+        _alignment.Children.Add(new DockPanel { Children = { tabs, zoom, files } });
+        _alignment.Children.Add(_stageTools);
+        _alignment.Children.Add(stage);
+        _alignment.Children.Add(Note("Tab / 1–4 选角 · 点击定位 · 方向键微调 · Shift 加速 · R 旋转 · 右键平移 · Esc 取消"));
         var solve = Action("运行色卡求解与验证", SolveChart, "SolveColorCheckerButton");
         solve.Classes.Add("primary");
+        solve.Margin = new Thickness(6, 0, 0, 0);
+        Grid.SetColumn(solve, 1);
+        _solveBar.Children.Add(_degree);
+        _solveBar.Children.Add(solve);
         _validationSummary.Name = "ColorCheckerValidation";
-        _chartEditor.Children.Add(PreferenceCard("步骤 2 · 求解与独立验证报告", _degree, solve,
-            _chartStaleNotice, _validationSummary, _swatches,
-            Note("左侧为目标，右侧为校准预测（sRGB 预览）。仅适用于相同设备、光源、胶片和冲洗条件。切换后请重新测量本卷片基和端点。")));
+        _report.Children.Add(_validationSummary);
+        _report.Children.Add(_swatches);
+        _report.Children.Add(Note("左侧为目标，右侧为校准预测（sRGB 预览）。仅适用于相同设备、光源、胶片和冲洗条件。切换后请重新测量本卷片基和端点。"));
+        _chartName.Watermark = DefaultChartName();
         var save = Action("保存系统色卡", () => { SaveChart(); return Task.CompletedTask; }, "SaveFilmSystemProfileButton");
         var use = Action(apply ? "保存并应用到当前卷" : "保存并选用系统色卡", () =>
         {
@@ -151,8 +238,14 @@ internal sealed partial class DeviceCalibrationDialog
         }, "SaveAndSelectFilmSystemButton");
         use.IsVisible = select || apply;
         (use.IsVisible ? use : save).Classes.Add("primary");
-        _chartEditor.Children.Add(PreferenceCard("步骤 3 · 命名与保存", Row("配置名称", _chartName),
-            Row("备注（可选）", _chartNotes), DialogLayout.Actions(save, use)));
+        _saveStep = PreferenceCard("步骤 3 · 命名与保存", Row("胶片型号", _stock), Row("冲洗工艺", _process),
+            Row("光源与工作模式（可选）", _chartLight), Row("配置名称", _chartName),
+            Row("备注（可选）", _chartNotes), DialogLayout.Actions(save, use));
+        _chartEditor.Children.Add(_steps);
+        _chartEditor.Children.Add(_missingBaseDeviceWarning);
+        _chartEditor.Children.Add(_chartStaleNotice);
+        _chartEditor.Children.Add(new Grid { Children = { _alignment, _report, _saveStep } });
+        _chartEditor.Children.Add(_solveBar);
     }
 
     private void ReloadChartLibrary()
@@ -219,7 +312,8 @@ internal sealed partial class DeviceCalibrationDialog
             _solved = p;
             _solutionStale = _chartStaleNotice.IsVisible = false;
             DisplayValidation();
-            _scroll.Offset = default;
+            ShowChart(false);
+            ShowStep(p == null ? 1 : 2);
             UpdateWorkflow();
             Report(p == null ? Loc.T("新配置尚未保存。") : Loc.T("已载入验证报告。重新求解时请重新载入色卡并定位。"));
         }
@@ -269,7 +363,8 @@ internal sealed partial class DeviceCalibrationDialog
         if (validation) _validation = reference; else _training = reference;
         (validation ? _validationFile : _trainingFile).Text = Path.GetFileName(path);
         (validation ? _validationCanvas : _trainingCanvas).SetImage(bitmap);
-        UpdateChartControls();
+        ShowChart(validation);
+        ShowStep(1);
     }
 
     private async Task SolveChart()
@@ -290,8 +385,8 @@ internal sealed partial class DeviceCalibrationDialog
         _isDirty = true;
         DisplayValidation();
         UpdateWorkflow();
-        Report(_validationSummary.Text!);
-        _validationSummary.BringIntoView();
+        ShowStep(2);
+        Report(Loc.T("色卡验证完成，请检查色差后保存。"));
     }
 
     private static FilmSystemProfile SolveSources(CalibrationReference training, CalibrationReference? validation,
@@ -369,7 +464,7 @@ internal sealed partial class DeviceCalibrationDialog
     private void DisplayValidation()
     {
         _swatches.Children.Clear();
-        _validationSummary.Text = "";
+        _validationSummary.Text = Loc.T("请先在第一步载入训练图并定位四角，再运行求解。");
         if (_solved?.Validation is not { } v) return;
         bool holdout = v.Mode == SystemValidationMode.InternalStratifiedHoldout;
         _validationSummary.Text = (holdout ? Loc.T("单张留出交叉验证 · 18 训练 / 6 留出（*）") : Loc.T("独立第二张色卡验证"))

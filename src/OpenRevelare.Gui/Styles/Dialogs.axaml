@@ -70,6 +70,10 @@
         <Setter Property="Padding" Value="14" />
         <Setter Property="Margin" Value="0,4,0,0" />
     </Style>
+    <Style Selector="Window.dialog Button.profileUtility:disabled /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="BorderBrush" Value="Transparent" />
+    </Style>
     <Style Selector="Window.dialog Button.destructive">
         <Setter Property="Foreground" Value="{DynamicResource WarnBrush}" />
     </Style>

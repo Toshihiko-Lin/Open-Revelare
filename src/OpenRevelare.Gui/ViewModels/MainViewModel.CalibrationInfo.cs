@@ -20,13 +20,43 @@ public sealed partial class MainViewModel
     public string SmartSlopeLabel => IsDeepWbInstalled ? Loc.T("智能整卷斜率") : Loc.T("下载智能斜率组件");
     partial void OnIsDeepWbInstalledChanged(bool value) => OnPropertyChanged(nameof(SmartSlopeLabel));
 
+    public string DMinEndpointCaption => IsPositiveFilm ? Loc.T("白端") : Loc.T("片基");
+    public string DMaxEndpointCaption => IsPositiveFilm ? Loc.T("黑端") : Loc.T("高光");
+    public string CalibrationFooterStatusText => NeedsRecalibration ? Loc.T("待重新校准")
+        : CalibrationLocked ? Loc.T("已锁定 · 只读")
+        : CalibrationProgress.Length > 0 ? CalibrationProgress
+        : !HasAnalyzedCalibration ? Loc.T("未分析 · 默认端点")
+        : IsCurrentFrameCalibrationOverridden ? Loc.T("已就绪 · 本帧独立") : Loc.T("已就绪 · 整卷基准");
+
+    public bool CalibrationChartMismatch => _filmSystemProfile is { } profile
+        && !profile.Matches(_captureWorkflow?.Profile, _captureWorkflow?.Mode);
+
+    public string CalibrationProvenanceSummary
+    {
+        get
+        {
+            string capture = _captureWorkflow?.Mode switch
+            {
+                CaptureWorkflowMode.CameraTransmission => Loc.T("相对透射率"),
+                CaptureWorkflowMode.ScannerInputIcc => "ICC",
+                _ when !IsPositiveFilm && _decoupleMatrix != null => "RGB",
+                CaptureWorkflowMode.RecordUpstream => Loc.T("上游记录"),
+                _ when CurrentFrame is { } frame && RawDecode.IsRawExtension(frame.Path) => "RAW",
+                _ => Loc.T("默认"),
+            };
+            if (LccEnabled && LccAvailable && _lccFlatField != null) capture += "+LCC";
+            string chart = _filmSystemProfile?.Name ?? Loc.T("默认");
+            return Loc.F($"采集 · {capture} │ 色卡 · {chart}");
+        }
+    }
+
     public string CalibrationBaseSummary
     {
         get
         {
             var t = TBaseFromDensity(DMinPerChannel);
             string confidence = _rollBaseCalibration is { } estimate ? $" · {estimate.Confidence:P0}" : "";
-            return $"T_base  {t[0]:F2} / {t[1]:F2} / {t[2]:F2}{confidence}";
+            return $"T_base  R {t[0]:F2} · G {t[1]:F2} · B {t[2]:F2}{confidence}";
         }
     }
 
@@ -140,6 +170,11 @@ public sealed partial class MainViewModel
 
     private void NotifyCalibrationInfo()
     {
+        OnPropertyChanged(nameof(DMinEndpointCaption));
+        OnPropertyChanged(nameof(DMaxEndpointCaption));
+        OnPropertyChanged(nameof(CalibrationProvenanceSummary));
+        OnPropertyChanged(nameof(CalibrationChartMismatch));
+        OnPropertyChanged(nameof(CalibrationFooterStatusText));
         OnPropertyChanged(nameof(SmartSlopeLabel));
         OnPropertyChanged(nameof(CalibrationBaseSummary));
         OnPropertyChanged(nameof(InputCharacterizationText));

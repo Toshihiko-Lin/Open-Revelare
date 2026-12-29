@@ -39,9 +39,15 @@ internal sealed class WorkbenchSuspensionController(MainWindow window)
                 vm.CanChooseRenderWorkflow ? window.FilmCalibrationLensHost : window.LegacyCalibrationLensHost);
             // Positive film uses the legacy calibration tab.
             if (vm.IsPositiveFilm && window.LegacyCalibrationLensHost.Parent is Panel legacy)
+            {
+                WorkspaceControlHost.Transfer(window.Densitometer, legacy, legacy.Children.IndexOf(window.LegacyCalibrationLensHost));
                 WorkspaceControlHost.Transfer(window.ManualDensityEndpoints, legacy, legacy.Children.IndexOf(window.LegacyCalibrationLensHost));
+            }
             else if (window.CalibrationSampling.Parent is Panel station)
+            {
+                WorkspaceControlHost.Transfer(window.Densitometer, station, station.Children.IndexOf(window.CalibrationSampling));
                 WorkspaceControlHost.Transfer(window.ManualDensityEndpoints, station, station.Children.IndexOf(window.CalibrationSampling) + 1);
+            }
         }
 
         if (!standard) SetActive(window.WorkflowInspectorBody, false);

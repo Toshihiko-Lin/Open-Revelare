@@ -55,9 +55,12 @@ public sealed class FilmSystemIntegrationTests
             Assert.True(Control<StackPanel>("ColorCheckerEditor").IsVisible);
             string path = WriteChart("training");
             await dialog.LoadChartImage(path, false);
+            Assert.True(Control<ColorCheckerCornerCanvas>("TrainingCorners").IsEffectivelyVisible);
             await Assert.ThrowsAsync<InvalidOperationException>(() => dialog.LoadChartImage(path, true));
             await dialog.LoadChartImage(WriteChart("validation", 1.001f), true);
+            Assert.True(Control<ColorCheckerCornerCanvas>("ValidationCorners").IsEffectivelyVisible);
             var canvas = Control<ColorCheckerCornerCanvas>("TrainingCorners");
+            Assert.False(canvas.IsEffectivelyVisible);
             var corners = canvas.Corners;
             canvas.Rotate();
             Assert.Equal(corners[3], canvas.Corners[0]);
@@ -68,6 +71,9 @@ public sealed class FilmSystemIntegrationTests
             for (int i = 0; i < 500 && !run.IsEnabled; i++) await Task.Delay(10);
             Assert.True(Control<UniformGrid>("ColorCheckerSwatches").Children.Count == 24,
                 Control<TextBlock>("OperationStatus").Text);
+            Assert.True(Control<UniformGrid>("ColorCheckerSwatches").IsEffectivelyVisible);
+            Click(Control<Button>("ColorCheckerStep3Btn"));
+            Assert.True(Control<Button>("SaveFilmSystemProfileButton").IsEffectivelyVisible);
             Click(Control<Button>("SaveFilmSystemProfileButton"));
             var library = Control<ListBox>("SystemProfileListBox");
             var p = Assert.IsType<FilmSystemProfile>(library.SelectedItem);
@@ -78,6 +84,7 @@ public sealed class FilmSystemIntegrationTests
             Click(Control<Button>("NewProfileButton"));
             library.SelectedItem = p;
             Dispatcher.UIThread.RunJobs();
+            Assert.True(Control<UniformGrid>("ColorCheckerSwatches").IsEffectivelyVisible);
             Assert.Equal(p.Name, Control<TextBox>("SystemProfileName").Text);
             Assert.Equal(24, Control<UniformGrid>("ColorCheckerSwatches").Children.Count);
             Assert.True(DeviceCalibrationDialog.SystemStore().Delete(p.Id));
@@ -111,11 +118,14 @@ public sealed class FilmSystemIntegrationTests
             await vm.LoadRollWithConfigAsync(config);
             await PhaseBRoll.Settle(vm);
             Assert.Contains(profile.Name, vm.ColorLayerStatusText);
+            Assert.Contains(profile.Name, vm.CalibrationProvenanceSummary);
+            Assert.True(vm.CalibrationChartMismatch);
             Assert.Contains(Loc.T(" · 与当前采集设备配置不匹配"), vm.ColorLayerStatusText);
             var expected = await CheckRendering(vm, "import");
             vm.ApplyFilmSystemProfile(null);
             await PhaseBRoll.Settle(vm);
             Assert.Null(vm.RenderParamsForTest().InputPrimaries);
+            Assert.False(vm.CalibrationChartMismatch);
             Assert.All(vm.Frames, f => Assert.Null(f.Params.SystemDensityMatrix));
             Assert.True(vm.NeedsRecalibration);
             vm.Undo();

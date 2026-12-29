@@ -97,9 +97,8 @@ public partial class MainWindow
             UpdateLutCategories(vm);
             UpdateStockCards(vm);
         }
-        ViewLogBtn.IsVisible = vm.CanChooseRenderWorkflow && (vm.IsCinemaDiWorkflow || vm.IsFilmCalibrationOpen);
         ViewLogBtn.Content = vm.IsFilmCalibrationOpen ? Loc.T("Cineon Log L") : Loc.T("Log 视图 (L)");
-        if (!ViewLogBtn.IsVisible && vm.ShowLogView) vm.HideCineonLogView();
+        if (!ViewLogBtn.IsVisible && !vm.IsFilmCalibrationOpen && vm.ShowLogView) vm.HideCineonLogView();
         ViewNegBtn.IsChecked = CalibrationNegative.IsChecked = vm.ObservationMode == PreviewObservationMode.Negative;
         CompareBeforeBtn.IsVisible = vm.HasImage && !vm.IsFilmCalibrationOpen;
         CompareBeforeBtn.IsChecked = vm.ObservationMode == PreviewObservationMode.BeforeEdits;
@@ -133,7 +132,8 @@ public partial class MainWindow
     private void OnStationContextChanged(object? sender, EventArgs e)
     {
         DetachStation(sender, e);
-        _stationModel = FilmCalibrationPanel.DataContext as MainViewModel;
+        // The meter follows the manual endpoints into the positive-film inspector.
+        _stationModel = Densitometer.DataContext as MainViewModel;
         if (_stationModel == null) return;
         Closed += DetachStation;
         _stationModel.PropertyChanged += OnStationStateChanged;

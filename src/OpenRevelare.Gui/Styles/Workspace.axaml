@@ -412,6 +412,11 @@
         <Setter Property="MinHeight" Value="{DynamicResource BtnToolHeight}" />
         <Setter Property="CornerRadius" Value="4" />
     </Style>
+    <Style Selector="StackPanel#PreviewNormalTools.station > ToggleButton.viewMode, Button#CalibrationPreviewOverflowBtn">
+        <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush2}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="4" />
+    </Style>
     <Style Selector="Grid.compactTools ToggleButton.viewMode:not(.signalLabel)">
         <Setter Property="Width" Value="30" />
         <Setter Property="Padding" Value="0" />

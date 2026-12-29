@@ -32,7 +32,11 @@ internal sealed partial class DeviceCalibrationDialog
                     .Select(kv => kv.Key + ": " + kv.Value)));
         }
         if (_closed) return;
-        _references.AddRange(pending); RefreshFiles();
+        // A mixed selection replaces only the roles present in the new import.
+        _references.RemoveAll(old => pending.Any(asset => asset.Role == old.Role));
+        foreach (var asset in pending) _missingFiles.Remove(asset.Path);
+        _references.AddRange(pending);
+        RefreshFiles();
         Report(Loc.F($"已识别并登记 {pending.Count} 个标准文件。请保存配置。"));
         _scannerFileSummary.Text = string.Join("\n\n", summaries) + "\n\n"
             + Loc.T("请核对参考数据与实体色靶的编号。已使用输入 ICC 转换的扫描无需重复套用。");

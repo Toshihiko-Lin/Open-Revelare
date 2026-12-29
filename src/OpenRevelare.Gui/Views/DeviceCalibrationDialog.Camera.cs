@@ -76,6 +76,7 @@ internal sealed partial class DeviceCalibrationDialog
             _metadata.Text = $"EXIF · {m.Make} {m.Model} · {_lens.Text} · {_aperture.Text} · ISO {_iso.Text} · {_exposure.Text}";
         }
         _references.RemoveAll(r => replacing.Contains(r.Role));
+        foreach (var reference in result.references) _missingFiles.Remove(reference.Path);
         _references.AddRange(result.references);
         RefreshFiles();
         Report(Loc.T("已登记参考 · 请保存配置，尚未验证测量内容。"));
@@ -117,6 +118,7 @@ internal sealed partial class DeviceCalibrationDialog
         var updated = await Task.Run(() => DeviceCalibrationStore.RelocateReference(draft, index, path));
         if (_closed) return;
         _references[index] = updated.References[index];
+        _missingFiles.Remove(_references[index].Path);
         RefreshFiles();
         Report(Loc.T("已更新路径和 SHA-256，请核验并保存配置。"));
     }

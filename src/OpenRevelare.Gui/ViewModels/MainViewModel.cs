@@ -5624,6 +5624,10 @@ public partial class MainViewModel : ViewModelBase, IDisposable
                 or nameof(FilmTypeIndex) or nameof(CalibrationRevision) or nameof(NeedsRecalibration)
                 or nameof(SlideFilmBaseStatus) or nameof(IsCurrentFrameCalibrationOverridden))
                 OnPropertyChanged(nameof(StandardContextSummary));
+            if (e.PropertyName is nameof(CurrentFrame) or nameof(CalibrationRevision) or nameof(NeedsRecalibration)
+                or nameof(IsCurrentFrameCalibrationOverridden) or nameof(CalibrationLocked)
+                or nameof(RollAnalysisProgress) or nameof(LongTaskStatus) or nameof(HasLongTask))
+                OnPropertyChanged(nameof(CalibrationFooterStatusText));
         };
         FilmstripSelection = new(Frames, frame => CurrentFrame = frame);
         _previewAvailableBytes = previewAvailableBytes ?? (() =>

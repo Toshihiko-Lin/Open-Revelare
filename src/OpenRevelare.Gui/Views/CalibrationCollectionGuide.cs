@@ -4,14 +4,42 @@ using OpenRevelare.Gui.Services;
 
 namespace OpenRevelare.Gui.Views;
 
+internal enum GuideTopic { Camera, Scanner, ColorChecker }
+
 internal sealed class CalibrationCollectionGuide : Window
 {
-    public CalibrationCollectionGuide(bool camera, bool allowSwitch = false)
+    public CalibrationCollectionGuide(GuideTopic initial)
     {
-        Title = Loc.T(camera ? "相机校准素材采集" : "扫描仪校准素材采集");
+        Title = Loc.T("采集拍摄与扫描指南");
         Classes.Add("dialog"); Width = 720; Height = 640; MinWidth = 420; MinHeight = 350;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
+        var tabs = new Avalonia.Controls.Primitives.UniformGrid { Columns = 3, Rows = 1, Margin = new Avalonia.Thickness(0, 0, 0, 12) };
         var body = new StackPanel { Spacing = 16 };
+        var scroll = new ScrollViewer { Content = body };
+        void Topic(GuideTopic topic, string label)
+        {
+            var tab = new RadioButton { Name = "Guide" + topic, Content = Loc.T(label), Classes = { "segment" },
+                HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Stretch, HorizontalContentAlignment = Avalonia.Layout.HorizontalAlignment.Center };
+            tab.IsCheckedChanged += (_, _) =>
+            {
+                if (tab.IsChecked != true) return;
+                body.Children.Clear();
+                BuildTopic(body, topic);
+                scroll.Offset = default;
+            };
+            tabs.Children.Add(tab);
+            tab.IsChecked = topic == initial;
+        }
+        Topic(GuideTopic.Camera, "相机翻拍");
+        Topic(GuideTopic.Scanner, "扫描仪");
+        Topic(GuideTopic.ColorChecker, "ColorChecker 24 色卡");
+        var close = new Button { Content = Loc.T("关闭"), IsCancel = true };
+        close.Click += (_, _) => Close();
+        Content = DialogLayout.Compose(scroll, DialogLayout.Actions(close), tabs, null, scrollBody: false);
+    }
+
+    private static void BuildTopic(StackPanel body, GuideTopic topic)
+    {
         StackPanel Phase(string heading, params string[] paragraphs)
         {
             var phase = new StackPanel { Spacing = 4 };
@@ -21,13 +49,13 @@ internal sealed class CalibrationCollectionGuide : Window
             body.Children.Add(phase);
             return phase;
         }
-        if (allowSwitch)
+        if (topic == GuideTopic.ColorChecker)
         {
-            var switchGuide = new Button { Content = Loc.T("扫描仪校准素材采集") };
-            switchGuide.Click += async (_, _) => await new CalibrationCollectionGuide(false).ShowDialog(this);
-            body.Children.Add(switchGuide);
+            Phase("1. 匹配采集条件", "使用同一采集设备、光源、胶片和冲洗工艺。载入拍有 ColorChecker Classic 24 的 RAW 或 TIFF 负片。");
+            Phase("2. 确认色卡方向", "将金色 A1 对准左上角，沿顶行指向 A6。D1–D6 灰阶应位于底行。用旋转色卡方向调整顺序，再将四角对齐外框。");
+            Phase("3. 验证与保存", "可载入同条件下独立拍摄的第二张验证图并单独定位。仅用训练图时会留出 6 个色块验证。检查色差后命名并保存。");
         }
-        if (camera)
+        else if (topic == GuideTopic.Camera)
         {
             Phase("1. 固定机位与曝光",
                 "把相机固定在翻拍架或三脚架上，镜头正对灯板并与片架平行。打开灯板，保持亮度档位不变。调整构图，使准备扫描的区域被均匀照亮，遮住片架周围会漏进镜头的强光。",
@@ -71,21 +99,8 @@ internal sealed class CalibrationCollectionGuide : Window
             Phase("3. 核对参考与测量范围",
                 "标准文件入口会识别参考表、测量字段及输入 ICC，登记摘要和来源。Lab/XYZ 是色度参考，不会被转换成标准密度；输入 ICC 也不代表物理透射测量或负片反转已完成。保存配置不等于已经应用到胶卷。",
                 "需要透射阶梯的实测密度响应时，再展开高级入口。那里使用独立训练/验证扫描及带 ROI 的密度模板；普通 IT8 的 Lab/XYZ 不能直接填入该模板。参考定义、测量条件和材料范围必须来自实际参考，不从文件扩展名或扫描仪型号猜测。");
-            Phase("RGB 灯板与白光平场",
-                "固定机位、曝光和对焦，取出胶片，分别拍摄红、绿、蓝光各一张 RAW，单独放在同一文件夹。平场请使用同机位的均匀白光参考图。");
-            Phase("4. 验证并保存", "在设备校准窗口保存配置。配置会记录参考文件的位置，请保留原片及参考素材。");
+            Phase("4. 验证并保存", "已用输入 ICC 转换的扫描，请勿再次套用同一配置。",
+                "在设备校准窗口保存配置。配置会记录参考文件的位置，请保留原片及参考素材。");
         }
-        var close = new Button { Content = Loc.T("关闭"), IsCancel = true };
-        close.Click += (_, _) => Close();
-        var warning = new Border
-        {
-            Classes = { "preferenceCard" }, Padding = new Avalonia.Thickness(10), Margin = new Avalonia.Thickness(0, 0, 0, 12),
-            Child = new TextBlock
-            {
-                Text = Loc.T("已用输入 ICC 转换的扫描，请勿再次套用同一配置。"),
-                FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap,
-            },
-        };
-        Content = DialogLayout.Compose(body, DialogLayout.Actions(close), camera ? null : warning, null);
     }
 }

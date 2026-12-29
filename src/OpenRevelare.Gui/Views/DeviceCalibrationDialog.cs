@@ -26,11 +26,18 @@ internal sealed partial class DeviceCalibrationDialog : Window
     private readonly TextBlock _metrics = Note();
     private readonly List<Button> _actions = [];
     private readonly Button _save, _apply, _delete, _duplicate, _export, _remove, _relocate, _missing;
-    private readonly Dictionary<Role, TextBlock> _fileLabels = [];
+    private readonly Dictionary<Role, (TextBlock File, TextBlock Status, Button Pick)> _slots = [];
+    private readonly HashSet<string> _missingFiles = [];
+    private readonly TextBlock _targetLabel = new() { Name = "TargetIdentifierLabel", TextWrapping = TextWrapping.Wrap,
+        VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) };
+    private readonly ColumnDefinition _libraryColumn = new(208, GridUnitType.Pixel);
+    private readonly Button _drawer = new() { Name = "ToggleLibraryDrawerButton", Classes = { "quiet" } };
+    private Control _library = null!;
+    private bool _drawerClosed;
     private readonly Expander _advanced = new() { Name = "AdvancedDetails" };
     private readonly ComboBox _policy = new() { Name = "BadPixelPolicy" }, _stack = new(), _iccAnswer = new() { Name = "ScannerIccAnswer" };
     private readonly TextBlock _metadata = Note(), _matrix = Note(), _goalTitle = Note(), _libraryWarning = Note();
-    private readonly StackPanel _picker = new() { Name = "GoalPickerView", Spacing = 10 };
+    private readonly StackPanel _picker = new() { Name = "GoalPickerView", Spacing = 4 };
     private readonly StackPanel _editor = new() { Name = "EditorView", Spacing = 10 };
     private readonly ScrollViewer _scroll = new();
     private readonly StackPanel _summary = new() { Spacing = 4, Margin = new Thickness(0, 0, 0, 10) };
@@ -110,7 +117,7 @@ internal sealed partial class DeviceCalibrationDialog : Window
         (allowApplySelection ? _apply : _save).Classes.Add("primary");
         _delete = Action("删除", DeleteProfile, "DeleteProfileButton");
         _duplicate = Action("复制", Duplicate, "DuplicateProfileButton");
-        _export = Action("导出…", Export);
+        _export = Action("导出…", Export, "ExportProfileButton");
         _remove = Action("移除选中参考", () =>
         {
             if (_files.SelectedIndex >= 0)
@@ -156,7 +163,11 @@ internal sealed partial class DeviceCalibrationDialog : Window
         DockPanel.SetDock(_summary, Dock.Top);
         var detail = new DockPanel { Margin = new Thickness(18, 0, 0, 0), Children = { _summary, _scroll } };
         Grid.SetColumn(detail, 1);
-        var body = new Grid { ColumnDefinitions = new ColumnDefinitions("230,*"), Children = { BuildLibrary(), detail } };
+        _library = BuildLibrary();
+        var body = new Grid { ColumnDefinitions = { _libraryColumn, new ColumnDefinition(1, GridUnitType.Star) },
+            Children = { _library, detail } };
+        _drawer.Click += (_, _) => { _drawerClosed = !_drawerClosed; UpdateLibraryWidth(); };
+        SizeChanged += (_, _) => UpdateLibraryWidth();
         var actions = allowApplySelection ? DialogLayout.Actions(close, _save, _apply) : DialogLayout.Actions(close, _save);
         Content = DialogLayout.Compose(body, actions, null, null, scrollBody: false);
         _camera.IsCheckedChanged += (_, _) => { DraftChanged(); UpdateWorkflow(); };
@@ -229,7 +240,20 @@ internal sealed partial class DeviceCalibrationDialog : Window
             _ => false,
         };
         _badge.Text = !complete || _missingIndex >= 0 ? Loc.T("未完成")
-            : _stage == EvidenceStage.Measured ? Loc.T("已体检通过") : Loc.T("已登记");
+            : _stage switch
+            {
+                EvidenceStage.Measured => Loc.T("已体检通过"),
+                EvidenceStage.Verified => Loc.T("文件已核验"),
+                EvidenceStage.Registered => Loc.T("已登记"),
+                _ => Loc.T("未完成"),
+            };
+        foreach (var (role, slot) in _slots)
+        {
+            var matches = _references.Where(r => r.Role == role).ToArray();
+            slot.Status.Text = matches.Length == 0 ? Loc.T("未选择")
+                : matches.Any(r => _missingFiles.Contains(r.Path)) ? Loc.T("缺失")
+                : _stage >= EvidenceStage.Verified ? Loc.T("已核验") : Loc.T("已登记");
+        }
         _missing.IsVisible = _missingIndex >= 0;
     }
 
@@ -298,6 +322,7 @@ internal sealed partial class DeviceCalibrationDialog : Window
         string[] lines = message.ReplaceLineEndings().Split(Environment.NewLine);
         _status.Text = lines[0];
         _metrics.Text = lines.Length > 1 ? lines[1] : _measurementMetrics ?? "";
+        _metrics.IsVisible = !string.IsNullOrEmpty(_metrics.Text);
         ToolTip.SetTip(_metrics, _metrics.Text);
         ToolTip.SetTip(_status, message);
         _history.Enqueue($"{DateTime.Now:HH:mm:ss}  {message}");
@@ -447,6 +472,7 @@ internal sealed partial class DeviceCalibrationDialog : Window
             _scanExposure.Text = p.Scanner.ExposureAndGain; _scanBlack.SelectedIndex = (int)p.Scanner.BlackCorrection;
             _scanSpatial.SelectedIndex = (int)p.Scanner.SpatialCorrection; _scanExport.Text = p.Scanner.ExportSettings;
             _scanWorkflow.SelectedIndex = (int)p.Scanner.Workflow;
+            _missingFiles.Clear();
             _references.Clear(); _references.AddRange(p.References); RefreshFiles(changed: false);
             _scannerFileDetails.IsVisible = false;
             _scannerFileDetails.IsExpanded = false;
@@ -493,13 +519,17 @@ internal sealed partial class DeviceCalibrationDialog : Window
     {
         _files.SelectedIndex = -1;
         _files.ItemsSource = _references.Select(r => $"{((string[])_role.ItemsSource!)[(int)r.Role]} · {r.Path}\nSHA-256  {r.Sha256}").ToArray();
-        foreach (var (role, label) in _fileLabels)
+        foreach (var (role, slot) in _slots)
         {
+            var label = slot.File;
             var paths = _references.Where(r => r.Role == role).Select(r => r.Path).ToArray();
+            slot.Pick.Content = paths.Length > 0 ? Loc.T("替换…")
+                : role is Role.InputIcc or Role.TargetData ? Loc.T("导入…") : Loc.T("选择…");
             label.Text = paths.Length == 0 ? Loc.T("尚未选择文件") : $"{paths.Length} × {Path.GetFileName(paths[0])}";
             ToolTip.SetTip(label, string.Join("\n", paths));
         }
-        _missingIndex = -1;
+        _missingFiles.RemoveWhere(path => !_references.Any(r => r.Path == path));
+        _missingIndex = _references.FindIndex(r => _missingFiles.Contains(r.Path));
         _matrix.Text = "";
         if (_references.Count == 0) _metadata.Text = "";
         UpdateRemove();
@@ -508,6 +538,9 @@ internal sealed partial class DeviceCalibrationDialog : Window
 
     private void UpdateWorkflow()
     {
+        UpdateLibraryWidth();
+        _targetLabel.Text = _goal == Goal.ScannerMeasuredDensity
+            ? Loc.T("色靶批次／序列号（必填）") : Loc.T("色靶批次／序列号（可选）");
         _chartEditor.IsVisible = _chartActive;
         _picker.IsVisible = !_chartActive && _goal == Goal.Unspecified;
         _summary.IsVisible = !_picker.IsVisible;
@@ -597,7 +630,9 @@ internal sealed partial class DeviceCalibrationDialog : Window
         var references = _references.ToArray();
         var issues = await Task.Run(() => DeviceCalibrationStore.CheckReferences(references));
         if (_closed) return;
-        _missingIndex = _references.FindIndex(r => issues.Contains(r.Path));
+        _missingFiles.Clear();
+        _missingFiles.UnionWith(issues);
+        _missingIndex = _references.FindIndex(r => _missingFiles.Contains(r.Path));
         if (issues.Length > 0)
         {
             _measurementMetrics = null;

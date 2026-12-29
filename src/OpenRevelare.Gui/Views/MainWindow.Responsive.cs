@@ -86,6 +86,24 @@ public partial class MainWindow
         ScopeCollapseBtn.IsChecked = !fold && _scopeBeforeFold;
     }
 
+    private void UpdateCalibrationPreviewTools()
+    {
+        if (Vm is not { } vm) return;
+        bool station = vm.IsFilmCalibrationOpen;
+        bool compact = station && (Bounds.Width <= 1080 || PreviewToolsScroll.Bounds.Width < 460);
+        // A manually widened inspector and film rail can leave only 260 DIP for the entire toolbar.
+        bool minimal = station && PreviewToolsScroll.Bounds.Width is > 0 and < 310;
+        var observations = minimal ? CalibrationPreviewOverflowTools : PreviewNormalTools;
+        WorkspaceControlHost.Transfer(CalibrationNeutral, observations, minimal ? 0 : 1);
+        WorkspaceControlHost.Transfer(CalibrationNegative, observations, minimal ? 1 : 2);
+        CalibrationToolsDivider.IsVisible = station && !minimal;
+        PreviewNormalTools.Classes.Set("station", station);
+        CalibrationPreviewOverflowBtn.IsVisible = compact;
+        CalibrationMask.IsVisible = station && !compact;
+        ViewLogBtn.IsVisible = vm.CanChooseRenderWorkflow && (station ? !compact : vm.IsCinemaDiWorkflow);
+        if (station) PreviewToolsScroll.Offset = default;
+    }
+
     private void UpdateWorkspaceLayout()
     {
         double width = Bounds.Width > 0 ? Bounds.Width : Width;
@@ -96,6 +114,7 @@ public partial class MainWindow
             CancelContactsTransition();
         UpdateProofingDock();
         _shortWorkspace = height < 650;
+        UpdateCalibrationPreviewTools();
 
         int mode = width < 1040 ? 0 : width < 1400 ? 1 : 2;
         NavigationBar.Classes.Set("compactNav", mode == 0);

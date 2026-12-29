@@ -97,12 +97,12 @@ public partial class MainWindow : Window
         var settings = Settings.Current;
         double fallback = Vm switch
         {
-            { IsFilmCalibrationOpen: true } => 128,
+            { IsFilmCalibrationOpen: true } => (Bounds.Height > 0 ? Bounds.Height : Height) < 760 ? 112 : 128,
             { IsCinemaDiWorkflow: true } => 156,
             { IsDarkroomWorkflow: true } => 96,
             _ => 112,
         };
-        double height = settings.ScopeResized || settings.ScopeHeight != ScopeSizing.DefaultHeight
+        double height = settings.ScopeResized || (Vm?.IsFilmCalibrationOpen != true && settings.ScopeHeight != ScopeSizing.DefaultHeight)
             ? ScopeSizing.Clamp(settings.ScopeHeight) : fallback;
         ScopePlotHost.Height = Math.Min(height, ScopeSizing.MaxHeightForWorkspace(InspectorWorkspace.Bounds.Height));
     }
@@ -136,7 +136,14 @@ public partial class MainWindow : Window
         SyncAutoCalibrationModeUi();
         Loc.Changed += SyncAutoCalibrationModeUi;
         SetUpDropImport();
-        SizeChanged += (_, _) => { UpdateWorkspaceLayout(); UpdateRollProgressPlacement(); };
+        SizeChanged += (_, e) =>
+        {
+            UpdateWorkspaceLayout();
+            UpdateRollProgressPlacement();
+            if ((e.PreviousSize.Height < 760) != (e.NewSize.Height < 760) && Vm?.IsFilmCalibrationOpen == true)
+                ApplyScopeHeight();
+        };
+        PreviewToolsScroll.SizeChanged += (_, _) => UpdateCalibrationPreviewTools();
         PreviewWorkspace.SizeChanged += (_, _) =>
         {
             PreviewWorkspace.Classes.Set("compactTools", PreviewWorkspace.Bounds.Width < 580);
@@ -1673,7 +1680,8 @@ public partial class MainWindow : Window
             di.ToggleDiBypass(di.SelectedDiNode);
             e.Handled = true;
         }
-        else if (bare && !typing && e.Key == Key.L && img && ViewLogBtn.IsVisible && ViewLogBtn.IsEnabled && Vm is { CanToggleLogView: true } logVm)
+        else if (bare && !typing && e.Key == Key.L && img && ViewLogBtn.IsEnabled
+            && (ViewLogBtn.IsVisible || CalibrationPreviewOverflowBtn.IsVisible) && Vm is { CanToggleLogView: true } logVm)
         {
             ViewNegBtn.IsChecked = false;
             _negativeShown = false;

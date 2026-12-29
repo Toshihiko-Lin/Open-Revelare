@@ -81,12 +81,19 @@ public sealed class R2WaveCCalibrationTests
             Dispatcher.UIThread.RunJobs();
             Assert.Equal(sampling, Top("CalBase"));
             details.Flyout.Hide();
-            foreach (string name in new[] { "CalBase", "CalMax", "CalGrey", "SmartSlopeButton", "CalibrationAutoButton",
+            foreach (string name in new[] { "CalBase", "CalMax", "CalGrey", "CalibrationAutoButton",
                 "CalibrationAutoMenu", "CalibrationDoneButton", "CalibrationRollScope", "CalibrationFrameScope", "CalibrationDetails" })
             {
                 var button = Get<Button>(name);
                 Assert.True(button.Bounds.Height >= 28 && button.FontSize >= 12, $"{name} {button.Bounds} {button.FontSize}");
             }
+            var tools = Get<Expander>("CalibrationAutoToolsExpander");
+            Assert.False(tools.IsExpanded);
+            tools.IsExpanded = true;
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+            var slope = Get<Button>("SmartSlopeButton");
+            Assert.True(slope.IsEffectivelyVisible && slope.Bounds.Height >= 28 && slope.FontSize >= 12);
         }
         finally { window.DataContext = null; window.Close(); }
     }
@@ -233,7 +240,7 @@ public sealed class R2WaveCCalibrationTests
             Assert.True(dialog.IsDirty);
             model.Text = "Edited model";
             Assert.Equal(Loc.T("已登记"), Readiness(dialog));
-            Click(Action(dialog, "保存配置"));
+            Click(Named<Button>(dialog, "SaveProfileButton"));
             Assert.False(dialog.IsDirty);
             Assert.Equal(Loc.T("已保存配置，尚未应用到当前卷"), Named<TextBlock>(dialog, "OperationStatus").Text);
             model.Text = "Unsaved";
@@ -258,9 +265,9 @@ public sealed class R2WaveCCalibrationTests
             SelectProfile(dialog, profile.Name);
             var model = dialog.GetVisualDescendants().OfType<TextBox>().Single(b => b.Text == profile.DeviceModel);
             model.Text = "";
-            foreach (string label in new[] { "+ 新建校准…", "导入…" })
+            foreach (string name in new[] { "NewProfileButton", "ImportProfileButton" })
             {
-                Click(Action(dialog, label));
+                Click(Named<Button>(dialog, name));
                 Dispatcher.UIThread.RunJobs();
                 Click(Action(Assert.Single(dialog.OwnedWindows), "取消"));
                 Dispatcher.UIThread.RunJobs();
@@ -332,7 +339,7 @@ public sealed class R2WaveCCalibrationTests
             Assert.Equal(Loc.T("已登记"), Readiness(dialog));
             Click(Named<Button>(dialog, "DuplicateProfileButton"));
             Assert.True(dialog.IsDirty);
-            Click(Action(dialog, "保存配置"));
+            Click(Named<Button>(dialog, "SaveProfileButton"));
             var copy = Assert.IsType<DeviceCalibrationProfile>(Picker(dialog).SelectedItem);
             Assert.NotEqual(camera.Id, copy.Id);
             Assert.Equal(camera.References, copy.References);
@@ -350,12 +357,12 @@ public sealed class R2WaveCCalibrationTests
             Assert.False(remove.IsEnabled);
             Assert.Equal(Loc.T("未完成"), Readiness(dialog));
             Assert.True(dialog.IsDirty);
-            Click(Action(dialog, "保存配置"));
+            Click(Named<Button>(dialog, "SaveProfileButton"));
             Assert.False(dialog.IsDirty);
             dialog.ReportMeasurement("Measured", "RMSE 0.0123 · 32/36");
             Assert.Equal("Measured", Named<TextBlock>(dialog, "OperationStatus").Text);
             Assert.Equal("RMSE 0.0123 · 32/36", Named<TextBlock>(dialog, "MeasurementMetrics").Text);
-            Click(Action(dialog, "保存配置"));
+            Click(Named<Button>(dialog, "SaveProfileButton"));
             Assert.Equal("RMSE 0.0123 · 32/36", Named<TextBlock>(dialog, "MeasurementMetrics").Text);
         }
         finally { dialog.Close(); }
