@@ -81,7 +81,8 @@ public class R26ResizablePanesTests
         Assert.Equal(460, s.ContactSheetPanelWidth);
         Assert.Equal(120, s.SplitQueueWidth);
         Assert.Equal(380, s.SplitInspectorWidth);
-        Assert.Equal((180d, 68d, 300d, 280d), (s.DiConsoleHeight, s.DiTimelineHeight, s.DiConsoleLeftWidth, s.DiConsoleRightWidth));
+        Assert.Equal((180d, 68d, 300d, 200d), (s.DiConsoleHeight, s.DiTimelineHeight, s.DiConsoleLeftWidth, s.DiConsoleRightWidth));
+        Assert.Equal(236, s.DiGraphWidth);
         s.InspectorWidth = double.NaN;
         s.DarkroomRigHeight = double.NegativeInfinity;
         s.SplitInspectorWidth = double.PositiveInfinity;
@@ -219,10 +220,10 @@ public class R26ResizablePanesTests
             Drag(w, w.DiConsoleSplitter, 0, -200);
             Drag(w, w.DiTimelineSplitter, 0, -110);
             Drag(w, w.DiLeftSplitter, 220, 0);
-            Drag(w, w.DiRightSplitter, -180, 0);
+            Drag(w, w.DiRightSplitter, -650, 0);
             Drag(w, w.DiGraphSplitter, -330, 0);
             var disk = Saved();
-            Assert.Equal((440d, 220d, 580d, 540d, 640d), (disk.DiConsoleHeight, disk.DiTimelineHeight,
+            Assert.Equal((440d, 220d, 580d, 960d, 640d), (disk.DiConsoleHeight, disk.DiTimelineHeight,
                 disk.DiConsoleLeftWidth, disk.DiConsoleRightWidth, disk.DiGraphWidth));
             Assert.Equal(440, w.ConsoleScale.Bounds.Height);
             Assert.Equal(220, w.DiTimelineContainer.Bounds.Height);
@@ -244,7 +245,7 @@ public class R26ResizablePanesTests
             Assert.InRange(s.DiConsoleLeftWidth, 571, 573);
             foreach (var grip in new[] { w.DiGraphSplitter, w.DiLeftSplitter, w.DiRightSplitter, w.DiConsoleSplitter, w.DiTimelineSplitter })
                 Press(w, grip, Key.Enter);
-            Assert.Equal((256d, 108d, 380d, 368d, 320d), (s.DiConsoleHeight, s.DiTimelineHeight,
+            Assert.Equal((256d, 108d, 380d, 368d, 236d), (s.DiConsoleHeight, s.DiTimelineHeight,
                 s.DiConsoleLeftWidth, s.DiConsoleRightWidth, s.DiGraphWidth));
             Assert.False(Saved().DiTimelineResized);
             Assert.Equal(112, w.DiTimelineContainer.Bounds.Height);

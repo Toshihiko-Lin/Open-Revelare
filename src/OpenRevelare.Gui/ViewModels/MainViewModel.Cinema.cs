@@ -204,6 +204,7 @@ public partial class MainViewModel
     }
 
     private readonly CinemaGalleryCoordinator _cinemaGallery;
+    private readonly CinemaNodePreviewCoordinator _cinemaNodePreviews;
     // The last scheduled task remains observable by the gallery lifecycle tests.
     private Task _galleryTask = Task.CompletedTask;
     internal CinemaStock[] CinemaStocks
@@ -571,7 +572,34 @@ public partial class MainViewModel
     }
 
     internal Bitmap?[] CinemaLutPreviews => _cinemaGallery.Previews;
+    internal Bitmap?[] CinemaNodePreviews => _cinemaNodePreviews.Previews;
     internal bool IsCinemaStockGalleryVisible => _cinemaGallery.IsVisible;
+
+    internal void SetCinemaNodePreviewsVisible(bool visible)
+    {
+        if (_cinemaNodePreviews.IsVisible == visible) return;
+        _cinemaNodePreviews.SetVisible(visible);
+        if (visible) ScheduleCinemaNodePreviews();
+    }
+
+    internal Task EnsureCinemaNodePreviewsForTestAsync()
+    {
+        ScheduleCinemaNodePreviews();
+        return _cinemaNodePreviews.EnsureForTestAsync();
+    }
+
+    private void ScheduleCinemaNodePreviews()
+    {
+        if (_disposed || !IsCinemaDiWorkflow || !IsDevelopOpen || !HasImage ||
+            CurrentFrame is null || _previewWorking is not { } source)
+        {
+            _cinemaNodePreviews.Clear();
+            return;
+        }
+
+        if (!_cinemaNodePreviews.IsVisible || !_paramsLoaded || _interacting || _suppressRender) return;
+        _cinemaNodePreviews.Schedule(source, CurrentFrame, ForPreview(BuildParams()), PreviewBypass, _colorPipelineVersion);
+    }
 
     internal void SetCinemaStockGalleryVisible(bool visible)
     {
@@ -700,6 +728,9 @@ public partial class MainViewModel
             OnPropertyChanged(nameof(ImagingStatus));
         if (e.PropertyName is nameof(IsCinemaDiWorkflow) or nameof(IsDevelopOpen) or nameof(HasImage)
             or nameof(PreviewImage) or nameof(PrintLutIndex) or nameof(PrintLutOutputIndex) or nameof(CinemaStocks)) ScheduleGallery();
+        if (e.PropertyName is nameof(IsCinemaDiWorkflow) or nameof(IsDevelopOpen) or nameof(HasImage)
+            or nameof(PreviewImage) or nameof(PrintLutIndex) or nameof(PrintLutOutputIndex) or nameof(Aces2Reference)
+            or nameof(DiSignalStatusText)) ScheduleCinemaNodePreviews();
         if (e.PropertyName == nameof(CurrentFrame)) ClearGallery();
         bool reset = e.PropertyName is nameof(CurrentFrame) or nameof(RenderWorkflow) or nameof(ActiveWorkbenchView);
         if (reset || e.PropertyName == nameof(HasImage)) NotifyDiMonitor();

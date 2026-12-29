@@ -396,7 +396,7 @@ public class V4Wave2CinemaDiTests
         try
         {
             settings.DiGraphCollapsed = settings.DiTimelineCollapsed = settings.DiTimelineResized = false;
-            settings.DiGraphWidth = 320;
+            settings.DiGraphWidth = 236;
             settings.DiConsoleHeight = 256;
             settings.DiConsoleLeftWidth = 380;
             settings.DiConsoleRightWidth = 368;
@@ -471,9 +471,9 @@ public class V4Wave2CinemaDiTests
             var graphGrip = Get("DiGraphSplitter");
             Assert.True(graphGrip.Focus());
             window.KeyPress(Key.Left, RawInputModifiers.None, PhysicalKey.ArrowLeft, "");
-            Assert.Equal(328, settings.DiGraphWidth);
+            Assert.Equal(244, settings.DiGraphWidth);
             window.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, "");
-            Assert.Equal(320, settings.DiGraphWidth);
+            Assert.Equal(236, settings.DiGraphWidth);
             vm.PrintContrast = .25;
             vm.SelectedDiNode = 1;
             window.KeyPress(Key.B, RawInputModifiers.None, PhysicalKey.B, "b");

@@ -346,6 +346,12 @@
         <Setter Property="FontSize" Value="11" />
         <Setter Property="CornerRadius" Value="3" />
     </Style>
+    <Style Selector="Grid.compactScope TabStrip.scopeTabs TabStripItem">
+        <Setter Property="Padding" Value="3,2" />
+    </Style>
+    <Style Selector="StackPanel#CinemaScopes > :is(Control)">
+        <Setter Property="Margin" Value="6,0" />
+    </Style>
     <Style Selector="TabStrip.scopeTabs TabStripItem /template/ Border#SelectedUnderline">
         <Setter Property="Margin" Value="3,0" />
         <Setter Property="CornerRadius" Value="0" />
@@ -871,8 +877,7 @@
         <Setter Property="Padding" Value="5,0" />
     </Style>
     <Style Selector="Grid#SerialGraph Button.diStage">
-        <Setter Property="VerticalContentAlignment" Value="Top" />
-        <Setter Property="Padding" Value="5,0" />
+        <Setter Property="VerticalContentAlignment" Value="Stretch" />
     </Style>
     <Style Selector="Button.diStage Viewbox.diStageTitle">
         <Setter Property="Margin" Value="0,0,24,0" />
@@ -930,9 +935,7 @@
         <Setter Property="Stroke" Value="{DynamicResource AccentBrush}" />
         <Setter Property="StrokeThickness" Value="2" />
     </Style>
-    <Style Selector="Rectangle.diFrame.cut, Rectangle.diFrame.bypassed">
-        <Setter Property="Opacity" Value="0.55" />
-    </Style>
+    <Style Selector="Rectangle.diFrame.bypassed"><Setter Property="StrokeDashArray" Value="2,2" /></Style>
     <Style Selector="Rectangle.diFrame.cut"><Setter Property="StrokeDashArray" Value="4,3" /></Style>
     <Style Selector="Grid#SerialGraph Button.bypassed"><Setter Property="Foreground" Value="{DynamicResource AccentBrush}" /></Style>
     <Style Selector="Expander.inspectorSection.cinemaCurve">

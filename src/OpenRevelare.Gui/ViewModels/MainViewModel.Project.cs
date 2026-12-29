@@ -1111,6 +1111,7 @@ public partial class MainViewModel
             HasImage = true;
             LoadParams(frame.Params);          // sets UI (suppressed) + renders
             _paramsLoaded = true;              // _cropRect now describes THIS frame
+            ScheduleCinemaNodePreviews();
             ProtectNearbyPreviews(frame);
             SchedulePreviewWarmup();
             int idx = Frames.IndexOf(frame);

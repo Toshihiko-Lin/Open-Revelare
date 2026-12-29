@@ -914,6 +914,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         // outgoing frame, and the re-select would re-render a frame already on screen.
         if (_reordering) return;
 
+        _cinemaNodePreviews.Clear();
         CloseAllDarkroomFloatingWindows();
         SetSmartCastFeedback(null);
 
@@ -5625,6 +5626,10 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         _cinemaGallery = new(_colorManagement, BuildFallbackBitmap, path => PrefillOutput(path, null),
             source => !_disposed && !_interacting && ReferenceEquals(source, _previewWorking),
             () => OnPropertyChanged(nameof(CinemaLutPreviews)));
+        _cinemaNodePreviews = new(_colorManagement, BuildFallbackBitmap,
+            source => !_disposed && !_interacting && IsCinemaDiWorkflow && IsDevelopOpen && _paramsLoaded
+                && ReferenceEquals(source, _previewWorking),
+            () => OnPropertyChanged(nameof(CinemaNodePreviews)));
         PropertyChanged += TrackDiSignal;
         PropertyChanged += (_, e) =>
         {
@@ -5702,6 +5707,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         _history.Dispose();
         _scopes.Dispose();
         _cinemaGallery.Dispose();
+        _cinemaNodePreviews.Dispose();
         DisposeScopeSubscriptions();
         CancelAutoCrop();
         _frameAutoBatch?.Cancel();

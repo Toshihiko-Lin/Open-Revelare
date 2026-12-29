@@ -214,6 +214,7 @@ public partial class MainWindow : Window
             SyncLoupe();
             UpdateNoticeStrip();
             UpdateWorkspaceLayout();
+            UpdateCinemaNodeThumbnails(Vm);
             if (DataContext is MainViewModel vm)
             {
                 // The engine behind PresentationColorManagement is Lazy ON PURPOSE, and this
@@ -281,6 +282,7 @@ public partial class MainWindow : Window
                     vm.Frames.CollectionChanged -= FramesChanged;
                     vm.FrameParamsLoaded -= ParamsLoaded;
                     vm.RollImported -= OnRollImported;
+                    vm.SetCinemaNodePreviewsVisible(false);
                     if (vm.AskRelinkFolder == AskRelinkFolderAsync) vm.AskRelinkFolder = null;
                     if (vm.PickLutFileAsync == PickPrintLutFileAsync) vm.PickLutFileAsync = null;
                     if (vm.ConfirmDeepWbDownload == ConfirmDownload) vm.ConfirmDeepWbDownload = null;
@@ -362,6 +364,7 @@ public partial class MainWindow : Window
                     if (args.PropertyName == nameof(MainViewModel.SelectedDiNode)) SelectDiDeck(vm.SelectedDiNode);
                     if (args.PropertyName is nameof(MainViewModel.DiSignalStatusText) or nameof(MainViewModel.SelectedDiNode) or nameof(MainViewModel.Aces2Reference))
                         UpdateDiNodes(vm);
+                    if (args.PropertyName == nameof(MainViewModel.CinemaNodePreviews)) UpdateCinemaNodeThumbnails(vm);
                     if (args.PropertyName == nameof(MainViewModel.IsCinemaDiWorkflow)
                         || args.PropertyName == nameof(MainViewModel.ShowStockCards)
                         || vm.IsCinemaDiWorkflow && (args.PropertyName == nameof(MainViewModel.LutCategories)
@@ -1793,7 +1796,7 @@ public partial class MainWindow : Window
     private void OnPasteSceneToCurrentClick(object? sender, RoutedEventArgs e) =>
         Vm?.PasteSceneToCurrent();
 
-    private void OnPreviewToolsWheel(object? sender, PointerWheelEventArgs e)
+    private void OnHorizontalToolsWheel(object? sender, PointerWheelEventArgs e)
     {
         if (sender is not ScrollViewer tools || tools.Extent.Width <= tools.Viewport.Width || e.Delta.Y == 0) return;
         tools.Offset = new Vector(tools.Offset.X - e.Delta.Y * 48, 0);

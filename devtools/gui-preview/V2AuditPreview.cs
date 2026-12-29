@@ -237,12 +237,8 @@ internal static class V2AuditPreview
             Workflow(RenderWorkflowMode.CinemaDi);
             if (cinemaCaptured.Add((language, theme)))
             {
-                foreach (var branch in new[] { CinemaDiRenderBranch.DigitalCinema, CinemaDiRenderBranch.FilmPrint })
+                static void WaitForPreviews(Task previews)
                 {
-                    vm.CinemaBranch = branch;
-                    vm.RefreshPrintLuts();
-                    Seed("_previewWorking", scan);
-                    var previews = vm.EnsureCinemaLutPreviewsForTestAsync();
                     using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
                     while (!previews.IsCompleted)
                     {
@@ -251,6 +247,14 @@ internal static class V2AuditPreview
                         Thread.Sleep(5);
                     }
                     previews.GetAwaiter().GetResult();
+                }
+
+                foreach (var branch in new[] { CinemaDiRenderBranch.DigitalCinema, CinemaDiRenderBranch.FilmPrint })
+                {
+                    vm.CinemaBranch = branch;
+                    vm.RefreshPrintLuts();
+                    Seed("_previewWorking", scan);
+                    WaitForPreviews(vm.EnsureCinemaLutPreviewsForTestAsync());
                     var galleryStocks = vm.CinemaStocks;
                     if (vm.CinemaLutPreviews.Length != galleryStocks.Length || galleryStocks.Where((stock, index) =>
                         stock.Path.Length > 0 && stock.Availability.IsAvailable && !stock.Availability.NeedsConfirmation
@@ -263,6 +267,10 @@ internal static class V2AuditPreview
                     window.Height = h;
                     vm.SelectedDiNode = 2;
                     RenderPrint();
+                    Settle(window);
+                    WaitForPreviews(vm.EnsureCinemaNodePreviewsForTestAsync());
+                    if (!window.GraphWires.Ribbon && vm.CinemaNodePreviews.Any(image => image is null))
+                        throw new Exception($"Missing Cinema DI node previews for {language} {theme} at {w}x{h}");
                     Capture("cinema-di", "DiTimelineContainer", "PreviewViewport", "SerialGraph", "LightWheel", "StockDeck", "ScopePlotHost");
                     if (window.InspectorWorkspace.IsEffectivelyVisible) throw new Exception("DI inspector leaked");
                     Inside(window.LightWheel, window.GradingConsole);
@@ -271,6 +279,7 @@ internal static class V2AuditPreview
                     CaptureTool("crop-cinema-di", window.GradingConsole, false);
                     vm.SelectedDiNode = 3;
                     vm.ShowCineonLogView();
+                    WaitForPreviews(vm.EnsureCinemaNodePreviewsForTestAsync());
                     Save(window, output, $"cinema-di-log-{language}-{theme}-{w}x{h}", ["LogProbe", "TrimDeck", "Curves"]);
                     Inside(window.Curves, window.GradingConsole);
                     Inside(window.Curves.FindControl<CurveCanvas>("Canvas")!, window.DiCurvesHost);

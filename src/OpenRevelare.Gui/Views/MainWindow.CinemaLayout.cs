@@ -98,10 +98,12 @@ public partial class MainWindow
         Grid.SetColumnSpan(GraphHeader, ribbon ? 1 : 2);
         Grid.SetColumn(GraphSlot, ribbon ? 1 : 0);
         Grid.SetColumnSpan(GraphSlot, ribbon ? 1 : 3);
+        Vm?.SetCinemaNodePreviewsVisible(active && !ribbon);
         rows[2].Height = new(DiTimelineSplitter.IsVisible ? timelineGrip : 0);
         rows[4].Height = new(consoleGrip);
         if (!active)
         {
+            ScopeHeader.Classes.Set("compactScope", false);
             rows[3].Height = rows[5].Height = new(0);
             return;
         }
@@ -125,21 +127,30 @@ public partial class MainWindow
         FoldGraph.IsVisible = !focus && !autoRibbonForTool && width >= 1040;
         GraphTitle.IsVisible = ribbon ? width >= 960 : graphWidth >= 310;
 
-        var deck = GradingConsole.ColumnDefinitions;
-        double available = width - (two ? 6 : 12) - 340;
-        double preferredLeft = !two && width < 1040 && settings.DiConsoleLeftWidth == 380 ? 314 : settings.DiConsoleLeftWidth;
-        double left = Math.Min(preferredLeft, Math.Max(300, available - (two ? 0 : 280)));
-        double preferredRight = width < 1040 && settings.DiConsoleRightWidth == 368 ? 290 : settings.DiConsoleRightWidth;
-        double right = Math.Min(preferredRight, Math.Max(280, available - left));
-        deck[0].Width = new(left);
-        deck[1].Width = new(6);
-        deck[3].Width = new(two ? 0 : 6);
-        deck[4].Width = new(two ? 0 : right);
         Grid.SetColumn(CinemaScopes, two ? 2 : 4);
-        CinemaScopes.Margin = new Thickness(6, two ? 28 : 0, 6, 0);
+        CinemaScopes.Margin = new Thickness(0, two ? 28 : 0, 0, 0);
         ScopesTab.IsVisible = two;
         if (!two && ScopesTab.IsChecked == true) StockTab.IsChecked = true;
         UpdateDeckVisibility();
+    }
+
+    private void LayoutCinemaDeck(double width, bool two)
+    {
+        var settings = Settings.Current;
+        const double minLeft = 300, minRight = 200;
+        // Keep 340 DIP for the trim controls inside the center column's 6 DIP side margins.
+        double minCenter = TrimDeck.IsVisible ? 352 : 240;
+        double preferredLeft = !two && width < 1040 && settings.DiConsoleLeftWidth == 380 ? 314 : settings.DiConsoleLeftWidth;
+        double preferredRight = width < 1040 && settings.DiConsoleRightWidth == 368 ? 260 : settings.DiConsoleRightWidth;
+        double available = two ? Math.Max(minLeft, width - 6 - 340) : Math.Max(minLeft + minRight, width - 12 - minCenter);
+        double right = two ? 0 : Math.Clamp(preferredRight, minRight, available - minLeft);
+        double left = Math.Clamp(preferredLeft, minLeft, available - right);
+        var deck = GradingConsole.ColumnDefinitions;
+        deck[0].Width = new(left);
+        deck[1].Width = new(6);
+        deck[3].Width = new(two ? 0 : 6);
+        deck[4].Width = new(right);
+        ScopeHeader.Classes.Set("compactScope", !two && right < 250);
     }
 
     private void OnGraphFold(object? sender, RoutedEventArgs e)
@@ -160,7 +171,7 @@ public partial class MainWindow
             });
 
         Attach(CinemaToolSplitter, Dock.Right, () => CinemaToolPane.Bounds.Width, v => settings.CinemaToolWidth = v ?? 312);
-        Attach(DiGraphSplitter, Dock.Right, () => SerialGraph.Bounds.Width, v => settings.DiGraphWidth = v ?? 320);
+        Attach(DiGraphSplitter, Dock.Right, () => SerialGraph.Bounds.Width, v => settings.DiGraphWidth = v ?? Settings.DefaultDiGraphWidth);
         Attach(DiConsoleSplitter, Dock.Bottom, () => CinemaWorkspace.RowDefinitions[5].ActualHeight,
             v => settings.DiConsoleHeight = v ?? 256);
         Attach(DiTimelineSplitter, Dock.Bottom, () => DiTimelineContainer.Bounds.Height, v =>

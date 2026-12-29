@@ -139,6 +139,7 @@ public partial class MainWindow
         bool showTrim = !scopes && !StockDeck.IsVisible;
         if (showTrim && !TrimDeck.IsVisible) LayoutTrimDeck(TrimScale.Bounds.Size);
         TrimDeck.IsVisible = showTrim;
+        if (GradingConsole.IsVisible) LayoutCinemaDeck(GradingConsole.Width, ScopesTab.IsVisible);
     }
 
     private void LayoutTrimDeck(Size size)
@@ -166,6 +167,7 @@ public partial class MainWindow
         Grid.SetRow(SerialGraph, ribbon ? 0 : 1);
         if (GraphWires.Ribbon == ribbon && GraphNetwork.ColumnDefinitions.Count > 0) return;
         GraphWires.Ribbon = ribbon;
+        DiThumbHost00.IsVisible = DiThumbHost01.IsVisible = DiThumbHost02.IsVisible = DiThumbHost03.IsVisible = !ribbon;
         GraphWires.InvalidateVisual();
         LayoutGraphNetwork(GraphSlot.Bounds.Size);
     }
@@ -174,12 +176,21 @@ public partial class MainWindow
     {
         // Choose from the unconstrained slot, never the capped network's own height.
         if (slot.Width <= 0 || slot.Height <= 0) return;
-        var topology = SerialWires.ChooseTopology(GraphWires.Ribbon, slot);
+        bool ribbon = GraphWires.Ribbon;
+        var topology = SerialWires.ChooseTopology(ribbon, slot);
+        GraphNetwork.HorizontalAlignment = ribbon ? HorizontalAlignment.Stretch : HorizontalAlignment.Center;
+        GraphNetwork.MaxWidth = ribbon ? double.PositiveInfinity : Math.Min(slot.Width, topology switch
+        {
+            SerialGraphTopology.Vertical => 196,
+            SerialGraphTopology.Grid2x2 => 420,
+            _ => 780
+        });
+        GraphNetwork.Width = ribbon ? double.NaN : GraphNetwork.MaxWidth;
         GraphNetwork.MaxHeight = topology switch
         {
-            SerialGraphTopology.Horizontal => GraphWires.Ribbon ? 46 : Math.Min(116, slot.Width / 6),
-            SerialGraphTopology.Vertical => Math.Clamp(slot.Height, 260, 440),
-            _ => Math.Clamp(slot.Width * .68, 176, 300)
+            SerialGraphTopology.Horizontal => ribbon ? 46 : Math.Clamp(slot.Height - 8, 0, 124),
+            SerialGraphTopology.Vertical => Math.Clamp(slot.Height - 16, 260, 520),
+            _ => Math.Min(Math.Clamp(slot.Width * .72, 210, 320), Math.Max(0, slot.Height - 8))
         };
         GraphNetwork.Height = Math.Min(slot.Height, GraphNetwork.MaxHeight);
         if (GraphWires.Topology == topology && GraphNetwork.ColumnDefinitions.Count > 0) return;
@@ -252,6 +263,7 @@ public partial class MainWindow
         Button?[] powers = [DiPower00, DiPower01, null, DiPower03];
         TextBlock[] statuses = [DiStatus00, DiStatus01, DiStatus02, DiStatus03];
         Ellipse[] dots = [DiModified00, DiModified01, DiModified02, DiModified03];
+        Image[] thumbs = [DiThumb00, DiThumb01, DiThumb02, DiThumb03];
         var stages = vm.DiStages;
         for (int i = 0; i < 4; i++)
         {
@@ -265,6 +277,7 @@ public partial class MainWindow
             frames[i].Classes.Set("selected", i == vm.SelectedDiNode);
             frames[i].Classes.Set("cut", cut);
             frames[i].Classes.Set("bypassed", skipped);
+            thumbs[i].Opacity = cut || skipped ? .45 : 1;
             string status = downstream ? Loc.T("未进入此步") : cut ? vm.DiSignalStatusText :
                 id == DiNodeId.FilmCal ? vm.DiCalibrationStatus :
                 id == DiNodeId.PrintFilm ? vm.ImagingStatus :
@@ -281,6 +294,15 @@ public partial class MainWindow
             else ToolTip.SetTip(cards[i], Loc.T("必经成像节点 · 按 L 检视进入前的 Cineon Log 灰片"));
         }
         PrinterLightDeck.Classes.Set("selected", vm.SelectedDiNode == 1);
+    }
+
+    private void UpdateCinemaNodeThumbnails(MainViewModel? vm)
+    {
+        var previews = vm?.CinemaNodePreviews;
+        DiThumb00.Source = previews?[0];
+        DiThumb01.Source = previews?[1];
+        DiThumb02.Source = previews?[2];
+        DiThumb03.Source = previews?[3];
     }
 
     private async void OnCinemaImportLut(object? sender, RoutedEventArgs e)

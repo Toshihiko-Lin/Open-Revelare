@@ -88,7 +88,6 @@ internal sealed class WorkbenchSuspensionController(MainWindow window)
             _curvesBeforeCinema = window.WorkflowCurves.IsExpanded;
         }
         window.ScopeCollapseBtn.IsChecked = active || _scopeBeforeCinema;
-        window.ScopeCollapseBtn.IsVisible = !active;
         WorkspaceControlHost.Transfer(window.ScopeHeader, active ? window.CinemaScopes : window.ScopeStack, active ? 1 : 0);
         WorkspaceControlHost.Transfer(window.ScopeBezel, active ? window.CinemaScopes : window.ScopeStack, active ? 2 : 1);
         WorkspaceControlHost.Transfer(window.WorkflowCurves, active ? window.DiCurvesHost : window.StandardCurvesHost);

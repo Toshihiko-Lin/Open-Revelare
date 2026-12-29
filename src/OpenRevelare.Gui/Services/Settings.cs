@@ -48,6 +48,8 @@ internal sealed class MemoryProfileJsonConverter : JsonConverter<MemoryProfile>
 /// </summary>
 public static class Settings
 {
+    internal const double DefaultDiGraphWidth = 236;
+
     public sealed class Model
     {
         public string? LastCameraCaptureProfileId { get; set; }
@@ -120,11 +122,11 @@ public static class Settings
             get => _cinemaToolWidth;
             set => _cinemaToolWidth = PaneSize(value, 260, 440);
         }
-        private double _diGraphWidth = 320;
+        private double _diGraphWidth = DefaultDiGraphWidth;
         public double DiGraphWidth
         {
             get => _diGraphWidth;
-            set => _diGraphWidth = double.IsFinite(value) ? Math.Clamp(value, 190, 640) : 320;
+            set => _diGraphWidth = double.IsFinite(value) ? Math.Clamp(value, 190, 640) : DefaultDiGraphWidth;
         }
         private double _diConsoleHeight = 256;
         public double DiConsoleHeight
@@ -142,7 +144,7 @@ public static class Settings
         public double DiConsoleRightWidth
         {
             get => _diConsoleRightWidth;
-            set => _diConsoleRightWidth = double.IsFinite(value) ? Math.Clamp(value, 280, 540) : 368;
+            set => _diConsoleRightWidth = double.IsFinite(value) ? Math.Clamp(value, 200, 960) : 368;
         }
         private double _diTimelineHeight = 108;
         public double DiTimelineHeight

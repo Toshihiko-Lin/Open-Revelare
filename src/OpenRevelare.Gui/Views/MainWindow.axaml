@@ -1627,15 +1627,19 @@
                             <Grid Name="DiCard00">
                                 <Rectangle Name="DiFrame00" Classes="diFrame" RadiusX="6" RadiusY="6" />
                                 <Button Name="DiStage00" ToolTip.Tip="{i18n:T '打开底片校准'}" Tag="0" Click="OnDiStage" Classes="ghost diStage hasPower">
-                                    <Grid RowDefinitions="24,Auto">
-                                        <Viewbox Classes="diStageTitle" StretchDirection="DownOnly" HorizontalAlignment="Left" VerticalAlignment="Center">
+                                    <Grid RowDefinitions="Auto,*,Auto">
+                                        <Viewbox Classes="diStageTitle" MinHeight="24" StretchDirection="DownOnly" HorizontalAlignment="Left" VerticalAlignment="Center">
                                             <StackPanel Orientation="Horizontal" Spacing="3">
                                                 <Ellipse Name="DiModified00" Width="5" Height="5" Fill="{DynamicResource AccentBrush}" />
                                                 <TextBlock Text="{i18n:T '01 底片校准'}" FontWeight="SemiBold" FontSize="11" />
                                                 <TextBlock Text="↗" FontSize="11" />
                                             </StackPanel>
                                         </Viewbox>
-                                        <TextBlock Name="DiStatus00" Grid.Row="1" Foreground="{DynamicResource TextDimBrush}" FontSize="10" TextTrimming="CharacterEllipsis" />
+                                        <Border Name="DiThumbHost00" Grid.Row="1" Background="{DynamicResource PreviewMatBrush}"
+                                                CornerRadius="3" Margin="0,3,0,2" ClipToBounds="True">
+                                            <Image Name="DiThumb00" Stretch="Uniform" />
+                                        </Border>
+                                        <TextBlock Name="DiStatus00" Grid.Row="2" MaxLines="1" Foreground="{DynamicResource TextDimBrush}" FontSize="10" TextTrimming="CharacterEllipsis" />
                                     </Grid>
                                 </Button>
                                 <StackPanel Orientation="Horizontal" Spacing="2" HorizontalAlignment="Right" VerticalAlignment="Top">
@@ -1652,14 +1656,18 @@
                             <Grid Name="DiCard01">
                                 <Rectangle Name="DiFrame01" Classes="diFrame" RadiusX="6" RadiusY="6" />
                                 <Button Name="DiStage01" Tag="1" Click="OnDiStage" Classes="ghost diStage hasPower">
-                                    <Grid RowDefinitions="24,Auto">
-                                        <Viewbox Classes="diStageTitle" StretchDirection="DownOnly" HorizontalAlignment="Left" VerticalAlignment="Center">
+                                    <Grid RowDefinitions="Auto,*,Auto">
+                                        <Viewbox Classes="diStageTitle" MinHeight="24" StretchDirection="DownOnly" HorizontalAlignment="Left" VerticalAlignment="Center">
                                             <StackPanel Orientation="Horizontal" Spacing="3">
                                                 <Ellipse Name="DiModified01" Width="5" Height="5" Fill="{DynamicResource AccentBrush}" />
                                                 <TextBlock Text="{i18n:T '02 Cineon 配光'}" FontWeight="SemiBold" FontSize="11" />
                                             </StackPanel>
                                         </Viewbox>
-                                        <TextBlock Name="DiStatus01" Grid.Row="1" Foreground="{DynamicResource TextDimBrush}" FontSize="10" TextTrimming="CharacterEllipsis" />
+                                        <Border Name="DiThumbHost01" Grid.Row="1" Background="{DynamicResource PreviewMatBrush}"
+                                                CornerRadius="3" Margin="0,3,0,2" ClipToBounds="True">
+                                            <Image Name="DiThumb01" Stretch="Uniform" />
+                                        </Border>
+                                        <TextBlock Name="DiStatus01" Grid.Row="2" MaxLines="1" Foreground="{DynamicResource TextDimBrush}" FontSize="10" TextTrimming="CharacterEllipsis" />
                                     </Grid>
                                 </Button>
                                 <StackPanel Orientation="Horizontal" Spacing="2" HorizontalAlignment="Right" VerticalAlignment="Top">
@@ -1675,14 +1683,18 @@
                             <Grid Name="DiCard02">
                                 <Rectangle Name="DiFrame02" Classes="diFrame" RadiusX="6" RadiusY="6" />
                                 <Button Name="DiStage02" Tag="2" Click="OnDiStage" Classes="ghost diStage">
-                                    <Grid RowDefinitions="24,Auto">
-                                        <Viewbox Classes="diStageTitle" StretchDirection="DownOnly" HorizontalAlignment="Left" VerticalAlignment="Center">
+                                    <Grid RowDefinitions="Auto,*,Auto">
+                                        <Viewbox Classes="diStageTitle" MinHeight="24" StretchDirection="DownOnly" HorizontalAlignment="Left" VerticalAlignment="Center">
                                             <StackPanel Orientation="Horizontal" Spacing="3">
                                                 <Ellipse Name="DiModified02" Width="5" Height="5" Fill="{DynamicResource AccentBrush}" />
                                                 <TextBlock Text="{i18n:T '03 成像'}" FontWeight="SemiBold" FontSize="11" />
                                             </StackPanel>
                                         </Viewbox>
-                                        <TextBlock Name="DiStatus02" Grid.Row="1" Foreground="{DynamicResource TextDimBrush}" FontSize="10" TextTrimming="CharacterEllipsis" />
+                                        <Border Name="DiThumbHost02" Grid.Row="1" Background="{DynamicResource PreviewMatBrush}"
+                                                CornerRadius="3" Margin="0,3,0,2" ClipToBounds="True">
+                                            <Image Name="DiThumb02" Stretch="Uniform" />
+                                        </Border>
+                                        <TextBlock Name="DiStatus02" Grid.Row="2" MaxLines="1" Foreground="{DynamicResource TextDimBrush}" FontSize="10" TextTrimming="CharacterEllipsis" />
                                     </Grid>
                                 </Button>
                                 <StackPanel Orientation="Horizontal" Spacing="2" HorizontalAlignment="Right" VerticalAlignment="Top">
@@ -1695,14 +1707,18 @@
                             <Grid Name="DiCard03">
                                 <Rectangle Name="DiFrame03" Classes="diFrame" RadiusX="6" RadiusY="6" />
                                 <Button Name="DiStage03" Tag="3" Click="OnDiStage" Classes="ghost diStage hasPower">
-                                    <Grid RowDefinitions="24,Auto">
-                                        <Viewbox Classes="diStageTitle" StretchDirection="DownOnly" HorizontalAlignment="Left" VerticalAlignment="Center">
+                                    <Grid RowDefinitions="Auto,*,Auto">
+                                        <Viewbox Classes="diStageTitle" MinHeight="24" StretchDirection="DownOnly" HorizontalAlignment="Left" VerticalAlignment="Center">
                                             <StackPanel Orientation="Horizontal" Spacing="3">
                                                 <Ellipse Name="DiModified03" Width="5" Height="5" Fill="{DynamicResource AccentBrush}" />
                                                 <TextBlock Text="{i18n:T '04 输出微调'}" FontWeight="SemiBold" FontSize="11" />
                                             </StackPanel>
                                         </Viewbox>
-                                        <TextBlock Name="DiStatus03" Grid.Row="1" Foreground="{DynamicResource TextDimBrush}" FontSize="10" TextTrimming="CharacterEllipsis" />
+                                        <Border Name="DiThumbHost03" Grid.Row="1" Background="{DynamicResource PreviewMatBrush}"
+                                                CornerRadius="3" Margin="0,3,0,2" ClipToBounds="True">
+                                            <Image Name="DiThumb03" Stretch="Uniform" />
+                                        </Border>
+                                        <TextBlock Name="DiStatus03" Grid.Row="2" MaxLines="1" Foreground="{DynamicResource TextDimBrush}" FontSize="10" TextTrimming="CharacterEllipsis" />
                                     </Grid>
                                 </Button>
                                 <StackPanel Orientation="Horizontal" Spacing="2" HorizontalAlignment="Right" VerticalAlignment="Top">
@@ -2070,7 +2086,7 @@
                         BorderBrush="{DynamicResource BorderSoftBrush}" BorderThickness="0,0,0,1">
                     <Grid ColumnDefinitions="*,Auto">
                         <ScrollViewer Name="PreviewToolsScroll" Grid.Column="0" HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled"
-                                      PointerWheelChanged="OnPreviewToolsWheel">
+                                      PointerWheelChanged="OnHorizontalToolsWheel">
                             <Panel>
                                 <StackPanel Name="PreviewNormalTools" Classes="previewTools" Orientation="Horizontal">
                                     <ToggleButton Name="CompactFilmRailButton" Classes="icon" IsVisible="False"
@@ -2672,7 +2688,9 @@
                 <Border Grid.Row="1" Padding="12,8" Background="{DynamicResource PanelBrush}">
                     <StackPanel Name="ScopeStack">
                         <Grid Name="ScopeHeader" ColumnDefinitions="*,Auto,Auto,Auto" Height="26">
-                            <TabStrip Name="ScopeSwitcher" HorizontalAlignment="Left" Classes="inspectorTabs scopeTabs" SelectedIndex="{Binding AnalysisPlotIndex, Mode=TwoWay}"
+                            <ScrollViewer HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled"
+                                          PointerWheelChanged="OnHorizontalToolsWheel">
+                                <TabStrip Name="ScopeSwitcher" HorizontalAlignment="Left" Classes="inspectorTabs scopeTabs" SelectedIndex="{Binding AnalysisPlotIndex, Mode=TwoWay}"
                                           IsEnabled="{Binding HasImage}" KeyDown="OnInspectorTabKeyDown"
                                           KeyboardNavigation.TabNavigation="Once">
                                     <TabStrip.ItemsPanel>
@@ -2685,6 +2703,7 @@
                                     <TabStripItem Content="RGB" ToolTip.Tip="{i18n:T 'RGB分量图'}" />
                                     <TabStripItem Content="{i18n:T '矢量'}" ToolTip.Tip="{i18n:T '矢量示波器'}" />
                                 </TabStrip>
+                            </ScrollViewer>
                             <ToggleButton Name="ClippingBtn" Grid.Column="1" Classes="icon" Width="24" Height="24" MinHeight="24"
                                           IsChecked="{Binding ShowClipping, Mode=TwoWay}" IsEnabled="{Binding HasImage}"
                                           AutomationProperties.Name="{i18n:T '过曝 / 欠曝指示'}"

@@ -58,6 +58,7 @@ public partial class MainViewModel
         _interacting = true;
         _interactivePending = false;
         PauseGallery();
+        _cinemaNodePreviews.Pause();
         _darkroomTools.Cancel();
     }
 
@@ -71,6 +72,7 @@ public partial class MainViewModel
         _renderCts?.Cancel();
         RenderNow();
         if (IsCinemaDiWorkflow && IsDevelopOpen && IsCinemaStockGalleryVisible) ScheduleGallery();
+        ScheduleCinemaNodePreviews();
         if (HasAnyDarkroomFloatingWindow) RefreshDarkroomTools();
     }
 
@@ -96,7 +98,11 @@ public partial class MainViewModel
         _previewWarmup.Cancel();
         if (_suppressRender || _previewLinear is null) return;
         if (!EnsureCurrentPreviewSource()) return;
-        if (IsCinemaDiWorkflow && IsDevelopOpen) ScheduleGallery();
+        if (IsCinemaDiWorkflow && IsDevelopOpen)
+        {
+            ScheduleGallery();
+            ScheduleCinemaNodePreviews();
+        }
         // The sprocket overlay is drawn in the FINISHED preview's geometry, so a rotation, a flip
         // or a crop moves it too. Refreshing here catches all of them at once — they each land in
         // this method, and hooking them individually is how one gets missed.
