@@ -360,7 +360,7 @@ public partial class MainWindow : Window
                     }
                     if (args.PropertyName == nameof(MainViewModel.IsCinemaDiWorkflow)) UpdateFocusLutBar();
                     if (args.PropertyName == nameof(MainViewModel.SelectedDiNode)) SelectDiDeck(vm.SelectedDiNode);
-                    if (args.PropertyName is nameof(MainViewModel.DiSignalStatusText) or nameof(MainViewModel.SelectedDiNode))
+                    if (args.PropertyName is nameof(MainViewModel.DiSignalStatusText) or nameof(MainViewModel.SelectedDiNode) or nameof(MainViewModel.Aces2Reference))
                         UpdateDiNodes(vm);
                     if (args.PropertyName == nameof(MainViewModel.IsCinemaDiWorkflow)
                         || args.PropertyName == nameof(MainViewModel.ShowStockCards)
@@ -439,7 +439,7 @@ public partial class MainWindow : Window
                 }
                 void ParamsLoaded(FrameParams p)
                 {
-                    Curves.SetAll(p.CurvePointsM, p.CurvePointsR, p.CurvePointsG, p.CurvePointsB, p.CurvePreserveHue);
+                    Curves.SetAll(p.CurvePointsM, p.CurvePointsR, p.CurvePointsG, p.CurvePointsB, p.CurvePreserveHue, p.CurveHasEndpoints);
                     UpdateDiNodes(vm);
                     SyncCropPreset(vm);
                     if (_mode == SampleMode.Crop)
@@ -520,7 +520,7 @@ public partial class MainWindow : Window
             if (Vm is not { } vm || args.NewSize.Height < 68) return;
             // Reserve the bar, caption, item padding and selection border even when unselected.
             double available = Math.Floor(args.NewSize.Height - 28 - 18 - 6);
-            vm.TimelineStageWidth = Math.Max(80, Math.Floor(available * 16 / 9));
+            vm.TimelineStageWidth = args.NewSize.Height < 84 ? 144 : Math.Max(80, Math.Floor(available * 16 / 9));
             vm.TimelineStageSize = available;
         };
         AddHandler(PointerWheelChangedEvent, RouteWorkspaceWheel, RoutingStrategies.Tunnel);
@@ -580,7 +580,7 @@ public partial class MainWindow : Window
 
     private void PushCurves() =>
         Vm?.SetCurves(Curves.GetChannel(0), Curves.GetChannel(1),
-                      Curves.GetChannel(2), Curves.GetChannel(3), Curves.PreserveHue);
+                      Curves.GetChannel(2), Curves.GetChannel(3), Curves.PreserveHue, Curves.HasEndpoints);
 
     // ── ROI sampling / crop (checkable toggle to drag a rubber-band on the preview) ─
     // Mirrors Python's role="sampling" checkable buttons: clicking a tool arms a
@@ -1355,8 +1355,6 @@ public partial class MainWindow : Window
         Banner.IsVisible = show;
         BannerCloseBtn.IsVisible = show;
         // Dismissing help must not dismiss the crop transaction's mouse actions (D07).
-        CropApplyBtn.IsVisible = crop;
-        CropCancelBtn.IsVisible = crop;
         // Unchanged rule: the banner itself is hit-testable only for crop, so the strip never eats
         // a sampling drag. The x is a sibling, not a child, so it stays clickable regardless.
         Banner.IsHitTestVisible = crop;
@@ -1407,8 +1405,6 @@ public partial class MainWindow : Window
         _cropHandle = null;
         if (Vm is not null) Vm.CropEditing = false;
         EndManagedCropOverlay();
-        CropApplyBtn.IsVisible = false;
-        CropCancelBtn.IsVisible = false;
         RenderCropFrame();          // gated on _mode, which the caller has already moved on
     }
 
@@ -1768,6 +1764,17 @@ public partial class MainWindow : Window
         void Update() { if (sv.IsEffectivelyVisible) hint.IsVisible = HasMoreBelow(sv); }
         sv.ScrollChanged += (_, _) => Update();
         sv.Loaded += (_, _) => Update();
+    }
+
+    private void OnPreviewContextMenuOpened(object? sender, RoutedEventArgs e)
+    {
+        bool calibration = Vm?.IsFilmCalibrationOpen == true;
+        var copy = new KeyGesture(Key.C, Accel);
+        var paste = new KeyGesture(Key.V, Accel);
+        ViewportCopyCalibration.InputGesture = calibration ? copy : null;
+        ViewportPasteCalibration.InputGesture = calibration ? paste : null;
+        ViewportCopyScene.InputGesture = calibration ? null : copy;
+        ViewportPasteScene.InputGesture = calibration ? null : paste;
     }
 
     private void OnCopyActiveClick(object? sender, RoutedEventArgs e)

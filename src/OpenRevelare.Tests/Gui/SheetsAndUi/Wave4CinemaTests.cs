@@ -294,11 +294,13 @@ public sealed class Wave4CinemaTests : IDisposable
             Assert.Equal(Loc.T("前置必经节点，不可旁路"), ToolTip.GetTip(w.DiPower00));
             Assert.Equal(Loc.T("必经成像节点 · 按 L 检视进入前的 Cineon Log 灰片"), ToolTip.GetTip(w.DiCard02));
             Assert.Equal(Loc.T("同时旁路 02 配光与 04 输出微调（保留 03 成像）"), ToolTip.GetTip(w.SkipAll));
-            Assert.True(w.DiModified02.IsVisible);
+            Assert.False(w.DiModified02.IsVisible);
             Assert.Equal("ACES 2", w.DiStatus02.Text);
             Assert.False(w.LegacyDigitalNotice.IsVisible);
             vm.SelectedDiNode = 3;
             Click(w.DiStage00);
+            Assert.True(vm.IsFilmCalibrationOpen);
+            vm.EnterDevelop();
             Assert.Equal(3, vm.SelectedDiNode);
             Assert.True(w.TrimTab.IsChecked);
             vm.ShowCineonLogView();

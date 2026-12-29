@@ -19,9 +19,8 @@ public partial class MainViewModel
                 3 => Loc.T("黑白正片"),
                 _ => Loc.T("彩色负片"),
             };
-            string space = CurrentOutputSpace.Name == "DisplayP3" ? "Display P3" : CurrentOutputSpace.Name;
             bool calibrated = !NeedsRecalibration && (IsPositiveFilm ? _positiveCalibrated : HasAnalyzedCalibration);
-            string[] parts = [stock, Notes.Format.Trim(), calibrated ? Loc.T("已校准") : "", space];
+            string[] parts = [stock, Notes.Format.Trim(), calibrated ? Loc.T("已校准") : ""];
             return string.Join(" · ", parts.Where(part => part.Length > 0));
         }
     }

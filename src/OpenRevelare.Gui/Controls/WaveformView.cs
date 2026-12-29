@@ -1,10 +1,13 @@
 using System.Globalization;
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
 using OpenRevelare.Core;
+
+using OpenRevelare.Gui.Services;
 
 namespace OpenRevelare.Gui.Controls;
 
@@ -199,6 +202,18 @@ public sealed class WaveformView : Control
     static WaveformView() => AffectsRender<WaveformView>(DataProperty, BackgroundProperty, GridBrushProperty,
                                                          AxisBrushProperty, ReferenceBrushProperty, IsParadeProperty);
 
+    protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
+    {
+        base.OnPropertyChanged(change);
+        if (change.Property == DataProperty || change.Property == IsParadeProperty)
+            AutomationProperties.SetHelpText(this, Data switch
+            {
+                { IsCineonLog: true } => IsParade ? Loc.T("Cineon 分列波形，0–1023") : Loc.T("Cineon 波形，0–1023"),
+                { } => IsParade ? Loc.T("RGB 与亮度分列波形，0–100%") : Loc.T("RGB 波形，0–100%"),
+                null => null,
+            });
+    }
+
     private WriteableBitmap? _bitmap;
     private int _bitmapColumns, _bitmapLevels;
     private static readonly string[] ChannelLabels = { "R", "G", "B", "L" };
@@ -223,13 +238,14 @@ public sealed class WaveformView : Control
 
     public override void Render(DrawingContext ctx)
     {
-        const double left = 32, bottom = 8;
+        const double left = 36, bottom = 8;
+        bool compact = Bounds.Height <= 100;
         bool parade = IsParade;
         double top = parade ? 20 : 8;
         double plotHeight = Bounds.Height - top - bottom;
-        double plotWidth = Bounds.Width - left - (parade ? 0 : 32);
+        double plotWidth = Bounds.Width - left - (parade || compact ? 0 : 34);
         ctx.FillRectangle(Background, new Rect(Bounds.Size));
-        if (plotWidth <= 1 || plotHeight <= 1) return;
+        if (plotWidth <= 1 || plotHeight < 16) return;
 
         var plot = new Rect(left, top, plotWidth, plotHeight);
         if (parade) ctx.FillRectangle(ParadeBackground, plot);
@@ -244,7 +260,7 @@ public sealed class WaveformView : Control
         if (Data?.IsCineonLog == true)
         {
             var guide = new Pen(ReferenceBrush, 1, DashStyle.Dash);
-            foreach (int code in new[] { 95, 470, 685, 1023 })
+            foreach (int code in compact ? new[] { 0, 1023 } : new[] { 95, 470, 685, 1023 })
             {
                 double y = plot.Bottom - plot.Height * code / 1023d;
                 ctx.DrawLine(guide, new Point(plot.Left, y), new Point(plot.Right, y));
@@ -255,7 +271,7 @@ public sealed class WaveformView : Control
             return;
         }
         var grid = parade ? ParadeGrid : new Pen(GridBrush, 1);
-        for (int percent = 0; percent <= 100; percent += 25)
+        for (int percent = 0; percent <= 100; percent += compact ? 100 : 25)
         {
             double y = DrawLevel(ctx, plot, grid, percent);
             var label = ScopeLabel(PercentLabel(percent, sign: percent == 100), AxisBrush);
@@ -263,7 +279,7 @@ public sealed class WaveformView : Control
         }
 
         if (parade) DrawChannelLabels(ctx, plot);
-        else DrawReferenceLevels(ctx, plot);
+        else if (!compact) DrawReferenceLevels(ctx, plot);
     }
 
     private void DrawChannelLabels(DrawingContext ctx, Rect plot)
@@ -306,7 +322,7 @@ public sealed class WaveformView : Control
         percent.ToString(CultureInfo.InvariantCulture) + (sign ? "%" : "");
 
     private static FormattedText ScopeLabel(string value, IBrush brush) =>
-        new(value, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, Typeface.Default, 10, brush);
+        new(value, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, Typeface.Default, 11, brush);
 
     /// <summary>The cells as an image. The bitmap is kept and rewritten while the data keeps its
     /// shape, so a drag does not allocate one per frame.</summary>

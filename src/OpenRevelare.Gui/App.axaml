@@ -77,8 +77,11 @@
                     <SolidColorBrush x:Key="CurveRBrush">#DC6B6B</SolidColorBrush>
                     <SolidColorBrush x:Key="CurveGBrush">#5EC271</SolidColorBrush>
                     <SolidColorBrush x:Key="CurveBBrush">#6B94E8</SolidColorBrush>
-                    <SolidColorBrush x:Key="FrameBadgeBgBrush">#CC121212</SolidColorBrush>
                     <SolidColorBrush x:Key="Panel2Brush">#252525</SolidColorBrush>
+                    <SolidColorBrush x:Key="FrameMarkUntouchedBrush">#9AA0A6</SolidColorBrush>
+                    <SolidColorBrush x:Key="FrameMarkCalibratedBrush">#E0AE4C</SolidColorBrush>
+                    <SolidColorBrush x:Key="FrameMarkFinishedBrush">#4CC38A</SolidColorBrush>
+                    <SolidColorBrush x:Key="FrameMarkMissingBrush">#E56B76</SolidColorBrush>
                     <SolidColorBrush x:Key="ElevatedBrush">#303030</SolidColorBrush>
                     <SolidColorBrush x:Key="TextBrush">#EAEAEA</SolidColorBrush>
                     <SolidColorBrush x:Key="TextDimBrush">#C2C2C2</SolidColorBrush>
@@ -248,8 +251,11 @@
                     <SolidColorBrush x:Key="CurveRBrush">#B83B3B</SolidColorBrush>
                     <SolidColorBrush x:Key="CurveGBrush">#2E8B47</SolidColorBrush>
                     <SolidColorBrush x:Key="CurveBBrush">#3564C4</SolidColorBrush>
-                    <SolidColorBrush x:Key="FrameBadgeBgBrush">#D9FFFFFF</SolidColorBrush>
                     <SolidColorBrush x:Key="Panel2Brush">#EBEBEB</SolidColorBrush>
+                    <SolidColorBrush x:Key="FrameMarkUntouchedBrush">#5C6066</SolidColorBrush>
+                    <SolidColorBrush x:Key="FrameMarkCalibratedBrush">#8A5300</SolidColorBrush>
+                    <SolidColorBrush x:Key="FrameMarkFinishedBrush">#1E6F46</SolidColorBrush>
+                    <SolidColorBrush x:Key="FrameMarkMissingBrush">#B4232E</SolidColorBrush>
                     <SolidColorBrush x:Key="ElevatedBrush">#FFFFFF</SolidColorBrush>
                     <SolidColorBrush x:Key="TextBrush">#202020</SolidColorBrush>
                     <SolidColorBrush x:Key="TextDimBrush">#454545</SolidColorBrush>

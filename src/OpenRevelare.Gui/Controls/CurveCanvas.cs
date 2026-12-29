@@ -29,16 +29,25 @@ public sealed class CurveCanvas : Control
     private static readonly IPen PGrid = new Pen(new SolidColorBrush(Color.FromRgb(46, 49, 54)), 1);
     private static readonly IPen PGridMid = new Pen(new SolidColorBrush(Color.FromRgb(58, 62, 68)), 1);
 
+    private const double MinGap = 1e-3;
+    private static readonly Pen HoverCue = new(new SolidColorBrush(Color.FromArgb(155, 225, 225, 225)), 1, DashStyle.Dash);
+    private static readonly Pen SelectionRing = new(Brushes.Gold, 1.5);
+
     private List<Point> _points = new();
-    private int? _dragIdx, _hoverIdx;
-    private float[]? _hist;   // normalised [0,1] backdrop histogram (x = input level)
+    private List<Point> _channel = new();
+    private int? _dragIdx, _hoverIdx, _selectedIdx;
+    private double? _hoverX;
+    private float[]? _hist;
+    private bool _hasEndpoints;
 
     public Color CurveColor { get; set; } = Colors.White;
+    public Point? SelectedPoint => _selectedIdx is int index ? _points[index] : null;
+    public bool SelectedPointIsEndpoint => _selectedIdx is int index && IsEndpoint(index);
 
-    /// <summary>Normalised [0,1] histogram drawn behind the curve; null = none.</summary>
     public void SetHistogram(float[]? hist) { _hist = hist; InvalidateVisual(); }
 
     public event EventHandler? PointsChanged;
+    public event EventHandler? SelectionChanged;
     public event EventHandler? EditBegan;
     public event EventHandler? EditEnded;
 
@@ -48,87 +57,61 @@ public sealed class CurveCanvas : Control
         Focusable = true;
     }
 
-    /// <summary>Bind the canvas to a channel's point list (shared reference — edits write through).</summary>
-    public void SetPoints(List<Point> pts)
+    public void SetPoints(List<Point> points, bool hasEndpoints = false)
     {
-        _points = pts;
-        _dragIdx = _hoverIdx = null;
-        // A different channel (or frame) is a different curve: whether ITS ends are materialised
-        // is its own business, decided the next time this one is clicked.
-        _hasEndpoints = false;
-        InvalidateVisual();
+        FinishDrag();
+        _channel = points;
+        _points = new List<Point>(points);
+        _hasEndpoints = hasEndpoints && _points.Count >= 2;
+        _hoverIdx = null;
+        _hoverX = null;
+        Select(null);
     }
 
-    /// <summary>
-    /// Give the curve real endpoint handles, so the two ends can be dragged like every other point.
-    ///
-    /// The ends used to be SYNTHESISED at draw time — <see cref="BuildCurveGeometry"/> prepends
-    /// (0,0) and appends (1,1) when the point list does not reach the edges — which drew the right
-    /// curve but left nothing for <see cref="Hit"/> to find there. Setting a black or white point
-    /// on the curve, the most ordinary thing there is to do with one, was simply impossible: a
-    /// click near a corner landed on empty canvas and ADDED a stray point instead.
-    ///
-    /// Materialising them costs nothing downstream: an explicit (0,0)/(1,1) is exactly what the
-    /// synthesiser would have inserted, and both this canvas and <c>Stage2.BuildLut</c> anchor
-    /// only when the list does NOT already reach the edge, so a curve with real endpoints and one
-    /// with implied ones evaluate identically.
-    ///
-    /// Idempotent, and only ever called on a list already bound to a channel — a curve the user
-    /// has moved off the corners keeps the points it has.
-    /// </summary>
+    // Materialize the editor's handles without changing the channel until an edit commits.
     private void EnsureEndpoints()
     {
-        // Already has endpoints of its own — leave them exactly where the user put them.
-        //
-        // This guard is the whole method. Without it, every pointer press re-ran the "does the
-        // list reach the edge?" test against a curve whose end had been DRAGGED INWARD, decided it
-        // did not, and appended a fresh (1,1) — silently converting the white point the user had
-        // just set back into an ordinary interior point. Adjusting one end and then reaching for
-        // the other therefore always found the first one undone, and the curve bowed because the
-        // re-added corner is a knot. The endpoints must be seeded ONCE, on a curve that has none.
         if (_hasEndpoints) return;
-
-        if (_points.Count == 0)
-        {
-            _points.Add(new Point(0, 0));
-            _points.Add(new Point(1, 1));
-        }
-        else
-        {
-            // A legacy curve (interior points only, corners implied): give it the corners it has
-            // always been drawn with, so they become grabbable without changing what it renders.
-            if (_points[0].X > 0.0) _points.Insert(0, new Point(0, 0));
-            if (_points[^1].X < 1.0) _points.Add(new Point(1, 1));
-        }
+        AddImplicitEndpoints(_points);
         _hasEndpoints = true;
     }
 
-    /// <summary>
-    /// Whether <see cref="_points"/> already carries the two endpoint handles.
-    ///
-    /// Tracked as state rather than re-derived from the geometry because the two are genuinely
-    /// indistinguishable: a last point at (0.8, 1.0) is a dragged white point, but it looks exactly
-    /// like an interior point of a curve whose corner is implied. Reset by
-    /// <see cref="SetPoints"/> — a different channel's list is a different curve — and set once the
-    /// ends have been materialised.
-    /// </summary>
-    private bool _hasEndpoints;
+    internal static void AddImplicitEndpoints(List<Point> points)
+    {
+        if (points.Count == 0 || points[0].X > 0) points.Insert(0, new Point(0, 0));
+        if (points[^1].X < 1) points.Add(new Point(1, 1));
+    }
 
-    /// <summary>True when <paramref name="idx"/> is one of the two endpoint handles.</summary>
-    private bool IsEndpoint(int idx) => idx == 0 || idx == _points.Count - 1;
+    private bool IsEndpoint(int index) => _hasEndpoints && (index == 0 || index == _points.Count - 1);
+
+    private void Select(int? index)
+    {
+        _selectedIdx = index;
+        SelectionChanged?.Invoke(this, EventArgs.Empty);
+        InvalidateVisual();
+    }
+
+    private void Changed()
+    {
+        _channel.Clear();
+        _channel.AddRange(_points);
+        PointsChanged?.Invoke(this, EventArgs.Empty);
+        SelectionChanged?.Invoke(this, EventArgs.Empty);
+        InvalidateVisual();
+    }
 
     public void Reset()
     {
-        // Back to a bare identity: no interior points and both ends at the corners. Left EMPTY
-        // rather than re-seeded with endpoints so the channel still serialises as "no curve" —
-        // an empty list is what the params treat as untouched, and a stored (0,0)/(1,1) pair
-        // would make every reset frame look edited. The endpoints reappear the moment the canvas
-        // is clicked, via EnsureEndpoints.
+        bool edited = _channel.Count > 0;
+        if (edited) EditBegan?.Invoke(this, EventArgs.Empty);
         _points.Clear();
-        _dragIdx = _hoverIdx = null;
-        _hasEndpoints = false;   // emptied: the ends are seeded again on the next click
-        PointsChanged?.Invoke(this, EventArgs.Empty);
-        InvalidateVisual();
+        _hasEndpoints = false;
+        _hoverIdx = null;
+        _hoverX = null;
+        Select(null);
+        if (!edited) return;
+        Changed();
+        EditEnded?.Invoke(this, EventArgs.Empty);
     }
 
     // ── coordinate helpers ─────────────────────────────────────────────────────
@@ -144,12 +127,12 @@ public sealed class CurveCanvas : Control
         return new Point(r.Left + ux * r.Width, r.Bottom - uy * r.Height);
     }
 
-    private (double X, double Y) ToUnit(Point p)
+    private Point ToUnit(Point p)
     {
         Rect r = Plot();
         double x = Math.Clamp((p.X - r.Left) / r.Width, 0.0, 1.0);
         double y = Math.Clamp((r.Bottom - p.Y) / r.Height, 0.0, 1.0);
-        return (x, y);
+        return new Point(x, y);
     }
 
     private int? Hit(Point pos)
@@ -166,115 +149,195 @@ public sealed class CurveCanvas : Control
     // ── interaction ────────────────────────────────────────────────────────────
     protected override void OnPointerPressed(PointerPressedEventArgs e)
     {
-        Point pos = e.GetPosition(this);
-        var props = e.GetCurrentPoint(this).Properties;
-        // Both buttons act on the endpoints too, so they have to exist before the hit test.
+        var properties = e.GetCurrentPoint(this).Properties;
+        if (_dragIdx is not null || !properties.IsLeftButtonPressed && !properties.IsRightButtonPressed) return;
+
+        Point position = e.GetPosition(this);
         EnsureEndpoints();
-        if (props.IsRightButtonPressed)
+        int? hit = Hit(position);
+        if (properties.IsRightButtonPressed)
         {
-            // Endpoints are not deletable: a curve with no start or end has no domain, and the
-            // synthesiser would put them straight back on the next repaint anyway. Right-click
-            // RESETS them to the corners instead, which is the useful meaning of "remove" here
-            // and the only way back to a neutral curve once an end has been dragged.
-            if (Hit(pos) is int di)
+            if (hit is int index)
             {
-                if (IsEndpoint(di))
-                {
-                    _points[di] = di == 0 ? new Point(0, 0) : new Point(1, 1);
-                }
-                else _points.RemoveAt(di);
-                _dragIdx = null;
-                PointsChanged?.Invoke(this, EventArgs.Empty);
-                InvalidateVisual();
+                Select(index);
+                RemoveSelectedPoint();
             }
             e.Handled = true;
             return;
         }
-        // Left button
-        if (Hit(pos) is int idx)
+
+        if (!Plot().Contains(position) && hit is null) return;
+        Focus();
+        if (hit is int existing)
         {
-            _dragIdx = idx;
+            _dragIdx = existing;
+            Select(existing);
             EditBegan?.Invoke(this, EventArgs.Empty);
         }
-        else if (Plot().Contains(pos))
+        else if (TryInsertionIndex(ToUnit(position).X, out int index))
         {
-            var (ux, uy) = ToUnit(pos);
-            // Insert in x order rather than appending. The list used to be sorted only at draw
-            // time, which was enough while every point was interchangeable; now that index 0 and
-            // index ^1 MEAN the two endpoints, an out-of-order append would make a mid-curve click
-            // masquerade as an endpoint and drag the black point around.
-            int at = _points.FindIndex(p => p.X > ux);
-            if (at < 0) at = _points.Count;
-            _points.Insert(at, new Point(ux, uy));
-            _dragIdx = at;
             EditBegan?.Invoke(this, EventArgs.Empty);
-            PointsChanged?.Invoke(this, EventArgs.Empty);
+            _points.Insert(index, ToUnit(position));
+            _dragIdx = _selectedIdx = index;
+            Changed();
         }
-        e.Pointer.Capture(this);
-        InvalidateVisual();
+        if (_dragIdx is not null) e.Pointer.Capture(this);
         e.Handled = true;
     }
 
     protected override void OnPointerMoved(PointerEventArgs e)
     {
-        Point pos = e.GetPosition(this);
-        if (_dragIdx is int di)
+        Point position = e.GetPosition(this);
+        if (_dragIdx is int index)
         {
-            var (ux, uy) = ToUnit(pos);
-            if (IsEndpoint(di))
-            {
-                // An endpoint owns one axis and is pinned on the other, exactly as Lightroom's
-                // curve ends behave: the LEFT end may slide right along the floor (raising the
-                // black point — everything below it clips to the shadow value) and may lift off
-                // the floor (a matte/faded black), but it may never leave x=0 heading left nor
-                // cross the neighbour it must stay behind. The right end mirrors that.
-                //
-                // Clamping against the INNER neighbour rather than against 0/1 is what keeps the
-                // x sequence strictly increasing, which BuildLut requires and silently refuses a
-                // curve for when it is violated — the curve would just stop applying.
-                const double MinGap = 1e-3;
-                if (di == 0)
-                {
-                    double lim = _points.Count > 1 ? _points[1].X - MinGap : 1.0;
-                    _points[0] = new Point(Math.Clamp(ux, 0.0, Math.Max(0.0, lim)), uy);
-                }
-                else
-                {
-                    double lim = _points.Count > 1 ? _points[^2].X + MinGap : 0.0;
-                    _points[di] = new Point(Math.Clamp(ux, Math.Min(1.0, lim), 1.0), uy);
-                }
-            }
-            else
-            {
-                // Interior points keep their old freedom, but must not slide past an endpoint —
-                // now that the ends are real entries, overtaking one would reorder the list.
-                double lo = _points[di - 1].X + 1e-3, hi = _points[di + 1].X - 1e-3;
-                _points[di] = new Point(lo <= hi ? Math.Clamp(ux, lo, hi) : ux, uy);
-            }
-            PointsChanged?.Invoke(this, EventArgs.Empty);
-            InvalidateVisual();
+            Point point = ClampPoint(index, ToUnit(position));
+            if (point == _points[index]) return;
+            _points[index] = point;
+            Changed();
+            return;
         }
-        else
-        {
-            int? hit = Hit(pos);
-            if (hit != _hoverIdx)
-            {
-                _hoverIdx = hit;
-                Cursor = hit is not null ? HandCursor : ArrowCursor;
-                InvalidateVisual();
-            }
-        }
+
+        int? hit = Hit(position);
+        double x = ToUnit(position).X;
+        _hoverIdx = hit;
+        _hoverX = hit is null && Plot().Contains(position) &&
+                  x > (_hasEndpoints ? _points[0].X : 0) && x < (_hasEndpoints ? _points[^1].X : 1)
+            ? x : null;
+        Cursor = hit is not null ? HandCursor : ArrowCursor;
+        InvalidateVisual();
+    }
+
+    protected override void OnPointerExited(PointerEventArgs e)
+    {
+        base.OnPointerExited(e);
+        _hoverIdx = null;
+        _hoverX = null;
+        InvalidateVisual();
     }
 
     protected override void OnPointerReleased(PointerReleasedEventArgs e)
     {
-        e.Pointer.Capture(null);
-        if (_dragIdx is not null)
+        FinishDrag();
+        if (e.Pointer.Captured == this) e.Pointer.Capture(null);
+    }
+
+    protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
+    {
+        base.OnPointerCaptureLost(e);
+        FinishDrag();
+    }
+
+    private void FinishDrag()
+    {
+        if (_dragIdx is null) return;
+        _dragIdx = null;
+        EditEnded?.Invoke(this, EventArgs.Empty);
+        InvalidateVisual();
+    }
+
+    protected override void OnKeyDown(KeyEventArgs e)
+    {
+        base.OnKeyDown(e);
+        if (e.Handled || _dragIdx is not null || (e.KeyModifiers & ~KeyModifiers.Shift) != 0) return;
+        switch (e.Key)
         {
-            _dragIdx = null;
-            EditEnded?.Invoke(this, EventArgs.Empty);
-            InvalidateVisual();
+            case Key.OemOpenBrackets:
+            case Key.OemCloseBrackets:
+                EnsureEndpoints();
+                int direction = e.Key == Key.OemOpenBrackets ? -1 : 1;
+                int previous = _selectedIdx ?? (direction > 0 ? -1 : 0);
+                Select((previous + direction + _points.Count) % _points.Count);
+                break;
+            case Key.Left:
+            case Key.Right:
+            case Key.Up:
+            case Key.Down:
+                Nudge(e.Key, e.KeyModifiers.HasFlag(KeyModifiers.Shift) ? .005 : .02);
+                break;
+            case Key.Delete:
+            case Key.Back:
+                RemoveSelectedPoint();
+                break;
+            case Key.Insert:
+            case Key.Enter:
+                AddMidpoint();
+                break;
+            default:
+                return;
         }
+        e.Handled = true;
+    }
+
+    private Point ClampPoint(int index, Point point)
+    {
+        double min = index == 0 ? 0 : _points[index - 1].X + MinGap;
+        double max = index == _points.Count - 1 ? 1 : _points[index + 1].X - MinGap;
+        double x = min <= max ? Math.Clamp(point.X, min, max) : _points[index].X;
+        return new Point(x, Math.Clamp(point.Y, 0, 1));
+    }
+
+    private void Nudge(Key key, double step)
+    {
+        EnsureEndpoints();
+        int index = _selectedIdx ?? 0;
+        if (_selectedIdx is null) Select(index);
+        Point point = _points[index];
+        var offset = key switch
+        {
+            Key.Left => new Vector(-step, 0),
+            Key.Right => new Vector(step, 0),
+            Key.Up => new Vector(0, step),
+            _ => new Vector(0, -step),
+        };
+        Point next = ClampPoint(index, point + offset);
+        if (next == point) return;
+        EditBegan?.Invoke(this, EventArgs.Empty);
+        _points[index] = next;
+        Changed();
+        EditEnded?.Invoke(this, EventArgs.Empty);
+    }
+
+    public void RemoveSelectedPoint()
+    {
+        if (_dragIdx is not null || _selectedIdx is not int index) return;
+        bool endpoint = IsEndpoint(index);
+        Point neutral = index == 0 ? new Point(0, 0) : new Point(1, 1);
+        if (endpoint && _points[index] == neutral) return;
+        EditBegan?.Invoke(this, EventArgs.Empty);
+        if (endpoint) _points[index] = neutral;
+        else
+        {
+            _points.RemoveAt(index);
+            _selectedIdx = Math.Min(index, _points.Count - 1);
+        }
+        _hoverIdx = null;
+        Changed();
+        EditEnded?.Invoke(this, EventArgs.Empty);
+    }
+
+    private bool TryInsertionIndex(double x, out int index)
+    {
+        index = _points.FindIndex(point => point.X > x);
+        return index > 0 && x - _points[index - 1].X >= MinGap && _points[index].X - x >= MinGap;
+    }
+
+    private void AddMidpoint()
+    {
+        if (_selectedIdx is int selected && !IsEndpoint(selected)) return;
+        EnsureEndpoints();
+        int widestLeft = 0;
+        for (int i = 1; i < _points.Count - 1; i++)
+            if (_points[i + 1].X - _points[i].X > _points[widestLeft + 1].X - _points[widestLeft].X)
+                widestLeft = i;
+        int index = widestLeft + 1;
+        double x = (_points[widestLeft].X + _points[index].X) / 2;
+        if (x - _points[widestLeft].X < MinGap) return;
+        var evaluate = CurveEvaluator();
+        EditBegan?.Invoke(this, EventArgs.Empty);
+        _points.Insert(index, new Point(x, evaluate(x)));
+        _selectedIdx = index;
+        Changed();
+        EditEnded?.Invoke(this, EventArgs.Empty);
     }
 
     // ── rendering ──────────────────────────────────────────────────────────────
@@ -319,11 +382,15 @@ public sealed class CurveCanvas : Control
         ctx.DrawLine(diagPen, ToWidget(0, 0), ToWidget(1, 1));
 
         // Curve (glow underlay + crisp stroke).
-        var geo = BuildCurveGeometry();
+        var evaluate = CurveEvaluator();
+        var geo = BuildCurveGeometry(evaluate);
         var glow = new Pen(new SolidColorBrush(CurveColor, 0.18), 5);
         var stroke = new Pen(new SolidColorBrush(CurveColor), 1.8);
         ctx.DrawGeometry(null, glow, geo);
         ctx.DrawGeometry(null, stroke, geo);
+
+        if (_dragIdx is null && _hoverX is double hoverX)
+            ctx.DrawEllipse(null, HoverCue, ToWidget(hoverX, evaluate(hoverX)), 5, 5);
 
         // Control points (ring; hover/drag emphasis).
         var ringFill = CPlot;
@@ -336,7 +403,8 @@ public sealed class CurveCanvas : Control
         {
             Point wp = ToWidget(_points[i].X, _points[i].Y);
             bool active = i == _dragIdx || i == _hoverIdx;
-            bool end = IsEndpoint(i) && _points.Count >= 2;
+            bool end = IsEndpoint(i);
+            if (i == _selectedIdx) ctx.DrawEllipse(null, SelectionRing, wp, 9, 9);
 
             if (end)
             {
@@ -365,51 +433,34 @@ public sealed class CurveCanvas : Control
         ctx.DrawRectangle(null, PBorder, r, 4, 4);
     }
 
-    private StreamGeometry BuildCurveGeometry()
+    private Func<double, double> CurveEvaluator()
     {
-        var geo = new StreamGeometry();
-        using var gc = geo.Open();
-
-        // Sanitise to strictly-increasing x, then hold outside the ends — the exact rule
-        // Stage2.BuildLut applies to a curve with endpoints, so the drawn curve is the one that
-        // renders. NO anchoring: the canvas materialises both ends (EnsureEndpoints) and the
-        // params it feeds carry CurveHasEndpoints, so the first and last point are the curve's own
-        // black and white point. Anchoring them would add a knot that bends the straight line
-        // between two dragged ends — see the note in BuildLut.
-        var ordered = _points.OrderBy(p => p.X).ToList();
+        var knots = _points.OrderBy(point => point.X).ToList();
+        if (!_hasEndpoints) AddImplicitEndpoints(knots);
         var xs = new List<double>();
         var ys = new List<double>();
-        foreach (var p in ordered)
+        foreach (var point in knots)
         {
-            if (xs.Count > 0 && p.X <= xs[^1] + 1e-6) continue; // drop duplicate/backward x
-            xs.Add(p.X); ys.Add(p.Y);
+            if (xs.Count > 0 && point.X <= xs[^1] + 1e-6) continue;
+            xs.Add(point.X);
+            ys.Add(point.Y);
         }
-        // An empty channel is the identity, drawn corner to corner by the fallback below.
-        if (xs.Count == 0) { xs.Add(0); ys.Add(0); }
+        if (xs.Count < 2) return x => x;
+        var pchip = new Pchip(xs.ToArray(), ys.ToArray());
+        return x => Math.Clamp(x <= xs[0] ? ys[0] : x >= xs[^1] ? ys[^1] : pchip.Eval(x), 0, 1);
+    }
 
-        bool first = true;
-        if (xs.Count >= 2)
+    private StreamGeometry BuildCurveGeometry(Func<double, double> evaluate)
+    {
+        var geometry = new StreamGeometry();
+        using var figure = geometry.Open();
+        figure.BeginFigure(ToWidget(0, evaluate(0)), false);
+        for (int i = 1; i < CurveSamples; i++)
         {
-            double x0 = xs[0], x1 = xs[^1];
-            double y0 = Math.Clamp(ys[0], 0.0, 1.0), y1 = Math.Clamp(ys[^1], 0.0, 1.0);
-            var pchip = new Pchip(xs.ToArray(), ys.ToArray());
-            for (int i = 0; i < CurveSamples; i++)
-            {
-                double t = i / (CurveSamples - 1);
-                double v = t <= x0 ? y0
-                         : t >= x1 ? y1
-                         : Math.Clamp(pchip.Eval(t), 0.0, 1.0);
-                Point wp = ToWidget(t, v);
-                if (first) { gc.BeginFigure(wp, false); first = false; }
-                else gc.LineTo(wp);
-            }
+            double x = (double)i / (CurveSamples - 1);
+            figure.LineTo(ToWidget(x, evaluate(x)));
         }
-        else
-        {
-            gc.BeginFigure(ToWidget(0, 0), false);
-            gc.LineTo(ToWidget(1, 1));
-        }
-        gc.EndFigure(false);
-        return geo;
+        figure.EndFigure(false);
+        return geometry;
     }
 }

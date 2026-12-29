@@ -369,6 +369,8 @@ public partial class MainWindow
         // error: …") rather than becoming the sentence the user is handed.
         _lastWindowsColorDiagnostics = BuildWindowsColorDiagnostics(error);
         ColorDiagnosticStatus.IsVisible = true;
+        ColorDiagnosticIcon.IsVisible = false;
+        ColorDiagnosticText.IsVisible = true;
         ColorDiagnosticText.Text = ColorDiagnosticBadge.Format(
             string.Empty,
             default,
@@ -721,7 +723,9 @@ public partial class MainWindow
         string monitor = DescribeMonitorName(preview, contract);
         string warning = preview.VisibleWarning ?? preview.LastPresentationError ?? string.Empty;
         bool hasWarning = !string.IsNullOrWhiteSpace(warning);
-        ColorDiagnosticStatus.IsVisible = hasWarning;
+        ColorDiagnosticStatus.IsVisible = true;
+        ColorDiagnosticIcon.IsVisible = !hasWarning;
+        ColorDiagnosticText.IsVisible = hasWarning;
         // Which advice applies is decided by the typed owner, not by the warning text; see
         // ColorDiagnosticBadge.
         bool colorManagementUnavailable = contract.TransformOwner == FinalTransformOwner.None;
@@ -736,10 +740,9 @@ public partial class MainWindow
         _lastWindowsColorDiagnostics = BuildWindowsColorDiagnostics();
         ToolTip.SetTip(
             ColorDiagnosticStatus,
-            ColorDiagnosticBadge.FormatTooltip(
-                hasWarning,
-                colorManagementUnavailable,
-                ColorDiagnosticBadge.DescribeDisplaySpace(contract, monitor)));
+            hasWarning
+                ? ColorDiagnosticBadge.FormatTooltip(true, colorManagementUnavailable)
+                : ColorDiagnosticBadge.DescribeDisplaySpace(contract, monitor));
     }
 
     /// <summary>

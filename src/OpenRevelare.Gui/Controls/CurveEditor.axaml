@@ -3,7 +3,7 @@
              xmlns:i18n="using:OpenRevelare.Gui.Markup"
              xmlns:ctl="using:OpenRevelare.Gui.Controls"
              x:Class="OpenRevelare.Gui.Controls.CurveEditor">
-    <Grid RowDefinitions="Auto,Auto,Auto">
+    <Grid RowDefinitions="Auto,Auto,Auto,Auto">
         <Grid ColumnDefinitions="*,Auto" Height="26">
             <StackPanel Orientation="Horizontal">
                 <StackPanel.Styles>
@@ -31,8 +31,15 @@
                 <ctl:Icon Data="{StaticResource IcoReset}" />
             </Button>
         </Grid>
-        <ctl:CurveCanvas Grid.Row="1" Margin="0,4" Name="Canvas" Height="220" HorizontalAlignment="Stretch" />
-        <CheckBox Grid.Row="2" Name="PreserveChk" Content="{i18n:T '白光曲线保留色相'}" IsChecked="True"
+        <ctl:CurveCanvas Grid.Row="1" Margin="0,4" Name="Canvas" Height="220" AutomationProperties.Name="{i18n:T '色调曲线'}"
+                         ToolTip.Tip="{i18n:T '[ / ] 选择曲线点，方向键调整，Insert 添加，Delete 删除或重置'}" HorizontalAlignment="Stretch" />
+        <Grid Name="PointReadout" Grid.Row="2" ColumnDefinitions="*,Auto" IsVisible="False">
+            <TextBlock Name="PointCoordinates" Classes="readout" FontSize="11" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+            <Button Name="PointDelete" Grid.Column="1" Margin="4,0,0,0" Classes="ghost icon" Width="24" Height="24" MinWidth="24" MinHeight="24">
+                <ctl:Icon Name="PointDeleteIcon" Data="{StaticResource IcoTrash}" />
+            </Button>
+        </Grid>
+        <CheckBox Grid.Row="3" Name="PreserveChk" Content="{i18n:T '白光曲线保留色相'}" IsChecked="True"
                   ToolTip.Tip="{i18n:T '勾选（W 键）只改亮度，按比例保持颜色；取消则为传统 RGB 曲线，会改色相与饱和度。'}" />
     </Grid>
 </UserControl>

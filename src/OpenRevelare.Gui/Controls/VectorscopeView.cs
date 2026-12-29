@@ -1,5 +1,6 @@
 using System.Globalization;
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
@@ -7,6 +8,8 @@ using Avalonia.Platform;
 using OpenRevelare.Core;
 using OpenRevelare.Presentation;
 using PixelSize = Avalonia.PixelSize;
+
+using OpenRevelare.Gui.Services;
 
 namespace OpenRevelare.Gui.Controls;
 
@@ -118,9 +121,19 @@ public sealed class VectorscopeView : Control
 
     static VectorscopeView() => AffectsRender<VectorscopeView>(DataProperty, IsZoomedProperty);
 
+    protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
+    {
+        base.OnPropertyChanged(change);
+        if (change.Property != DataProperty && change.Property != IsZoomedProperty) return;
+        int zoom = IsZoomed ? VectorscopeData.ZoomFactor : 1;
+        AutomationProperties.SetHelpText(this, Data is { } data
+            ? Loc.F($"Rec.709 矢量示波器，{zoom} 倍，{data.SampleCount} 个采样")
+            : null);
+    }
+
     private static readonly IBrush Face = new SolidColorBrush(Color.Parse("#1B1C1F"));
     private static readonly IBrush Label = new SolidColorBrush(Color.Parse("#ACADB3"));
-    private static readonly Pen Rim = new(new SolidColorBrush(Color.Parse("#45464B")), 1);
+    private static readonly Pen Rim = new(new SolidColorBrush(Color.Parse("#6C6D73")), 1);
     private static readonly Pen Guide = new(new SolidColorBrush(Color.Parse("#66676D")), 1);
     private static readonly Pen ChromaRing = new(new SolidColorBrush(Color.Parse("#3D3E44")), 1);
     private static readonly Pen Crosshair = new(new SolidColorBrush(Color.Parse("#5B5C65")), 1, DashStyle.Dash);
@@ -145,6 +158,7 @@ public sealed class VectorscopeView : Control
 
     public override void Render(DrawingContext context)
     {
+        bool compact = Math.Min(Bounds.Width, Bounds.Height) <= 100;
         double radius = Math.Min(Bounds.Width, Bounds.Height) / 2 - 5;
         if (radius < 8) return;
         var center = new Point(Bounds.Width / 2, Bounds.Height / 2);
@@ -152,7 +166,8 @@ public sealed class VectorscopeView : Control
 
         context.DrawEllipse(Face, Rim, center, radius + 3, radius + 3);
         int edgePercent = IsZoomed ? 100 / VectorscopeData.ZoomFactor : 100;
-        for (int percent = 10; percent < edgePercent; percent += 10)
+        int ringStep = compact ? edgePercent / 2 : 10;
+        for (int percent = ringStep; percent < edgePercent; percent += ringStep)
         {
             double ringRadius = radius * percent / edgePercent;
             context.DrawEllipse(null, ChromaRing, center, ringRadius, ringRadius);
@@ -168,6 +183,7 @@ public sealed class VectorscopeView : Control
         {
             Point box = At(chroma);
             context.DrawRectangle(null, Guide, new Rect(box.X - 3, box.Y - 3, 6, 6));
+            if (compact) continue;
             var label = new FormattedText(text, CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
                                           Typeface.Default, 10, Label);
             Point position = At(chroma, 0.76);

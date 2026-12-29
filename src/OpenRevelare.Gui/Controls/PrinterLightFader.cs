@@ -1,4 +1,5 @@
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Input;
 using Avalonia.Media;
 
@@ -16,6 +17,7 @@ public sealed class PrinterLightFader : PrinterLightControl
     public void SetLight(double value)
     {
         _value = value;
+        AutomationProperties.SetHelpText(this, value.ToString("0.0"));
         InvalidateVisual();
     }
     static PrinterLightFader() => AffectsRender<PrinterLightFader>(ChannelProperty);
@@ -23,10 +25,22 @@ public sealed class PrinterLightFader : PrinterLightControl
     protected override void Reset() => Changing?.Invoke(0);
     protected override void Drag(Vector delta, bool fine) =>
         Changing?.Invoke(Math.Clamp(_start - delta.Y * (fine ? 12 : 48) / Travel, -24, 24));
+    protected override bool Nudge(Key key, bool fine)
+    {
+        if (key is not (Key.Up or Key.Down)) return false;
+        Step(key == Key.Up ? 1 : -1, fine);
+        return true;
+    }
+
+    private void Step(double direction, bool fine)
+    {
+        double step = fine ? .1 : HoverKeyStep;
+        Commit(() => Changing?.Invoke(Math.Clamp(_value + direction * step, -24, 24)));
+    }
+
     protected override void OnPointerWheelChanged(PointerWheelEventArgs e)
     {
-        double step = e.KeyModifiers.HasFlag(KeyModifiers.Shift) ? .1 : HoverKeyStep;
-        Commit(() => Changing?.Invoke(Math.Clamp(_value + Math.Sign(e.Delta.Y) * step, -24, 24)));
+        Step(Math.Sign(e.Delta.Y), e.KeyModifiers.HasFlag(KeyModifiers.Shift));
         e.Handled = true;
     }
     public override void Render(DrawingContext c)
@@ -44,5 +58,6 @@ public sealed class PrinterLightFader : PrinterLightControl
         c.DrawRectangle(Brushes.Silver, new Pen(Brushes.Black), new Rect(x-12,y-5,24,10), 2, 2);
         c.DrawLine(new Pen(Brushes.White), new(x-10,y-3), new(x+10,y-3));
         c.DrawLine(new Pen(Brushes.Black), new(x-11,y), new(x+11,y));
+        DrawFocusRing(c);
     }
 }

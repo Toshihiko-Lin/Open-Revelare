@@ -15,6 +15,26 @@
         Width="1280" Height="840" MinWidth="800" MinHeight="520"
         Background="{DynamicResource BgBrush}"
         Title="OpenRevelare">
+    <Window.Resources>
+        <DataTemplate x:Key="FrameStatusMark" x:DataType="models:RollFrame">
+            <Panel Width="12" Height="12">
+                <Ellipse Width="10" Height="10" Stroke="{DynamicResource FrameMarkUntouchedBrush}"
+                         StrokeThickness="1.5" IsVisible="{Binding IsUntouched}"
+                         ToolTip.Tip="{i18n:T '尚未校准'}" />
+                <Panel Width="10" Height="10" IsVisible="{Binding IsCalibrationOnly}"
+                       Background="Transparent" ToolTip.Tip="{i18n:T '已完成底片校准'}">
+                    <Ellipse Stroke="{DynamicResource FrameMarkCalibratedBrush}" StrokeThickness="1.5" />
+                    <Path Data="M5 1 A4 4 0 0 0 5 9 Z" Fill="{DynamicResource FrameMarkCalibratedBrush}" />
+                </Panel>
+                <Path Data="M1 6 L4.5 9.5 L11 2.5" Stroke="{DynamicResource FrameMarkFinishedBrush}"
+                      StrokeThickness="1.8" IsVisible="{Binding IsFinished}"
+                      ToolTip.Tip="{i18n:T '已有成片调整'}" />
+                <Path Data="M6 1 L11 10.5 H1 Z M6 4 V6.5 M6 7.5 V8.5"
+                      Stroke="{DynamicResource FrameMarkMissingBrush}" StrokeThickness="1.3"
+                      IsVisible="{Binding IsSourceMissing}" ToolTip.Tip="{i18n:T '源文件缺失'}" />
+            </Panel>
+        </DataTemplate>
+    </Window.Resources>
     <Design.DataContext>
         <vm:MainViewModel />
     </Design.DataContext>
@@ -267,13 +287,37 @@
                                         <Flyout Placement="Bottom">
                                             <StackPanel Spacing="4">
                                                 <Button Name="StandardWorkflowOption" HorizontalAlignment="Stretch" Click="OnWorkflowClick" Tag="Modern">
-                                                    <StackPanel><TextBlock Text="{i18n:T '标准'}" /><TextBlock Classes="groupHint" Text="{i18n:T '场景线性光 · 解析显像 · 浮点 DNG'}" /></StackPanel>
+                                                    <StackPanel Orientation="Horizontal" Spacing="9">
+                                                        <Border Classes="workflowBadge">
+                                                            <ctl:Icon Data="{StaticResource IcoCamera}" />
+                                                        </Border>
+                                                        <StackPanel VerticalAlignment="Center">
+                                                            <TextBlock Text="{i18n:T '标准'}" />
+                                                            <TextBlock Classes="readout" FontSize="11" Foreground="{DynamicResource TextDimBrush}" Text="RAW · DNG" />
+                                                        </StackPanel>
+                                                    </StackPanel>
                                                 </Button>
                                                 <Button HorizontalAlignment="Stretch" Click="OnWorkflowClick" Tag="CinemaDi">
-                                                    <StackPanel><TextBlock Text="{i18n:T '电影 DI'}" /><TextBlock Classes="groupHint" Text="{i18n:T 'Cineon 配光 · 逐帧 3D LUT · Log 视图'}" /></StackPanel>
+                                                    <StackPanel Orientation="Horizontal" Spacing="9">
+                                                        <Border Classes="workflowBadge">
+                                                            <ctl:Icon Data="{StaticResource IcoFilm}" />
+                                                        </Border>
+                                                        <StackPanel VerticalAlignment="Center">
+                                                            <TextBlock Text="{i18n:T '电影 DI'}" />
+                                                            <TextBlock Classes="readout" FontSize="11" Foreground="{DynamicResource TextDimBrush}" Text="Cineon · 3D LUT" />
+                                                        </StackPanel>
+                                                    </StackPanel>
                                                 </Button>
                                                 <Button Name="DarkroomWorkflowOption" HorizontalAlignment="Stretch" Click="OnWorkflowClick" Tag="Darkroom">
-                                                    <StackPanel><TextBlock Text="{i18n:T '相纸放印'}" /><TextBlock Classes="groupHint" Text="{i18n:T '实测相纸 H&amp;D · 放大机滤色 · 反射 SDR'}" /></StackPanel>
+                                                    <StackPanel Orientation="Horizontal" Spacing="9">
+                                                        <Border Classes="workflowBadge">
+                                                            <ctl:Icon Data="{StaticResource IcoContactSheet}" />
+                                                        </Border>
+                                                        <StackPanel VerticalAlignment="Center">
+                                                            <TextBlock Text="{i18n:T '相纸放印'}" />
+                                                            <TextBlock Classes="readout" FontSize="11" Foreground="{DynamicResource TextDimBrush}" Text="H&amp;D · SDR" />
+                                                        </StackPanel>
+                                                    </StackPanel>
                                                 </Button>
                                             </StackPanel>
                                         </Flyout>
@@ -284,7 +328,7 @@
                     </StackPanel>
                 </ScrollViewer>
                 <Grid Name="NavigationActions" Grid.Column="2" ColumnDefinitions="Auto,Auto,Auto" HorizontalAlignment="Right" VerticalAlignment="Center">
-                    <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="2" Margin="0,0,6,0" IsVisible="{Binding !IsLibraryMode}">
+                    <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="2" Margin="0,0,12,0" IsVisible="{Binding !IsLibraryMode}">
                         <Button Name="UndoButton" Classes="icon" Click="OnUndoClick" IsEnabled="{Binding CanUndoActiveEdit}"
                                 AutomationProperties.Name="{i18n:T '撤销'}"
                                 ToolTip.Tip="{i18n:T '撤销（Ctrl+Z）'}">
@@ -374,6 +418,7 @@
                             </Button>
                             <Button Name="ExportMoreButton" Classes="surfaceAction" IsEnabled="{Binding HasImage}"
                                     Height="30" MinHeight="30" CornerRadius="0,4,4,0" Padding="6,0" Margin="1,0,0,0"
+                                    AutomationProperties.Name="{i18n:T '整卷导出与印样'}"
                                     ToolTip.Tip="{i18n:T '整卷导出 / 印样'}">
                                 <ctl:Icon Data="{StaticResource IcoChevron}" Width="16" Height="16"
                                           RenderTransform="rotate(90deg)" />
@@ -414,7 +459,7 @@
         <!-- ── Status bar ──────────────────────────────────────────────────── -->
         <Border Name="StatusBar" DockPanel.Dock="Bottom" Padding="10,1" MinHeight="24" Height="28" Background="{DynamicResource ChromeBrush}"
                 BorderBrush="{DynamicResource PaneDividerBrush}" BorderThickness="0,1,0,0">
-            <Grid ColumnDefinitions="Auto,Auto,*,Auto,Auto,Auto,Auto">
+            <Grid ColumnDefinitions="Auto,Auto,*,Auto,Auto,Auto">
                 <Button Name="SaveStatus" Grid.Column="0" IsHitTestVisible="{Binding SaveNeedsAttention}" Focusable="{Binding SaveNeedsAttention}" Classes="saveStatus quiet" Classes.warning="{Binding SaveNeedsAttention}"
                         Click="OnRetrySaveClick"
                         IsVisible="{Binding HasSaveStatus}"
@@ -498,9 +543,13 @@
                     </Button.Flyout>
                 </Button>
                 <Grid Name="RailDiagnostics" Grid.Column="4" ColumnDefinitions="Auto,Auto">
-                    <Border Grid.Column="0" Name="ColorDiagnosticStatus" Classes="chip" IsVisible="False" Margin="8,0,0,0" MaxWidth="280">
-                        <TextBlock Name="ColorDiagnosticText" Classes="readout" FontSize="11" VerticalAlignment="Center"
-                                   TextTrimming="CharacterEllipsis" MaxWidth="560" />
+                    <Border Grid.Column="0" Name="ColorDiagnosticStatus" Classes="chip" IsVisible="False" Margin="8,0,0,0" MaxWidth="180">
+                        <Panel>
+                            <ctl:Icon Name="ColorDiagnosticIcon" Data="{StaticResource IcoInfo}" Width="14" Height="14"
+                                      Foreground="{DynamicResource TextDimBrush}" IsVisible="False" />
+                            <TextBlock Name="ColorDiagnosticText" Classes="readout" FontSize="11" VerticalAlignment="Center"
+                                       TextTrimming="CharacterEllipsis" />
+                        </Panel>
                     </Border>
                     <Button Grid.Column="1" Name="CancelLongTask" Content="{i18n:T '取消'}" Click="OnCancelLongTaskClick"
                             IsVisible="{Binding HasLongTask}" IsEnabled="{Binding CanCancelLongTask}"
@@ -537,10 +586,6 @@
                         </Flyout>
                     </Button.Flyout>
                 </Button>
-                <StackPanel Name="ContextCompletionBar" Grid.Column="6" HorizontalAlignment="Right" Orientation="Horizontal" Spacing="6">
-                    <Button Name="CropCancelBtn" MinHeight="24" Padding="8,2" IsVisible="False" Classes="quiet" Click="OnCropCancelClick" Content="{i18n:T '取消'}" />
-                    <Button Name="CropApplyBtn" MinHeight="24" Padding="12,2" IsVisible="False" Classes="primary" Click="OnCropApplyClick" Content="{i18n:T '应用裁切'}" />
-                </StackPanel>
             </Grid>
         </Border>
         <!-- The two modules overlay each other and swap by visibility. They must share ONE
@@ -592,25 +637,27 @@
                         <Border Name="DustPaletteBody" Grid.Row="1" Background="{DynamicResource PanelBrush}">
                             <DockPanel>
                                 <StackPanel Name="DustToolbar" DockPanel.Dock="Top" IsVisible="False" Margin="10,8,10,4" Spacing="4">
-                                    <Grid ColumnDefinitions="*,*">
-                                        <ToggleButton Name="DustAddBtn" Classes="dustView" Click="OnDustAddClick"
-                                            ToolTip.Tip="{i18n:T '添加除尘：涂画需要修补的灰尘或漏检区域。[ 缩小、] 放大笔刷。'}"
-                                            AutomationProperties.Name="{i18n:T '添加除尘'}">
-                                            <StackPanel Orientation="Horizontal" Spacing="4">
-                                                <ctl:Icon Data="{StaticResource IcoBrush}" HorizontalAlignment="Center" />
-                                                <TextBlock Classes="toolCaption" Text="{i18n:T '补画'}" />
-                                            </StackPanel>
-                                        </ToggleButton>
-                                        <ToggleButton Name="DustEraseBtn" Grid.Column="1" Classes="dustView" Click="OnDustEraseClick"
-                                            ToolTip.Tip="{i18n:T '恢复原图：从除尘蒙版中减去涂画部分，保留原有细节。'}"
-                                            AutomationProperties.Name="{i18n:T '恢复原图'}">
-                                            <StackPanel Orientation="Horizontal" Spacing="4">
-                                                <ctl:Icon Data="{StaticResource IcoEraser}" HorizontalAlignment="Center" />
-                                                <TextBlock Classes="toolCaption" Text="{i18n:T '恢复'}" />
-                                            </StackPanel>
-                                        </ToggleButton>
-                                    </Grid>
-                                    <Border Name="DustViewSelector">
+                                    <Border Classes="segmentGroove">
+                                        <Grid ColumnDefinitions="*,*">
+                                            <ToggleButton Name="DustAddBtn" Classes="dustView" Click="OnDustAddClick"
+                                                ToolTip.Tip="{i18n:T '添加除尘：涂画需要修补的灰尘或漏检区域。[ 缩小、] 放大笔刷。'}"
+                                                AutomationProperties.Name="{i18n:T '添加除尘'}">
+                                                <StackPanel Orientation="Horizontal" Spacing="4">
+                                                    <ctl:Icon Data="{StaticResource IcoBrush}" HorizontalAlignment="Center" />
+                                                    <TextBlock Classes="toolCaption" Text="{i18n:T '补画'}" />
+                                                </StackPanel>
+                                            </ToggleButton>
+                                            <ToggleButton Name="DustEraseBtn" Grid.Column="1" Classes="dustView" Click="OnDustEraseClick"
+                                                ToolTip.Tip="{i18n:T '恢复原图：从除尘蒙版中减去涂画部分，保留原有细节。'}"
+                                                AutomationProperties.Name="{i18n:T '恢复原图'}">
+                                                <StackPanel Orientation="Horizontal" Spacing="4">
+                                                    <ctl:Icon Data="{StaticResource IcoEraser}" HorizontalAlignment="Center" />
+                                                    <TextBlock Classes="toolCaption" Text="{i18n:T '恢复'}" />
+                                                </StackPanel>
+                                            </ToggleButton>
+                                        </Grid>
+                                    </Border>
+                                    <Border Name="DustViewSelector" Classes="segmentGroove">
                                         <Grid ColumnDefinitions="*,*">
                                             <ToggleButton Name="DustMaskViewBtn" Classes="dustView" Click="OnDustReviewViewClick"
                                                           Content="{i18n:T '蒙版'}" ToolTip.Tip="{i18n:T '显示并编辑除尘范围'}" />
@@ -692,11 +739,11 @@
                                         </StackPanel>
                                     </Expander>
                                     <StackPanel Margin="4,0">
-                                        <ToggleButton Name="DustVisualizeBtn" Classes="ghost" Content="{i18n:T '污点检视（A）'}" />
+                                        <ToggleButton Name="DustVisualizeBtn" Classes="btnTool" Content="{i18n:T '污点检视（A）'}" />
                                         <ctl:SliderRow Name="DustThreshold" Label="{i18n:T '污点检视阈值'}" Minimum="0" Maximum="1" Value="0.5" DefaultValue="0.5" Increment="0.01" FormatString="0%" />
                                     </StackPanel>
                                     <WrapPanel Margin="4,0">
-                                        <Button Name="DustClearActions" Classes="quiet" Content="{i18n:T '清除…'}">
+                                        <Button Name="DustClearActions" Classes="btnTool" Content="{i18n:T '清除…'}">
                                             <Button.Flyout>
                                                 <MenuFlyout>
                                                     <MenuItem Header="{i18n:T '清除自动检测'}" Click="OnClearAutomaticDustClick" IsEnabled="{Binding HasAutomaticDust}" />
@@ -718,9 +765,9 @@
                                                                 <Button Grid.Column="1" Classes="quiet" Padding="8,3" VerticalAlignment="Center"
                                                                         Content="{i18n:T '来源与许可…'}" Click="OnPureNegAttributionClick" />
                                                             </Grid>
+                                                            <Separator />
                                                             <StackPanel Spacing="6">
-                                                                <TextBlock Classes="groupHint" TextWrapping="Wrap"
-                                                                    Text="{i18n:T '自愿分享除尘与修正样本，帮助 PURE Neg 改进识别；不会自动上传。'}" />
+                                                                <TextBlock Classes="fieldLabel" Text="{i18n:T '仅本机保存'}" />
                                                                 <CheckBox Name="DustTrainingRetentionCheck" Click="OnDustTrainingRetentionChanged"
                                                                     ToolTip.Tip="{i18n:T '在本机保存全分辨率副本，供后续导出。可在偏好设置 / 存储更改位置和上限。'}">
                                                                     <TextBlock Text="{i18n:T '应用修复后保留训练样本'}" TextWrapping="Wrap" />
@@ -905,8 +952,12 @@
                         <Border Name="CropPaletteFooter" Grid.Row="2" Padding="12,8,12,10" CornerRadius="0,0,7,7"
                                 BorderBrush="{DynamicResource BorderSoftBrush}" BorderThickness="0,1,0,0"
                                 Background="{DynamicResource ChromeBrush}">
-                            <Button Name="CropDoneBtn" Classes="primary" MinHeight="28" HorizontalAlignment="Stretch"
-                                    Content="{i18n:T '完成'}" Click="OnCropApplyClick" />
+                            <Grid ColumnDefinitions="*,8,*">
+                                <Button Name="CropCancelBtn" Classes="quiet" MinHeight="28" HorizontalAlignment="Stretch"
+                                        Content="{i18n:T '取消'}" Click="OnCropCancelClick" />
+                                <Button Name="CropDoneBtn" Grid.Column="2" Classes="primary" MinHeight="28" HorizontalAlignment="Stretch"
+                                        Content="{i18n:T '应用裁切'}" Click="OnCropApplyClick" />
+                            </Grid>
                         </Border>
                     </Grid>
                 </Border>
@@ -1076,57 +1127,43 @@
                     <ListBox.ItemTemplate>
                         <DataTemplate>
                             <StackPanel Margin="1">
-                                <!-- The cell's 104:76 design size is only a coordinate system. The
-                                     Viewbox derives its height from the rail's available width, so
-                                     dragging the splitter scales the thumbnail and its overlays
-                                     together instead of leaving a fixed 76 px image in empty space. -->
-                                <Viewbox Stretch="Uniform" StretchDirection="Both"
-                                         HorizontalAlignment="Stretch">
-                                    <Grid Width="104" Height="78">
-                                        <!-- Pending: the frame is in the roll, its decode has not run yet.
-                                             Quiet neutral panel — this is a wait state, not a warning. -->
-                                        <Border IsVisible="{Binding IsPending}"
-                                                Background="{DynamicResource ChromeBrush}"
-                                                BorderBrush="{DynamicResource BorderSoftBrush}"
-                                                BorderThickness="1" CornerRadius="2">
-                                            <TextBlock Text="{i18n:T '解码中…'}" FontSize="10"
-                                                       HorizontalAlignment="Center" VerticalAlignment="Center"
-                                                       Foreground="{DynamicResource TextMuteBrush}" />
-                                        </Border>
-                                        <Image Source="{Binding Thumbnail}" Stretch="Uniform" />
-                                        <!-- A hairline round the picture, so a frame whose edges are
-                                             near-white stops bleeding into the strip and every cell
-                                             is the same rectangle whatever is inside it. -->
-                                        <Border BorderBrush="{DynamicResource BorderSoftBrush}" BorderThickness="1"
-                                                IsHitTestVisible="False" />
-                                        <CheckBox IsChecked="{Binding IsSelected}" HorizontalAlignment="Left"
-                                                  VerticalAlignment="Top" Margin="2"
-                                                  ToolTip.Tip="{i18n:T '批量操作目标；Ctrl 点选，Shift 连选'}" />
-                                        <Border Classes="frameMarkers" HorizontalAlignment="Right"
-                                                VerticalAlignment="Bottom" Margin="3">
-                                            <Panel>
-                                                <Ellipse Width="7" Height="7" Stroke="#9AA0A6" StrokeThickness="1.3"
-                                                         Fill="Transparent" IsVisible="{Binding IsUntouched}"
-                                                         ToolTip.Tip="{i18n:T '尚未校准'}" />
-                                                <Ellipse Width="7" Height="7" Fill="#D9A441" IsVisible="{Binding IsCalibrationOnly}"
-                                                         ToolTip.Tip="{i18n:T '已完成底片校准'}" />
-                                                <Ellipse Width="7" Height="7" Fill="#3FB27A" IsVisible="{Binding IsFinished}"
-                                                         ToolTip.Tip="{i18n:T '已有成片调整'}" />
-                                                <Path Width="8" Height="8" Stretch="Uniform" Data="M4 0L8 7H0Z" Fill="#DC5B66"
-                                                      IsVisible="{Binding IsSourceMissing}" ToolTip.Tip="{i18n:T '源文件缺失'}" />
-                                            </Panel>
-                                        </Border>
-                                    </Grid>
-                                </Viewbox>
+                                <Panel>
+                                    <Viewbox Stretch="Uniform" StretchDirection="Both"
+                                             HorizontalAlignment="Stretch">
+                                        <Grid Width="104" Height="78">
+                                            <!-- Pending: the frame is in the roll, its decode has not run yet.
+                                                 Quiet neutral panel — this is a wait state, not a warning. -->
+                                            <Border IsVisible="{Binding IsPending}"
+                                                    Background="{DynamicResource ChromeBrush}"
+                                                    BorderBrush="{DynamicResource BorderSoftBrush}"
+                                                    BorderThickness="1" CornerRadius="2">
+                                                <TextBlock Text="{i18n:T '解码中…'}" FontSize="10"
+                                                           HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                           Foreground="{DynamicResource TextMuteBrush}" />
+                                            </Border>
+                                            <Image Source="{Binding Thumbnail}" Stretch="Uniform" />
+                                            <!-- A hairline round the picture, so a frame whose edges are
+                                                 near-white stops bleeding into the strip and every cell
+                                                 is the same rectangle whatever is inside it. -->
+                                            <Border BorderBrush="{DynamicResource BorderSoftBrush}" BorderThickness="1"
+                                                    IsHitTestVisible="False" />
+                                        </Grid>
+                                    </Viewbox>
+                                    <CheckBox Classes="frameSelection" IsChecked="{Binding IsSelected}" HorizontalAlignment="Left"
+                                              VerticalAlignment="Top" Margin="2"
+                                              AutomationProperties.Name="{i18n:T '批量操作目标'}"
+                                              ToolTip.Tip="{i18n:T '批量操作目标；Ctrl 点选，Shift 连选'}" />
+                                    <Border Classes="frameMarkers" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="3">
+                                        <ContentControl Content="{Binding}" ContentTemplate="{StaticResource FrameStatusMark}" />
+                                    </Border>
+                                </Panel>
                                 <Grid ColumnDefinitions="*,Auto,Auto" Margin="1,1,0,0">
                                     <TextBlock Text="{Binding Label}" FontSize="11"
                                                TextTrimming="CharacterEllipsis" Foreground="{DynamicResource TextMuteBrush}" />
                                         <ctl:Icon IsVisible="{Binding HasFrameOverride}" Data="{StaticResource IcoFrameOverride}" Width="12" Height="12" Foreground="{DynamicResource CalRescueBrush}" Grid.Column="1" Margin="3,0,0,0" VerticalAlignment="Center" />
                                     <Border Grid.Column="2" Margin="3,0,0,0" Background="Transparent" VerticalAlignment="Center"
                                             IsVisible="{Binding IsVirtual}" ToolTip.Tip="{i18n:T '虚拟副本'}">
-                                        <Viewbox Width="10" Height="10">
-                                            <ctl:Icon Data="{StaticResource IcoLayers}" Foreground="{DynamicResource AccentBrush}" />
-                                        </Viewbox>
+                                        <ctl:Icon Data="{StaticResource IcoLayers}" Width="12" Height="12" Foreground="{DynamicResource AccentBrush}" />
                                     </Border>
                                 </Grid>
                             </StackPanel>
@@ -1209,7 +1246,7 @@
                             <Border Name="TimerWellBorder" Classes="timerWell" Height="52" CornerRadius="4" ClipToBounds="True">
                                 <Grid ColumnDefinitions="*,Auto" Margin="6,0">
                                     <Grid ToolTip.Tip="{i18n:T '点击输入总曝光秒数（0.625–160），按 Enter 确认，Esc 取消'}">
-                                        <TextBox Name="TimerSecondsInput" Background="Transparent" BorderThickness="0" Padding="5,0"
+                                        <TextBox Name="TimerSecondsInput" Background="Transparent" Padding="5,0"
                                                  FontFamily="Consolas, monospace" FontSize="18" Foreground="{DynamicResource TimerInkBrush}"
                                                  VerticalContentAlignment="Center" GotFocus="OnTimerSecondsFocus" LostFocus="OnTimerSecondsBlur"
                                                  AutomationProperties.Name="{i18n:T '总曝光时间（秒）'}">
@@ -1423,7 +1460,7 @@
                             <ComboBox ItemsSource="{Binding AvailableDarkroomPapers}" SelectedIndex="{Binding DarkroomPaperIndex, Mode=TwoWay}" HorizontalAlignment="Stretch">
                                 <ComboBox.ItemTemplate><DataTemplate x:DataType="core:DarkroomPaperInfo"><TextBlock Text="{Binding DisplayName}" TextTrimming="CharacterEllipsis" /></DataTemplate></ComboBox.ItemTemplate>
                             </ComboBox>
-                            <Border Classes="segmentGroove">
+                            <Border Classes="segmentGroove" Margin="0,6">
                                 <Grid ColumnDefinitions="*,*">
                                     <RadioButton Name="PaperProof" Classes="segment" GroupName="paperAppearance" IsChecked="{Binding !DisplayBalanced, Mode=OneWay}" Content="{i18n:T '物理纸面打样'}" Click="OnPaperAppearance" />
                                     <RadioButton Name="DisplayBalancedPaper" Grid.Column="1" Classes="segment" GroupName="paperAppearance" IsChecked="{Binding DisplayBalanced, Mode=OneWay}" Content="{i18n:T '屏幕黑点适配'}" Click="OnPaperAppearance" />
@@ -1438,9 +1475,20 @@
                                     <RadioButton Grid.Column="4" Classes="segment" GroupName="darkroomBwToning" Content="{i18n:T '硒调'}" Tag="2" Click="OnBwToning" />
                                 </Grid>
                             </Border>
-                            <Expander Classes="inspectorSection" Header="{i18n:T '成品微调'}" IsExpanded="False">
+                            <Expander Name="DarkroomFinishing" Classes="inspectorSection" IsExpanded="False">
+                                <Expander.Header>
+                                    <Grid ColumnDefinitions="*,Auto,Auto" MinHeight="24">
+                                        <TextBlock Text="{i18n:T '放印后微调'}" VerticalAlignment="Center" />
+                                        <TextBlock Grid.Column="1" Classes="readout" Margin="6,0" Foreground="{DynamicResource TextDimBrush}" Text="{Binding DarkroomFinishingCount}"
+                                                   IsVisible="{Binding HasDarkroomFinishing}" VerticalAlignment="Center" />
+                                        <Button Name="ResetDarkroomFinishingBtn" Grid.Column="2" Classes="ghost icon" Width="24" Height="24" MinHeight="24"
+                                                IsVisible="{Binding HasDarkroomFinishing}" Click="OnResetDarkroomFinishing"
+                                                AutomationProperties.Name="{i18n:T '重置放印后微调'}" ToolTip.Tip="{i18n:T '重置放印后微调'}">
+                                            <ctl:Icon Data="{StaticResource IcoReset}" />
+                                        </Button>
+                                    </Grid>
+                                </Expander.Header>
                                 <StackPanel>
-                                    <TextBlock Classes="groupHint" Text="{i18n:T '放印后独立收尾'}" />
                                     <ctl:SliderRow Label="{i18n:T '黑场'}" Minimum="-1" Maximum="1" Increment="0.01" Decimals="2" DefaultValue="0" Value="{Binding Black}" Bipolar="True" TrackBrush="{DynamicResource TrackLumBrush}" />
                                     <ctl:SliderRow Label="{i18n:T '阴影'}" Minimum="-1" Maximum="1" Increment="0.01" Decimals="2" DefaultValue="0" Value="{Binding Shadows}" Bipolar="True" TrackBrush="{DynamicResource TrackLumBrush}" />
                                     <ctl:SliderRow Label="{i18n:T '高光'}" Minimum="-1" Maximum="1" Increment="0.01" Decimals="2" DefaultValue="0" Value="{Binding Highlights}" Bipolar="True" TrackBrush="{DynamicResource TrackLumBrush}" />
@@ -1557,10 +1605,14 @@
                 <Grid Name="SerialGraph" DataContext="{x:Null}" ColumnDefinitions="Auto,*,Auto" Grid.Column="2" Grid.Row="1" RowDefinitions="Auto,*" Background="{DynamicResource Panel2Brush}" IsVisible="False">
                     <TextBlock Name="GraphTitle" Margin="6,0" Text="{i18n:T '串行节点'}" FontWeight="SemiBold" VerticalAlignment="Center" />
                     <Grid Name="GraphHeader" VerticalAlignment="Center" Grid.Column="1" Grid.ColumnSpan="2" ColumnDefinitions="Auto,Auto,*" Height="28" Margin="6,0" HorizontalAlignment="Right">
-                        <Button Name="StepDiBackButton" Classes="ghost icon" Click="OnStepDiBack" Content="◀" IsEnabled="{Binding CanStepDiBack}"
-                                ToolTip.Tip="{i18n:T '上一步监看'}" AutomationProperties.Name="{i18n:T '上一步监看'}" />
-                        <Button Name="StepDiForwardButton" Grid.Column="1" Classes="ghost icon" Click="OnStepDiForward" Content="▶" IsEnabled="{Binding CanStepDiForward}"
-                                ToolTip.Tip="{i18n:T '进入下一步'}" AutomationProperties.Name="{i18n:T '进入下一步'}" />
+                        <Button Name="StepDiBackButton" Classes="ghost icon" Click="OnStepDiBack" Width="24" Height="24" MinWidth="24" MinHeight="24" IsEnabled="{Binding CanStepDiBack}"
+                                ToolTip.Tip="{i18n:T '上一步监看'}" AutomationProperties.Name="{i18n:T '上一步监看'}">
+                            <ctl:Icon Data="{StaticResource IcoChevronLeft}" Width="14" Height="14" />
+                        </Button>
+                        <Button Name="StepDiForwardButton" Grid.Column="1" Classes="ghost icon" Click="OnStepDiForward" Width="24" Height="24" MinWidth="24" MinHeight="24" IsEnabled="{Binding CanStepDiForward}"
+                                ToolTip.Tip="{i18n:T '进入下一步'}" AutomationProperties.Name="{i18n:T '进入下一步'}">
+                            <ctl:Icon Data="{StaticResource IcoChevronRight}" Width="14" Height="14" />
+                        </Button>
                         <Viewbox Grid.Column="2" StretchDirection="DownOnly">
                             <StackPanel Orientation="Horizontal">
                                 <Button Name="FoldGraph" Classes="ghost" Click="OnGraphFold" />
@@ -1568,90 +1620,100 @@
                             </StackPanel>
                         </Viewbox>
                     </Grid>
-                    <ctl:SerialGraphGrid Name="GraphDotGrid" Grid.Row="1" Grid.ColumnSpan="3" IsHitTestVisible="False" ClipToBounds="True" />
+                    <ctl:SerialGraphGrid Name="GraphDotGrid" Grid.Row="1" Grid.ColumnSpan="3" IsHitTestVisible="False" ClipToBounds="True" DotBrush="{DynamicResource BorderSoftBrush}" />
                     <Grid Grid.Row="1" Name="GraphSlot" Grid.ColumnSpan="3" Margin="6,2,6,4">
                         <Grid Name="GraphNetwork" VerticalAlignment="Center">
                             <ctl:SerialWires Name="GraphWires" Grid.RowSpan="7" Grid.ColumnSpan="7" IsHitTestVisible="False" />
                             <Grid Name="DiCard00">
                                 <Rectangle Name="DiFrame00" Classes="diFrame" RadiusX="6" RadiusY="6" />
-                                <Button Name="DiStage00" ToolTip.Tip="{i18n:T '底片校准为前置锁定节点，请在「底片校准」工作区调整'}" Tag="0" Click="OnDiStage" Classes="ghost diStage">
-                                    <Grid RowDefinitions="*,Auto,Auto,*">
-                                        <Viewbox Grid.Row="1" StretchDirection="DownOnly" HorizontalAlignment="Left">
+                                <Button Name="DiStage00" ToolTip.Tip="{i18n:T '打开底片校准'}" Tag="0" Click="OnDiStage" Classes="ghost diStage hasPower">
+                                    <Grid RowDefinitions="24,Auto">
+                                        <Viewbox Classes="diStageTitle" StretchDirection="DownOnly" HorizontalAlignment="Left" VerticalAlignment="Center">
                                             <StackPanel Orientation="Horizontal" Spacing="3">
                                                 <Ellipse Name="DiModified00" Width="5" Height="5" Fill="{DynamicResource AccentBrush}" />
                                                 <TextBlock Text="{i18n:T '01 底片校准'}" FontWeight="SemiBold" FontSize="11" />
+                                                <TextBlock Text="↗" FontSize="11" />
                                             </StackPanel>
                                         </Viewbox>
-                                        <TextBlock Name="DiStatus00" Grid.Row="2" Foreground="{DynamicResource TextDimBrush}" FontSize="10" TextTrimming="CharacterEllipsis" />
+                                        <TextBlock Name="DiStatus00" Grid.Row="1" Foreground="{DynamicResource TextDimBrush}" FontSize="10" TextTrimming="CharacterEllipsis" />
                                     </Grid>
                                 </Button>
-                                <Button Name="DiPower00" ToolTip.ShowOnDisabled="True" ToolTip.Tip="{i18n:T '前置必经节点，不可旁路'}" Classes="ghost icon" Tag="0" Click="OnDiPower" Width="20" Height="18" MinHeight="0" VerticalAlignment="Top" HorizontalAlignment="Right">
-                                    <ctl:Icon Data="{StaticResource IcoLock}" Width="13" Height="13" />
-                                </Button>
-                                <Button Name="DiTap00" Classes="ghost icon diTap" MinHeight="0" Height="18" Tag="0" Click="OnDiTap" IsEnabled="{Binding CanMonitorDi}"
-                                        ToolTip.Tip="{i18n:T '断开后续并监看此节点输出（再点恢复全链路）'}" AutomationProperties.Name="{i18n:T '断开后续并监看此节点输出（再点恢复全链路）'}">
-                                    <ctl:Icon Data="{StaticResource IcoVisualize}" Width="15" Height="15" />
-                                </Button>
+                                <StackPanel Orientation="Horizontal" Spacing="2" HorizontalAlignment="Right" VerticalAlignment="Top">
+                                    <Button Name="DiPower00" ToolTip.ShowOnDisabled="True" ToolTip.Tip="{i18n:T '前置必经节点，不可旁路'}"
+                                            AutomationProperties.Name="{i18n:T '前置必经节点，不可旁路'}" Classes="ghost icon" Tag="0" Click="OnDiPower" Width="24" Height="24" MinWidth="24" MinHeight="24">
+                                        <ctl:Icon Data="{StaticResource IcoLock}" Width="13" Height="13" />
+                                    </Button>
+                                    <Button Name="DiTap00" Classes="ghost icon diTap" Width="24" Height="24" MinWidth="24" MinHeight="24" Tag="0" Click="OnDiTap" IsEnabled="{Binding CanMonitorDi}"
+                                            ToolTip.Tip="{i18n:T '断开后续并监看此节点输出（再点恢复全链路）'}" AutomationProperties.Name="{i18n:T '断开后续并监看此节点输出（再点恢复全链路）'}">
+                                        <ctl:Icon Data="{StaticResource IcoVisualize}" Width="15" Height="15" />
+                                    </Button>
+                                </StackPanel>
                             </Grid>
                             <Grid Name="DiCard01">
                                 <Rectangle Name="DiFrame01" Classes="diFrame" RadiusX="6" RadiusY="6" />
-                                <Button Name="DiStage01" Tag="1" Click="OnDiStage" Classes="ghost diStage">
-                                    <Grid RowDefinitions="*,Auto,Auto,*">
-                                        <Viewbox Grid.Row="1" StretchDirection="DownOnly" HorizontalAlignment="Left">
+                                <Button Name="DiStage01" Tag="1" Click="OnDiStage" Classes="ghost diStage hasPower">
+                                    <Grid RowDefinitions="24,Auto">
+                                        <Viewbox Classes="diStageTitle" StretchDirection="DownOnly" HorizontalAlignment="Left" VerticalAlignment="Center">
                                             <StackPanel Orientation="Horizontal" Spacing="3">
                                                 <Ellipse Name="DiModified01" Width="5" Height="5" Fill="{DynamicResource AccentBrush}" />
                                                 <TextBlock Text="{i18n:T '02 Cineon 配光'}" FontWeight="SemiBold" FontSize="11" />
                                             </StackPanel>
                                         </Viewbox>
-                                        <TextBlock Name="DiStatus01" Grid.Row="2" Foreground="{DynamicResource TextDimBrush}" FontSize="10" TextTrimming="CharacterEllipsis" />
+                                        <TextBlock Name="DiStatus01" Grid.Row="1" Foreground="{DynamicResource TextDimBrush}" FontSize="10" TextTrimming="CharacterEllipsis" />
                                     </Grid>
                                 </Button>
-                                <Button Name="DiPower01" Classes="ghost icon" Tag="1" Click="OnDiPower" Width="20" Height="18" MinHeight="0" VerticalAlignment="Top" HorizontalAlignment="Right">
-                                    <ctl:Icon Data="{StaticResource IcoPower}" Width="13" Height="13" />
-                                </Button>
-                                <Button Name="DiTap01" Classes="ghost icon diTap" MinHeight="0" Height="18" Tag="1" Click="OnDiTap" IsEnabled="{Binding CanMonitorDi}"
-                                        ToolTip.Tip="{i18n:T '断开后续并监看此节点输出（再点恢复全链路）'}" AutomationProperties.Name="{i18n:T '断开后续并监看此节点输出（再点恢复全链路）'}">
-                                    <ctl:Icon Data="{StaticResource IcoVisualize}" Width="15" Height="15" />
-                                </Button>
+                                <StackPanel Orientation="Horizontal" Spacing="2" HorizontalAlignment="Right" VerticalAlignment="Top">
+                                    <Button Name="DiPower01" Classes="ghost icon" Tag="1" Click="OnDiPower" Width="24" Height="24" MinWidth="24" MinHeight="24">
+                                        <ctl:Icon Data="{StaticResource IcoPower}" Width="13" Height="13" />
+                                    </Button>
+                                    <Button Name="DiTap01" Classes="ghost icon diTap" Width="24" Height="24" MinWidth="24" MinHeight="24" Tag="1" Click="OnDiTap" IsEnabled="{Binding CanMonitorDi}"
+                                            ToolTip.Tip="{i18n:T '断开后续并监看此节点输出（再点恢复全链路）'}" AutomationProperties.Name="{i18n:T '断开后续并监看此节点输出（再点恢复全链路）'}">
+                                        <ctl:Icon Data="{StaticResource IcoVisualize}" Width="15" Height="15" />
+                                    </Button>
+                                </StackPanel>
                             </Grid>
                             <Grid Name="DiCard02">
                                 <Rectangle Name="DiFrame02" Classes="diFrame" RadiusX="6" RadiusY="6" />
                                 <Button Name="DiStage02" Tag="2" Click="OnDiStage" Classes="ghost diStage">
-                                    <Grid RowDefinitions="*,Auto,Auto,*">
-                                        <Viewbox Grid.Row="1" StretchDirection="DownOnly" HorizontalAlignment="Left">
+                                    <Grid RowDefinitions="24,Auto">
+                                        <Viewbox Classes="diStageTitle" StretchDirection="DownOnly" HorizontalAlignment="Left" VerticalAlignment="Center">
                                             <StackPanel Orientation="Horizontal" Spacing="3">
                                                 <Ellipse Name="DiModified02" Width="5" Height="5" Fill="{DynamicResource AccentBrush}" />
                                                 <TextBlock Text="{i18n:T '03 成像'}" FontWeight="SemiBold" FontSize="11" />
                                             </StackPanel>
                                         </Viewbox>
-                                        <TextBlock Name="DiStatus02" Grid.Row="2" Foreground="{DynamicResource TextDimBrush}" FontSize="10" TextTrimming="CharacterEllipsis" />
+                                        <TextBlock Name="DiStatus02" Grid.Row="1" Foreground="{DynamicResource TextDimBrush}" FontSize="10" TextTrimming="CharacterEllipsis" />
                                     </Grid>
                                 </Button>
-                                <Button Name="DiTap02" Classes="ghost icon diTap" MinHeight="0" Height="18" Tag="2" Click="OnDiTap" IsEnabled="{Binding CanMonitorDi}"
-                                        ToolTip.Tip="{i18n:T '断开后续并监看此节点输出（再点恢复全链路）'}" AutomationProperties.Name="{i18n:T '断开后续并监看此节点输出（再点恢复全链路）'}">
-                                    <ctl:Icon Data="{StaticResource IcoVisualize}" Width="15" Height="15" />
-                                </Button>
+                                <StackPanel Orientation="Horizontal" Spacing="2" HorizontalAlignment="Right" VerticalAlignment="Top">
+                                    <Button Name="DiTap02" Classes="ghost icon diTap" Width="24" Height="24" MinWidth="24" MinHeight="24" Tag="2" Click="OnDiTap" IsEnabled="{Binding CanMonitorDi}"
+                                            ToolTip.Tip="{i18n:T '断开后续并监看此节点输出（再点恢复全链路）'}" AutomationProperties.Name="{i18n:T '断开后续并监看此节点输出（再点恢复全链路）'}">
+                                        <ctl:Icon Data="{StaticResource IcoVisualize}" Width="15" Height="15" />
+                                    </Button>
+                                </StackPanel>
                             </Grid>
                             <Grid Name="DiCard03">
                                 <Rectangle Name="DiFrame03" Classes="diFrame" RadiusX="6" RadiusY="6" />
-                                <Button Name="DiStage03" Tag="3" Click="OnDiStage" Classes="ghost diStage">
-                                    <Grid RowDefinitions="*,Auto,Auto,*">
-                                        <Viewbox Grid.Row="1" StretchDirection="DownOnly" HorizontalAlignment="Left">
+                                <Button Name="DiStage03" Tag="3" Click="OnDiStage" Classes="ghost diStage hasPower">
+                                    <Grid RowDefinitions="24,Auto">
+                                        <Viewbox Classes="diStageTitle" StretchDirection="DownOnly" HorizontalAlignment="Left" VerticalAlignment="Center">
                                             <StackPanel Orientation="Horizontal" Spacing="3">
                                                 <Ellipse Name="DiModified03" Width="5" Height="5" Fill="{DynamicResource AccentBrush}" />
                                                 <TextBlock Text="{i18n:T '04 输出微调'}" FontWeight="SemiBold" FontSize="11" />
                                             </StackPanel>
                                         </Viewbox>
-                                        <TextBlock Name="DiStatus03" Grid.Row="2" Foreground="{DynamicResource TextDimBrush}" FontSize="10" TextTrimming="CharacterEllipsis" />
+                                        <TextBlock Name="DiStatus03" Grid.Row="1" Foreground="{DynamicResource TextDimBrush}" FontSize="10" TextTrimming="CharacterEllipsis" />
                                     </Grid>
                                 </Button>
-                                <Button Name="DiPower03" Classes="ghost icon" Tag="3" Click="OnDiPower" Width="20" Height="18" MinHeight="0" VerticalAlignment="Top" HorizontalAlignment="Right">
-                                    <ctl:Icon Data="{StaticResource IcoPower}" Width="13" Height="13" />
-                                </Button>
-                                <Button Name="DiTap03" Classes="ghost icon diTap" MinHeight="0" Height="18" Tag="3" Click="OnDiTap" IsEnabled="{Binding CanMonitorDi}"
-                                        ToolTip.Tip="{i18n:T '监看完整输出'}" AutomationProperties.Name="{i18n:T '监看完整输出'}">
-                                    <ctl:Icon Data="{StaticResource IcoVisualize}" Width="15" Height="15" />
-                                </Button>
+                                <StackPanel Orientation="Horizontal" Spacing="2" HorizontalAlignment="Right" VerticalAlignment="Top">
+                                    <Button Name="DiPower03" Classes="ghost icon" Tag="3" Click="OnDiPower" Width="24" Height="24" MinWidth="24" MinHeight="24">
+                                        <ctl:Icon Data="{StaticResource IcoPower}" Width="13" Height="13" />
+                                    </Button>
+                                    <Button Name="DiTap03" Classes="ghost icon diTap" Width="24" Height="24" MinWidth="24" MinHeight="24" Tag="3" Click="OnDiTap" IsEnabled="{Binding CanMonitorDi}"
+                                            ToolTip.Tip="{i18n:T '监看完整输出'}" AutomationProperties.Name="{i18n:T '监看完整输出'}">
+                                        <ctl:Icon Data="{StaticResource IcoVisualize}" Width="15" Height="15" />
+                                    </Button>
+                                </StackPanel>
                             </Grid>
                             <Border Name="LogProbe" Padding="2,0" CornerRadius="2" ToolTip.Tip="{i18n:T 'LOG 探针'}" Background="{DynamicResource PanelBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding ShowLogView}">
                                 <TextBlock Text="LOG" FontSize="10" Foreground="{DynamicResource AccentBrush}" />
@@ -1704,7 +1766,9 @@
                                         <Flyout>
                                             <StackPanel Width="340" Spacing="5">
                                                 <TextBlock Text="{i18n:T '原始与配光后码值（加权代理）'}" />
+                                                <TextBlock Classes="fieldLabel" Text="{i18n:T '校正前'}" />
                                                 <ctl:CineonHistogramView Height="52" Data="{Binding PlacementBefore}" />
+                                                <TextBlock Classes="fieldLabel" Text="{i18n:T '校正后'}" />
                                                 <ctl:CineonHistogramView Height="52" Data="{Binding PlacementAfter}" />
                                                 <TextBlock Text="{i18n:T '95 片基 · 445 LAD · 470 灰卡 · 685 漫反射白 · 1023 满量程'}" TextWrapping="Wrap" />
                                                 <TextBlock Text="{Binding PlacementSummary}" TextWrapping="Wrap" />
@@ -1726,8 +1790,8 @@
                             </Border>
                             <Button Grid.Column="2" Classes="btnMicro" Margin="4,0,0,0" Content="{i18n:T '归零'}" Click="OnResetDiPrintGradeClick" />
                         </Grid>
-                        <Grid Grid.Row="1" ColumnDefinitions="2.6*,*,*,*" IsVisible="{Binding HasDiPrinterLights}">
-                            <ctl:PrinterLightWheel Name="LightWheel" Cursor="Cross" ToolTip.Tip="{i18n:T '拖动平衡印片光，Shift 精调，双击归零'}" />
+                        <Grid Grid.Row="1" ColumnDefinitions="*,56,56,56" IsVisible="{Binding HasDiPrinterLights}">
+                            <ctl:PrinterLightWheel Name="LightWheel" Cursor="Cross" AutomationProperties.Name="{i18n:T '印片光平衡'}" ToolTip.Tip="{i18n:T '拖动平衡印片光，Shift 精调，双击归零'}" />
                             <Grid Grid.Column="1" RowDefinitions="*,16,26">
                                 <ctl:PrinterLightFader Name="DiLightR" Cursor="SizeNorthSouth" Channel="{DynamicResource CurveRBrush}" AutomationProperties.Name="{i18n:T '印片光 R'}" />
                                 <TextBlock Grid.Row="1" Name="DiReadR" Classes="readout" FontSize="11" HorizontalAlignment="Center" />
@@ -1855,7 +1919,7 @@
                                             </WrapPanel>
                                         </Border>
                                         <StackPanel Name="LutFolderEditBar" Orientation="Horizontal" Spacing="4" IsVisible="False">
-                                            <TextBox Name="LutFolderNameInput" Width="160" FontSize="11" MinHeight="22" Padding="6,2" Watermark="{i18n:T '输入文件夹名称…'}" KeyDown="OnLutFolderInputKeyDown" />
+                                            <TextBox Name="LutFolderNameInput" Width="160" FontSize="11" Height="28" MinHeight="28" Padding="6,2" Watermark="{i18n:T '输入文件夹名称…'}" KeyDown="OnLutFolderInputKeyDown" />
                                             <Button Name="LutFolderConfirmBtn" Classes="btnMicro" Content="{i18n:T '确定'}" Click="OnConfirmLutFolderEdit" />
                                             <Button Name="LutFolderCancelBtn" Classes="btnMicro" Content="{i18n:T '取消'}" Click="OnCancelLutFolderEdit" />
                                         </StackPanel>
@@ -1985,7 +2049,7 @@
                                     <ctl:SliderRow Label="{i18n:T '阴影'}" Minimum="-1" Maximum="1" Decimals="2" Increment="0.01" DefaultValue="0" Value="{Binding Shadows}" Bipolar="True" TrackBrush="{DynamicResource TrackLumBrush}" />
                                     <ctl:SliderRow Label="{i18n:T '高光'}" Minimum="-1" Maximum="1" Decimals="2" Increment="0.01" DefaultValue="0" Value="{Binding Highlights}" Bipolar="True" TrackBrush="{DynamicResource TrackLumBrush}" />
                                     <ctl:SliderRow Label="{i18n:T '白场'}" Minimum="-1" Maximum="1" Decimals="2" Increment="0.01" DefaultValue="0" Value="{Binding White}" Bipolar="True" TrackBrush="{DynamicResource TrackLumBrush}" />
-                                    <ctl:SliderRow Label="{i18n:T '饱和度'}" Minimum="-1" Maximum="1" Decimals="2" Increment="0.01" DefaultValue="0" Value="{Binding Saturation}" Bipolar="True" TrackBrush="{DynamicResource TrackSatBrush}" />
+                                    <ctl:SliderRow Margin="0,8,0,0" Label="{i18n:T '饱和度'}" Minimum="-1" Maximum="1" Decimals="2" Increment="0.01" DefaultValue="0" Value="{Binding Saturation}" Bipolar="True" TrackBrush="{DynamicResource TrackSatBrush}" />
                                 </StackPanel>
                                 </ScrollViewer>
                             </Grid>
@@ -2228,29 +2292,17 @@
                 </Grid>
                 <Border Name="PreviewViewport" Grid.Row="2" Padding="8" CornerRadius="0" ClipToBounds="True" Background="{DynamicResource ViewerBrush}">
                     <Border.ContextMenu>
-                        <ContextMenu>
-                            <!-- Copy/paste of the frame's parameters leads the menu: it is the
-                                 one thing here you reach for mid-edit. Ctrl+C / Ctrl+V do
-                                 whichever of the two the open panel is showing, which is why
-                                 the gesture is stated once, on the hint line, rather than
-                                 pinned to one pair.
-                                 Kept deliberately short: everything that has a home in the
-                                 right-hand panel (clear crop, straighten, sprocket mask) or in
-                                 the 视图 menu (background colour) is NOT repeated here. -->
-                            <MenuItem Header="{i18n:T '复制 / 粘贴参数'}">
-                                <MenuItem Header="{i18n:T '复制底片校准'}" Click="OnCopyCalClick">
-                                    <MenuItem.Icon><ctl:Icon Data="{StaticResource IcoCopy}" /></MenuItem.Icon>
-                                </MenuItem>
-                                <MenuItem Header="{i18n:T '粘贴底片校准到本帧'}" Click="OnPasteCalToCurrentClick"
-                                          IsEnabled="{Binding HasCalClipboard}">
-                                    <MenuItem.Icon><ctl:Icon Data="{StaticResource IcoCheck}" /></MenuItem.Icon>
-                                </MenuItem>
-                                <MenuItem Header="{i18n:T '复制成片调整'}" Click="OnCopySceneClick" />
-                                <MenuItem Header="{i18n:T '粘贴成片调整到本帧'}" Click="OnPasteSceneToCurrentClick"
-                                          IsEnabled="{Binding HasSceneClipboard}" />
+                        <ContextMenu Opened="OnPreviewContextMenuOpened">
+                            <MenuItem Name="ViewportCopyCalibration" Header="{i18n:T '复制底片校准'}" Click="OnCopyCalClick">
+                                <MenuItem.Icon><ctl:Icon Data="{StaticResource IcoCopy}" /></MenuItem.Icon>
                             </MenuItem>
-                            <MenuItem Header="{i18n:T 'Ctrl+C / Ctrl+V 复制 / 粘贴当前打开标签的那一组'}"
-                                      IsEnabled="False" />
+                            <MenuItem Name="ViewportPasteCalibration" Header="{i18n:T '粘贴底片校准到本帧'}" Click="OnPasteCalToCurrentClick"
+                                      IsEnabled="{Binding HasCalClipboard}" />
+                            <MenuItem Name="ViewportCopyScene" Header="{i18n:T '复制成片调整'}" Click="OnCopySceneClick">
+                                <MenuItem.Icon><ctl:Icon Data="{StaticResource IcoCopy}" /></MenuItem.Icon>
+                            </MenuItem>
+                            <MenuItem Name="ViewportPasteScene" Header="{i18n:T '粘贴成片调整到本帧'}" Click="OnPasteSceneToCurrentClick"
+                                      IsEnabled="{Binding HasSceneClipboard}" />
                             <Separator />
                             <MenuItem Header="{i18n:T '适合窗口'}" InputGesture="F" Click="OnFitClick">
                                 <MenuItem.Icon>
@@ -2516,7 +2568,7 @@
                                     <ItemsControl.ItemsPanel><ItemsPanelTemplate><UniformGrid Rows="1" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
                                 </ItemsControl>
                             </ScrollViewer>
-                            <ScrollViewer Name="GradeStripView" Grid.Row="1" IsVisible="{Binding IsGradeStripOpen}" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Disabled">
+                            <ScrollViewer Name="GradeStripView" Grid.Row="1" IsVisible="{Binding IsGradeStripOpen}" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
                                 <ItemsControl ItemTemplate="{StaticResource ProofTile}" ItemsSource="{Binding GradeStripTiles}" Margin="8">
                                     <ItemsControl.ItemsPanel><ItemsPanelTemplate><UniformGrid Rows="1" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
                                 </ItemsControl>
@@ -2540,7 +2592,7 @@
                                 <Button Name="TimelineNext" Grid.Column="2" Classes="icon detent" Width="24" Height="24" MinWidth="24" MinHeight="24" Padding="0" AutomationProperties.Name="{i18n:T '下一帧'}" ToolTip.Tip="{i18n:T '下一帧'}" Click="OnTimelineNavigate"><ctl:Icon Data="{StaticResource IcoChevronRight}" /></Button>
                                 <TextBlock Name="TimelineCounter" Grid.Column="4" Classes="readout" MinWidth="54" VerticalAlignment="Center" />
                                 <TextBlock Name="TimelineSummary" Grid.Column="5" Margin="8,0" Classes="readout" Foreground="{DynamicResource TextMuteBrush}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
-                                <ToggleButton Name="CinemaFocusViewerBtn" Grid.Column="6" Classes="btnTool" Height="26" MinHeight="26" Margin="0,0,6,0"
+                                <ToggleButton Name="CinemaFocusViewerBtn" Grid.Column="6" Classes="btnTool" Height="24" MinHeight="24" Margin="0,0,6,0"
                                               Content="{i18n:T '专注监看'}" IsCheckedChanged="OnCinemaFocusChanged"
                                               ToolTip.Tip="{i18n:T '专注监看：收起时间线并精简控制台以放大画面'}" />
                                 <Button Name="TimelineToggle" Grid.Column="7" Classes="quiet detent" Height="24" MinHeight="24" Click="OnTimelineToggle">
@@ -2557,22 +2609,33 @@
                                 <ListBox.ItemsPanel><ItemsPanelTemplate><VirtualizingStackPanel Orientation="Horizontal" /></ItemsPanelTemplate></ListBox.ItemsPanel>
                                 <ListBox.ItemTemplate>
                                     <DataTemplate>
-                                        <Grid RowDefinitions="*,18" ToolTip.Tip="{Binding Label}" Width="{Binding $parent[Window].((vm:MainViewModel)DataContext).TimelineStageWidth}">
-                                            <Border Classes="diFrameSlot" VerticalAlignment="Center" Height="{Binding $parent[Window].((vm:MainViewModel)DataContext).TimelineStageSize}">
-                                                <Grid>
+                                        <Grid Classes.timelineIndex="{Binding $parent[Window].((vm:MainViewModel)DataContext).IsTimelineIndexStrip}"
+                                              Width="{Binding $parent[Window].((vm:MainViewModel)DataContext).TimelineStageWidth}"
+                                              ToolTip.Tip="{Binding Label}">
+                                            <Grid Classes="timelineThumbnail" RowDefinitions="*,18">
+                                                <Border Classes="diFrameSlot" VerticalAlignment="Center"
+                                                        Height="{Binding $parent[Window].((vm:MainViewModel)DataContext).TimelineStageSize}">
                                                     <Image Source="{Binding Thumbnail}" Stretch="Uniform" />
-                                                    <Ellipse Width="6" Height="6" Margin="2" VerticalAlignment="Bottom" HorizontalAlignment="Right" Fill="{DynamicResource CalReadyBrush}" IsVisible="{Binding IsFinished}" />
+                                                </Border>
+                                                <Grid Grid.Row="1" ColumnDefinitions="*,Auto,Auto" Margin="25,0,2,2">
+                                                    <TextBlock Classes="readout" Text="{Binding TimelineNumber}" FontSize="11" VerticalAlignment="Center" />
+                                                    <ctl:Icon Grid.Column="1" Data="{StaticResource IcoFrameOverride}" Width="12" Height="12" Foreground="{DynamicResource CalRescueBrush}" IsVisible="{Binding HasFrameOverride}" />
+                                                    <ctl:Icon Grid.Column="2" Data="{StaticResource IcoLayers}" Width="12" Height="12" Foreground="{DynamicResource AccentBrush}" IsVisible="{Binding IsVirtual}" />
                                                 </Grid>
-                                            </Border>
-                                            <Border Grid.Row="1" Classes="shotActive" Height="2" VerticalAlignment="Bottom" IsHitTestVisible="False" />
-                                                <Grid Grid.Row="1" ColumnDefinitions="Auto,*,Auto,Auto" Margin="0,0,0,2">
-                                                <Viewbox Width="15" Height="15"><CheckBox IsChecked="{Binding IsSelected, Mode=TwoWay}" /></Viewbox>
-                                                <Grid Grid.Column="1" ColumnDefinitions="Auto,*" VerticalAlignment="Center">
-                                                    <TextBlock Classes="readout" Text="{Binding TimelineNumber}" FontSize="10" />
-                                                </Grid>
+                                            </Grid>
+                                            <Grid Classes="timelineIndexLabel" ColumnDefinitions="Auto,*,Auto,Auto" Margin="25,0,20,2" VerticalAlignment="Center">
+                                                <TextBlock Classes="readout" Text="{Binding TimelineNumber}" FontSize="11" VerticalAlignment="Center" />
+                                                <TextBlock Grid.Column="1" Margin="3,0" Text="{Binding Label}" FontSize="11" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
                                                 <ctl:Icon Grid.Column="2" Data="{StaticResource IcoFrameOverride}" Width="12" Height="12" Foreground="{DynamicResource CalRescueBrush}" IsVisible="{Binding HasFrameOverride}" />
                                                 <ctl:Icon Grid.Column="3" Data="{StaticResource IcoLayers}" Width="12" Height="12" Foreground="{DynamicResource AccentBrush}" IsVisible="{Binding IsVirtual}" />
                                             </Grid>
+                                            <Border Classes="frameMarkers timelineMark" HorizontalAlignment="Right" VerticalAlignment="Top">
+                                                <ContentControl Content="{Binding}" ContentTemplate="{StaticResource FrameStatusMark}" />
+                                            </Border>
+                                            <CheckBox Classes="frameSelection" IsChecked="{Binding IsSelected, Mode=TwoWay}"
+                                                      HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="0,0,0,2"
+                                                      AutomationProperties.Name="{i18n:T '批量操作目标'}" />
+                                            <Border Classes="shotActive" Height="2" VerticalAlignment="Bottom" IsHitTestVisible="False" />
                                         </Grid>
                                     </DataTemplate>
                                 </ListBox.ItemTemplate>
@@ -3004,47 +3067,51 @@
                         </StackPanel>
                         <Button.Flyout>
                             <Flyout Placement="TopEdgeAlignedRight">
-                                <ScrollViewer Width="280" MaxHeight="420" HorizontalScrollBarVisibility="Disabled">
-                                    <StackPanel Spacing="4">
+                                <Grid Width="280" MaxHeight="420" RowDefinitions="*,Auto">
+                                    <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+                                        <StackPanel Spacing="4">
+                                            <StackPanel Name="CalibrationSyncOptions" Spacing="3">
+                                                <TextBlock Text="{i18n:T '底片校准'}" FontWeight="SemiBold" />
+                                                <CheckBox Content="{i18n:T '片基与两端点（含色偏）'}" IsChecked="{Binding Sync.CalFilmBase}" />
+                                                <CheckBox Content="{i18n:T '色度通道缩放'}" IsChecked="{Binding Sync.CalChroma}" />
+                                                <CheckBox Content="{i18n:T '镜头畸变 / 暗角 / LCC'}" IsChecked="{Binding Sync.CalLens}" />
+                                            </StackPanel>
+                                            <StackPanel Name="SceneSyncOptions" Spacing="3">
+                                                <StackPanel IsVisible="{Binding ShowStandardFinish}" Spacing="3" Margin="0,8,0,0">
+                                                    <TextBlock Text="{i18n:T '标准调整'}" FontWeight="SemiBold" />
+                                                    <CheckBox Content="{i18n:T '白平衡'}" IsChecked="{Binding Sync.SceneWb}" />
+                                                    <CheckBox Content="{i18n:T '曝光'}" IsChecked="{Binding Sync.SceneExposure}" />
+                                                </StackPanel>
+                                                <StackPanel IsVisible="{Binding IsDarkroomWorkflow}" Spacing="3">
+                                                    <CheckBox Content="{i18n:T '相纸与纸面'}" IsChecked="{Binding Sync.DarkroomPaper}" />
+                                                    <CheckBox Content="{i18n:T '放大机曝光与滤色'}" IsChecked="{Binding Sync.DarkroomEnlarger}" />
+                                                </StackPanel>
+                                                <StackPanel IsVisible="{Binding IsCinemaDiWorkflow}" Spacing="3" Margin="0,8,0,0">
+                                                    <TextBlock Text="{i18n:T '电影 DI'}" FontWeight="SemiBold" />
+                                                    <CheckBox Content="{i18n:T '印片配光'}" IsChecked="{Binding Sync.DiPrintGrade}" />
+                                                    <CheckBox Content="{i18n:T '印片胶片 LUT'}" IsChecked="{Binding Sync.DiPrintLut}" />
+                                                </StackPanel>
+                                                <CheckBox Content="{i18n:T '影调与饱和度'}" IsChecked="{Binding Sync.SceneTone}" />
+                                                <CheckBox Content="{i18n:T '色调曲线'}" IsChecked="{Binding Sync.SceneCurves}" />
+                                            </StackPanel>
+                                            <Separator />
+                                            <StackPanel Name="SyncShortcuts" Spacing="3">
+                                                <Button IsVisible="{Binding IsCinemaDiWorkflow}" Content="{i18n:T '同步成像分支与拷贝片'}" Click="OnApplyLutRoll" />
+                                                <Button IsVisible="{Binding IsDarkroomWorkflow}" Content="{i18n:T '仅同步相纸与纸面'}" Click="OnApplyDarkroomPaperToRoll" />
+                                                <Button Content="{Binding GeometrySyncLabel}" Click="OnApplyGeometryClick" />
+                                                <Button Content="{Binding CropSyncLabel}" Click="OnApplyCropClick" IsVisible="{Binding CanSyncReferenceCrop}" />
+                                                <Button Content="{Binding SprocketSyncLabel}" Click="OnApplySprocketClick" IsVisible="{Binding IsNegativeFilm}" />
+                                                <Button Content="{i18n:T '同步滑块到选中帧'}" Click="OnSyncLensSelectedClick" IsVisible="{Binding HasFrameSelection}" IsEnabled="{Binding CanEditLensCorrection}" />
+                                                <Button Content="{i18n:T '同步滑块到整卷'}" Click="OnSyncLensRollClick" IsEnabled="{Binding CanEditLensCorrection}" />
+                                            </StackPanel>
+                                        </StackPanel>
+                                    </ScrollViewer>
+                                    <StackPanel Grid.Row="1" Spacing="4" Margin="0,8,0,0">
                                         <TextBlock Text="{Binding BroadcastSourceText}" TextTrimming="CharacterEllipsis" />
                                         <TextBlock Text="{Binding BroadcastTargetText}" FontWeight="SemiBold" />
-                                        <StackPanel Name="CalibrationSyncOptions" Spacing="3">
-                                            <TextBlock Text="{i18n:T '底片校准'}" FontWeight="SemiBold" />
-                                            <CheckBox Content="{i18n:T '片基与两端点（含色偏）'}" IsChecked="{Binding Sync.CalFilmBase}" />
-                                            <CheckBox Content="{i18n:T '色度通道缩放'}" IsChecked="{Binding Sync.CalChroma}" />
-                                            <CheckBox Content="{i18n:T '镜头畸变 / 暗角 / LCC'}" IsChecked="{Binding Sync.CalLens}" />
-                                        </StackPanel>
-                                        <StackPanel Name="SceneSyncOptions" Spacing="3">
-                                            <StackPanel IsVisible="{Binding ShowStandardFinish}" Spacing="3" Margin="0,8,0,0">
-                                                <TextBlock Text="{i18n:T '标准调整'}" FontWeight="SemiBold" />
-                                                <CheckBox Content="{i18n:T '白平衡'}" IsChecked="{Binding Sync.SceneWb}" />
-                                                <CheckBox Content="{i18n:T '曝光'}" IsChecked="{Binding Sync.SceneExposure}" />
-                                            </StackPanel>
-                                            <StackPanel IsVisible="{Binding IsDarkroomWorkflow}" Spacing="3">
-                                                <CheckBox Content="{i18n:T '相纸与纸面'}" IsChecked="{Binding Sync.DarkroomPaper}" />
-                                                <CheckBox Content="{i18n:T '放大机曝光与滤色'}" IsChecked="{Binding Sync.DarkroomEnlarger}" />
-                                            </StackPanel>
-                                            <StackPanel IsVisible="{Binding IsCinemaDiWorkflow}" Spacing="3" Margin="0,8,0,0">
-                                                <TextBlock Text="{i18n:T '电影 DI'}" FontWeight="SemiBold" />
-                                                <CheckBox Content="{i18n:T '印片配光'}" IsChecked="{Binding Sync.DiPrintGrade}" />
-                                                <CheckBox Content="{i18n:T '印片胶片 LUT'}" IsChecked="{Binding Sync.DiPrintLut}" />
-                                            </StackPanel>
-                                            <CheckBox Content="{i18n:T '影调与饱和度'}" IsChecked="{Binding Sync.SceneTone}" />
-                                            <CheckBox Content="{i18n:T '色调曲线'}" IsChecked="{Binding Sync.SceneCurves}" />
-                                        </StackPanel>
-                                        <Separator />
-                                        <StackPanel Name="SyncShortcuts" Spacing="3">
-                                            <Button IsVisible="{Binding IsCinemaDiWorkflow}" Content="{i18n:T '同步成像分支与拷贝片'}" Click="OnApplyLutRoll" />
-                                            <Button IsVisible="{Binding IsDarkroomWorkflow}" Content="{i18n:T '仅同步相纸与纸面'}" Click="OnApplyDarkroomPaperToRoll" />
-                                            <Button Content="{Binding GeometrySyncLabel}" Click="OnApplyGeometryClick" />
-                                            <Button Content="{Binding CropSyncLabel}" Click="OnApplyCropClick" IsVisible="{Binding CanSyncReferenceCrop}" />
-                                            <Button Content="{Binding SprocketSyncLabel}" Click="OnApplySprocketClick" IsVisible="{Binding IsNegativeFilm}" />
-                                            <Button Content="{i18n:T '同步滑块到选中帧'}" Click="OnSyncLensSelectedClick" IsVisible="{Binding HasFrameSelection}" IsEnabled="{Binding CanEditLensCorrection}" />
-                                            <Button Content="{i18n:T '同步滑块到整卷'}" Click="OnSyncLensRollClick" IsEnabled="{Binding CanEditLensCorrection}" />
-                                        </StackPanel>
                                         <Button Name="ApplySyncButton" Classes="primary" HorizontalAlignment="Stretch" Content="{i18n:T '应用同步'}" Click="OnApplySync" />
                                     </StackPanel>
-                                </ScrollViewer>
+                                </Grid>
                             </Flyout>
                         </Button.Flyout>
                     </Button>
@@ -3386,7 +3453,7 @@
                                             <Grid ColumnDefinitions="*,Auto">
                                                 <TextBlock VerticalAlignment="Center" Text="{i18n:T '色彩平衡'}" />
                                                 <Button Name="ResetBalanceBtn" Grid.Column="1" Classes="ghost" Padding="4,0" Height="24" MinHeight="24" Margin="0,0,10,0"
-                                                        IsVisible="{Binding HasColorBalance}" Content="{i18n:T '归零'}" Click="OnResetBalance" />
+                                                        IsVisible="{Binding HasColorBalance}" Content="{i18n:T '重置全部区'}" Click="OnResetBalance" />
                                             </Grid>
                                         </Expander.Header>
                                         <StackPanel>
@@ -3418,7 +3485,7 @@
                                             <ctl:SliderRow Name="BalanceWarmthRow" Label="{i18n:T '冷暖'}" Minimum="-100" Maximum="100" Decimals="0" Increment="1" HoverKeyStep="1" DefaultValue="0" Bipolar="True" TrackBrush="{DynamicResource TrackTempBrush}" Value="{Binding BalanceWarmth}" />
                                             <ctl:SliderRow Name="BalanceTintRow" Label="{i18n:T '品绿'}" Minimum="-100" Maximum="100" Decimals="0" Increment="1" HoverKeyStep="1" DefaultValue="0" Bipolar="True" TrackBrush="{DynamicResource TrackTintBrush}" Value="{Binding BalanceTint}" />
                                             <Button Name="ResetActiveBalanceBtn" Classes="ghost" HorizontalAlignment="Right" Padding="4,0" Height="24" MinHeight="24"
-                                                    FontSize="11" IsEnabled="{Binding HasActiveBalance}" Content="{i18n:T '当前区域归零'}" Click="OnResetBalance" />
+                                                    FontSize="11" IsEnabled="{Binding HasActiveBalance}" Content="{i18n:T '重置当前区'}" Click="OnResetBalance" />
                                         </StackPanel>
                                     </Expander>
                                 </StackPanel>
@@ -3489,7 +3556,6 @@
                                             <TextBox Text="{Binding Notes.RollNote, Mode=TwoWay}" AutomationProperties.Name="{i18n:T '备注'}"
                                                 AcceptsReturn="True" TextWrapping="Wrap" Height="56" />
                                         </StackPanel>
-                                        <TextBlock Classes="groupHint" Text="{i18n:T '修改自动保存，并用于图库筛选与印样信息条。'}" />
                                     </StackPanel>
                                 </StackPanel>
                             </Border>
@@ -3508,11 +3574,13 @@
                                         <TextBlock Grid.Row="1" Classes="fieldLabel" Text="{i18n:T '渲染设置'}" Margin="0,0,8,4" />
                                         <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding RenderSettingsSummary}" TextWrapping="Wrap" />
                                     </Grid>
-                                    <WrapPanel>
-                                        <Button Margin="0,0,6,6" Content="{i18n:T '查看诊断…'}" Click="OnFrameReportClick" />
-                                        <Button Margin="0,0,6,6" Content="{i18n:T '设备校准…'}" Click="OnDeviceCalibrationClick" />
-                                    </WrapPanel>
                                 </StackPanel>
+                            </Expander>
+                            <Expander Classes="inspectorSection" Header="{i18n:T '诊断'}" IsExpanded="False">
+                                <WrapPanel>
+                                    <Button Margin="0,0,6,6" Content="{i18n:T '查看诊断…'}" Click="OnFrameReportClick" />
+                                    <Button Margin="0,0,6,6" Content="{i18n:T '设备校准…'}" Click="OnDeviceCalibrationClick" />
+                                </WrapPanel>
                             </Expander>
                         </StackPanel>
                     </TabItem>

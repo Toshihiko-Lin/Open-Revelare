@@ -7,7 +7,10 @@ namespace OpenRevelare.Gui.ViewModels;
 
 public partial class MainViewModel
 {
-    [ObservableProperty] private double _timelineStageSize = 56;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsTimelineIndexStrip))]
+    private double _timelineStageSize = 56;
+    public bool IsTimelineIndexStrip => TimelineStageSize < 32;
     [ObservableProperty] private double _timelineStageWidth = 96;
     internal bool HasDiCurveEdits => _curveM.Count + _curveR.Count + _curveG.Count + _curveB.Count > 0 || !_curvePreserveHue;
     public FilmstripSelectionModel FilmstripSelection { get; }

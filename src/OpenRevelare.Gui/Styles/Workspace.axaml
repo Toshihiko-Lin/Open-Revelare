@@ -148,13 +148,6 @@
         <Setter Property="MinHeight" Value="0" />
         <Setter Property="Padding" Value="0" />
     </Style>
-    <Style Selector="Border#DustViewSelector">
-        <Setter Property="Background" Value="{DynamicResource Panel2Brush}" />
-        <Setter Property="BorderBrush" Value="{DynamicResource BorderSoftBrush}" />
-        <Setter Property="BorderThickness" Value="1" />
-        <Setter Property="CornerRadius" Value="{DynamicResource RadiusSm}" />
-        <Setter Property="Padding" Value="1" />
-    </Style>
     <Style Selector="ToggleButton.dustView, Button.dustView">
         <Setter Property="HorizontalAlignment" Value="Stretch" />
         <Setter Property="HorizontalContentAlignment" Value="Center" />
@@ -255,8 +248,23 @@
         <Setter Property="BorderBrush" Value="Transparent" />
         <Setter Property="Foreground" Value="{DynamicResource TextMuteBrush}" />
     </Style>
+    <Style Selector="Border.workflowBadge">
+        <Setter Property="Background" Value="{DynamicResource Panel2Brush}" />
+        <Setter Property="CornerRadius" Value="4" />
+        <Setter Property="Padding" Value="6" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+    <Style Selector="CheckBox.frameSelection">
+        <Setter Property="Width" Value="24" />
+        <Setter Property="Height" Value="24" />
+        <Setter Property="MinWidth" Value="24" />
+        <Setter Property="MinHeight" Value="24" />
+        <Setter Property="Padding" Value="0" />
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="HorizontalContentAlignment" Value="Center" />
+    </Style>
     <Style Selector="Border.frameMarkers">
-        <Setter Property="Background" Value="{DynamicResource FrameBadgeBgBrush}" />
+        <Setter Property="Background" Value="{DynamicResource Panel2Brush}" />
         <Setter Property="CornerRadius" Value="{DynamicResource RadiusMd}" />
         <Setter Property="Padding" Value="4,3" />
     </Style>
@@ -542,6 +550,15 @@
     <Style Selector="ListBox.diTimeline ListBoxItem:pointerover CheckBox, ListBox.diTimeline ListBoxItem:focus-within CheckBox, ListBox.diTimeline CheckBox:checked">
         <Setter Property="Opacity" Value="1" />
     </Style>
+    <Style Selector="Grid.timelineIndexLabel, Grid.timelineIndex Grid.timelineThumbnail">
+        <Setter Property="IsVisible" Value="False" />
+    </Style>
+    <Style Selector="Grid.timelineIndex Grid.timelineIndexLabel">
+        <Setter Property="IsVisible" Value="True" />
+    </Style>
+    <Style Selector="Grid.timelineIndex Border.timelineMark">
+        <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
     <Style Selector="Border.diFrameSlot">
         <Setter Property="BorderThickness" Value="1" />
         <Setter Property="BorderBrush" Value="{DynamicResource BorderSoftBrush}" />
@@ -631,6 +648,13 @@
                 <BrushTransition Property="BorderBrush" Duration="0:0:0.12" Easing="CubicEaseOut" />
             </Transitions>
         </Setter>
+    </Style>
+    <Style Selector="TextBox#TimerSecondsInput">
+        <Setter Property="BorderThickness" Value="0,0,0,1" />
+        <Setter Property="BorderBrush" Value="Transparent" />
+    </Style>
+    <Style Selector="TextBox#TimerSecondsInput:pointerover /template/ Border#PART_BorderElement, TextBox#TimerSecondsInput:focus /template/ Border#PART_BorderElement">
+        <Setter Property="BorderBrush" Value="{DynamicResource TimerInkBrush}" />
     </Style>
     <Style Selector="Border.timerWell.pulse">
         <Setter Property="BorderBrush" Value="{DynamicResource TimerInkBrush}" />
@@ -847,11 +871,16 @@
         <Setter Property="Padding" Value="5,0" />
     </Style>
     <Style Selector="Grid#SerialGraph Button.diStage">
-        <Setter Property="Padding" Value="5,0,20,0" />
+        <Setter Property="VerticalContentAlignment" Value="Top" />
+        <Setter Property="Padding" Value="5,0" />
+    </Style>
+    <Style Selector="Button.diStage Viewbox.diStageTitle">
+        <Setter Property="Margin" Value="0,0,24,0" />
+    </Style>
+    <Style Selector="Button.diStage.hasPower Viewbox.diStageTitle">
+        <Setter Property="Margin" Value="0,0,50,0" />
     </Style>
     <Style Selector="Grid#SerialGraph Button.diTap">
-        <Setter Property="VerticalAlignment" Value="Bottom" />
-        <Setter Property="HorizontalAlignment" Value="Right" />
         <Setter Property="Foreground" Value="{DynamicResource TextDimBrush}" />
     </Style>
     <Style Selector="Grid#SerialGraph Button.diTap.tapped">
@@ -900,6 +929,9 @@
     <Style Selector="Rectangle.diFrame.selected">
         <Setter Property="Stroke" Value="{DynamicResource AccentBrush}" />
         <Setter Property="StrokeThickness" Value="2" />
+    </Style>
+    <Style Selector="Rectangle.diFrame.cut, Rectangle.diFrame.bypassed">
+        <Setter Property="Opacity" Value="0.55" />
     </Style>
     <Style Selector="Rectangle.diFrame.cut"><Setter Property="StrokeDashArray" Value="4,3" /></Style>
     <Style Selector="Grid#SerialGraph Button.bypassed"><Setter Property="Foreground" Value="{DynamicResource AccentBrush}" /></Style>

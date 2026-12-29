@@ -1,7 +1,9 @@
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Media;
+using OpenRevelare.Gui.Services;
 
 namespace OpenRevelare.Gui.Controls;
 
@@ -25,6 +27,7 @@ public partial class CurveEditor : UserControl
     private ToggleButton[] _buttons = Array.Empty<ToggleButton>();
     private readonly float[]?[] _chanHist = new float[]?[4];   // W(luma), R, G, B backdrops
     private int _active;
+    public bool HasEndpoints { get; private set; }
     private bool _suppressEmit;   // true while loading a frame's curves (no change events)
 
     public event EventHandler? CurvesChanged;
@@ -63,12 +66,45 @@ public partial class CurveEditor : UserControl
             _buttons[i].IsCheckedChanged += (_, _) => { if (_buttons[idx].IsChecked == true) SwitchChannel(idx); };
         }
         BtnReset.Click += (_, _) => Canvas.Reset();
-        Canvas.PointsChanged += (_, _) => { if (!_suppressEmit) CurvesChanged?.Invoke(this, EventArgs.Empty); };
+        PointDelete.Click += (_, _) =>
+        {
+            Canvas.RemoveSelectedPoint();
+            Canvas.Focus();
+        };
+        Canvas.SelectionChanged += (_, _) => RefreshPointReadout();
+        Canvas.PointsChanged += (_, _) =>
+        {
+            if (_suppressEmit) return;
+            if (!HasEndpoints)
+            {
+                for (int i = 0; i < _channels.Length; i++)
+                    if (i != _active && _channels[i].Count > 0) CurveCanvas.AddImplicitEndpoints(_channels[i]);
+                HasEndpoints = true;
+            }
+            CurvesChanged?.Invoke(this, EventArgs.Empty);
+        };
         Canvas.EditBegan += (_, _) => InteractionStarted?.Invoke(this, EventArgs.Empty);
         Canvas.EditEnded += (_, _) => InteractionEnded?.Invoke(this, EventArgs.Empty);
         PreserveChk.IsCheckedChanged += (_, _) => { if (!_suppressEmit) PreserveHueChanged?.Invoke(this, EventArgs.Empty); };
 
         SwitchChannel(0);
+    }
+
+    private void RefreshPointReadout()
+    {
+        PointReadout.IsVisible = Canvas.SelectedPoint is not null;
+        if (Canvas.SelectedPoint is not { } point)
+        {
+            AutomationProperties.SetHelpText(Canvas, null);
+            return;
+        }
+        string readout = Loc.F($"输入 {point.X:0%} · 输出 {point.Y:0%}");
+        PointCoordinates.Text = readout;
+        AutomationProperties.SetHelpText(Canvas, readout);
+        string action = Canvas.SelectedPointIsEndpoint ? Loc.T("重置端点") : Loc.T("删除曲线点");
+        AutomationProperties.SetName(PointDelete, action);
+        ToolTip.SetTip(PointDelete, action);
+        PointDeleteIcon.Data = this.FindResource(Canvas.SelectedPointIsEndpoint ? "IcoReset" : "IcoTrash") as Geometry;
     }
 
     private void SwitchChannel(int idx)
@@ -78,7 +114,7 @@ public partial class CurveEditor : UserControl
         for (int i = 0; i < _buttons.Length; i++)
             _buttons[i].IsChecked = i == idx;
         Canvas.CurveColor = Colors[idx];
-        Canvas.SetPoints(_channels[idx]);
+        Canvas.SetPoints(_channels[idx], HasEndpoints);
         Canvas.SetHistogram(_chanHist[idx]);
     }
 
@@ -125,18 +161,20 @@ public partial class CurveEditor : UserControl
     public void ResetAll()
     {
         foreach (var ch in _channels) ch.Clear();
+        HasEndpoints = false;
         Canvas.SetPoints(_channels[_active]);
     }
 
     /// <summary>Load a frame's four channel curves + hue-preserve flag without raising change events.</summary>
     public void SetAll(IReadOnlyList<(double X, double Y)> m, IReadOnlyList<(double X, double Y)> r,
                        IReadOnlyList<(double X, double Y)> g, IReadOnlyList<(double X, double Y)> b,
-                       bool preserveHue)
+                       bool preserveHue, bool hasEndpoints = false)
     {
         _suppressEmit = true;
         Fill(0, m); Fill(1, r); Fill(2, g); Fill(3, b);
         PreserveChk.IsChecked = preserveHue;
-        Canvas.SetPoints(_channels[_active]);
+        HasEndpoints = hasEndpoints;
+        Canvas.SetPoints(_channels[_active], HasEndpoints);
         _suppressEmit = false;
 
         void Fill(int idx, IReadOnlyList<(double X, double Y)> pts)

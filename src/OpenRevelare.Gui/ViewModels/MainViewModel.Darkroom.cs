@@ -245,6 +245,17 @@ public partial class MainViewModel
 
     public void StepLamp(int channel, double stops) => DarkroomAction(() => SetAdditive(channel, Additive[channel] + stops));
 
+    public int DarkroomFinishingCount =>
+        (Black != 0 ? 1 : 0) + (Shadows != 0 ? 1 : 0) + (Highlights != 0 ? 1 : 0) +
+        (White != 0 ? 1 : 0) + (Saturation != 0 ? 1 : 0);
+
+    public bool HasDarkroomFinishing => DarkroomFinishingCount > 0;
+
+    public void ResetDarkroomFinishing() => DarkroomAction(() =>
+    {
+        Black = Shadows = Highlights = White = Saturation = 0;
+    });
+
     public void ResetDarkroomEnlarger() => DarkroomAction(() =>
     {
         if (ExposureU.Any(v => v != 0) || DarkroomPaperPreflash != 0 || PrePaperContrast != 1)

@@ -1744,12 +1744,22 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     [ObservableProperty] private double _temp;                     // 色温（±250，log 空间）
     [ObservableProperty] private double _tint;                     // 色调（±250，log 空间）
     [ObservableProperty] private double _exposureEv;               // 曝光（±3，output×2^EV）
-    [ObservableProperty] private double _black;                    // 黑场（±1，0=透传）
-    [ObservableProperty] private double _white;                    // 白场（±1，0=透传）
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(DarkroomFinishingCount), nameof(HasDarkroomFinishing))]
+    private double _black;                    // 黑场（±1，0=透传）
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(DarkroomFinishingCount), nameof(HasDarkroomFinishing))]
+    private double _white;                    // 白场（±1，0=透传）
     [ObservableProperty] private double _contrast;                 // 反差（±1）
-    [ObservableProperty] private double _highlights;               // 高光（±1）
-    [ObservableProperty] private double _shadows;                  // 阴影（±1）
-    [ObservableProperty] private double _saturation;               // 饱和度（±1）
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(DarkroomFinishingCount), nameof(HasDarkroomFinishing))]
+    private double _highlights;               // 高光（±1）
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(DarkroomFinishingCount), nameof(HasDarkroomFinishing))]
+    private double _shadows;                  // 阴影（±1）
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(DarkroomFinishingCount), nameof(HasDarkroomFinishing))]
+    private double _saturation;               // 饱和度（±1）
     partial void OnTempChanged(double value) { _loadedWbGains = null; ScheduleRender(singleFrameEdit: true); }
     partial void OnTintChanged(double value) { _loadedWbGains = null; ScheduleRender(singleFrameEdit: true); }
     partial void OnExposureEvChanged(double value) => ScheduleRender(singleFrameEdit: true);
@@ -2458,11 +2468,9 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     /// <summary>Push the four channel curves + hue-preserve flag from the editor and re-render.</summary>
     public void SetCurves(IReadOnlyList<(double X, double Y)> m, IReadOnlyList<(double X, double Y)> r,
                           IReadOnlyList<(double X, double Y)> g, IReadOnlyList<(double X, double Y)> b,
-                          bool preserveHue)
+                          bool preserveHue, bool hasEndpoints = true)
     {
-        // Anything arriving from the editor has been through EnsureEndpoints, so its ends are the
-        // user's own black and white point from here on.
-        _curveHasEndpoints = true;
+        _curveHasEndpoints = hasEndpoints;
         _curveM = new List<(double, double)>(m);
         _curveR = new List<(double, double)>(r);
         _curveG = new List<(double, double)>(g);

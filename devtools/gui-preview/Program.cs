@@ -160,7 +160,7 @@ internal static class Program
             Render("library", new Window { Content = new LibraryView { DataContext = vm.Library }, Width = 1280, Height = 800 });
             typeof(MainWindow).GetField("_bannerHintDismissed", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(main, true);
             typeof(MainWindow).GetMethod("ApplyBannerVisibility", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(main, new object[] { true });
-            if (!main.FindControl<Button>("CropApplyBtn")!.IsVisible || !main.FindControl<Button>("CropCancelBtn")!.IsVisible
+            if (!main.FindControl<Button>("CropDoneBtn")!.IsVisible || !main.FindControl<Button>("CropCancelBtn")!.IsVisible
                 || main.FindControl<Border>("Banner")!.IsVisible || main.FindControl<TextBlock>("BannerText")!.IsVisible)
                 throw new Exception("Dismissing crop explanation hid transaction actions");
             Loc.Apply("en");

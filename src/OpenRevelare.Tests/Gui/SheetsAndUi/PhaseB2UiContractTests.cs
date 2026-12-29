@@ -882,11 +882,13 @@ public sealed class PhaseB2UiContractTests
         Assert.True(Get<Border>("CalibrationFooter").IsVisible);
         Assert.True(window.CropFloatingPalette.IsVisible);
         Assert.False(Get<Border>("InspectorSyncFooter").IsVisible);
-        Assert.Contains("primary", Get<Button>("CropApplyBtn").Classes);
-        var actions = Get<StackPanel>("ContextCompletionBar");
-        Assert.Same(Get<Border>("StatusBar"), actions.FindAncestorOfType<Border>());
-        foreach (string action in new[] { "CropCancelBtn", "CropApplyBtn" })
-            Assert.Same(actions, Get<Button>(action).Parent);
+        var footer = Get<Border>("CropPaletteFooter");
+        foreach (string action in new[] { "CropCancelBtn", "CropDoneBtn" })
+            Assert.Same(footer, Get<Button>(action).FindAncestorOfType<Border>());
+        Assert.Same(Get<Button>("CropDoneBtn"), Assert.Single(footer.GetVisualDescendants().OfType<Button>(),
+            button => button.IsEffectivelyVisible && button.Classes.Contains("primary")));
+        Assert.DoesNotContain(Get<Border>("StatusBar").GetVisualDescendants().OfType<Button>(),
+            button => button.IsEffectivelyVisible && button.Classes.Contains("primary"));
         foreach (string action in new[] { "DustCancelBtn", "DustApplyBtn" })
             Assert.Same(window.DustPaletteFooter, Get<Button>(action).FindAncestorOfType<Border>());
         Assert.Equal(Loc.T("取消检测"), MainWindow.DustCancelLabel(MainWindow.DustOperation.DetectInfrared));
@@ -1085,6 +1087,9 @@ public sealed class PhaseB2UiContractTests
         try
         {
             window.Show();
+            window.QuickCropBtn.IsChecked = true;
+            window.QuickCropBtn.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            typeof(MainWindow).GetField("_bannerHintDismissed", flags)!.SetValue(window, false);
             typeof(MainWindow).GetMethod("ApplyBannerVisibility", flags)!.Invoke(window, [true]);
             window.UpdateLayout();
             var slot = window.FindControl<Panel>("NoticeSlot")!;
@@ -1096,7 +1101,7 @@ public sealed class PhaseB2UiContractTests
             Assert.Equal(new[] { "CropNotice", "LegacyNotice" }, overflow.Children.Select(c => c.Name));
             more.Flyout!.ShowAt(more);
             Avalonia.Threading.Dispatcher.UIThread.RunJobs();
-            Assert.True(window.FindControl<Button>("CropApplyBtn")!.IsEffectivelyVisible);
+            Assert.True(window.FindControl<Button>("CropDoneBtn")!.IsEffectivelyVisible);
             Assert.True(window.FindControl<Button>("CropCancelBtn")!.IsEffectivelyVisible);
             more.Flyout.Hide();
             vm.DismissLegacyColorPipelineNotice();
