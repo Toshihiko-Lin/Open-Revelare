@@ -5,10 +5,10 @@
   "order": 4,
   "revision": 1,
   "projectorKelvin": 6500,
-  "greyY": 0.15,
-  "anchor": 445,
-  "slope": 0.002,
+  "greyY": 0.165,
+  "apdOffset": 0.116952,
+  "slope": 0.002712543,
   "greyCode": 470,
-  "highlightExtensionStops": 0,
+  "highlightExtensionStops": 1,
   "highlightKneeCode": 685
 }

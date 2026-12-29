@@ -86,7 +86,7 @@ def main():
     for stock in catalog["stocks"]:
         recipe = next(r for r in recipes if r["id"] == stock["id"])
         require(all(stock[k] == v for k, v in recipe.items()), "stock recipe")
-        xyz = projection(stock)[0](q*1023) if args.spectral else None
+        project = projection(recipe)[0] if args.spectral else None
         for key in ("sdr","hdr"):
             member = stock[key]
             hdr = key == "hdr"
@@ -114,8 +114,8 @@ def main():
             require(probe_error < .015, f"tetrahedral order or domain error {probe_error}")
             require(error < .01, f"neutral interpolation error {error}")
             print(member["id"], "wedge peak", round(wedge[-1],4), "max reference code error",round(error,6))
-            if xyz is not None:
-                reference = encode(xyz,hdr)
+            if project is not None:
+                reference = encode(project(q*1023, hdr), hdr)
                 sample = tetrahedral(data,q)
                 import colour
                 colour.utilities.set_default_float_dtype(np.float64)
