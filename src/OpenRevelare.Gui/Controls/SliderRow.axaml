@@ -13,6 +13,24 @@
         <Style Selector="ctl|SliderRow:modified TextBlock#LabelText">
             <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
         </Style>
+        <Style Selector="Button#ResetDotBtn">
+            <Setter Property="Opacity" Value="0" />
+            <Setter Property="IsHitTestVisible" Value="False" />
+            <Setter Property="Focusable" Value="False" />
+        </Style>
+        <Style Selector="ctl|SliderRow:modified:pointerover Button#ResetDotBtn, ctl|SliderRow:modified:focus-within Button#ResetDotBtn">
+            <Setter Property="Opacity" Value="1" />
+            <Setter Property="IsHitTestVisible" Value="True" />
+            <Setter Property="Focusable" Value="True" />
+        </Style>
+        <Style Selector="ctl|SliderRow.trackOnly Button#ResetDotBtn, ctl|SliderRow.printerLight Button#ResetDotBtn">
+            <Setter Property="IsVisible" Value="False" />
+        </Style>
+        <Style Selector="Slider#Sld:focus-visible">
+            <Setter Property="FocusAdorner">
+                <Template><Border BorderBrush="{DynamicResource AccentBrush}" BorderThickness="1" CornerRadius="3" /></Template>
+            </Setter>
+        </Style>
         <Style Selector="ctl|SliderRow NumericUpDown#Spin">
             <Setter Property="Foreground" Value="{DynamicResource ReadoutBrush}" />
             <Setter Property="Background" Value="Transparent" />
@@ -40,6 +58,9 @@
         </Style>
         <Style Selector="ctl|SliderRow:modified Ellipse#ModifiedDot">
             <Setter Property="Opacity" Value="1" />
+        </Style>
+        <Style Selector="ctl|SliderRow:modified:pointerover Ellipse#ModifiedDot, ctl|SliderRow:modified:focus-within Ellipse#ModifiedDot">
+            <Setter Property="Opacity" Value="0" />
         </Style>
         <Style Selector="TextBlock#LabelText">
             <Setter Property="Foreground" Value="{DynamicResource TextDimBrush}" />
@@ -104,7 +125,11 @@
             <ColumnDefinition Width="Auto" />
             <ColumnDefinition Width="Auto" />
         </Grid.ColumnDefinitions>
-        <Grid Name="RowLabel" ColumnDefinitions="8,*,Auto">
+        <Grid Name="RowLabel" ColumnDefinitions="14,*,Auto">
+            <Button Name="ResetDotBtn" Width="14" Height="14" MinWidth="0" MinHeight="0" Padding="0" Classes="quiet"
+                    ToolTip.Tip="{i18n:T '重置'}" AutomationProperties.Name="{i18n:T '重置'}">
+                <ctl:Icon Width="10" Height="10" Data="{DynamicResource IcoReset}" />
+            </Button>
             <Ellipse Name="ModifiedDot" Width="4" Height="4" Fill="{DynamicResource AccentBrush}"
                      HorizontalAlignment="Left" VerticalAlignment="Center" IsHitTestVisible="False" />
             <TextBlock Name="LabelText" Grid.Column="1"
@@ -124,7 +149,7 @@
             <Canvas Name="TickBand" Grid.Row="1" Height="8" IsHitTestVisible="False" IsVisible="False" VerticalAlignment="Bottom" />
         </Grid>
         <ContentControl Grid.Column="2" Content="{Binding TrackTool, ElementName=Root}" VerticalAlignment="Center" />
-        <NumericUpDown Name="Spin" FontFamily="JetBrains Mono, Consolas, monospace"
+        <NumericUpDown Name="Spin" ToolTip.Tip="{i18n:T '左右拖动微调（Shift 更精细）· 点击输入'}" FontFamily="JetBrains Mono, Consolas, monospace"
                        Grid.Column="3" MinWidth="0"
                        Minimum="{Binding Minimum, ElementName=Root}"
                        Maximum="{Binding Maximum, ElementName=Root}"

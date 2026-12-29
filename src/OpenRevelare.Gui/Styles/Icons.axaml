@@ -19,6 +19,9 @@
     <!-- ── History / state ─────────────────────────────────────────────────── -->
     <StreamGeometry x:Key="IcoUndo">M2.5 6.5H9.5A3.5 3.5 0 0 1 9.5 13.5H6M2.5 6.5L5.5 3.5M2.5 6.5L5.5 9.5</StreamGeometry>
     <StreamGeometry x:Key="IcoRedo">M13.5 6.5H6.5A3.5 3.5 0 0 0 6.5 13.5H10M13.5 6.5L10.5 3.5M13.5 6.5L10.5 9.5</StreamGeometry>
+    <StreamGeometry x:Key="IcoLink">M6 10L10 6M7 4L8.5 2.5A3.54 3.54 0 0 1 13.5 7.5L12 9M4 7L2.5 8.5A3.54 3.54 0 0 0 7.5 13.5L9 12</StreamGeometry>
+    <StreamGeometry x:Key="IcoRefresh">M13.5 6A5.8 5.8 0 0 0 3 5M13.5 2.5V6H10M2.5 10A5.8 5.8 0 0 0 13 11M2.5 13.5V10H6</StreamGeometry>
+    <StreamGeometry x:Key="IcoInfo">M8 1.75A6.25 6.25 0 1 0 8 14.25A6.25 6.25 0 1 0 8 1.75M8 7.5V11M8 5V5.3</StreamGeometry>
     <StreamGeometry x:Key="IcoReset">M13 8A5 5 0 1 1 8 3M6.2 1.2L8 3L6.2 4.8</StreamGeometry>
 
     <!-- ── Viewing ─────────────────────────────────────────────────────────── -->

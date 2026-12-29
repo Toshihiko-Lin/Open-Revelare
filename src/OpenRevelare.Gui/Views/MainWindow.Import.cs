@@ -76,8 +76,11 @@ public partial class MainWindow
         if (Vm is not { } vm || !_importWorkflow.CanAcceptDrop(
                 !vm.HasLongTask && !_exitSave.IsClosePending, e.Data.Contains(DataFormats.Files))) return;
         var paths = e.Data.GetFiles()?.Select(f => f.TryGetLocalPath()).OfType<string>().ToArray() ?? [];
+        var (luts, others) = ImportFiles.PartitionLuts(paths);
+        if (luts.Length > 0) vm.ImportDroppedLuts(luts, others.Length > 0);
+        if (others.Length == 0) return;
         await _importWorkflow.HandleDropAsync<Models.ImportConfig>(
-            paths,
+            others,
             () => !vm.HasLongTask && !_exitSave.IsClosePending,
             rawPaths => Task.Run(() => ImportFiles.Collect(rawPaths)),
             () => new InfoDialog(Loc.T("打开工程"), Loc.T("请单独拖入一个工程；图像可另行加入卷。"))

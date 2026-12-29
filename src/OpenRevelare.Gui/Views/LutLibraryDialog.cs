@@ -26,7 +26,8 @@ internal sealed class LutLibraryDialog : Window
     {
         _folder = lutFolder;
         _hdr = hdrEnabled;
-        Title = Loc.T("管理 LUT 库…");
+        Classes.Add("dialog");
+        Title = Loc.T("LUT 资源库");
         Width = 740;
         Height = 540;
         MinWidth = 440;

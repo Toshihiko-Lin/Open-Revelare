@@ -1,5 +1,7 @@
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Layout;
 using Avalonia.Input;
 using Avalonia.Threading;
 using OpenRevelare.Gui.Services;
@@ -12,6 +14,23 @@ internal static class PaneGrip
     public static void Attach(Border grip, Dock pane, Func<double> current, Action<double?> resize)
     {
         bool horizontal = pane is Dock.Top or Dock.Bottom;
+        var pill = new Border
+        {
+            Classes = { "gripPill" }, IsHitTestVisible = false, CornerRadius = new CornerRadius(1),
+            Width = horizontal ? 24 : 2, Height = horizontal ? 2 : 24,
+            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center
+        };
+        var line = grip.Child;
+        grip.Child = null;
+        var handle = new Grid { IsHitTestVisible = false };
+        if (line != null) handle.Children.Add(line);
+        handle.Children.Add(pill);
+        grip.Child = handle;
+        if (string.IsNullOrWhiteSpace(AutomationProperties.GetName(grip)))
+            AutomationProperties.SetName(grip, Loc.T("调整面板尺寸"));
+        var reset = new MenuItem { Header = Loc.T("重置面板尺寸") };
+        reset.Click += (_, _) => { resize(null); Settings.Save(); };
+        grip.ContextMenu = new ContextMenu { ItemsSource = new[] { reset } };
         int sign = pane is Dock.Top or Dock.Left ? 1 : -1;
         (IPointer Pointer, double Origin, double Size)? drag = null;
         bool changed = false, posted = false;

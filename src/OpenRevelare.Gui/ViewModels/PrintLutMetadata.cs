@@ -58,8 +58,9 @@ internal static class PrintLutMetadata
                 return Off(Loc.F($"不支持 {probe.DeclaredInputText}"),
                     Loc.F($"不支持输入「{probe.DeclaredInputText}」，当前分支支持 {supported}。"));
             case LutProbeStatus.InvalidFormat:
+                return Off(Loc.T("格式错误"), probe.ErrorMessage ?? Loc.T("格式错误"));
             case LutProbeStatus.ReadError:
-                return Off(Loc.T("文件损坏"), probe.ErrorMessage ?? Loc.T("文件损坏"));
+                return Off(Loc.T("无法读取"), probe.ErrorMessage ?? Loc.T("无法读取"));
         }
         bool pqOutput = probe.OutputEncoding == LutOutputEncoding.Rec2020Pq;
         if (digital)

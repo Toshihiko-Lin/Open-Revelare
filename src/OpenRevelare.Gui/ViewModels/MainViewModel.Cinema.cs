@@ -254,6 +254,65 @@ public partial class MainViewModel
             : new(path, index, probe.Title, state, "folder:" + folder, folder);
     }
 
+    public string LutTargetFrameLabel => CurrentFrame is { } frame ? Loc.F($"#{Frames.IndexOf(frame) + 1} · 仅本帧") : "";
+    public string LutAcceptedInputBadge => IsFilmPrint ? Loc.T("输入：Cineon 全范围")
+        : HdrEnabled ? Loc.T("输入：Rec.2020 PQ") : Loc.T("输入：Rec.709 γ2.4 / sRGB");
+
+    public void ImportDroppedLut(string path)
+    {
+        if (IsCinemaDiWorkflow) SelectStock(path, CurrentFrame?.FrameId, creative: !IsFilmPrint);
+    }
+
+    internal void ImportDroppedLuts(string[] paths, bool mixed)
+    {
+        if (IsCinemaDiWorkflow && paths.Length == 1 && !mixed)
+        {
+            ImportDroppedLut(paths[0]);
+            return;
+        }
+        int imported = 0;
+        string? error = null;
+        foreach (string path in paths)
+        {
+            try
+            {
+                var probe = PrintLutMetadata.Read(path);
+                if (probe.Status != LutProbeStatus.Valid)
+                {
+                    error = probe.ErrorMessage ?? Path.GetFileName(path);
+                    continue;
+                }
+                PrintLuts.PlaceLutInCategory(LutFolderPath, path, "", copy: true);
+                imported++;
+            }
+            catch (Exception ex) { error = ex.Message; }
+        }
+        RefreshPrintLuts();
+        StatusText = Loc.F($"已将 {imported} 个 .cube 加入用户 LUT 库。") + (error == null ? "" : " " + error);
+    }
+
+    public void RelinkCinemaLut(string oldPath, string newPath)
+    {
+        if (string.IsNullOrWhiteSpace(oldPath) || PrintLuts.IsBuiltin(oldPath)) return;
+        bool Matches(string path) => string.Equals(path, oldPath, StringComparison.OrdinalIgnoreCase);
+        try
+        {
+            var lut = PrintLuts.ReadDetached(newPath);
+            if (lut.ImportError is { } error) throw new InvalidDataException(error);
+            foreach (var settings in Frames.Select(f => f.Params.CinemaDiSettings).Append(_cinemaDiSettings))
+            {
+                if (Matches(settings.DigitalCreativeLut)) settings.DigitalCreativeContract?.Verify(lut, newPath);
+                if (Matches(settings.PrintLut)) settings.ExternalContract?.Verify(lut, newPath, settings.PrintLutOutput);
+            }
+            PrintLuts.PublishImport(newPath, lut);
+            UpdateLutReferences(path => Matches(path) ? newPath : path);
+            RefreshPrintLuts();
+            ScheduleRender(singleFrameEdit: true);
+            RestartThumbnails();
+        }
+        catch (Exception ex) { StatusText = Loc.F($"无法载入 LUT：{ex.Message}"); }
+    }
+
     private string _selectedLutCategoryKey = "";
     public string SelectedLutCategoryKey
     {
@@ -266,10 +325,14 @@ public partial class MainViewModel
     }
 
     private string _lutSearchQuery = "";
+    public bool HasLutSearchQuery => !string.IsNullOrWhiteSpace(LutSearchQuery);
     public string LutSearchQuery
     {
         get => _lutSearchQuery;
-        set => SetProperty(ref _lutSearchQuery, value ?? "");
+        set
+        {
+            if (SetProperty(ref _lutSearchQuery, value ?? "")) OnPropertyChanged(nameof(HasLutSearchQuery));
+        }
     }
 
     internal IReadOnlyList<LutCategoryChip> LutCategories
@@ -454,7 +517,8 @@ public partial class MainViewModel
 
     public bool HasCreativeLook => IsCinemaDiWorkflow && !IsFilmPrint && _cinemaDiSettings.DigitalCreativeContract != null;
     public bool CreativeBypassed => _cinemaDiSettings.DigitalCreativeContract?.AppliesTo(HdrEnabled) == false;
-    public bool ShowCreativeStrength => HasCreativeLook && !CreativeBypassed && !HasLutImport;
+    public bool ShowCreativeStrengthBar => HasCreativeLook;
+    public bool ShowCreativeStrength => HasCreativeLook && !CreativeBypassed;
     public double DigitalCreativeLutStrength
     {
         get => _cinemaDiSettings.DigitalCreativeLutStrength;
@@ -470,13 +534,17 @@ public partial class MainViewModel
 
     private void NotifyCreativeLook()
     {
+        OnPropertyChanged(nameof(LutAcceptedInputBadge));
+        OnPropertyChanged(nameof(HasCreativeLook));
+        OnPropertyChanged(nameof(CreativeBypassed));
+        OnPropertyChanged(nameof(ShowCreativeStrengthBar));
         OnPropertyChanged(nameof(ShowCreativeStrength));
         OnPropertyChanged(nameof(DigitalCreativeLutStrength));
         OnPropertyChanged(nameof(DiSignalStatusText));
         NotifyLutCategories();
     }
 
-    internal string ImagingStatus
+    public string ImagingStatus
     {
         get
         {
@@ -518,7 +586,7 @@ public partial class MainViewModel
 
     private void ScheduleGallery()
     {
-        if (_disposed || !IsCinemaDiWorkflow || HasLutImport || !IsDevelopOpen || !HasImage ||
+        if (_disposed || !IsCinemaDiWorkflow || !IsDevelopOpen || !HasImage ||
             _previewWorking is not { } source || _printLutPaths.Count < 2)
         {
             ClearGallery();
@@ -621,6 +689,10 @@ public partial class MainViewModel
 
     private void TrackDiSignal(object? sender, PropertyChangedEventArgs e)
     {
+        if (e.PropertyName is nameof(CurrentFramePosition) or nameof(CurrentFrame))
+            OnPropertyChanged(nameof(LutTargetFrameLabel));
+        if (e.PropertyName is nameof(DiSignalStatusText) or nameof(CinemaStocks) or nameof(DigitalCreativeLutStrength))
+            OnPropertyChanged(nameof(ImagingStatus));
         if (e.PropertyName is nameof(IsCinemaDiWorkflow) or nameof(IsDevelopOpen) or nameof(HasImage)
             or nameof(PreviewImage) or nameof(PrintLutIndex) or nameof(PrintLutOutputIndex) or nameof(CinemaStocks)) ScheduleGallery();
         if (e.PropertyName == nameof(CurrentFrame)) ClearGallery();

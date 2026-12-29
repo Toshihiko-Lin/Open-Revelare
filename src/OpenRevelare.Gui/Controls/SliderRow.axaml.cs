@@ -132,6 +132,7 @@ public partial class SliderRow : UserControl
     public SliderRow()
     {
         InitializeComponent();
+        this.FindControl<Button>("ResetDotBtn")!.Click += (_, _) => ResetToDefault();
         // Resolved by name, not through the generated field: this control loads its XAML with a
         // hand-written InitializeComponent, which bypasses the generated name assignments — the
         // field compiles but is still null here.

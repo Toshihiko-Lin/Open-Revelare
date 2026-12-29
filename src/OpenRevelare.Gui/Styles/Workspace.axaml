@@ -127,6 +127,12 @@
     <Style Selector="Button.navNode:focus-visible /template/ ContentPresenter#PART_ContentPresenter">
         <Setter Property="BorderBrush" Value="{DynamicResource FocusBrush}" />
     </Style>
+    <Style Selector="ctl|SliderRow NumericUpDown#Spin, ctl|SliderRow NumericUpDown#Spin /template/ TextBox">
+        <Setter Property="Cursor" Value="SizeWestEast" />
+    </Style>
+    <Style Selector="ctl|SliderRow NumericUpDown#Spin:focus-within, ctl|SliderRow NumericUpDown#Spin:focus-within /template/ TextBox">
+        <Setter Property="Cursor" Value="IBeam" />
+    </Style>
     <Style Selector="Button.saveStatus:not(.warning)">
         <Setter Property="Foreground" Value="{DynamicResource TextMutedBrush}" />
     </Style>
@@ -773,11 +779,14 @@
     <Style Selector="Border.diGrip">
         <Setter Property="Background" Value="Transparent" />
     </Style>
-    <Style Selector="Border.diGrip > Border">
+    <Style Selector="Border.diGrip Grid > Border">
         <Setter Property="Background" Value="{DynamicResource BorderBrush2}" />
         <Setter Property="IsHitTestVisible" Value="False" />
     </Style>
-    <Style Selector="Border.diGrip:pointerover > Border, Border.diGrip:focus > Border, Border.diGrip.dragging > Border">
+    <Style Selector="Border.diGrip Border.gripPill">
+        <Setter Property="Background" Value="{DynamicResource TextMuteBrush}" />
+    </Style>
+    <Style Selector="Border.diGrip:pointerover Border, Border.diGrip:focus Border, Border.diGrip.dragging Border">
         <Setter Property="Background" Value="{DynamicResource AccentBrush}" />
     </Style>
     <Style Selector="Grid#GradingConsole Button, Grid#GradingConsole ToggleButton, Grid#SerialGraph Button, Grid#SerialGraph ToggleButton">
@@ -832,9 +841,25 @@
         <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
         <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
     </Style>
+    <Style Selector="Button.saveStatus.warning">
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="BorderBrush" Value="{DynamicResource WarnBrush}" />
+        <Setter Property="Foreground" Value="{DynamicResource WarnBrush}" />
+    </Style>
+    <Style Selector="Grid#GradingConsole Button.cardOverflow">
+        <Setter Property="Background" Value="{DynamicResource Panel2Brush}" />
+        <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
+        <Setter Property="Cursor" Value="Hand" />
+    </Style>
+    <Style Selector="Grid#GradingConsole Button.stockCard.unavailable Image">
+        <Setter Property="Opacity" Value="0.5" />
+    </Style>
+    <Style Selector="Grid#GradingConsole Button.stockCard:focus-visible /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="BorderBrush" Value="{DynamicResource FocusBrush}" />
+    </Style>
     <Style Selector="Grid#GradingConsole Button.stockCard.unavailable">
-        <Setter Property="Opacity" Value="0.45" />
-        <Setter Property="Foreground" Value="{DynamicResource TextDimBrush}" />
+        <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
         <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush2}" />
         <Setter Property="Cursor" Value="Arrow" />
     </Style>

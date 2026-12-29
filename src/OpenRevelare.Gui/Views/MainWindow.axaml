@@ -416,10 +416,15 @@
                 BorderBrush="{DynamicResource PaneDividerBrush}" BorderThickness="0,1,0,0">
             <Grid ColumnDefinitions="Auto,Auto,*,Auto,Auto,Auto,Auto">
                 <Button Name="SaveStatus" Grid.Column="0" IsHitTestVisible="{Binding SaveNeedsAttention}" Focusable="{Binding SaveNeedsAttention}" Classes="saveStatus quiet" Classes.warning="{Binding SaveNeedsAttention}"
-                        Content="{Binding SaveStatusText}" Click="OnRetrySaveClick"
+                        Click="OnRetrySaveClick"
                         IsVisible="{Binding HasSaveStatus}"
                         ToolTip.Tip="{Binding SaveStatusDetail}" Padding="6,1" MinHeight="20"
-                        FontSize="11" Margin="0,0,8,0" />
+                        FontSize="11" Margin="0,0,8,0">
+                    <StackPanel Orientation="Horizontal" Spacing="5">
+                        <TextBlock Text="{Binding SaveStatusText}" />
+                        <TextBlock IsVisible="{Binding SaveNeedsAttention}" FontWeight="SemiBold" Text="{i18n:T '重试保存'}" />
+                    </StackPanel>
+                </Button>
                 <ProgressBar Grid.Column="1" IsIndeterminate="True" Width="64" Height="2" Margin="0,0,10,0"
                              IsVisible="{Binding ShowProgress}" VerticalAlignment="Center" />
                 <TextBlock Grid.Column="2" Name="ContextStatus" Text="{Binding DisplayStatus}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
@@ -1737,7 +1742,7 @@
                         <Border Width="2" />
                     </Border>
                     <Grid Grid.Column="2" RowDefinitions="28,*" Margin="6,0">
-                        <Grid ColumnDefinitions="*,Auto">
+                        <Grid ColumnDefinitions="2*,3*">
                             <Viewbox StretchDirection="DownOnly" HorizontalAlignment="Left">
                                 <StackPanel Orientation="Horizontal">
                                     <RadioButton Name="StockTab" Classes="segment" GroupName="diDeck" IsChecked="True" Tag="2" Content="{i18n:T '03 成像'}" Click="OnDiStage" />
@@ -1745,104 +1750,207 @@
                                     <RadioButton Name="ScopesTab" Classes="segment" GroupName="diDeck" Content="{i18n:T '示波器'}" Click="OnDiScopes" />
                                 </StackPanel>
                             </Viewbox>
-                            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="2" IsVisible="{Binding #StockDeck.IsVisible}">
-                                <Button Name="CinemaOpenLutFolderBtn" Classes="ghost" Content="{i18n:T '目录'}" Click="OnOpenLutFolderClick" ToolTip.Tip="{i18n:T '打开用户 LUT 文件夹（支持建子文件夹自动分类）'}" />
-                                <Button Name="CinemaRefreshLutBtn" Classes="ghost icon" Click="OnRefreshLutListClick" ToolTip.Tip="{i18n:T '刷新 LUT 列表'}" AutomationProperties.Name="{i18n:T '刷新 LUT 列表'}">
-                                    <ctl:Icon Data="{StaticResource IcoReset}" />
-                                </Button>
-                                <Button Name="CinemaImportLutBtn" Classes="ghost" Content="+ .cube…" Click="OnCinemaImportLut" ToolTip.Tip="{i18n:T '导入 LUT…'}" />
-                                <Button Name="CinemaApplyLutRollBtn" Classes="ghost" Content="{i18n:T '应用到整卷'}" Click="OnApplyLutRoll" ToolTip.Tip="{i18n:T '同步成像分支与拷贝片'}" />
-                            </StackPanel>
+                            <Viewbox Grid.Column="1" HorizontalAlignment="Right" StretchDirection="DownOnly" MaxHeight="28">
+                                <StackPanel Orientation="Horizontal" Spacing="2" IsVisible="{Binding #StockDeck.IsVisible}">
+                                    <TextBlock Name="LutTargetFrameBadge" VerticalAlignment="Center" FontSize="11" Text="{Binding LutTargetFrameLabel}" />
+                                    <Button Name="CinemaOpenLutFolderBtn" Classes="ghost icon" AutomationProperties.Name="{i18n:T '目录'}" Click="OnOpenLutFolderClick" ToolTip.Tip="{i18n:T '打开用户 LUT 文件夹（支持建子文件夹自动分类）'}">
+                                        <ctl:Icon Data="{StaticResource IcoFolder}" />
+                                    </Button>
+                                    <Button Name="CinemaRefreshLutBtn" Classes="ghost icon" Click="OnRefreshLutListClick" ToolTip.Tip="{i18n:T '刷新 LUT 列表'}" AutomationProperties.Name="{i18n:T '刷新 LUT 列表'}">
+                                        <ctl:Icon Data="{StaticResource IcoRefresh}" />
+                                    </Button>
+                                    <Button Name="CinemaImportLutBtn" Classes="tonal btnMicro" Content="{i18n:T '＋ 导入 .cube'}" Click="OnCinemaImportLut" ToolTip.Tip="{i18n:T '导入 LUT…'}" />
+                                    <Button Name="CinemaApplyLutRollBtn" Classes="ghost btnMicro" Content="{i18n:T '同步整卷…'}" Click="OnOpenCinemaRollSync">
+                                        <Button.Flyout>
+                                            <Flyout>
+                                                <StackPanel Width="268" Spacing="10">
+                                                    <TextBlock Name="CinemaRollSyncSummary" Text="{Binding CinemaRollSyncSummary}" TextWrapping="Wrap" />
+                                                    <Button Name="ConfirmCinemaApplyLutRollBtn" Classes="primary" Content="{i18n:T '确认同步'}"
+                                                            IsEnabled="{Binding HasCinemaRollSyncTargets}" Click="OnConfirmCinemaRollSync" />
+                                                </StackPanel>
+                                            </Flyout>
+                                        </Button.Flyout>
+                                    </Button>
+                                </StackPanel>
+                            </Viewbox>
                         </Grid>
-                        <Grid Name="StockDeck" Grid.Row="1" RowDefinitions="Auto,*,Auto,Auto" Margin="0,4">
-                            <Border Classes="segmentGroove">
-                                <Grid ColumnDefinitions="*,*">
-                                    <RadioButton Name="DigitalCinemaBranch" Classes="segment" GroupName="diBranch" IsChecked="{Binding !IsFilmPrint, Mode=OneWay}" Content="{i18n:T '现代数字电影'}" Click="OnCinemaBranch" />
-                                    <RadioButton Name="FilmPrintBranch" Grid.Column="1" Classes="segment" GroupName="diBranch" IsChecked="{Binding IsFilmPrint, Mode=OneWay}" Content="{i18n:T '模拟拷贝片'}" Click="OnCinemaBranch" />
+                        <Grid Name="StockDeck" Grid.Row="1" Margin="0,4">
+                            <Border Name="FocusLutBar" IsVisible="False" VerticalAlignment="Center" Background="{DynamicResource Panel2Brush}" Padding="5">
+                                <Grid ColumnDefinitions="*,Auto,Auto,Auto">
+                                    <TextBlock Name="FocusLutName" VerticalAlignment="Center" Text="{Binding ImagingStatus}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding ImagingStatus}" />
+                                    <TextBlock Grid.Column="1" Margin="4,0" VerticalAlignment="Center" IsVisible="{Binding HasCreativeLook}" Text="{Binding DigitalCreativeLutStrength, StringFormat={}{0:P0}}" />
+                                    <Button Grid.Column="2" Name="FocusImportLutBtn" Classes="btnMicro tonal" Content="＋ .cube" Click="OnCinemaImportLut" />
+                                    <Button Grid.Column="3" Name="ExpandFocusLutBtn" Classes="btnMicro" Content="{i18n:T '展开 LUT 画廊'}" Click="OnExpandFocusLut" />
                                 </Grid>
                             </Border>
-                            <Grid Grid.Row="1" RowDefinitions="Auto,Auto,*,Auto" IsVisible="{Binding ShowStockCards}">
-                                <StackPanel IsVisible="{Binding ShowDigitalInfo}" Spacing="2" Margin="4">
-                                    <TextBlock Text="{Binding OutputTargetSummary}" FontSize="11" TextTrimming="CharacterEllipsis" />
-                                    <WrapPanel IsVisible="{Binding ShowLegacyDigitalNotice}">
-                                        <Button Name="UpgradeDigitalButton" Classes="btnMicro" Content="{i18n:T '升级至 ACES 2'}" Click="OnUpgradeDigital" />
-                                        <Button Name="UpgradeRollDigitalButton" Classes="btnMicro" Margin="4,0" Content="{i18n:T '整卷升级'}" Click="OnUpgradeRollDigital" />
-                                        <TextBlock Name="LegacyDigitalNotice" IsVisible="{Binding ShowLegacyDigitalNotice}" Text="{i18n:T '旧版数字电影使用经典曲线，升级后可选择 ACES 2 显示基准'}" FontSize="11" TextWrapping="Wrap" VerticalAlignment="Center" />
-                                    </WrapPanel>
-                                    <Border Name="Aces2ReferenceBar" Classes="segmentGroove" IsVisible="{Binding ShowAces2Controls}" HorizontalAlignment="Left" Margin="0,2,0,0">
-                                        <StackPanel Orientation="Horizontal">
-                                            <RadioButton Name="Aces2ModernDisplayBtn" Classes="segment" GroupName="aces2Ref"
-                                                         IsChecked="{Binding IsAces2ModernDisplay, Mode=OneWay}"
-                                                         Content="{i18n:T '现代显示'}" Click="OnAces2ReferenceMode"
-                                                         ToolTip.Tip="{i18n:T '偏现代桌面显示观感：SDR 中灰对齐 0.183，HDR 按相对白点延展高光，不改变 02 配光'}" />
-                                            <RadioButton Name="Aces2CinemaRefBtn" Classes="segment" GroupName="aces2Ref"
-                                                         IsChecked="{Binding IsAces2CinemaReference, Mode=OneWay}"
-                                                         Content="{i18n:T '忠于电影'}" Click="OnAces2ReferenceMode"
-                                                         ToolTip.Tip="{i18n:T '严格遵循学院 ACES 2.0 暗室母版标准：SDR 100 nit（中灰 0.10），HDR 按 100 nit 绝对白映射'}" />
-                                        </StackPanel>
+                            <Grid Name="FullLutDeck" RowDefinitions="Auto,*,Auto,Auto">
+                                <StackPanel>
+                                    <Border Classes="segmentGroove">
+                                        <Grid ColumnDefinitions="*,*">
+                                            <RadioButton Name="DigitalCinemaBranch" Classes="segment" GroupName="diBranch" IsChecked="{Binding !IsFilmPrint, Mode=OneWay}" Content="{i18n:T '现代数字电影'}" Click="OnCinemaBranch" />
+                                            <RadioButton Name="FilmPrintBranch" Grid.Column="1" Classes="segment" GroupName="diBranch" IsChecked="{Binding IsFilmPrint, Mode=OneWay}" Content="{i18n:T '模拟拷贝片'}" Click="OnCinemaBranch" />
+                                        </Grid>
                                     </Border>
-                                </StackPanel>
-                                <StackPanel Grid.Row="1" Margin="4,0,4,4" Spacing="4" IsVisible="{Binding ShowLutCategories}">
-                                    <Grid ColumnDefinitions="*,Auto">
-                                        <WrapPanel Name="LutCategoryBar" VerticalAlignment="Center" />
-                                        <TextBox Name="LutSearchBox" Grid.Column="1" Width="120" Margin="6,0,0,0" FontSize="11" MinHeight="22" Padding="6,2" VerticalAlignment="Top"
-                                                 Watermark="{i18n:T '筛选 LUT…'}" Text="{Binding LutSearchQuery, Mode=TwoWay}" />
-                                    </Grid>
-                                    <StackPanel Name="LutFolderEditBar" Orientation="Horizontal" Spacing="4" IsVisible="False">
-                                        <TextBox Name="LutFolderNameInput" Width="160" FontSize="11" MinHeight="22" Padding="6,2" Watermark="{i18n:T '输入文件夹名称…'}" KeyDown="OnLutFolderInputKeyDown" />
-                                        <Button Name="LutFolderConfirmBtn" Classes="btnMicro" Content="{i18n:T '确定'}" Click="OnConfirmLutFolderEdit" />
-                                        <Button Name="LutFolderCancelBtn" Classes="btnMicro" Content="{i18n:T '取消'}" Click="OnCancelLutFolderEdit" />
+                                    <StackPanel Name="LutSpecBar" Orientation="Horizontal" Spacing="6" Margin="4,1">
+                                        <Border Background="{DynamicResource Panel2Brush}" Padding="5,2" CornerRadius="3">
+                                            <TextBlock FontSize="11" VerticalAlignment="Center" Text="3D .cube" />
+                                        </Border>
+                                        <Border Background="{DynamicResource Panel2Brush}" Padding="5,2" CornerRadius="3">
+                                            <TextBlock Name="LutSpecDomainBadge" FontSize="11" VerticalAlignment="Center" Text="{Binding LutAcceptedInputBadge}" />
+                                        </Border>
+                                        <Button Name="LutSpecInfoBtn" Classes="ghost btnMicro" Content="{i18n:T '规格 ⓘ'}">
+                                            <Button.Flyout>
+                                                <Flyout>
+                                                    <TextBlock Width="280" TextWrapping="Wrap" Text="{i18n:T 'LUT_3D_SIZE 2–256，不支持 1D。DCI-P3 仅作输出编码。PQ 母版峰值 204–10000 nit。'}" />
+                                                </Flyout>
+                                            </Button.Flyout>
+                                        </Button>
                                     </StackPanel>
                                 </StackPanel>
-                                <ScrollViewer Grid.Row="2" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
-                                    <WrapPanel Name="StockCards" ContextRequested="OnStockCardsContextRequested" />
-                                </ScrollViewer>
-                                <ctl:SliderRow Name="CreativeStrength" Grid.Row="3" Label="{i18n:T '强度'}" Minimum="0" Maximum="1"
-                                    Decimals="2" Increment="0.01" DefaultValue="1" IsVisible="{Binding ShowCreativeStrength}" Value="{Binding DigitalCreativeLutStrength}" />
-                            </Grid>
-                            <ScrollViewer Grid.Row="1" IsVisible="{Binding HasLutImport}" HorizontalScrollBarVisibility="Disabled">
-                              <StackPanel Spacing="4">
-                                <TextBlock Text="{Binding LutImportTitle}" TextTrimming="CharacterEllipsis" />
-                                <StackPanel IsVisible="{Binding IsCreativeDraft}" Spacing="2">
-                                    <TextBlock Classes="fieldLabel" Text="{i18n:T 'LUT 输入'}" />
-                                    <ListBox Name="CreativeInput" IsEnabled="{Binding NeedsCreativeInput}" SelectedIndex="{Binding CreativeInputIndex, Mode=TwoWay}">
-                                        <ListBoxItem IsEnabled="{Binding !HdrEnabled}" Content="Rec.709 Gamma 2.4" />
-                                        <ListBoxItem IsEnabled="{Binding !HdrEnabled}" Content="sRGB" />
-                                        <ListBoxItem IsEnabled="{Binding HdrEnabled}" Content="Rec.2020 ST 2084 PQ" />
-                                    </ListBox>
-                                </StackPanel>
-                                <StackPanel Orientation="Horizontal" IsVisible="{Binding IsPqDraft}">
-                                    <CheckBox IsVisible="{Binding !IsCreativeDraft}" IsChecked="{Binding ConfirmDerivedSdr, Mode=TwoWay}">
-                                        <Grid>
-                                            <TextBlock IsVisible="{Binding RequiresDerivedSdr}" Text="{i18n:T '需要派生 SDR'}" />
-                                            <TextBlock IsVisible="{Binding !RequiresDerivedSdr}" Text="{i18n:T '派生 SDR'}" />
+                                <Grid Grid.Row="1" RowDefinitions="Auto,*,Auto" ColumnDefinitions="*,Auto" IsVisible="{Binding ShowStockCards}">
+                                    <StackPanel Grid.ColumnSpan="2" Margin="4,0" Spacing="2" IsVisible="{Binding ShowLutCategories}">
+                                        <Grid ColumnDefinitions="*,Auto">
+                                            <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
+                                                <ScrollViewer.Styles>
+                                                    <Style Selector="ScrollBar:horizontal">
+                                                        <Setter Property="Height" Value="5" />
+                                                        <Setter Property="MinHeight" Value="0" />
+                                                    </Style>
+                                                </ScrollViewer.Styles>
+                                                <WrapPanel Name="LutCategoryBar" VerticalAlignment="Center" />
+                                            </ScrollViewer>
+                                            <Grid Grid.Column="1" Width="148" Margin="4,0,0,0">
+                                                <TextBox Name="LutSearchBox" FontSize="11" Height="28" MinHeight="28" Padding="6,2,24,2"
+                                                        Watermark="{i18n:T '搜索名称或文件夹…'}" Text="{Binding LutSearchQuery, Mode=TwoWay}" />
+                                                <Button Name="LutSearchClearBtn" Classes="ghost btnMicro" Content="×" HorizontalAlignment="Right" Width="24" Padding="0"
+                                                        AutomationProperties.Name="{i18n:T '清除筛选'}" IsVisible="{Binding HasLutSearchQuery}" Click="OnClearLutSearch" />
+                                            </Grid>
                                         </Grid>
-                                    </CheckBox>
-                                    <NumericUpDown Minimum="204" Maximum="10000" Value="{Binding LutMasterPeak, Mode=TwoWay}" Width="112" />
-                                    <TextBlock Text="nits" VerticalAlignment="Center" />
-                                </StackPanel>
-                                <CheckBox IsVisible="{Binding !IsCreativeDraft}" Content="{i18n:T '确认输入为全范围 Cineon 印片密度'}" IsChecked="{Binding ConfirmCineonInput, Mode=TwoWay}" IsEnabled="{Binding NeedsCineonConfirmation}" />
-                                <CheckBox Name="CopyLutToLibraryCheck" IsVisible="{Binding CanCopyImportedLutToLibrary}"
-                                          IsChecked="{Binding CopyImportedLutToLibrary, Mode=TwoWay}" Content="{Binding CopyImportedLutLabel}" />
-                                <StackPanel Orientation="Horizontal" Spacing="6">
-                                    <Button Content="{i18n:T '应用'}" Click="OnConfirmLutImport" />
-                                    <Button Content="{i18n:T '取消'}" Click="OnCancelLutImport" />
-                                </StackPanel>
-                              </StackPanel>
-                            </ScrollViewer>
-                            <Grid Grid.Row="2" ColumnDefinitions="100,*" IsVisible="{Binding ShowLutOutput}">
-                                <TextBlock Classes="fieldLabel" Text="{i18n:T 'LUT 输出 (CST)'}" />
-                                <ComboBox Name="PrintLutContractCombo" Grid.Column="1" HorizontalAlignment="Stretch" IsEnabled="{Binding CanEditPrintLutContract}"
-                                    PlaceholderText="{i18n:T '请选择输出编码'}"
-                                    AutomationProperties.Name="{i18n:T 'LUT 输出 (CST)'}"
-                                    SelectedIndex="{Binding PrintLutOutputIndex, Mode=TwoWay}">
-                                    <ComboBoxItem Content="Rec.709 Gamma 2.4" />
-                                    <ComboBoxItem Content="DCI-P3 Gamma 2.6" />
-                                    <ComboBoxItem Content="sRGB" />
-                                    <ComboBoxItem Content="{i18n:T 'Rec.2100 ST2084（HDR · PQ）'}" />
-                                </ComboBox>
+                                        <Border Name="LutSearchEmptyHint" IsVisible="False" Background="{DynamicResource Panel2Brush}">
+                                            <WrapPanel>
+                                                <TextBlock FontSize="11" VerticalAlignment="Center" Text="{i18n:T '当前筛选无匹配 LUT'}" />
+                                                <Button Name="LutSearchResetBtn" Classes="btnMicro" Content="{i18n:T '清除筛选'}" Click="OnResetLutFilters" />
+                                            </WrapPanel>
+                                        </Border>
+                                        <StackPanel Name="LutFolderEditBar" Orientation="Horizontal" Spacing="4" IsVisible="False">
+                                            <TextBox Name="LutFolderNameInput" Width="160" FontSize="11" MinHeight="22" Padding="6,2" Watermark="{i18n:T '输入文件夹名称…'}" KeyDown="OnLutFolderInputKeyDown" />
+                                            <Button Name="LutFolderConfirmBtn" Classes="btnMicro" Content="{i18n:T '确定'}" Click="OnConfirmLutFolderEdit" />
+                                            <Button Name="LutFolderCancelBtn" Classes="btnMicro" Content="{i18n:T '取消'}" Click="OnCancelLutFolderEdit" />
+                                        </StackPanel>
+                                    </StackPanel>
+                                    <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+                                        <StackPanel>
+                                            <StackPanel IsVisible="{Binding ShowDigitalInfo}" Spacing="2" Margin="4">
+                                                <TextBlock Text="{Binding OutputTargetSummary}" FontSize="11" TextTrimming="CharacterEllipsis" />
+                                                <WrapPanel IsVisible="{Binding ShowLegacyDigitalNotice}">
+                                                    <Button Name="UpgradeDigitalButton" Classes="btnMicro" Content="{i18n:T '升级至 ACES 2'}" Click="OnUpgradeDigital" />
+                                                    <Button Name="UpgradeRollDigitalButton" Classes="btnMicro" Margin="4,0" Content="{i18n:T '整卷升级'}" Click="OnUpgradeRollDigital" />
+                                                    <TextBlock Name="LegacyDigitalNotice" IsVisible="{Binding ShowLegacyDigitalNotice}" Text="{i18n:T '旧版数字电影使用经典曲线，升级后可选择 ACES 2 显示基准'}" FontSize="11" TextWrapping="Wrap" VerticalAlignment="Center" />
+                                                </WrapPanel>
+                                                <Border Name="Aces2ReferenceBar" Classes="segmentGroove" IsVisible="{Binding ShowAces2Controls}" HorizontalAlignment="Left" Margin="0,2,0,0">
+                                                    <StackPanel Orientation="Horizontal">
+                                                        <RadioButton Name="Aces2ModernDisplayBtn" Classes="segment" GroupName="aces2Ref"
+                                                                IsChecked="{Binding IsAces2ModernDisplay, Mode=OneWay}"
+                                                                Content="{i18n:T '现代显示'}" Click="OnAces2ReferenceMode"
+                                                                ToolTip.Tip="{i18n:T '偏现代桌面显示观感：SDR 中灰对齐 0.183，HDR 按相对白点延展高光，不改变 02 配光'}" />
+                                                        <RadioButton Name="Aces2CinemaRefBtn" Classes="segment" GroupName="aces2Ref"
+                                                                IsChecked="{Binding IsAces2CinemaReference, Mode=OneWay}"
+                                                                Content="{i18n:T '忠于电影'}" Click="OnAces2ReferenceMode"
+                                                                ToolTip.Tip="{i18n:T '严格遵循学院 ACES 2.0 暗室母版标准：SDR 100 nit（中灰 0.10），HDR 按 100 nit 绝对白映射'}" />
+                                                    </StackPanel>
+                                                </Border>
+                                            </StackPanel>
+                                            <WrapPanel Name="StockCards" />
+                                        </StackPanel>
+                                    </ScrollViewer>
+                                    <Grid Name="CreativeStrengthBar" Grid.Row="2" Grid.ColumnSpan="2" ColumnDefinitions="*,Auto" IsVisible="{Binding ShowCreativeStrengthBar}">
+                                        <ctl:SliderRow Name="CreativeStrength" Label="{i18n:T '强度'}" Minimum="0" Maximum="1"
+                                                Decimals="2" Increment="0.01" DefaultValue="1" IsEnabled="{Binding !CreativeBypassed}" Value="{Binding DigitalCreativeLutStrength}" />
+                                        <TextBlock Name="CreativeBypassedBadge" Grid.Column="1" VerticalAlignment="Center" FontSize="11" Foreground="{DynamicResource WarnBrush}"
+                                                IsVisible="{Binding CreativeBypassed}" Text="{i18n:T '已旁路 · 与当前动态范围不匹配'}" />
+                                    </Grid>
+                                    <Border Name="LutImportDrawer" Grid.Row="1" Grid.Column="1" IsVisible="{Binding HasLutImport}" Padding="6,4"
+                                            Background="{DynamicResource Panel2Brush}" BorderBrush="{DynamicResource BorderBrush2}" BorderThickness="1,1,0,0">
+                                        <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+                                            <StackPanel Spacing="4">
+                                                <Grid ColumnDefinitions="*,Auto">
+                                                    <TextBlock Text="{Binding LutDraftFile}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding LutDraftFile}" />
+                                                    <TextBlock Grid.Column="1" Text="{Binding LutDraftTargetLabel}" />
+                                                </Grid>
+                                                <Grid Name="LutSignalDiagram" ColumnDefinitions="*,Auto,*,Auto,*">
+                                                    <Grid.Styles>
+                                                        <Style Selector="Border.signalStage.unknown"><Setter Property="BorderBrush" Value="{DynamicResource WarnBrush}" /></Style>
+                                                    </Grid.Styles>
+                                                    <Border Grid.Column="0" Classes="signalStage" Classes.unknown="{Binding !LutInputLocked}" BorderThickness="1" CornerRadius="3" Padding="2">
+                                                        <StackPanel>
+                                                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                                                                <ctl:Icon Name="LutInputLock" Width="11" Height="11" Data="{StaticResource IcoLock}" IsVisible="{Binding LutInputLocked}" />
+                                                                <TextBlock FontSize="10" Text="{i18n:T '输入'}" />
+                                                            </StackPanel>
+                                                            <TextBlock FontSize="11" TextAlignment="Center" TextWrapping="Wrap" Text="{Binding LutDraftInput}" />
+                                                        </StackPanel>
+                                                    </Border>
+                                                    <TextBlock Grid.Column="1" VerticalAlignment="Center" Text="→" />
+                                                    <StackPanel Grid.Column="2" VerticalAlignment="Center">
+                                                        <TextBlock FontSize="10" HorizontalAlignment="Center" Text="LUT" />
+                                                        <TextBlock FontSize="11" TextAlignment="Center" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" Text="{Binding LutDraftTitle}" ToolTip.Tip="{Binding LutDraftTitle}" />
+                                                    </StackPanel>
+                                                    <TextBlock Grid.Column="3" VerticalAlignment="Center" Text="→" />
+                                                    <Border Grid.Column="4" Classes="signalStage" Classes.unknown="{Binding !LutOutputLocked}" BorderThickness="1" CornerRadius="3" Padding="2">
+                                                        <StackPanel>
+                                                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                                                                <ctl:Icon Name="LutOutputLock" Width="11" Height="11" Data="{StaticResource IcoLock}" IsVisible="{Binding LutOutputLocked}" />
+                                                                <TextBlock FontSize="10" Text="{i18n:T '输出 CST'}" />
+                                                            </StackPanel>
+                                                            <TextBlock FontSize="11" TextAlignment="Center" TextWrapping="Wrap" Text="{Binding LutDraftOutput}" />
+                                                        </StackPanel>
+                                                    </Border>
+                                                </Grid>
+                                                <StackPanel IsVisible="{Binding IsCreativeDraft}" Spacing="2">
+                                                    <TextBlock Classes="fieldLabel" Text="{i18n:T 'LUT 输入'}" />
+                                                    <ListBox Name="CreativeInput" IsEnabled="{Binding NeedsCreativeInput}" SelectedIndex="{Binding CreativeInputIndex, Mode=TwoWay}">
+                                                        <ListBoxItem IsEnabled="{Binding !HdrEnabled}" Content="Rec.709 Gamma 2.4" />
+                                                        <ListBoxItem IsEnabled="{Binding !HdrEnabled}" Content="sRGB" />
+                                                        <ListBoxItem IsEnabled="{Binding HdrEnabled}" Content="Rec.2020 ST 2084 PQ" />
+                                                    </ListBox>
+                                                </StackPanel>
+                                                <WrapPanel IsVisible="{Binding IsPqDraft}">
+                                                    <CheckBox IsVisible="{Binding !IsCreativeDraft}" IsChecked="{Binding ConfirmDerivedSdr, Mode=TwoWay}">
+                                                        <Grid>
+                                                            <TextBlock IsVisible="{Binding RequiresDerivedSdr}" Text="{i18n:T '需要派生 SDR'}" />
+                                                            <TextBlock IsVisible="{Binding !RequiresDerivedSdr}" Text="{i18n:T '派生 SDR'}" />
+                                                        </Grid>
+                                                    </CheckBox>
+                                                    <NumericUpDown Minimum="204" Maximum="10000" Value="{Binding LutMasterPeak, Mode=TwoWay}" Width="112" />
+                                                    <TextBlock Text="nits" VerticalAlignment="Center" />
+                                                </WrapPanel>
+                                                <CheckBox IsVisible="{Binding !IsCreativeDraft}" IsChecked="{Binding ConfirmCineonInput, Mode=TwoWay}" IsEnabled="{Binding NeedsCineonConfirmation}">
+                                                    <TextBlock Text="{i18n:T '确认输入为全范围 Cineon 印片密度'}" TextWrapping="Wrap" />
+                                                </CheckBox>
+                                                <CheckBox Name="CopyLutToLibraryCheck" ToolTip.Tip="{i18n:T '未勾选则链接原文件，勾选后复制到「我的 LUT」'}" IsVisible="{Binding CanCopyImportedLutToLibrary}"
+                                                        IsChecked="{Binding CopyImportedLutToLibrary, Mode=TwoWay}" Content="{Binding CopyImportedLutLabel}" />
+                                                <StackPanel Orientation="Horizontal" Spacing="6">
+                                                    <Button Content="{i18n:T '应用'}" Click="OnConfirmLutImport" />
+                                                    <Button Content="{i18n:T '取消'}" Click="OnCancelLutImport" />
+                                                </StackPanel>
+                                            </StackPanel>
+                                        </ScrollViewer>
+                                    </Border>
+                                </Grid>
+                                <Grid Grid.Row="2" ColumnDefinitions="100,*" IsVisible="{Binding ShowLutOutput}">
+                                    <TextBlock Classes="fieldLabel" Text="{i18n:T 'LUT 输出 (CST)'}" />
+                                    <ComboBox Name="PrintLutContractCombo" Grid.Column="1" HorizontalAlignment="Stretch" IsEnabled="{Binding CanEditPrintLutContract}"
+                                            PlaceholderText="{i18n:T '请选择输出编码'}"
+                                            AutomationProperties.Name="{i18n:T 'LUT 输出 (CST)'}"
+                                            SelectedIndex="{Binding PrintLutOutputIndex, Mode=TwoWay}">
+                                        <ComboBoxItem Content="Rec.709 Gamma 2.4" />
+                                        <ComboBoxItem Content="DCI-P3 Gamma 2.6" />
+                                        <ComboBoxItem Content="sRGB" />
+                                        <ComboBoxItem Content="{i18n:T 'Rec.2100 ST2084（HDR · PQ）'}" />
+                                    </ComboBox>
+                                </Grid>
+                                <TextBlock Grid.Row="3" IsVisible="{Binding PrintLutTargetNote, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" FontSize="11" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" Text="{Binding PrintLutTargetNote}" ToolTip.Tip="{Binding PrintLutTargetNote}" />
                             </Grid>
-                            <TextBlock Grid.Row="3" IsVisible="{Binding PrintLutTargetNote, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" FontSize="11" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" Text="{Binding PrintLutTargetNote}" ToolTip.Tip="{Binding PrintLutTargetNote}" />
                         </Grid>
                         <LayoutTransformControl Grid.Row="1" Name="TrimScale">
                             <Grid Name="TrimDeck" ColumnDefinitions="Auto,16,*" HorizontalAlignment="Center" IsVisible="False">
@@ -2462,7 +2570,7 @@
                 </Border>
                 <Border Grid.Row="1" Padding="12,8" Background="{DynamicResource PanelBrush}">
                     <StackPanel Name="ScopeStack">
-                        <Grid Name="ScopeHeader" ColumnDefinitions="*,Auto,Auto" Height="26">
+                        <Grid Name="ScopeHeader" ColumnDefinitions="*,Auto,Auto,Auto" Height="26">
                             <TabStrip Name="ScopeSwitcher" HorizontalAlignment="Left" Classes="inspectorTabs scopeTabs" SelectedIndex="{Binding AnalysisPlotIndex, Mode=TwoWay}"
                                           IsEnabled="{Binding HasImage}" KeyDown="OnInspectorTabKeyDown"
                                           KeyboardNavigation.TabNavigation="Once">
@@ -2495,7 +2603,12 @@
                                     </Flyout>
                                 </ToggleButton.ContextFlyout>
                             </ToggleButton>
-                            <ToggleButton Name="ScopeCollapseBtn" Grid.Column="2" Classes="icon scopeCollapse"
+                            <Button Name="ClippingThresholdBtn" Grid.Column="2" Width="16" MinWidth="0" Height="24" MinHeight="24" Padding="0" Classes="icon"
+                                    AutomationProperties.Name="{i18n:T '设置溢出阈值'}" ToolTip.Tip="{i18n:T '设置欠曝 / 过曝阈值'}"
+                                    Flyout="{Binding #ClippingBtn.ContextFlyout}">
+                                <ctl:Icon Data="{StaticResource IcoChevronDown}" Width="12" Height="12" />
+                            </Button>
+                            <ToggleButton Name="ScopeCollapseBtn" Grid.Column="3" Classes="icon scopeCollapse"
                                           Width="24" Height="24" MinHeight="24" IsChecked="True"
                                           AutomationProperties.Name="{i18n:T '展开或收起示波器'}" ToolTip.Tip="{i18n:T '展开或收起示波器'}">
                                 <ctl:Icon Data="{StaticResource IcoChevron}" />
@@ -2506,7 +2619,8 @@
                                 <TextBlock Name="ScopeSignalStageBadge" Classes="readout" FontSize="11" Margin="0,1,4,1"
                                            Foreground="{DynamicResource TextMuteBrush}" HorizontalAlignment="Right" />
                                 <Grid Name="ScopePlotHost" Height="156">
-                                    <ctl:HistogramView Data="{Binding Histogram}" IsVisible="{Binding ShowHistogram}"
+                                    <ctl:HistogramView ShowClippingMarkers="{Binding ShowClipping}" ShadowClipPercent="{Binding ClipShadowPercent}"
+                                                       HighlightClipPercent="{Binding ClipHighlightPercent}" Data="{Binding Histogram}" IsVisible="{Binding ShowHistogram}"
                                                        DisplayHeadroom="{Binding DisplayHdrHeadroom}" ToolTip.Tip="{Binding HistogramTooltip}" />
                                     <ctl:WaveformView Data="{Binding Waveform}" IsVisible="{Binding ShowWaveform}"
                                                       ToolTip.Tip="{i18n:T '波形：横轴是画面的横向位置，纵轴是显示亮度，三通道叠加。中性是灰的，偏色会看到通道上下分开；整幅渐变（灯板不匀、翻拍架偏斜）在直方图上看不出来，在这里一眼可见。'}" />

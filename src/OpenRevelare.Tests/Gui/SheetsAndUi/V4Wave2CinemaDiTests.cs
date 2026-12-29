@@ -351,6 +351,8 @@ public class V4Wave2CinemaDiTests
             Assert.Equal(path, vm.RenderParamsForTest().PrintLut);
             Assert.Equal(vm.CinemaStocks.Length, cards.Children.Count);
             Click(window.FindControl<Button>("CinemaApplyLutRollBtn")!);
+            Assert.Equal(Loc.F($"将更新其他 {vm.Frames.Count - 1} 帧：分支、拷贝片、输出声明。"), window.CinemaRollSyncSummary.Text);
+            Click(window.ConfirmCinemaApplyLutRollBtn);
             Assert.Equal(path, vm.Frames[1].Params.PrintLut);
             vm.RenderWorkflow = RenderWorkflowMode.Modern;
             await vm.EnsureCinemaLutPreviewsForTestAsync();

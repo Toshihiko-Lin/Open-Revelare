@@ -228,19 +228,26 @@ internal static class V2AuditPreview
             Workflow(RenderWorkflowMode.CinemaDi);
             if (cinemaCaptured.Add((language, theme)))
             {
-                vm.RefreshPrintLuts();
-                Seed("_previewWorking", scan);
-                var previews = vm.EnsureCinemaLutPreviewsForTestAsync();
-                using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-                while (!previews.IsCompleted)
+                foreach (var branch in new[] { CinemaDiRenderBranch.DigitalCinema, CinemaDiRenderBranch.FilmPrint })
                 {
-                    timeout.Token.ThrowIfCancellationRequested();
-                    Dispatcher.UIThread.RunJobs();
-                    Thread.Sleep(5);
+                    vm.CinemaBranch = branch;
+                    vm.RefreshPrintLuts();
+                    Seed("_previewWorking", scan);
+                    var previews = vm.EnsureCinemaLutPreviewsForTestAsync();
+                    using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+                    while (!previews.IsCompleted)
+                    {
+                        timeout.Token.ThrowIfCancellationRequested();
+                        Dispatcher.UIThread.RunJobs();
+                        Thread.Sleep(5);
+                    }
+                    previews.GetAwaiter().GetResult();
+                    var galleryStocks = vm.CinemaStocks;
+                    if (vm.CinemaLutPreviews.Length != galleryStocks.Length || galleryStocks.Where((stock, index) =>
+                        stock.Path.Length > 0 && stock.Availability.IsAvailable && !stock.Availability.NeedsConfirmation
+                        && vm.CinemaLutPreviews[index] is null).Any())
+                        throw new Exception($"Missing Cinema DI samples for {language} {theme} ({branch})");
                 }
-                previews.GetAwaiter().GetResult();
-                if (vm.CinemaLutPreviews.Length != vm.PrintLutNames.Count - 1 || vm.CinemaLutPreviews.Any(image => image is null))
-                    throw new Exception($"Missing Cinema DI samples for {language} {theme}");
                 foreach (var (w, h) in new[] { (1000, 700), (1280, 800), (1440, 900), (1920, 1080) })
                 {
                     window.Width = w;
@@ -438,9 +445,8 @@ internal static class V2AuditPreview
             }
             if (dialog is DeviceCalibrationDialog calibration)
             {
-                calibration.GetVisualDescendants().OfType<RadioButton>().Single(b => b.GroupName == "Workflow"
-                    && Equals(b.Content, Loc.T("扫描仪"))).IsChecked = true;
-                calibration.GetVisualDescendants().OfType<ListBox>().Single(b => b.Classes.Contains("preferencesNav")).SelectedIndex = 1;
+                calibration.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "GoalScannerIcc")
+                    .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 Save(calibration, output, "scanner-" + suffix, []);
             }
             if (dialog is ImportDialog import)

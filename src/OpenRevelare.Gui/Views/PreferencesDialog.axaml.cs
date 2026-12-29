@@ -365,7 +365,7 @@ public sealed class PreferencesDialog : Window
                 _sheetMoveNote,
                 Row(Loc.T("存放上限"), _sheetBudget),
                 sheetDetails, sheetActions),
-            BuildCaptureStorageCard(), dustTraining, models,
+            BuildCaptureStorageCard(), BuildLutStorageCard(), dustTraining, models,
             PreferenceCard(Loc.T("临时工作区"), tempNote,
                 Description(Loc.T("审阅草稿和转换临时文件会在使用结束、关闭应用或下次启动时自动清理。"))));
 
@@ -837,6 +837,36 @@ public sealed class PreferencesDialog : Window
             finally { clear.IsEnabled = true; update(); }
         };
         return new StackPanel { Spacing = 4, Children = { Immediate(clear), feedback } };
+    }
+
+    private Border BuildLutStorageCard()
+    {
+        var note = Note();
+        void Refresh()
+        {
+            int files = PrintLuts.ScanUserFolder(Settings.LutDir).Count;
+            int folders = PrintLuts.ScanUserFolders(Settings.LutDir).Count;
+            note.Text = Loc.F($"{files} 个 .cube · {folders} 个文件夹");
+        }
+        Refresh();
+        var open = new Button { Content = Loc.T("打开文件夹") };
+        open.Click += (_, _) =>
+        {
+            try
+            {
+                Directory.CreateDirectory(Settings.LutDir);
+                System.Diagnostics.Process.Start(ShellFolderLauncher.Create(Settings.LutDir));
+            }
+            catch (Exception ex) { note.Text = ex.Message; }
+        };
+        var manage = new Button { Name = "PreferencesManageLutLibraryButton", Content = Loc.T("管理 LUT 库…") };
+        manage.Click += async (_, _) =>
+        {
+            await new LutLibraryDialog(Settings.LutDir, false, canSwitchToCinemaDi: false).ShowDialog(this);
+            (Owner?.DataContext as ViewModels.MainViewModel)?.RefreshPrintLuts();
+            Refresh();
+        };
+        return PreferenceCard(Loc.T("用户 LUT 资源库"), Description(Settings.LutDir), note, DialogLayout.Actions(open, manage));
     }
 
     private Border BuildCaptureStorageCard()

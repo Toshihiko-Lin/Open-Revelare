@@ -1127,10 +1127,8 @@ public partial class MainViewModel
 
     public void ApplyPrintLutToRoll() => CopyPrintLut(false);
     public void ApplyPrintLutToTargets() => CopyPrintLut(HasFrameSelection);
-    private void CopyPrintLut(bool selected)
-    {
-        if (!IsCinemaDiWorkflow || CurrentFrame is null) return;
-        var targets = FrameScope.OtherFrames(Frames, CurrentFrame, selected)
+    private RollFrame[] CinemaSyncTargets(bool selected) =>
+        !IsCinemaDiWorkflow || CurrentFrame is null ? [] : FrameScope.OtherFrames(Frames, CurrentFrame, selected)
             .Where(f => f.Params.CinemaDiSettings.RenderBranch != CinemaBranch ||
                 (IsFilmPrint ? f.Params.PrintLut != _storedPrintLut || f.Params.PrintLutOutput != _storedPrintLutOutput
                     || f.Params.CinemaDiSettings.ExternalContract != _cinemaDiSettings.ExternalContract
@@ -1139,12 +1137,32 @@ public partial class MainViewModel
                     || f.Params.CinemaDiSettings.DigitalCreativeContract != _cinemaDiSettings.DigitalCreativeContract
                     || f.Params.CinemaDiSettings.DigitalCreativeLut != _cinemaDiSettings.DigitalCreativeLut
                     || f.Params.CinemaDiSettings.DigitalCreativeLutStrength != DigitalCreativeLutStrength)).ToArray();
+
+    public bool HasCinemaRollSyncTargets => CinemaSyncTargets(false).Length > 0;
+    public string CinemaRollSyncSummary => CinemaSyncTargets(false).Length switch
+    {
+        0 => Loc.T("所有帧已是最新状态"),
+        int count when IsFilmPrint => Loc.F($"将更新其他 {count} 帧：分支、拷贝片、输出声明。"),
+        int count => Loc.F($"将更新其他 {count} 帧：分支、数字渲染引擎/基准、创意 LUT 与强度。")
+    };
+
+    internal void NotifyCinemaRollSync()
+    {
+        OnPropertyChanged(nameof(CinemaRollSyncSummary));
+        OnPropertyChanged(nameof(HasCinemaRollSyncTargets));
+    }
+
+    private void CopyPrintLut(bool selected)
+    {
+        if (!IsCinemaDiWorkflow || CurrentFrame is null) return;
+        var targets = CinemaSyncTargets(selected);
         if (targets.Length == 0) { StatusText = Loc.T("没有需要更新的 LUT。"); return; }
         if (!TryApplyBatch(targets, p =>
         {
             CopyBranch(_cinemaDiSettings, p.CinemaDiSettings);
         }, CurrentFrame)) return;
         RestartThumbnails();
+        NotifyCinemaRollSync();
         StatusText = Loc.F($"已同步 LUT 到 {targets.Length} 帧。");
     }
 
@@ -1365,7 +1383,15 @@ public partial class MainViewModel
         ? Loc.F($"复制到「{SelectedLutCategoryKey[7..]}」文件夹") : Loc.T("复制到用户 LUT 文件夹");
     public bool HasLutImport => _lutDraft != null;
     public bool ShowDigitalInfo => !IsFilmPrint && !HasLutImport;
-    public bool ShowStockCards => !HasLutImport;
+    public bool ShowStockCards => IsCinemaDiWorkflow;
+    public string LutDraftTargetLabel => _lutDraft is { } draft && Frames.FirstOrDefault(f => f.FrameId == draft.FrameId) is { } frame
+        ? $"#{Frames.IndexOf(frame) + 1}" : "";
+    public string LutDraftFile => _lutDraft is { } d ? $"{Path.GetFileName(d.Path)} · {d.Lut.Size}³" : "";
+    public string LutDraftTitle => _lutDraft is { } d ? $"{d.Lut.Title} · {d.Lut.Size}³" : "";
+    public bool LutInputLocked => _lutDraft?.Lut.HasDeclaredInput == true;
+    public bool LutOutputLocked => _lutDraft is { Lut.OutputEncoding: not LutOutputEncoding.Unknown };
+    public string LutDraftInput => _lutDraft?.Lut.DeclaredInputText ?? Loc.T("输入未声明");
+    public string LutDraftOutput => LutOutputLocked ? ShortName(_lutDraft!.Lut.OutputEncoding) : Loc.T("输出未声明");
     public bool IsCreativeDraft => _lutDraft is { Creative: true };
     public bool ShowLutOutput => HasLutImport || CanEditPrintLutContract;
     public bool NeedsCreativeInput => _lutDraft is { Creative: true, Lut.HasDeclaredInput: false };
@@ -1391,6 +1417,13 @@ public partial class MainViewModel
     private void NotifyLutDraft()
     {
         OnPropertyChanged(nameof(HasLutImport));
+        OnPropertyChanged(nameof(LutDraftTargetLabel));
+        OnPropertyChanged(nameof(LutDraftFile));
+        OnPropertyChanged(nameof(LutDraftTitle));
+        OnPropertyChanged(nameof(LutInputLocked));
+        OnPropertyChanged(nameof(LutOutputLocked));
+        OnPropertyChanged(nameof(LutDraftInput));
+        OnPropertyChanged(nameof(LutDraftOutput));
         OnPropertyChanged(nameof(CopyImportedLutToLibrary));
         OnPropertyChanged(nameof(CanCopyImportedLutToLibrary));
         OnPropertyChanged(nameof(CopyImportedLutLabel));

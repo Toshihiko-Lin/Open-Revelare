@@ -329,6 +329,17 @@ public partial class MainWindow : Window
                         or nameof(MainViewModel.ObservationMode) or nameof(MainViewModel.CalibrationLocked)
                         or nameof(MainViewModel.IsCurrentFrameCalibrationOverridden) or nameof(MainViewModel.CurrentFrame))
                         UpdateWorkbench();
+                    if (args.PropertyName == nameof(MainViewModel.HasLutImport))
+                    {
+                        if (vm.HasLutImport)
+                        {
+                            vm.SelectedDiNode = 2;
+                            SelectDiDeck(2);
+                        }
+                        UpdateFocusLutBar();
+                        if (CinemaFocusViewerBtn.IsChecked == true) UpdateWorkspaceLayout();
+                    }
+                    if (args.PropertyName == nameof(MainViewModel.IsCinemaDiWorkflow)) UpdateFocusLutBar();
                     if (args.PropertyName == nameof(MainViewModel.SelectedDiNode)) SelectDiDeck(vm.SelectedDiNode);
                     if (args.PropertyName is nameof(MainViewModel.DiSignalStatusText) or nameof(MainViewModel.SelectedDiNode))
                         UpdateDiNodes(vm);

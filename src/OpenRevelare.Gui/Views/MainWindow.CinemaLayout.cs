@@ -16,6 +16,21 @@ public partial class MainWindow
         if (PreviewWorkspace.RowDefinitions[1].ActualHeight != _cinemaNoticeHeight) UpdateWorkspaceLayout();
     }
 
+    private void UpdateFocusLutBar()
+    {
+        bool compact = CinemaFocusViewerBtn.IsChecked == true && Vm is { IsCinemaDiWorkflow: true, HasLutImport: false };
+        FocusLutBar.IsVisible = compact;
+        FullLutDeck.IsVisible = !compact;
+        StockCards.IsVisible = LutCategoryBar.IsVisible = !compact;
+        Vm?.SetCinemaStockGalleryVisible(StockDeck.IsVisible && !compact);
+    }
+
+    private void OnExpandFocusLut(object? sender, RoutedEventArgs e)
+    {
+        CinemaFocusViewerBtn.IsChecked = false;
+        UpdateWorkspaceLayout();
+    }
+
     private void OnCinemaFocusChanged(object? sender, RoutedEventArgs e) => UpdateWorkspaceLayout();
 
     private void ConfigureCinema(bool active, double width, double height)
@@ -35,7 +50,7 @@ public partial class MainWindow
         }
 
         var settings = Settings.Current;
-        bool focus = active && CinemaFocusViewerBtn.IsChecked == true;
+        bool focus = active && CinemaFocusViewerBtn.IsChecked == true && Vm?.HasLutImport != true;
         bool hasCinemaTool = active && ((DustToolbar.IsVisible && _dustWindow == null) ||
                                         (IsCropPanelOpen && _cropWindow == null));
         double toolWidth = Math.Min(settings.CinemaToolWidth ?? 312, Math.Max(260, width - 420 - 6));

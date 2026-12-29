@@ -9,6 +9,15 @@ internal static class ImportFiles
     private static readonly HashSet<string> Extensions = new(
         RasterInput.SupportedExtensions, StringComparer.OrdinalIgnoreCase);
 
+    public static bool IsLut(string path) => Path.GetExtension(path).Equals(".cube", StringComparison.OrdinalIgnoreCase);
+
+    public static (string[] Luts, string[] Others) PartitionLuts(IEnumerable<string> paths)
+    {
+        List<string> luts = [], others = [];
+        foreach (string path in paths) (IsLut(path) ? luts : others).Add(path);
+        return (luts.ToArray(), others.ToArray());
+    }
+
     public static bool IsImage(string path) => Extensions.Contains(Path.GetExtension(path));
 
     // Folder imports intentionally match the existing picker: direct children, not a recursive

@@ -1,4 +1,5 @@
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Shapes;
 using Avalonia.Interactivity;
@@ -62,6 +63,7 @@ public partial class MainWindow
         {
             if (e.Property == IsVisibleProperty) UpdateProbeGap();
         };
+        StockDeck.SizeChanged += (_, e) => LutImportDrawer.Width = Math.Clamp(e.NewSize.Width * .52, 220, 400);
         CinemaScopes.SizeChanged += (_, _) => ApplyScopeHeight();
     }
 
@@ -70,6 +72,32 @@ public partial class MainWindow
     {
         if (Vm is { } vm) vm.CinemaBranch = sender == FilmPrintBranch
             ? CinemaDiRenderBranch.FilmPrint : CinemaDiRenderBranch.DigitalCinema;
+    }
+
+    internal Flyout CinemaRollSyncFlyout => (Flyout)CinemaApplyLutRollBtn.Flyout!;
+
+    private void OnOpenCinemaRollSync(object? sender, RoutedEventArgs e)
+    {
+        Vm?.NotifyCinemaRollSync();
+        if (!CinemaRollSyncFlyout.IsOpen) CinemaRollSyncFlyout.ShowAt(CinemaApplyLutRollBtn);
+    }
+
+    private void OnConfirmCinemaRollSync(object? sender, RoutedEventArgs e)
+    {
+        Vm?.ApplyPrintLutToRoll();
+        CinemaRollSyncFlyout.Hide();
+    }
+
+    private void OnClearLutSearch(object? sender, RoutedEventArgs e)
+    {
+        if (Vm is { } vm) vm.LutSearchQuery = "";
+    }
+
+    private void OnResetLutFilters(object? sender, RoutedEventArgs e)
+    {
+        if (Vm is not { } vm) return;
+        vm.LutSearchQuery = "";
+        vm.SelectedLutCategoryKey = "";
     }
 
     private void OnConfirmLutImport(object? sender, RoutedEventArgs e) => Vm?.ConfirmLutImport();
@@ -106,7 +134,7 @@ public partial class MainWindow
         CinemaScopes.IsVisible = !ScopesTab.IsVisible || scopes;
         bool wasVisible = StockDeck.IsVisible;
         StockDeck.IsVisible = !scopes && TrimTab.IsChecked != true;
-        Vm?.SetCinemaStockGalleryVisible(StockDeck.IsVisible);
+        UpdateFocusLutBar();
         if (!wasVisible && StockDeck.IsVisible && Vm is { } vm) RevealStock(vm.ActiveCinemaLut);
         bool showTrim = !scopes && !StockDeck.IsVisible;
         if (showTrim && !TrimDeck.IsVisible) LayoutTrimDeck(TrimScale.Bounds.Size);
@@ -276,8 +304,15 @@ public partial class MainWindow
     private void UpdateLutCategories(MainViewModel vm)
     {
         LutCategoryBar.Children.Clear();
+        bool separated = false;
         foreach (var chip in vm.LutCategories)
         {
+            if (!separated && chip.Key is not ("" or "__builtin_modern__" or "__builtin_historical__"))
+            {
+                LutCategoryBar.Children.Add(new Border { Width = 1, Height = 14, Opacity = .35,
+                    Margin = new Thickness(4, 0), Background = Brushes.Gray });
+                separated = true;
+            }
             var button = new Button
             {
                 Classes = { "btnMicro" }, Margin = new Thickness(0, 0, 4, 4),
@@ -289,13 +324,20 @@ public partial class MainWindow
             {
                 var rename = new MenuItem { Header = Loc.T("重命名文件夹…") };
                 rename.Click += (_, _) => BeginLutFolderEdit(chip.Label);
-                var delete = new MenuItem { Header = Loc.T("删除空文件夹"), IsEnabled = chip.Count == 0 };
+                var delete = new MenuItem { Header = Loc.T("删除空文件夹"), IsEnabled = IsEmptyLutFolder(vm, chip.Key) };
                 delete.Click += (_, _) => vm.DeleteEmptyLutFolder(chip.Label);
                 var open = new MenuItem { Header = Loc.T("打开此文件夹") };
                 open.Click += (_, _) => OpenLutDirectory(() => vm.ResolveLutFolderDirectory(chip.Key));
                 button.ContextMenu = new ContextMenu { ItemsSource = new[] { rename, delete, open } };
             }
             LutCategoryBar.Children.Add(button);
+            if (button.ContextMenu is { } menu)
+            {
+                var more = new Button { Classes = { "btnMicro", "ghost" }, Content = "⋯", Padding = new Thickness(3, 0) };
+                AutomationProperties.SetName(more, Loc.T("管理文件夹"));
+                more.Click += (_, _) => menu.Open(button);
+                LutCategoryBar.Children.Add(more);
+            }
         }
         var add = new Button
         {
@@ -309,6 +351,16 @@ public partial class MainWindow
             else BeginLutFolderEdit(null);
         };
         LutCategoryBar.Children.Add(add);
+    }
+
+    private static bool IsEmptyLutFolder(MainViewModel vm, string key)
+    {
+        try
+        {
+            string dir = vm.ResolveLutFolderDirectory(key);
+            return Directory.Exists(dir) && !Directory.EnumerateFileSystemEntries(dir).Any();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException) { return false; }
     }
 
     private string? _renamingLutFolder;
@@ -375,25 +427,35 @@ public partial class MainWindow
         move.ItemsSource = targets;
         var reveal = new MenuItem { Header = Loc.T("在文件管理器中显示") };
         reveal.Click += (_, _) => OpenLutDirectory(() => System.IO.Path.GetDirectoryName(stock.Path)!);
-        return new ContextMenu { ItemsSource = new[] { move, reveal } };
-    }
-
-    private void OnStockCardsContextRequested(object? sender, ContextRequestedEventArgs e)
-    {
-        // Unavailable looks still support library management while selection stays disabled.
-        foreach (var card in StockCards.Children.OfType<Button>())
+        List<MenuItem> actions = [move, reveal];
+        var probe = PrintLutMetadata.Read(stock.Path);
+        if (probe.Status == LutProbeStatus.Missing)
         {
-            if (card.IsEffectivelyEnabled || !card.IsVisible || card.ContextMenu == null
-                || !e.TryGetPosition(card, out var point) || !new Rect(card.Bounds.Size).Contains(point)) continue;
-            card.ContextMenu.Open(card);
-            e.Handled = true;
-            return;
+            var relink = new MenuItem { Header = Loc.T("重新关联 .cube…") };
+            relink.Click += async (_, _) =>
+            {
+                var path = vm.PickLutFileAsync != null ? await vm.PickLutFileAsync(!vm.IsFilmPrint)
+                    : vm.PickFileAsync != null ? await vm.PickFileAsync() : null;
+                if (!string.IsNullOrEmpty(path)) vm.RelinkCinemaLut(stock.Path, path);
+            };
+            actions.Add(relink);
         }
+        else if (probe.Status == LutProbeStatus.Valid && probe.HasDeclaredInput &&
+                 (probe.InputEncoding == LutInputEncoding.Cineon) != vm.IsFilmPrint)
+        {
+            bool film = probe.InputEncoding == LutInputEncoding.Cineon;
+            var change = new MenuItem { Header = film ? Loc.T("切至模拟拷贝片") : Loc.T("切至现代数字电影") };
+            change.Click += (_, _) => vm.CinemaBranch = film ? CinemaDiRenderBranch.FilmPrint : CinemaDiRenderBranch.DigitalCinema;
+            actions.Add(change);
+        }
+        return new ContextMenu { ItemsSource = actions };
     }
 
     private void UpdateStockCards(MainViewModel vm)
     {
         var stocks = vm.CinemaStocks;
+        LutSearchEmptyHint.IsVisible = vm.HasLutSearchQuery &&
+            !stocks.Any(s => s.CategoryKey != "__none__" && vm.MatchesLutCategory(s));
         int count = stocks.Length;
         if (StockCards.Children.Count != count) StockCards.Children.Clear();
         for (int i = 0; i < count; i++)
@@ -401,27 +463,51 @@ public partial class MainWindow
             if (StockCards.Children.Count == i)
             {
                 var stack = new StackPanel { Spacing = 3 };
-                stack.Children.Add(new Image { Height = 68, Stretch = Stretch.Uniform });
+                var preview = new Grid();
+                preview.Children.Add(new Image { Stretch = Stretch.Uniform });
+                preview.Children.Add(new Icon { Width = 12, Height = 12, HorizontalAlignment = HorizontalAlignment.Left,
+                    VerticalAlignment = VerticalAlignment.Top });
+                var more = new Button { Name = "CardOverflowBtn", Classes = { "btnMicro", "ghost", "cardOverflow" },
+                    Content = "⋯", Padding = new Thickness(2, 0), Width = 24, Height = 20,
+                    HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top };
+                AutomationProperties.SetName(more, Loc.T("管理 LUT"));
+                preview.Children.Add(more);
+                stack.Children.Add(preview);
                 stack.Children.Add(new TextBlock { FontSize = 11, MaxLines = 1, TextTrimming = TextTrimming.CharacterEllipsis });
                 stack.Children.Add(new TextBlock { FontSize = 11, TextWrapping = TextWrapping.Wrap, MaxLines = 2,
                     TextTrimming = TextTrimming.CharacterEllipsis, FontWeight = FontWeight.SemiBold });
                 stack.Children.Add(new TextBlock { FontSize = 10, Opacity = 0.65, MaxLines = 1,
                     TextTrimming = TextTrimming.CharacterEllipsis });
                 var button = new Button { Content = stack, Classes = { "stockCard" } };
-                ToolTip.SetShowOnDisabled(button, true);
-                button.Click += (_, _) => { if (Vm is { } model && button.Tag is CinemaStock stock) model.SelectCinemaCard(stock); };
+                more.Click += (_, e) =>
+                {
+                    e.Handled = true;
+                    button.ContextMenu?.Open(button);
+                };
+                button.Click += (_, e) =>
+                {
+                    if (e.Source != button || Vm is not { } model || button.Tag is not CinemaStock stock) return;
+                    if (stock.Availability.IsAvailable) model.SelectCinemaCard(stock);
+                    else model.StatusText = stock.Availability.DetailReason;
+                };
                 StockCards.Children.Add(button);
             }
             var card = (Button)StockCards.Children[i];
             bool wasVisible = card.IsVisible;
             card.IsVisible = vm.MatchesLutCategory(stocks[i]);
             card.Tag = stocks[i];
-            card.ContextMenu = LutCardContextMenu(vm, stocks[i]);
+            if (card.ContextMenu?.IsOpen != true)
+                card.ContextMenu = LutCardContextMenu(vm, stocks[i]);
             var children = ((StackPanel)card.Content!).Children;
             var state = stocks[i].Availability;
-            card.IsEnabled = state.IsAvailable;
+            card.IsEnabled = true;
+            card.Focusable = true;
             card.Classes.Set("unavailable", !state.IsAvailable);
-            var image = (Image)children[0];
+            var header = (Grid)children[0];
+            var image = (Image)header.Children[0];
+            var owner = (Icon)header.Children[1];
+            owner.IsVisible = header.Children[2].IsVisible = card.ContextMenu != null;
+            owner.Data = owner.IsVisible ? WorkbenchIcon(stocks[i].CategoryKey == "__external__" ? "IcoLink" : "IcoFolder") : null;
             image.IsVisible = state.IsAvailable && !state.NeedsConfirmation;
             image.Source = image.IsVisible ? vm.CinemaLutPreviews.ElementAtOrDefault(i) : null;
             string name = stocks[i].Name;
@@ -436,6 +522,7 @@ public partial class MainWindow
             folder.Text = stocks[i].CategoryLabel;
             folder.IsVisible = stocks[i].CategoryKey.StartsWith("folder:", StringComparison.Ordinal)
                 && vm.SelectedLutCategoryKey.Length == 0;
+            header.Height = image.IsVisible ? (folder.IsVisible ? 50 : 66) : owner.IsVisible ? 22 : 0;
             string tip = name;
             if (stocks[i].CategoryLabel.Length > 0) tip += $"\n{Loc.T("分类")}：{stocks[i].CategoryLabel}";
             ToolTip.SetTip(card, state.DetailReason.Length == 0 ? tip : tip + "\n" + state.DetailReason);

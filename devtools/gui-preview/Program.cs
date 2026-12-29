@@ -108,6 +108,11 @@ internal static class Program
             Render("calibration", new DeviceCalibrationDialog());
             using var photo = new Bitmap(photoPath);
             Render("dust-training", TrainingPreview(photo));
+            string luts = Directory.CreateDirectory(Path.Combine(isolated, "luts")).FullName;
+            foreach (string name in new[] { "Amber", "Silver" })
+                File.WriteAllLines(Path.Combine(luts, name + ".cube"),
+                    [$"TITLE \"{name}\"", "LUT_3D_SIZE 2", "0 0 0", "1 0 0", "0 1 0", "1 1 0", "0 0 1", "1 0 1", "0 1 1", "1 1 1"]);
+            Render("lut-library", new LutLibraryDialog(luts, hdrEnabled: false, canSwitchToCinemaDi: true));
             Render("preferences", new PreferencesDialog());
             Render("sync", new SyncDialog(new SyncOptions()));
             Render("roll-info", new RollInfoDialog("示例卷 · 2026", new RollNotes { FilmStock = "Color Negative", FilmIso = "400", DevProcess = "C-41" }));

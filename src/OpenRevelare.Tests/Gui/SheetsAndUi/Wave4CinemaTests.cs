@@ -339,9 +339,17 @@ public sealed class Wave4CinemaTests : IDisposable
             void Check(string path, bool enabled, string? badge = null, string? detail = null)
             {
                 Button card = Card(path);
-                Assert.Equal(enabled, card.IsEnabled);
+                Assert.True(card.IsEnabled);
+                Assert.True(card.Focusable);
                 Assert.Equal(!enabled, card.Classes.Contains("unavailable"));
-                if (!enabled) Assert.InRange(card.Opacity, .4, .5);
+                if (!enabled)
+                {
+                    Assert.Equal(1, card.Opacity);
+                    string before = vm.ActiveCinemaLut;
+                    Click(card);
+                    Assert.Equal(before, vm.ActiveCinemaLut);
+                    Assert.Equal(((CinemaStock)card.Tag!).Availability.DetailReason, vm.StatusText);
+                }
                 if (badge != null) Assert.Contains(card.GetVisualDescendants().OfType<TextBlock>(), t => t.Text == Loc.T(badge));
                 if (detail != null) Assert.Contains(Loc.T(detail), ToolTip.GetTip(card)?.ToString());
                 var preview = card.GetVisualDescendants().OfType<Image>().Single();
@@ -355,7 +363,7 @@ public sealed class Wave4CinemaTests : IDisposable
                 w.UpdateLayout();
                 Check(one, false, "不支持 1D", "不支持 1D LUT，请使用 3D .cube 文件");
                 Check(log, false, Loc.F($"不支持 {PrintLutMetadata.Read(log).DeclaredInputText}"), "ARRI LogC");
-                Check(bad, false, "文件损坏", "LUT_3D_SIZE");
+                Check(bad, false, "格式错误", "LUT_3D_SIZE");
                 Check(plain, true, "需确认契约");
             }
             await Gallery();

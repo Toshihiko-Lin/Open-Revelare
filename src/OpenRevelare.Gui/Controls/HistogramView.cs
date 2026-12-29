@@ -190,6 +190,16 @@ public sealed class HistogramView : Control
     public IBrush AxisBrush { get => GetValue(AxisBrushProperty); set => SetValue(AxisBrushProperty, value); }
     public IBrush WhiteMarkerBrush { get => GetValue(WhiteMarkerBrushProperty); set => SetValue(WhiteMarkerBrushProperty, value); }
     public IBrush ClipMarkerBrush { get => GetValue(ClipMarkerBrushProperty); set => SetValue(ClipMarkerBrushProperty, value); }
+    public static readonly StyledProperty<bool> ShowClippingMarkersProperty =
+        AvaloniaProperty.Register<HistogramView, bool>(nameof(ShowClippingMarkers));
+    public static readonly StyledProperty<double> ShadowClipPercentProperty =
+        AvaloniaProperty.Register<HistogramView, double>(nameof(ShadowClipPercent), 2);
+    public static readonly StyledProperty<double> HighlightClipPercentProperty =
+        AvaloniaProperty.Register<HistogramView, double>(nameof(HighlightClipPercent), 98);
+    public bool ShowClippingMarkers { get => GetValue(ShowClippingMarkersProperty); set => SetValue(ShowClippingMarkersProperty, value); }
+    public double ShadowClipPercent { get => GetValue(ShadowClipPercentProperty); set => SetValue(ShadowClipPercentProperty, value); }
+    public double HighlightClipPercent { get => GetValue(HighlightClipPercentProperty); set => SetValue(HighlightClipPercentProperty, value); }
+
     public static readonly StyledProperty<HistogramData?> DataProperty =
         AvaloniaProperty.Register<HistogramView, HistogramData?>(nameof(Data));
 
@@ -211,7 +221,7 @@ public sealed class HistogramView : Control
 
     static HistogramView()
     {
-        AffectsRender<HistogramView>(DataProperty);
+        AffectsRender<HistogramView>(DataProperty, ShowClippingMarkersProperty, ShadowClipPercentProperty, HighlightClipPercentProperty);
         AffectsRender<HistogramView>(DisplayHeadroomProperty);
         AffectsRender<HistogramView>(BackgroundProperty, GridBrushProperty, AxisBrushProperty, WhiteMarkerBrushProperty, ClipMarkerBrushProperty);
     }
@@ -248,6 +258,19 @@ public sealed class HistogramView : Control
             DrawChannel(ctx, d.B, w, ph, Channels[2]);
         }
         if (d is { IsExtended: true }) DrawExtendedMarkers(ctx, d, w, ph);
+
+        if (ShowClippingMarkers && d != null)
+        {
+            double sdrWidth = SdrWhiteX(d, w);
+            void Marker(double percent, string color)
+            {
+                double x = Math.Clamp(Math.Floor(sdrWidth * percent / 100) + .5, .5, w - .5);
+                var pen = new Pen(Brush.Parse(color), 1) { DashStyle = DashStyle.Dash };
+                ctx.DrawLine(pen, new Point(x, 0), new Point(x, ph));
+            }
+            Marker(Math.Clamp(ShadowClipPercent, 0, 20), "#4EA1FF");
+            Marker(Math.Clamp(HighlightClipPercent, 80, 100), "#FF6B5B");
+        }
 
         // Zero baseline doubles as the ruler's top edge.
         ctx.DrawLine(new Pen(GridBrush, 1),
