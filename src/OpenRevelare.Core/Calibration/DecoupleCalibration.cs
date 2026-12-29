@@ -17,8 +17,8 @@ public static class DecoupleCalibration
 {
     // Orthonormal basis of the density-chroma plane (the sum=0 subspace):
     //   YB = yellow(+)/blue(-)  (R+G vs B),  RG = red(+)/green(-) (R vs G).
-    private static readonly double[] ChromaYb = { 1.0 / Math.Sqrt(6.0), 1.0 / Math.Sqrt(6.0), -2.0 / Math.Sqrt(6.0) };
-    private static readonly double[] ChromaRg = { 1.0 / Math.Sqrt(2.0), -1.0 / Math.Sqrt(2.0), 0.0 };
+    internal static readonly double[] ChromaYb = { 1.0 / Math.Sqrt(6.0), 1.0 / Math.Sqrt(6.0), -2.0 / Math.Sqrt(6.0) };
+    internal static readonly double[] ChromaRg = { 1.0 / Math.Sqrt(2.0), -1.0 / Math.Sqrt(2.0), 0.0 };
 
     /// <summary>
     /// Plain matrix apply with negatives clamped to 0 — port of apply_decouple_matrix
@@ -113,7 +113,7 @@ public static class DecoupleCalibration
         ValidateObservation(vR, nameof(vR));
         ValidateObservation(vG, nameof(vG));
         ValidateObservation(vB, nameof(vB));
-        return RowNormalisedInverse(ColumnStack(vR, vG, vB));
+        return RowNormalisedInverse(ColumnStack(vR, vG, vB), out _);
 
         static void ValidateObservation(double[] value, string name)
         {
@@ -146,7 +146,7 @@ public static class DecoupleCalibration
             vB = new[] { 0.05, 0.15, 1.0 };
         }
         double[] dR = Density(vR), dG = Density(vG), dB = Density(vB);
-        return RowNormalisedInverse(ColumnStack(dR, dG, dB));
+        return RowNormalisedInverse(ColumnStack(dR, dG, dB), out _);
 
         static double[] Density(double[] v) => new[]
         {
@@ -705,7 +705,13 @@ public static class DecoupleCalibration
         return m;
     }
 
-    private static double[,] RowNormalisedInverse(double[,] mObs)
+    public static double CheckRgbCondition(double[] red, double[] green, double[] blue)
+    {
+        RowNormalisedInverse(ColumnStack(red, green, blue), out double condition);
+        return condition;
+    }
+
+    private static double[,] RowNormalisedInverse(double[,] mObs, out double condition)
     {
         double det = Det3(mObs);
         if (!double.IsFinite(det) || det == 0.0)
@@ -728,7 +734,7 @@ public static class DecoupleCalibration
             }
             return max;
         }
-        double condition = Norm1(mObs) * Norm1(inv);
+        condition = Norm1(mObs) * Norm1(inv);
         if (!double.IsFinite(condition) || condition > 1_000.0)
             throw new ArgumentException(
                 CoreText.T("解耦观测矩阵病态：R/G/B 校正光源分离度不足。"));

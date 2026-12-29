@@ -365,7 +365,7 @@ public sealed class PreferencesDialog : Window
                 _sheetMoveNote,
                 Row(Loc.T("存放上限"), _sheetBudget),
                 sheetDetails, sheetActions),
-            dustTraining, models,
+            BuildCaptureStorageCard(), dustTraining, models,
             PreferenceCard(Loc.T("临时工作区"), tempNote,
                 Description(Loc.T("审阅草稿和转换临时文件会在使用结束、关闭应用或下次启动时自动清理。"))));
 
@@ -837,6 +837,37 @@ public sealed class PreferencesDialog : Window
             finally { clear.IsEnabled = true; update(); }
         };
         return new StackPanel { Spacing = 4, Children = { Immediate(clear), feedback } };
+    }
+
+    private Border BuildCaptureStorageCard()
+    {
+        var inspect = new Button { Content = Loc.T("检查占用") };
+        var clean = new Button { Content = Loc.T("清理未引用副本"), IsEnabled = false };
+        var note = Description(Loc.T("检查图库中各卷的 OpenRevelare-capture 文件夹。保留工程、原片和正在使用的副本。"));
+        async Task Refresh(bool remove)
+        {
+            clean.IsEnabled = inspect.IsEnabled = false;
+            try
+            {
+                if (remove)
+                {
+                    bool confirmed = false;
+                    await new InfoDialog(Loc.T("清理未引用副本"), Loc.T("仅检查本机图库。请确认其他工程未使用这些副本，删除后无法恢复。"))
+                        .WithAction(Loc.T("清理未引用副本"), Loc.T("取消"), () => confirmed = true, isDefault: false).ShowDialog(this);
+                    if (!confirmed) { clean.IsEnabled = true; return; }
+                }
+                var active = (Owner?.DataContext as ViewModels.MainViewModel)?.Frames.Select(f => f.Path).ToArray() ?? [];
+                var reading = await Task.Run(() => CaptureStorage.Measure(Catalog.Rolls.Select(r => r.ProjectPath), active, remove));
+                note.Text = Loc.F($"共 {reading.Runs} 组 · {StorageBreakdown.FormatBytes(reading.Bytes)} · 可清理 {reading.Orphans} 组 · 已清理 {reading.Removed} 组");
+                clean.IsEnabled = reading.Orphans > 0 && reading.Complete;
+                if (!reading.Complete) note.Text += Loc.T(" · 部分工程无法读取，已停用清理。");
+            }
+            catch (Exception ex) { note.Text = ex.Message; }
+            finally { inspect.IsEnabled = true; }
+        }
+        inspect.Click += async (_, _) => await Refresh(false);
+        clean.Click += async (_, _) => await Refresh(true);
+        return PreferenceCard(Loc.T("采集工作副本管理"), note, DialogLayout.Actions(inspect, clean));
     }
 
     private Border BuildModelStorageCard(out Action<ModelStorageReading> refresh)

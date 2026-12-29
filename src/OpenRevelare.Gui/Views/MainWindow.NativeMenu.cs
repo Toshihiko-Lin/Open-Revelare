@@ -205,6 +205,7 @@ public partial class MainWindow
                 Bind(Item(Loc.T("修片"), OnDevelopModeClick), nameof(Vm.HasImage)),
                 new NativeMenuItemSeparator(),
                 Bind(Item(Loc.T("查看负片"), OnMenuViewNegClick), nameof(Vm.HasImage)),
+                HdrNativeItem(),
                 new NativeMenuItemSeparator(),
                 Bind(Item(Loc.T("适合窗口"), OnFitClick), nameof(Vm.HasImage)),
                 Bind(Item(Loc.T("实际像素 100%"), OnActualSizeClick, gesture: "D1"), nameof(Vm.HasImage)),
@@ -296,6 +297,15 @@ public partial class MainWindow
         // 目录是空的（第一次运行）时它应当是灰的，不能等点开才发现里面没东西。
         head.IsEnabled = Catalog.Recent(1).Count > 0;
         return head;
+    }
+
+    private NativeMenuItem HdrNativeItem()
+    {
+        var item = Item(Loc.T("启用 HDR 动态范围"), (EventHandler)((_, _) => ToggleWorkspaceHdr()), gesture: "Shift+H");
+        item.ToggleType = NativeMenuItemToggleType.CheckBox;
+        item.Bind(NativeMenuItem.IsCheckedProperty,
+            new Binding(nameof(Vm.IsEffectiveHdrEnabled)) { Source = Vm, Mode = BindingMode.OneWay });
+        return Bind(item, nameof(Vm.CanToggleHdrInWorkspace));
     }
 
     /// <summary>齿孔遮罩：勾选状态双向跟 VM 走，和窗口内那条 CheckBox 项是同一个属性。</summary>

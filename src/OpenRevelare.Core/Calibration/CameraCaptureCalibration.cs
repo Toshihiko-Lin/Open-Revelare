@@ -39,6 +39,50 @@ public static class CameraCaptureCalibration
         return result;
     }
 
+    public static CameraRawMosaic Stack(IReadOnlyList<CameraRawMosaic> frames,
+        ReferenceStackingPolicy policy = ReferenceStackingPolicy.AutoMedianOrMean)
+    {
+        ArgumentNullException.ThrowIfNull(frames);
+        int count = frames.Count;
+        if (count == 0) throw new ArgumentException("At least one reference is required.", nameof(frames));
+        if (count == 1) return frames[0];
+        if (!Enum.IsDefined(policy)) throw new ArgumentOutOfRangeException(nameof(policy));
+        if (policy == ReferenceStackingPolicy.SingleFrame)
+            throw new InvalidOperationException(CoreText.T("单帧模式只能各选一张暗场和无片场。"));
+
+        var first = frames[0];
+        foreach (var frame in frames)
+        {
+            Validate(frame);
+            RequireCompatible(first.Metadata, frame.Metadata);
+        }
+        var planes = frames.Select(f => f.Samples).ToArray();
+        var combined = new ushort[first.Samples.Length];
+        bool mean = count == 2 || policy == ReferenceStackingPolicy.Mean;
+        int width = first.Metadata.Width;
+        Parallel.For(0, first.Metadata.Height, y =>
+        {
+            // One scratch vector per row, never allocate inside the site loop.
+            ushort[] values = mean ? [] : new ushort[count];
+            for (int i = y * width; i < (y + 1) * width; i++)
+            {
+                if (mean)
+                {
+                    long sum = 0;
+                    foreach (var plane in planes) sum += plane[i];
+                    combined[i] = (ushort)((sum + count / 2) / count);
+                }
+                else
+                {
+                    for (int k = 0; k < count; k++) values[k] = planes[k][i];
+                    Array.Sort(values);
+                    combined[i] = (ushort)((values[(count - 1) / 2] + values[count / 2] + 1) / 2);
+                }
+            }
+        });
+        return first with { Samples = combined };
+    }
+
     public static CameraTransmissionMeasurement Measure(CameraRawMosaic sample, CameraRawMosaic dark, CameraRawMosaic open)
     {
         Validate(sample); Validate(dark); Validate(open);

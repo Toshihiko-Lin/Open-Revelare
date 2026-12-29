@@ -8,7 +8,7 @@ internal static class CfaDngFixture
         => WriteCfaDng(path, width, height, blackLevel, signal: textured ? (x, y) => (x * 17 + y * 29) % 1000 : null);
 
     internal static void WriteCfaDng(string path, int width, int height, ushort blackLevel = 0,
-        ushort orientation = 1, bool xTrans = false, Func<int, int, int>? signal = null)
+        ushort orientation = 1, bool xTrans = false, Func<int, int, int>? signal = null, bool includeExposure = false)
     {
         byte[] cfa = xTrans
             ? [1, 2, 1, 1, 0, 1,
@@ -40,12 +40,19 @@ internal static class CfaDngFixture
             (50728, 5, 3, Longs(1,2, 1,1, 1,3)),
             (50778, 3, 1, Shorts(21)),
         };
+        if (includeExposure)
+        {
+            // EXIF IFD with ExposureTime (1/4 s) and ISOSpeedRatings (100).
+            int offset = 8 + 2 + (entries.Count + 1) * 12 + 4 + entries.Where(e => e.Data.Length > 4).Sum(e => e.Data.Length);
+            entries.Add((34665, 4, 1, Longs((uint)offset)));
+        }
         using var stream = new MemoryStream();
         using var writer = new BinaryWriter(stream);
         writer.Write(new byte[] { (byte)'I', (byte)'I', 42, 0, 8, 0, 0, 0 });
         writer.Write((ushort)entries.Count);
         int extra = 8 + 2 + entries.Count * 12 + 4;
         int pixels = extra + entries.Where(e => e.Data.Length > 4).Sum(e => e.Data.Length);
+        if (includeExposure) pixels += 38;
         foreach (var (tag, type, count, data) in entries)
         {
             writer.Write(tag); writer.Write(type); writer.Write(count);
@@ -55,6 +62,12 @@ internal static class CfaDngFixture
         }
         writer.Write(0u);
         foreach (var e in entries.Where(e => e.Data.Length > 4)) writer.Write(e.Data);
+        if (includeExposure)
+        {
+            writer.Write(Shorts(2, 33434, 5)); writer.Write(Longs(1, (uint)(pixels - 8)));
+            writer.Write(Shorts(34855, 3)); writer.Write(Longs(1, 100, 0));
+            writer.Write(Longs(1, 4));
+        }
         for (int y = 0; y < height; y++)
             for (int x = 0; x < width; x++)
                 writer.Write((ushort)((cfa[y % period * period + x % period] + 1) * 10000

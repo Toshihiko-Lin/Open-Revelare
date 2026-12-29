@@ -190,4 +190,25 @@ public sealed class DiV3WaveOneTests
         }
         finally { PrintLuts.Forget(path); File.Delete(path); }
     }
+
+    [Fact]
+    public void Bundled_print_stock_projects_reopen_after_pack_recalibration()
+    {
+        var p = new FrameParams { RenderWorkflow = RenderWorkflowMode.CinemaDi, CinemaDiSettings = new() };
+        p.CinemaDiSettings.SwitchBranch(CinemaDiRenderBranch.FilmPrint);
+        var json = ProjectCodec.BuildJson(Roll(p));
+        var filmPrint = json["frames"]![0]!["cinema_di"]!["film_print"]!.AsObject();
+        filmPrint["sdr_sha256"] = new string('0', 64);
+        filmPrint["hdr_sha256"] = new string('f', 64);
+
+        var reopened = Read(json);
+        Assert.Equal("or.vision2383.d65", reopened.Frames[0].Params.PrintLut);
+        var resaved = ProjectCodec.BuildJson(reopened)["frames"]![0]!["cinema_di"]!["film_print"]!;
+        var pack = PrintStockCatalog.Find("or.vision2383.d65")!;
+        Assert.Equal(pack.Sdr.Sha256, (string?)resaved["sdr_sha256"]);
+        Assert.Equal(pack.Hdr.Sha256, (string?)resaved["hdr_sha256"]);
+
+        filmPrint["revision"] = PrintStockCatalog.Revision + 1;
+        Assert.Throws<InvalidDataException>(() => Read(json));
+    }
 }

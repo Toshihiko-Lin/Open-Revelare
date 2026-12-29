@@ -28,19 +28,24 @@ internal static class ProjectMigrations
     {
         if (data.LoadedFormatVersion >= 7) return FormatVersion;
         if (data.ColorPipelineVersion == ColorPipelineVersion.DiV3)
-            return data.Frames.Any(f => !f.Params.IsPositiveFilm && RequiresV7(f.Params)) ? 7 : 6;
+            return data.Frames.Any(f => !f.Params.IsPositiveFilm &&
+                RequiresV7(f.Params, data.Meta.RollWorkflow ?? f.Params.RenderWorkflow)) ? 7 : 6;
         if (data.Frames.Any(f => f.Params.AutomaticDustMask is not null)) return 5;
         if (data.Frames.Any(f => f.Params.DustEnabled || f.Params.DustSpots.Count > 0)) return 4;
         return data.ColorPipelineVersion == ColorPipelineVersion.ManagedV2 ? 3 : MinimumSupportedFormatVersion;
     }
 
-    private static bool RequiresV7(FrameParams p)
+    private static bool RequiresV7(FrameParams p, RenderWorkflowMode workflow)
     {
         var di = p.CinemaDiSettings;
         var inferredBranch = string.IsNullOrWhiteSpace(di.PrintLut)
             ? CinemaDiRenderBranch.DigitalCinema : CinemaDiRenderBranch.FilmPrint;
+        // V6 infers Classic only for Cinema DI. A dormant ACES default round-trips in
+        // other workflows, but a real legacy DI grade switched away from DI needs its token.
+        bool explicitDrt = workflow == RenderWorkflowMode.CinemaDi
+            ? di.DigitalDrt != DigitalCinemaDrt.ClassicV1 : di.LegacyDigital;
         return p.DarkroomSettings.BlackPointMode != DarkroomBlackPointMode.PaperProof
-            || p.DarkroomSettings.PrePaperContrast != 1 || di.DigitalDrt != DigitalCinemaDrt.ClassicV1
+            || p.DarkroomSettings.PrePaperContrast != 1 || explicitDrt
             || PrintStockCatalog.Find(di.PrintLut) != null || di.ExternalContract != null || (di.PrintFinish != null && di.DigitalInitialized)
             || di.DigitalCreativeContract != null || di.DigitalCreativeLutStrength != 1 || di.DigitalCreativeLut.Length > 0
             || di.RenderBranch != inferredBranch;

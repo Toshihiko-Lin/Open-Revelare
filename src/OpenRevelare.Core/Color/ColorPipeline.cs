@@ -6,8 +6,7 @@ namespace OpenRevelare.Core;
 
 /// <summary>
 /// Colour rendering after Stage 1. The calibrated negative carries exponential
-/// printing density. In DiV3 the analytic renderer and all print LUTs receive
-/// the same graded Cineon codes, with no intervening primaries conversion.
+/// printing density. In DiV3 all print LUTs receive graded Cineon codes directly.
 /// The analytic exit converts linear light after decoding. A cube defines its
 /// own native output, converted by the CMM for SDR or decoded from PQ for HDR.
 /// V1/V2 retain the historical clipped Rec.709 input path for print LUTs.
@@ -646,11 +645,12 @@ public static class ColorPipeline
         LogEncoding.ToCineonDi(data, cal);
         if (applied is { } use)
         {
+            var stock = PrintStockCatalog.Find(cal.PrintLut);
             use.Lut.Apply(data);
             if (use.Contract.IsExtendedOutput)
             {
                 Pq.DecodeToCarrier(data, OutputTarget.ReferenceWhiteNits);
-                double? peak = PrintStockCatalog.Find(cal.PrintLut)?.Hdr.PeakNits
+                double? peak = stock?.Hdr.PeakNits
                     ?? cal.CinemaDiSettings.ExternalContract?.MasterPeakNits;
                 if (peak.HasValue)
                 {
@@ -680,21 +680,22 @@ public static class ColorPipeline
             else
             {
                 var input = contract.Input == nameof(LutInputEncoding.Rec709) ? ColorSpaces.Rec709 : ColorSpaces.Srgb;
-                RenderDigital(data, di.DigitalDrt, OutputTarget.Sdr(input));
+                RenderDigital(data, di.DigitalDrt, OutputTarget.Sdr(input), di.Aces2Reference);
                 ApplyCreative(data, lut, di.DigitalCreativeLutStrength);
                 ConvertPrintLutNativeOutput(data, NativeSpaceOf(Enum.Parse<LutOutputEncoding>(contract.Output)),
                     target.Space, colorManagement);
             }
             return;
         }
-        RenderDigital(data, di.DigitalDrt, target);
+        RenderDigital(data, di.DigitalDrt, target, di.Aces2Reference);
     }
 
-    private static void RenderDigital(float[] data, DigitalCinemaDrt drt, OutputTarget target)
+    private static void RenderDigital(float[] data, DigitalCinemaDrt drt, OutputTarget target,
+        Aces2ReferenceMode referenceMode = Aces2ReferenceMode.ModernDisplay)
     {
         if (drt == DigitalCinemaDrt.Aces2V1)
         {
-            Aces2Output.Render(data, target);
+            Aces2Output.Render(data, target, referenceMode);
             return;
         }
         CineonToDisplay(data, target.HighlightHeadroom);
@@ -718,13 +719,15 @@ public static class ColorPipeline
     {
         var hdr = target.IsExtended ? target : OutputTarget.Hdr((float)cal.DerivedFromPeakNits!.Value);
         bool aces = cal.CinemaDiSettings.DigitalDrt == DigitalCinemaDrt.Aces2V1;
-        if (aces) Aces2Output.RenderRec2020Linear(data, hdr.PeakNits);
+        bool cinema = cal.CinemaDiSettings.Aces2Reference == Aces2ReferenceMode.CinemaReference;
+        if (aces) Aces2Output.RenderRec2020Linear(data, cinema ? hdr.PeakNits : Aces2Output.RelativeHdrPeakNits(hdr),
+            cinema ? 1d : Aces2Output.ModernDisplaySceneGain);
         else
         {
             CineonToDisplay(data, hdr.HighlightHeadroom);
             OutputRender.Convert(data, Working, ColorSpaces.Rec2020, GamutMapping.PreserveExtended);
         }
-        float scale = aces ? 100 : OutputTarget.ReferenceWhiteNits;
+        float scale = aces && cinema ? 100f : OutputTarget.ReferenceWhiteNits;
         ParallelSweep.OverPixels(data.Length / 3, (start, end) =>
         {
             for (int i = start; i < end; i++) data[i] = Pq.FromNits(data[i] * scale);

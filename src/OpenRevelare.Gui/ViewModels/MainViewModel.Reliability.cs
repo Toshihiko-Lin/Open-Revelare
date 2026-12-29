@@ -241,7 +241,7 @@ public partial class MainViewModel
             await Task.Run(() =>
             {
                 if (data.Meta.LccPath is { } lcc && (lcc != originalLccPath || !hadLcc) && File.Exists(lcc))
-                    LoadLccField(lcc, data.ColorPipelineVersion, inputAssumption, data.Meta.InputType == "raw");
+                    LoadLccField(lcc, data.ColorPipelineVersion, inputAssumption, data.Meta.InputType == "raw", data.Meta.CaptureWorkflow);
                 foreach (string path in recoveredLuts)
                 {
                     var lut = PrintLuts.ReadDetached(path);

@@ -125,6 +125,23 @@ public sealed class ImportWorkflowTests
         Assert.Equal(order.Split(','), calls);
     }
 
+    [Theory]
+    [InlineData("split")]
+    [InlineData("load")]
+    public async Task Prepared_capture_is_rolled_back_once_on_failure(string stage)
+    {
+        var workflow = new ImportWorkflow();
+        var config = new object();
+        var failure = new IOException(stage);
+        var rolledBack = new List<object>();
+        var error = await Assert.ThrowsAsync<IOException>(() => workflow.RunImportConfigurationAsync<object, object>(
+            config, _ => null, _ => Task.FromResult(true), _ => Task.CompletedTask, _ => Task.FromResult(true),
+            _ => stage == "split" ? Task.FromException<bool>(failure) : Task.FromResult(true),
+            _ => Task.FromException(failure), rolledBack.Add));
+        Assert.Same(failure, error);
+        Assert.Same(config, Assert.Single(rolledBack));
+    }
+
     [Fact]
     public void Split_dialog_counts_frames_per_file_across_strips()
     {

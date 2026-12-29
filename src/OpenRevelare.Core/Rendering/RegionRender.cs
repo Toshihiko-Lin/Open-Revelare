@@ -300,8 +300,7 @@ public static class RegionRender
         if (cal.Monochrome) Monochrome.FoldInPlace(slice.Data);
 
         ImageBuffer inverted = cal.IsPositiveFilm ? slice
-            : Inversion.Invert(slice, cal, cal.IsPositiveFilm ? null : cal.DecoupleChromaAmp,
-                                                cal.IsPositiveFilm ? null : Pipeline.ResolveChromaMatrix(cal), version: pipelineVersion);
+            : Inversion.Invert(slice, cal, cal.DecoupleChromaAmp, Pipeline.ResolveChromaMatrix(cal), version: pipelineVersion);
         if (mask != null) Sprocket.ApplyMask(inverted.Data, mask);
 
         // ── Geometry: one composed inverse map, output rect → source coordinate ──

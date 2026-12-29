@@ -168,7 +168,7 @@ public partial class MainViewModel
         if (_isPositiveFilm == isPositive && _monochrome == monochrome) return;
         CancelRollAnalysis();
         if (IsDarkroomWorkflow) CloseAllDarkroomFloatingWindows();
-        if (isPositive && ShowLogView) Observe(PreviewObservationMode.Normal);
+        if (isPositive && (ShowLogView || IsDiNodeTapActive)) Observe(PreviewObservationMode.Normal);
         bool polarityChanged = _isPositiveFilm != isPositive;
         _isPositiveFilm = isPositive;
         _monochrome = monochrome;
@@ -469,6 +469,7 @@ public partial class MainViewModel
 
     private void NotifyHdrText()
     {
+        OnPropertyChanged(nameof(HdrQuickToggleLabel));
         OnPropertyChanged(nameof(RenderSettingsSummary));
         OnPropertyChanged(nameof(OutputTargetSummary));
         OnPropertyChanged(nameof(HdrLimitText));
@@ -563,16 +564,17 @@ public partial class MainViewModel
     public bool CanChooseOutputSpace => !IsEffectiveHdrEnabled;
     public bool CanEditHdr => CanChooseHdrPeak;
     public bool CanToggleHdr => CanEditHdr && !IsDarkroomWorkflow;
+    public bool CanToggleHdrInWorkspace => HasImage && !IsLibraryMode && CanToggleHdr;
     public bool IsEffectiveHdrEnabled
     {
         get => HdrEnabled && !IsDarkroomWorkflow;
         set { if (CanToggleHdr) HdrEnabled = value; }
     }
+    public string HdrQuickToggleLabel => IsEffectiveHdrEnabled ? Loc.F($"HDR +{HdrLimitStops:0.0}") : "HDR";
 
     /// <summary>The toggle's hover text: what the control is, then where the roll stands on this display.</summary>
-    public string HdrToggleTooltip => IsDarkroomWorkflow
-        ? Loc.T("反射相纸为 SDR 动态范围，切回标准或电影 DI 后自动恢复原 HDR 设置。") :
-        Loc.T("关：印相渲染，高光收进纸白，一直以来的行为；不确定就关。开：纸白之上的宽容度铺到直方图下方【HDR 上限】所设的档数，导出随之。预览在本机余量内自动软校样。")
+    public string HdrToggleTooltip => !CanToggleHdr ? HdrLimitHint :
+        Loc.T("关：印相渲染，高光收进纸白，一直以来的行为；不确定就关。开：纸白之上的宽容度铺到【HDR 上限】所设的档数，导出随之。预览在本机余量内自动软校样。")
         + "\n" + Loc.T("开启时【输出空间】不参与：扩展渲染不裁到任何色域（D-024）。【胶片风格】照常参与：印片取其颜色，影调由解析肩部打开、拐点以下与印片逐位相同（D-034）；声明为 Rec2020 PQ 输出的 LUT 则是 HDR 渲染本身（D-033）。")
         + "\n" + HdrLimitHint;
 
@@ -601,6 +603,9 @@ public partial class MainViewModel
     {
         get
         {
+            if (IsDarkroomWorkflow)
+                return Loc.T("反射相纸为 SDR 动态范围，切回标准或电影 DI 后自动恢复原 HDR 设置。");
+
             if (UsesLegacyColorPipeline)
                 return Loc.T("此卷使用 v1 管线，迁移到 DI v3 后可启用 HDR。");
 
@@ -718,6 +723,9 @@ public partial class MainViewModel
     public IReadOnlyList<PrintLutPickerItem> PrintLutItems { get; private set; } = [];
     private string? _lutFolder;
     private string[] _dropIns = [];
+    private string[] _dropInFolders = [];
+    internal string LutFolderPath => _lutFolder ?? Settings.LutDir;
+    private Dictionary<string, string> _dropInCategories = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
     /// The picker's shape: row 0 is the standard display rendering, then the built-in print
@@ -802,6 +810,7 @@ public partial class MainViewModel
             CloseAllDarkroomFloatingWindows();
             CommitLiveParams(CurrentFrame);
             if (Frames.Count > 0) BeginStructuralEdit();
+            if (IsDiNodeTapActive || ShowLogView) Observe(PreviewObservationMode.Normal);
             _renderWorkflow = value;
             foreach (RollFrame frame in Frames)
             {
@@ -1124,6 +1133,7 @@ public partial class MainViewModel
                 (IsFilmPrint ? f.Params.PrintLut != _storedPrintLut || f.Params.PrintLutOutput != _storedPrintLutOutput
                     || f.Params.CinemaDiSettings.ExternalContract != _cinemaDiSettings.ExternalContract
                     : f.Params.CinemaDiSettings.DigitalDrt != _cinemaDiSettings.DigitalDrt
+                    || f.Params.CinemaDiSettings.Aces2Reference != _cinemaDiSettings.Aces2Reference
                     || f.Params.CinemaDiSettings.DigitalCreativeContract != _cinemaDiSettings.DigitalCreativeContract
                     || f.Params.CinemaDiSettings.DigitalCreativeLut != _cinemaDiSettings.DigitalCreativeLut
                     || f.Params.CinemaDiSettings.DigitalCreativeLutStrength != DigitalCreativeLutStrength)).ToArray();
@@ -1193,7 +1203,12 @@ public partial class MainViewModel
             }
 
         _lutFolder = folder ?? _lutFolder ?? Settings.LutDir;
-        _dropIns = PrintLuts.InFolder(_lutFolder).ToArray();
+        var folders = PrintLuts.ScanUserFolders(_lutFolder).ToArray();
+        bool foldersChanged = !_dropInFolders.SequenceEqual(folders, StringComparer.Ordinal);
+        _dropInFolders = folders;
+        var scanned = PrintLuts.ScanUserFolder(_lutFolder);
+        _dropIns = scanned.Select(e => e.FullPath).ToArray();
+        _dropInCategories = scanned.ToDictionary(e => e.FullPath, e => e.Category, StringComparer.OrdinalIgnoreCase);
         var paths = _dropIns.ToList();
         if (!string.IsNullOrWhiteSpace(active)
             && !ids.Contains(active, StringComparer.OrdinalIgnoreCase)
@@ -1202,7 +1217,9 @@ public partial class MainViewModel
 
         foreach (string p in paths)
         {
-            names.Add(PrintLutMetadata.Read(p).Title);
+            string title = PrintLutMetadata.Read(p).Title;
+            names.Add(_dropInCategories.TryGetValue(p, out var folderName) && folderName.Length > 0
+                ? $"{folderName} / {title}" : title);
             ids.Add(p);
         }
 
@@ -1234,6 +1251,7 @@ public partial class MainViewModel
                 OnPropertyChanged(nameof(PrintLutIndex));
                 OnPropertyChanged(nameof(PrintLutHint));
             }
+            if (foldersChanged) NotifyLutCategories();
             return;
         }
 
@@ -1243,6 +1261,7 @@ public partial class MainViewModel
         _printLutPaths.AddRange(ids);
         _printLutIndex = index;
         PrintLutItems = items;
+        NotifyLutCategories();
         OnPropertyChanged(nameof(PrintLutItems));
 
         // Posted rather than raised inline. The collection change above reaches the ComboBox
@@ -1317,6 +1336,10 @@ public partial class MainViewModel
     private sealed record LutDraft(string Path, CubeLut Lut, Guid? FrameId, LutOutputEncoding Output,
         bool Creative, LutInputEncoding? Input);
     private LutDraft? _lutDraft;
+    public bool CopyImportedLutToLibrary { get; set; }
+    public bool CanCopyImportedLutToLibrary => _lutDraft is { } d && !IsPathUnderLutFolder(d.Path);
+    public string CopyImportedLutLabel => SelectedLutCategoryKey.StartsWith("folder:", StringComparison.Ordinal)
+        ? Loc.F($"复制到「{SelectedLutCategoryKey[7..]}」文件夹") : Loc.T("复制到用户 LUT 文件夹");
     public bool HasLutImport => _lutDraft != null;
     public bool ShowDigitalInfo => !IsFilmPrint && !HasLutImport;
     public bool ShowStockCards => !HasLutImport;
@@ -1344,11 +1367,16 @@ public partial class MainViewModel
     private void NotifyLutDraft()
     {
         OnPropertyChanged(nameof(HasLutImport));
+        OnPropertyChanged(nameof(CopyImportedLutToLibrary));
+        OnPropertyChanged(nameof(CanCopyImportedLutToLibrary));
+        OnPropertyChanged(nameof(CopyImportedLutLabel));
+        OnPropertyChanged(nameof(ShowLutCategories));
         OnPropertyChanged(nameof(IsCreativeDraft));
         OnPropertyChanged(nameof(NeedsCreativeInput));
         OnPropertyChanged(nameof(CreativeInputIndex));
         OnPropertyChanged(nameof(ShowCreativeStrength));
         OnPropertyChanged(nameof(ShowDigitalInfo));
+        OnPropertyChanged(nameof(ShowAces2Controls));
         OnPropertyChanged(nameof(ShowStockCards));
         OnPropertyChanged(nameof(NeedsCineonConfirmation));
         OnPropertyChanged(nameof(ConfirmCineonInput));
@@ -1361,6 +1389,7 @@ public partial class MainViewModel
 
     public void CancelLutImport()
     {
+        CopyImportedLutToLibrary = false;
         if (_lutDraft == null) return;
         _lutDraft = null;
         ConfirmCineonInput = ConfirmDerivedSdr = false;
@@ -1420,7 +1449,18 @@ public partial class MainViewModel
             look?.Verify(draft.Lut, draft.Path);
             var target = Frames.FirstOrDefault(f => f.FrameId == draft.FrameId);
             if (draft.FrameId != null && target == null) { CancelLutImport(); StatusText = Loc.T("目标帧已移除，未应用 LUT。"); return; }
+            if (CopyImportedLutToLibrary && CanCopyImportedLutToLibrary)
+            {
+                string category = SelectedLutCategoryKey.StartsWith("folder:", StringComparison.Ordinal)
+                    ? SelectedLutCategoryKey[7..] : "";
+                string copied = PrintLuts.PlaceLutInCategory(LutFolderPath, draft.Path, category, copy: true);
+                var lut = PrintLuts.ReadDetached(copied);
+                contract?.Verify(lut, copied, contract.Output);
+                look?.Verify(lut, copied);
+                draft = draft with { Path = copied, Lut = lut };
+            }
             PrintLuts.PublishImport(draft.Path, draft.Lut);
+            RefreshPrintLuts(LutFolderPath);
             CancelLutImport();
             var branch = draft.Creative ? CinemaDiRenderBranch.DigitalCinema : CinemaDiRenderBranch.FilmPrint;
             if (target == CurrentFrame)
@@ -1448,6 +1488,7 @@ public partial class MainViewModel
                 NotifyProjectDependencies();
                 RestartThumbnails();
             }
+            RevealPickedLutCategory(draft.Path);
         }
         catch (Exception ex) { StatusText = Loc.F($"无法载入 LUT：{ex.Message}"); }
     }

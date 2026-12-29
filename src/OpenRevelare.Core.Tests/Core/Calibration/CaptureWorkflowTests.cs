@@ -103,8 +103,37 @@ public sealed class CaptureWorkflowTests
         TiffIO.ExportCaptureIntermediate(new ImageBuffer(2, 2), source, false, "fixture");
         var run = CaptureWorkflow.Prepare(Scanner, CaptureWorkflowMode.RecordUpstream, [source], output, engine);
         Assert.False(Directory.Exists(output)); Assert.Equal(source, Assert.Single(run.Sources).WorkingPath);
+        CaptureWorkflow.CleanupRun(run);
+        Assert.True(File.Exists(source));
         Assert.Throws<InvalidOperationException>(() => CaptureWorkflow.ValidateSelection(Scanner, CaptureWorkflowMode.CameraTransmission, true));
         Assert.Throws<InvalidOperationException>(() => CaptureWorkflow.ValidateSelection(Scanner with { InputState = CaptureSignalState.ColorManagedPixels }, CaptureWorkflowMode.ScannerInputIcc, false));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Cleanup_deletes_only_the_run_outputs_and_never_recurses(bool unrelatedFile)
+    {
+        string root = NewDirectory(), source = Path.Combine(root, "source.tif"), icc = Path.Combine(root, "input.icc");
+        TiffIO.ExportCaptureIntermediate(new ImageBuffer(2, 2), source, false, "fixture");
+        byte[] bytes = BuiltInColorProfiles.Srgb().IccBytes.ToArray();
+        Encoding.ASCII.GetBytes("scnr").CopyTo(bytes, 12);
+        File.WriteAllBytes(icc, bytes);
+        using var engine = new LittleCmsEngine();
+        var profile = Scanner with { References = [DeviceCalibrationStore.Register(CalibrationReferenceRole.InputIcc, icc)] };
+        var run = CaptureWorkflow.Prepare(profile, CaptureWorkflowMode.ScannerInputIcc, [source, source], root, engine);
+        string directory = Path.GetDirectoryName(run.Sources[0].WorkingPath)!;
+        string other = Path.Combine(directory, "keep.tif"), manifest = Path.Combine(directory, "capture-workflow.json");
+        Assert.True(File.Exists(manifest));
+        if (unrelatedFile) File.WriteAllText(other, "keep");
+        CaptureWorkflow.CleanupRun(run);
+        CaptureWorkflow.CleanupRun(run);
+        Assert.All(run.Sources, s => Assert.False(File.Exists(s.WorkingPath)));
+        Assert.False(File.Exists(manifest));
+        Assert.Equal(unrelatedFile, File.Exists(other));
+        Assert.Equal(unrelatedFile, Directory.Exists(directory));
+        Assert.True(File.Exists(source));
+        Assert.True(File.Exists(icc));
     }
 
     [Fact]
@@ -121,5 +150,93 @@ public sealed class CaptureWorkflowTests
         Assert.Equal(.001, full.Pixels.SourceQuantisationStep, 7);
         Assert.Equal(.001, preview.Pixels.SourceQuantisationStep, 7);
         Assert.IsType<UncharacterizedPixelEncoding>(full.Source.OriginalEncoding);
+    }
+
+    [Fact]
+    public void Legacy_source_without_repair_count_defaults_to_zero()
+    {
+        var source = System.Text.Json.JsonSerializer.Deserialize<CaptureWorkflowSource>(
+            """{"OriginalPath":"a","OriginalSha256":"b","WorkingPath":"c","WorkingSha256":"d","AboveOpenSamples":4}""");
+        Assert.Equal(0, source!.RepairedSamples);
+        Assert.Equal(4, source.AboveOpenSamples);
+    }
+
+    [Fact]
+    public void Practical_repairs_original_same_colour_medians_and_rejects_clipping_and_over_budget()
+    {
+        var meta = new CameraRawMosaicMetadata(50, 40, 50, 40, 0, 0, 0, "0,1,3,2",
+            "Test", "Bayer", "unit", 100, .25, 4095, "session", "test");
+        var data = Enumerable.Repeat(.5f, 2000).ToArray();
+        var flags = new CaptureSampleIssue[2000];
+        var measured = new CameraTransmissionMeasurement(data, flags, meta, 1998, []);
+        const int green = 511, red = 1020;
+        data[green] = data[red] = float.NaN;
+        flags[green] = CaptureSampleIssue.ZeroTransmission;
+        data[green - 51] = .1f; data[green - 49] = .2f; data[green + 49] = .4f; data[green + 51] = .9f;
+        data[red + 2] = 2;
+        flags[red + 2] = CaptureSampleIssue.AboveOpenReference;
+        var original = data.ToArray();
+        var issues = flags.ToArray();
+        const CameraBadPixelPolicy practical = CameraBadPixelPolicy.PracticalRepairIsolated;
+        var rgb = CaptureWorkflow.ToBilinearRgb(measured, practical, .001, out var d);
+        Assert.Equal(new CameraDemosaicDiagnostics(2000, 1998, 1, 2, 2, 0), d);
+        Assert.Equal(.3f, rgb.Data[green * 3 + 1], 6);
+        Assert.Equal(.5f, rgb.Data[red * 3]);
+        Assert.Equal(original, data);
+        Assert.Equal(issues, flags);
+        Assert.Throws<InvalidOperationException>(() => CaptureWorkflow.ToBilinearRgb(measured, practical, .0009, out _));
+        data[red] = .5f;
+        Assert.Throws<InvalidOperationException>(() => CaptureWorkflow.ToBilinearRgb(measured, CameraBadPixelPolicy.StrictZeroTolerance, .001, out _));
+        flags[green] = CaptureSampleIssue.ReferenceSaturated;
+        Assert.Throws<InvalidOperationException>(() => CaptureWorkflow.ToBilinearRgb(measured, practical, .001, out _));
+        flags[green] = flags[green + 1] = CaptureSampleIssue.SampleSaturated;
+        Assert.Throws<InvalidOperationException>(() => CaptureWorkflow.ToBilinearRgb(measured, practical, .001, out _));
+    }
+
+    [Theory]
+    [InlineData(CaptureWorkflowMode.CameraFlatField)]
+    [InlineData(CaptureWorkflowMode.CameraRgbLight)]
+    public void Optical_profiles_verify_files_and_keep_original_raw(CaptureWorkflowMode mode)
+    {
+        string root = NewDirectory(), output = Path.Combine(root, "absent");
+        CalibrationReference Register(CalibrationReferenceRole role)
+        {
+            string path = Path.Combine(root, role + ".dng");
+            File.WriteAllText(path, role.ToString());
+            return DeviceCalibrationStore.Register(role, path);
+        }
+        var flat = Register(CalibrationReferenceRole.FlatField);
+        var profile = new DeviceCalibrationProfile { Name = "Camera", DeviceModel = "Bayer",
+            References = mode == CaptureWorkflowMode.CameraFlatField ? [flat] : [flat, Register(CalibrationReferenceRole.RgbLightRed),
+                Register(CalibrationReferenceRole.RgbLightGreen), Register(CalibrationReferenceRole.RgbLightBlue)] };
+        string source = Register(CalibrationReferenceRole.TargetImage).Path;
+        using var engine = new LittleCmsEngine();
+        var run = CaptureWorkflow.Prepare(profile, mode, [source], output, engine);
+        var entry = Assert.Single(run.Sources);
+        Assert.Equal(source, entry.WorkingPath);
+        Assert.Equal(entry.OriginalSha256, entry.WorkingSha256);
+        Assert.False(Directory.Exists(output));
+        Assert.Equal(mode == CaptureWorkflowMode.CameraFlatField, CapturePreflight.CheckSelection(profile, mode, [source], true).CanProceed);
+        File.Delete(flat.Path);
+        Assert.Throws<IOException>(() => CaptureWorkflow.Prepare(profile, mode, [source], output, engine));
+    }
+
+    [Fact]
+    public void Cache_cleanup_preserves_known_runs_unrelated_folders_and_projects()
+    {
+        string root = NewDirectory();
+        string WorkingFile(string name)
+        {
+            string dir = Directory.CreateDirectory(Path.Combine(root, name)).FullName;
+            File.WriteAllText(Path.Combine(dir, "working.tif"), "pixels");
+            return dir;
+        }
+        string keep = WorkingFile(Guid.NewGuid().ToString("N")), remove = WorkingFile(Guid.NewGuid().ToString()),
+            other = WorkingFile("other"), project = WorkingFile(Guid.NewGuid().ToString("N"));
+        File.WriteAllText(Path.Combine(project, "roll.ncproj"), "project");
+        Assert.Equal(3, CaptureWorkflow.InspectCaptureDirectory(root).Length);
+        Assert.Equal(1, CaptureWorkflow.CleanupOrphanedRuns(root, new HashSet<string> { keep + Path.DirectorySeparatorChar }));
+        Assert.False(Directory.Exists(remove));
+        foreach (string path in new[] { keep, other, project }) Assert.True(File.Exists(Path.Combine(path, "working.tif")));
     }
 }

@@ -14,9 +14,50 @@ public partial class MainViewModel
     public bool CanToggleLogView => CanChooseRenderWorkflow && HasImage;
     public bool ShowLogView => ObservationMode == PreviewObservationMode.CineonLog;
 
-    private void Observe(PreviewObservationMode mode)
+    public DiNodeId DiMonitorNode { get; private set; } = DiNodeId.OutputTrim;
+    public bool IsDiNodeTapActive => IsCinemaDiWorkflow && DiMonitorNode != DiNodeId.OutputTrim;
+    public bool CanMonitorDi => IsCinemaDiWorkflow && !IsFilmCalibrationOpen && HasImage;
+    public bool CanStepDiBack => CanMonitorDi && DiMonitorNode > DiNodeId.FilmCal;
+    public bool CanStepDiForward => CanMonitorDi && DiMonitorNode < DiNodeId.OutputTrim;
+
+    public void StepDiBack()
     {
-        if (ObservationMode == mode) return;
+        if (CanStepDiBack) SetDiMonitorNode(DiMonitorNode - 1);
+    }
+
+    public void StepDiForward()
+    {
+        if (CanStepDiForward) SetDiMonitorNode(DiMonitorNode + 1);
+    }
+
+    public void ToggleDiNodeTap(int nodeIndex)
+    {
+        var node = (DiNodeId)nodeIndex;
+        SetDiMonitorNode(node == DiMonitorNode ? DiNodeId.OutputTrim : node);
+    }
+
+    public void SetDiMonitorNode(DiNodeId node)
+    {
+        if (!CanMonitorDi || !Enum.IsDefined(node) || !EnsureCurrentPreviewSource()) return;
+        Observe(node <= DiNodeId.PrinterLights ? PreviewObservationMode.CineonLog : PreviewObservationMode.Normal, node);
+        if (_interacting) RenderInteractive();
+        else RenderNow();
+    }
+
+    private void NotifyDiMonitor()
+    {
+        OnPropertyChanged(nameof(IsDiNodeTapActive));
+        OnPropertyChanged(nameof(CanMonitorDi));
+        OnPropertyChanged(nameof(CanStepDiBack));
+        OnPropertyChanged(nameof(CanStepDiForward));
+    }
+
+    private void Observe(PreviewObservationMode mode, DiNodeId node = DiNodeId.OutputTrim)
+    {
+        bool modeChanged = ObservationMode != mode;
+        bool nodeChanged = DiMonitorNode != node;
+        if (!modeChanged && !nodeChanged) return;
+        DiMonitorNode = node;
         if (_showingNegative && mode != PreviewObservationMode.Normal)
         {
             _savedPositive = null;
@@ -32,6 +73,12 @@ public partial class MainViewModel
             _logUnderflow = _logOverflow = 0;
             if (Waveform?.IsCineonLog == true) Waveform = null;
         }
+        if (nodeChanged)
+        {
+            OnPropertyChanged(nameof(DiMonitorNode));
+            NotifyDiMonitor();
+        }
+        if (!modeChanged) return;
         OnPropertyChanged(nameof(ObservationMode));
         OnPropertyChanged(nameof(IsCalibrationDiagnosticNeutralPreview));
         OnPropertyChanged(nameof(ShowLogView));
@@ -40,12 +87,15 @@ public partial class MainViewModel
 
     public void ToggleLogView()
     {
-        if (ShowLogView) HideCineonLogView();
+        if (CanMonitorDi)
+            SetDiMonitorNode(DiMonitorNode == DiNodeId.PrinterLights ? DiNodeId.OutputTrim : DiNodeId.PrinterLights);
+        else if (ShowLogView) HideCineonLogView();
         else ShowCineonLogView();
     }
 
     public void ShowCineonLogView()
     {
+        if (CanMonitorDi) { SetDiMonitorNode(DiNodeId.PrinterLights); return; }
         if (!CanToggleLogView || !EnsureCurrentPreviewSource()) return;
         Observe(PreviewObservationMode.CineonLog);
         if (_interacting) RenderInteractive();

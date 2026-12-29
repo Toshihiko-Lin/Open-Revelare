@@ -306,6 +306,30 @@ public partial class MainViewModel
             (b.SprocketThreshold ?? .9) != (target.SprocketThreshold ?? .9);
     }
 
+    // Layer 2 belongs to the destination roll and must never travel on a frame clipboard.
+    private void BakeSystemProfile(FrameParams p)
+    {
+        p.InputPrimaries = (double[,]?)_filmSystemProfile?.InputPrimaries.Clone();
+        p.InputWhitePoint = (double[]?)_filmSystemProfile?.InputWhitePoint.Clone();
+        p.SystemDensityMatrix = (double[,]?)_filmSystemProfile?.DensityChromaMatrix?.Clone();
+    }
+
+    public void ApplyFilmSystemProfile(FilmSystemProfile? profile)
+    {
+        profile?.Validate();
+        if (_filmSystemProfile == profile) return;
+        CommitUndo();
+        CancelRollAnalysis();
+        _filmSystemProfile = profile;
+        foreach (var frame in Frames) BakeSystemProfile(frame.Params);
+        ClearGreyCard();
+        InvalidateOpticalCalibration(); // Also schedules the new preview.
+        RebuildThumbnails();
+        MarkEdit();
+        CommitUndo();
+        NotifyCalibrationInfo();
+    }
+
     /// <summary>Copy only the enabled groups, preserving dormant workflow settings.</summary>
     private void CopyGroups(FrameParams s, FrameParams d, bool cal, bool scene)
     {

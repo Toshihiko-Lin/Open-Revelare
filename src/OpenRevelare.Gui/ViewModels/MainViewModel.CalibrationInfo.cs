@@ -6,7 +6,10 @@ namespace OpenRevelare.Gui.ViewModels;
 
 public sealed partial class MainViewModel
 {
+    private FilmSystemProfile? _filmSystemProfile;
+    public FilmSystemProfile? ActiveFilmSystemProfile => _filmSystemProfile;
     private CaptureWorkflowRun? _captureWorkflow;
+    internal CaptureWorkflowRun? ActiveCaptureWorkflow => _captureWorkflow;
     // Only publish decoder provenance for the frame that supplied the preview.
     private string? _calibrationInfoFramePath;
 
@@ -27,14 +30,47 @@ public sealed partial class MainViewModel
         }
     }
 
-    partial void OnFilmBaseTextChanged(string value) => OnPropertyChanged(nameof(CalibrationBaseSummary));
-    partial void OnDMinRChanged(double value) => OnPropertyChanged(nameof(CalibrationBaseSummary));
-    partial void OnDMinGChanged(double value) => OnPropertyChanged(nameof(CalibrationBaseSummary));
-    partial void OnDMinBChanged(double value) => OnPropertyChanged(nameof(CalibrationBaseSummary));
+    private void NotifyBaseSummary()
+    {
+        OnPropertyChanged(nameof(CalibrationBaseSummary));
+        OnPropertyChanged(nameof(RollLayerStatusText));
+    }
 
-    public string DeviceCaptureStatus => _captureWorkflow is not null
-        ? CaptureCorrectionText
-        : Loc.T("此卷未应用设备校准");
+    partial void OnFilmBaseTextChanged(string value) => NotifyBaseSummary();
+    partial void OnDMinRChanged(double value) => NotifyBaseSummary();
+    partial void OnDMinGChanged(double value) => NotifyBaseSummary();
+    partial void OnDMinBChanged(double value) => NotifyBaseSummary();
+    partial void OnDMinLevelChanged(double value) => OnPropertyChanged(nameof(RollLayerStatusText));
+    partial void OnDMaxLevelChanged(double value) => OnPropertyChanged(nameof(RollLayerStatusText));
+
+    public string DeviceCaptureStatus => CaptureLayerStatusText;
+    public string CaptureLayerStatusText
+    {
+        get
+        {
+            bool lcc = LccEnabled && LccAvailable && _lccFlatField is not null;
+            bool rgb = !IsPositiveFilm && _decoupleMatrix is not null;
+            string status = _captureWorkflow?.Mode switch
+            {
+                CaptureWorkflowMode.CameraTransmission => Loc.T("采集层：相机暗场·无片场透射校正"),
+                CaptureWorkflowMode.ScannerInputIcc => Loc.T("采集层：扫描仪输入 ICC"),
+                _ when rgb => Loc.T("采集层：RGB 分光灯板解耦"),
+                _ when lcc => Loc.T("采集层：LCC 平场校正"),
+                CaptureWorkflowMode.RecordUpstream => Loc.T("采集层：已记录上游流程"),
+                _ => Loc.T("采集层：未启用"),
+            };
+            if (rgb && lcc) status += Loc.T("（+ LCC 平场）");
+            if (!IsPositiveFilm && !rgb && HasCaptureCorrectionReferences) status += Loc.T(" · RGB 参考未载入");
+            if (LccEnabled && !lcc) status += Loc.T(" · LCC 参考未载入");
+            return status;
+        }
+    }
+
+    public string ColorLayerStatusText => _filmSystemProfile is not { } p
+        ? Loc.T("色彩层：默认（未做系统色卡标定）")
+        : Loc.F($"色彩层：{p.Name}（验证 ΔE₀₀ {p.Validation.ValidationMeanDeltaE00:F2}）")
+          + (p.Matches(_captureWorkflow?.Profile, _captureWorkflow?.Mode) ? "" : Loc.T(" · 与当前采集设备配置不匹配"));
+    public string RollLayerStatusText => Loc.F($"胶卷层：{CalibrationBaseSummary} · D_min {DMinLevel:F3} / D_max {DMaxLevel:F3}");
 
     public string InputCharacterizationText
     {
@@ -61,24 +97,14 @@ public sealed partial class MainViewModel
         ? Loc.T("密度：黑白共用端点 · 不应用彩色色度补偿")
         : IsPositiveFilm
             ? Loc.T("密度：正片（反转片）端点校准 · D_min 为白端，D_max 为黑端")
+            : _filmSystemProfile?.DensityChromaMatrix is not null
+                ? Loc.T("密度：端点校准 + 系统色卡色度补偿")
             : _decoupleChromaMatrix is not null
                 ? Loc.T("密度：端点校准 + 本卷分光色度补偿")
                 : Loc.T("密度：端点校准 · 未应用分光色度补偿");
 
-    public string CaptureCorrectionText => _captureWorkflow is { } capture
-        ? capture.Mode switch
-        {
-            CaptureWorkflowMode.CameraTransmission => Loc.T("采集校正：已应用暗场／无片场相对透射率"),
-            CaptureWorkflowMode.ScannerInputIcc => Loc.T("采集校正：已应用扫描仪输入 ICC"),
-            _ => Loc.T("采集校正：已记录上游流程 · 本软件未再次应用"),
-        }
-        : IsPositiveFilm
-            ? Loc.T("采集校正：正片跳过 RGB 分光解耦")
-        : _decoupleMatrix is not null
-        ? Loc.T("采集校正：已应用 RGB 分光解耦（反相前）")
-        : HasCaptureCorrectionReferences
-            ? Loc.T("采集校正：未应用 · 校正参考未成功载入")
-            : Loc.T("采集校正：未应用 RGB 分光解耦");
+    public string CaptureCorrectionText => IsPositiveFilm && !LccEnabled && _captureWorkflow is null
+        ? Loc.T("采集校正：正片跳过 RGB 分光解耦") : CaptureLayerStatusText;
 
     private bool HasCaptureCorrectionReferences =>
         !string.IsNullOrWhiteSpace(_calSourceDir)
@@ -97,11 +123,17 @@ public sealed partial class MainViewModel
         ? Loc.T("黑白模式共用一组密度端点；已保存的彩色色度补偿不参与当前反相。")
         : IsPositiveFilm
             ? Loc.T("正片模式两端反向映射（D_min → 码值 1032，D_max → 码值 95）；不应用负片染料色度补偿。")
+            : _filmSystemProfile?.DensityChromaMatrix is not null
+                ? ColorLayerStatusText
             : _decoupleChromaMatrix is not null
                 ? Loc.T("色度补偿来源：本卷内容帧解耦前后的色度统计；不是独立标准密度拟合。")
                 : Loc.T("密度来源：当前片基与亮端参数；采样或自动分析记录见下方各项。未建立标准密度映射。");
 
-    public string CaptureCorrectionScopeText => _captureWorkflow is not null
+    public string CaptureCorrectionScopeText => _captureWorkflow?.Mode is CaptureWorkflowMode.CameraRgbLight or CaptureWorkflowMode.CameraFlatField
+        ? Loc.T("工程保存原片和参考路径及摘要。重开时从外部参考重建校正，请保留原始文件。")
+        : _captureWorkflow?.Mode == CaptureWorkflowMode.RecordUpstream
+        ? Loc.T("随工程保存配置和原始文件摘要，沿用当前输入；本软件不重复应用上游校准。")
+        : _captureWorkflow is not null
         ? Loc.T("已随工程保存配置快照、原始与工作文件摘要。重开工程直接使用工作副本，不再次应用校准。相机相对透射率与扫描 ICC 色度表征的含义不同；实体设置、材料适用性和绝对误差仍需独立验证。")
         : Loc.T(
         "RGB 分光参考须与本卷使用相同设备、光源和采集设置。当前未自动核验硬件或参考内容指纹；更换条件后需重新导入校正参考并校准。LUT 只决定外观，不参与设备标定。");
@@ -114,6 +146,10 @@ public sealed partial class MainViewModel
         OnPropertyChanged(nameof(DensityCorrectionText));
         OnPropertyChanged(nameof(CaptureCorrectionText));
         OnPropertyChanged(nameof(DeviceCaptureStatus));
+        OnPropertyChanged(nameof(CaptureLayerStatusText));
+        OnPropertyChanged(nameof(ActiveFilmSystemProfile));
+        OnPropertyChanged(nameof(ColorLayerStatusText));
+        OnPropertyChanged(nameof(RollLayerStatusText));
         OnPropertyChanged(nameof(CaptureCorrectionSourceText));
         OnPropertyChanged(nameof(DensityCorrectionSourceText));
         OnPropertyChanged(nameof(CaptureCorrectionScopeText));

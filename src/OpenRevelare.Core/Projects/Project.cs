@@ -1,4 +1,4 @@
-﻿using System.Text.Json.Nodes;
+using System.Text.Json.Nodes;
 using static OpenRevelare.Core.ProjectMigrations;
 
 namespace OpenRevelare.Core;
@@ -22,6 +22,8 @@ public static class Project
         public RenderWorkflowMode? RollWorkflow;
         public RollCalibration? RollCalibration;
         public CaptureWorkflowRun? CaptureWorkflow;
+        public FilmSystemProfile? FilmSystemProfile { get; set; }
+        public bool OpticalCalibrationStale { get; set; }
         public string InputType = "raw";      // "raw" | "tiff"
         public string SourcePath = "B";       // "A" (RGB light) | "B" (white light)
 

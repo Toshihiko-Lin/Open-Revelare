@@ -11,6 +11,21 @@ namespace OpenRevelare.Tests;
 public sealed class PrintLutPickerTests
 {
     [Fact]
+    public void Film_stock_categories_split_modern_and_historical_in_order()
+    {
+        using var vm = new MainViewModel { RenderWorkflowIndex = 1 };
+        vm.CinemaBranch = CinemaDiRenderBranch.FilmPrint;
+        Assert.True(vm.ShowLutCategories);
+        Assert.Equal(new[] { "", "__builtin_modern__", "__builtin_historical__" },
+            vm.LutCategories.Take(3).Select(c => c.Key));
+        Assert.Equal(5 + PrintLuts.Bundled().Count, vm.LutCategories.Single(c => c.Key == "__builtin_modern__").Count);
+        Assert.Equal(3, vm.LutCategories.Single(c => c.Key == "__builtin_historical__").Count);
+        Assert.All(vm.CinemaStocks.Where(s => PrintLuts.IsBuiltin(s.Path)), stock =>
+            Assert.Equal(PrintStockCatalog.Find(stock.Path)?.Group == "Historical"
+                ? "__builtin_historical__" : "__builtin_modern__", stock.CategoryKey));
+    }
+
+    [Fact]
     public void Refresh_detects_folder_changes_and_preserves_active_selection()
     {
         string dir = Path.Combine(Path.GetTempPath(), "openrevelare-luts-" + Guid.NewGuid().ToString("N"));
@@ -32,6 +47,35 @@ public sealed class PrintLutPickerTests
         }
         finally { Directory.Delete(dir, true); }
     }
+
+    [Fact]
+    public void Nested_user_luts_include_folder_paths_while_root_titles_stay_unchanged()
+    {
+        var dir = Directory.CreateTempSubdirectory("gui-lut-picker-folders-");
+        try
+        {
+            void Write(string relativePath, string title)
+            {
+                string path = Path.Combine(dir.FullName, relativePath);
+                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+                File.WriteAllText(path, $"TITLE \"{title}\"\nLUT_3D_SIZE 2\n"
+                    + string.Join("\n", Enumerable.Repeat("0 0 0", 8)));
+            }
+
+            Write("root.cube", "Root title");
+            Write(Path.Combine("Resolve", "look.cube"), "Resolve title");
+            Write(Path.Combine("Kodak", "2383", "look.CUBE"), "Print title");
+
+            using var vm = new MainViewModel { RenderWorkflowIndex = 1 };
+            vm.RefreshPrintLuts(dir.FullName);
+
+            Assert.Equal(1, vm.PrintLutNames.Count(name => name == "Root title"));
+            Assert.Contains("Resolve / Resolve title", vm.PrintLutNames);
+            Assert.Contains("Kodak / 2383 / Print title", vm.PrintLutNames);
+        }
+        finally { dir.Delete(recursive: true); }
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

@@ -105,4 +105,26 @@ public sealed class CameraCaptureCalibrationTests
         }
         finally { File.Delete(path); }
     }
+
+    [Fact]
+    public void Stack_uses_site_means_and_robust_medians_and_requires_matching_exposures()
+    {
+        CameraRawMosaic Plane(ushort n) => Frame(Enumerable.Repeat(n, 8).ToArray());
+        var a = Plane(100);
+        var b = Plane(103);
+        var c = Plane(102);
+        c.Samples[3] = 4095;
+        Assert.Throws<ArgumentException>(() => CameraCaptureCalibration.Stack([]));
+        Assert.Same(a, CameraCaptureCalibration.Stack([a]));
+        Assert.Throws<InvalidOperationException>(() => CameraCaptureCalibration.Stack([a, b], ReferenceStackingPolicy.SingleFrame));
+        Assert.All(CameraCaptureCalibration.Stack([a, b]).Samples, v => Assert.Equal(102, v));
+        var median = CameraCaptureCalibration.Stack([a, b, c]);
+        Assert.Same(a.Metadata, median.Metadata);
+        Assert.Equal(103, median.Samples[3]);
+        Assert.Equal(102, median.Samples[0]);
+        Assert.Equal(103, CameraCaptureCalibration.Stack([a, b, c, Plane(103)], ReferenceStackingPolicy.Median).Samples[0]);
+        Assert.Equal(1433, CameraCaptureCalibration.Stack([a, b, c], ReferenceStackingPolicy.Mean).Samples[3]);
+        var mismatch = b with { Metadata = b.Metadata with { ExposureSeconds = 1 } };
+        Assert.Throws<InvalidOperationException>(() => CameraCaptureCalibration.Stack([a, mismatch]));
+    }
 }

@@ -17,6 +17,126 @@ namespace OpenRevelare.Tests;
 /// </summary>
 public class PrintLutTests
 {
+    [Fact]
+    public void Folder_scan_includes_empty_parents_and_skips_hidden_and_linked_folders()
+    {
+        var dir = Directory.CreateTempSubdirectory("lut-folders-");
+        var outside = Directory.CreateTempSubdirectory("lut-outside-");
+        try
+        {
+            Directory.CreateDirectory(Path.Combine(dir.FullName, "Kodak", "2383"));
+            Directory.CreateDirectory(Path.Combine(dir.FullName, "Resolve"));
+            Directory.CreateDirectory(Path.Combine(dir.FullName, ".hidden", "private"));
+            string hidden = Directory.CreateDirectory(Path.Combine(dir.FullName, "Hidden")).FullName;
+            File.SetAttributes(hidden, FileAttributes.Hidden);
+            string link = Path.Combine(dir.FullName, "linked");
+            try { Directory.CreateSymbolicLink(link, outside.FullName); }
+            catch (Exception ex) when (ex is UnauthorizedAccessException or IOException) { }
+            Assert.Equal(new[] { "Kodak", "Kodak / 2383", "Resolve" }, PrintLuts.ScanUserFolders(dir.FullName));
+            Assert.Empty(PrintLuts.ScanUserFolders(" "));
+            Assert.Empty(PrintLuts.ScanUserFolders("\0"));
+            Assert.Empty(PrintLuts.ScanUserFolders(Path.Combine(dir.FullName, "missing")));
+        }
+        finally { dir.Delete(true); outside.Delete(true); }
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData(" ")]
+    [InlineData(".")]
+    [InlineData("..")]
+    [InlineData("../outside")]
+    [InlineData(".hidden")]
+    [InlineData("A//B")]
+    [InlineData("/absolute")]
+    [InlineData("A/")]
+    [InlineData("A/../B")]
+    [InlineData("A/.")]
+    [InlineData("trailing.")]
+    [InlineData("C:\\outside")]
+    [InlineData("invalid:name")]
+    public void Category_names_reject_traversal_and_invalid_segments(string? name) =>
+        Assert.Throws<ArgumentException>(() => PrintLuts.NormalizeCategoryName(name));
+
+    [Fact]
+    public void Folder_management_normalizes_names_preserves_contents_and_refuses_nonempty_deletion()
+    {
+        var dir = Directory.CreateTempSubdirectory("lut-management-");
+        try
+        {
+            Assert.Equal("Kodak / 2383", PrintLuts.CreateCategoryFolder(dir.FullName, " Kodak \\ 2383 "));
+            string oldDir = PrintLuts.ResolveCategoryDirectory(dir.FullName, "Kodak / 2383");
+            string file = Path.Combine(oldDir, "look.cube");
+            File.WriteAllText(file, "original");
+            Assert.Throws<IOException>(() => PrintLuts.DeleteEmptyCategoryFolder(dir.FullName, "Kodak / 2383"));
+            Assert.Throws<ArgumentException>(() => PrintLuts.DeleteEmptyCategoryFolder(dir.FullName, ""));
+            Assert.Throws<ArgumentException>(() => PrintLuts.RenameCategoryFolder(dir.FullName, "Kodak", "Kodak / Child"));
+            PrintLuts.CreateCategoryFolder(dir.FullName, "Taken");
+            Assert.Throws<IOException>(() => PrintLuts.RenameCategoryFolder(dir.FullName, "Kodak", "Taken"));
+            var renamed = PrintLuts.RenameCategoryFolder(dir.FullName, "Kodak / 2383", "Prints / Modern");
+            Assert.Equal("Prints / Modern", renamed.NewCategory);
+            Assert.False(Directory.Exists(oldDir));
+            Assert.Equal("original", File.ReadAllText(Path.Combine(renamed.NewDir, "look.cube")));
+            PrintLuts.DeleteEmptyCategoryFolder(dir.FullName, "Kodak");
+            Assert.False(Directory.Exists(Path.Combine(dir.FullName, "Kodak")));
+            PrintLuts.DeleteEmptyCategoryFolder(dir.FullName, "missing");
+        }
+        finally { dir.Delete(true); }
+    }
+
+    [Fact]
+    public void Placing_luts_never_overwrites_and_only_moves_library_files()
+    {
+        var dir = Directory.CreateTempSubdirectory("lut-place-");
+        var outside = Directory.CreateTempSubdirectory("lut-source-");
+        try
+        {
+            string source = Path.Combine(outside.FullName, "look.CUBE");
+            File.WriteAllText(source, "external");
+            string original = Path.Combine(dir.FullName, "look.CUBE");
+            File.WriteAllText(original, "existing");
+            string copy = PrintLuts.PlaceLutInCategory(dir.FullName, source, "", copy: true);
+            Assert.Equal("look (2).CUBE", Path.GetFileName(copy));
+            Assert.Equal("existing", File.ReadAllText(original));
+            Assert.Equal("external", File.ReadAllText(source));
+            Assert.Equal("look (3).CUBE", Path.GetFileName(PrintLuts.PlaceLutInCategory(dir.FullName, source, "", copy: true)));
+            Assert.Throws<ArgumentException>(() => PrintLuts.PlaceLutInCategory(dir.FullName, source, "", copy: false));
+            Assert.Throws<ArgumentException>(() => PrintLuts.PlaceLutInCategory(dir.FullName, source, "../escape", copy: true));
+            string moved = PrintLuts.PlaceLutInCategory(dir.FullName, copy, "New / Nested", copy: false);
+            Assert.False(File.Exists(copy));
+            Assert.Equal("external", File.ReadAllText(moved));
+            Assert.Equal(moved, PrintLuts.PlaceLutInCategory(dir.FullName, moved, "New / Nested", copy: false));
+        }
+        finally { dir.Delete(true); outside.Delete(true); }
+    }
+
+    [Fact]
+    public void User_scan_orders_nested_folders_and_skips_hidden_directories()
+    {
+        var dir = Directory.CreateTempSubdirectory();
+        try
+        {
+            foreach (string name in new[] { "z.cube", "B/b.cube", "A/B/c.CUBE", "A/z.cube", "A/a.cube",
+                "A/.git/private.cube", ".hidden/look.cube", "other.txt" })
+            {
+                string path = Path.Combine(dir.FullName, name);
+                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+                File.WriteAllText(path, "");
+            }
+            Assert.Single(PrintLuts.InFolder(dir.FullName));
+            var files = PrintLuts.ScanUserFolder(dir.FullName);
+            Assert.Equal(new[] { "", "A", "A", "A / B", "B" }, files.Select(f => f.Category));
+            Assert.Equal(new[] { "z.cube", "a.cube", "z.cube", "c.CUBE", "b.cube" },
+                files.Select(f => Path.GetFileName(f.FullPath)));
+            Assert.Empty(PrintLuts.ScanUserFolder(" "));
+            Assert.Empty(PrintLuts.ScanUserFolder("\0"));
+            Assert.Empty(PrintLuts.ScanUserFolder(Path.Combine(dir.FullName, "missing")));
+        }
+        finally { dir.Delete(true); }
+        Assert.Empty(PrintLuts.ScanUserFolder(dir.FullName));
+    }
+
     // ── The synthetic cube ───────────────────────────────────────────────────────
 
     /// <summary>

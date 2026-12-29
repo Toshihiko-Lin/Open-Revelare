@@ -141,6 +141,43 @@ public class R25CinemaAdaptiveTests(ITestOutputHelper output)
         CheckGraph(w, Vertical);
     });
 
+    [AvaloniaFact]
+    public Task First_tap_and_step_controls_fit_all_graph_layouts() => WithCinema((w, vm) =>
+    {
+        vm.ToggleDiNodeTap(0);
+        void Check(SerialGraphTopology topology)
+        {
+            Layout(w);
+            Assert.Equal(topology, w.GraphWires.Topology);
+            var badge = Inside(w.LogProbe, w.GraphNetwork);
+            var header = Inside(w.GraphHeader, w.SerialGraph);
+            Assert.False(header.Intersects(Inside(w.GraphSlot, w.SerialGraph)));
+            Inside(w.StepDiBackButton, w.GraphHeader);
+            Inside(w.StepDiForwardButton, w.GraphHeader);
+            Inside(w.SkipAll, w.GraphHeader);
+            if (w.FoldGraph.IsVisible) Inside(w.FoldGraph, w.GraphHeader);
+            for (int i = 0; i < 4; i++)
+            {
+                var card = w.GraphWires.Cards[i];
+                Assert.False(badge.Intersects(Inside(card, w.GraphNetwork)));
+                var tap = Inside(w.FindControl<Button>($"DiTap0{i}")!, card);
+                Assert.False(tap.Intersects(Inside(w.FindControl<TextBlock>($"DiStatus0{i}")!, card)));
+                if (i != 2)
+                {
+                    var power = Inside(w.FindControl<Button>($"DiPower0{i}")!, card);
+                    Assert.True(tap.Top >= power.Bottom, $"{topology} {card.Bounds} tap {tap} power {power}");
+                }
+            }
+        }
+        Check(Grid2x2);
+        Drag(w, w.DiGraphSplitter, new(130, 0));
+        Check(Vertical);
+        w.Height = 520;
+        Check(Vertical);
+        w.Width = 800;
+        Check(Horizontal);
+    });
+
     private void CheckGraph(MainWindow w, SerialGraphTopology expected, bool ribbon = false)
     {
         var wires = w.GraphWires;

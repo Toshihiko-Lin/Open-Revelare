@@ -256,7 +256,10 @@ public partial class MainViewModel
         OnPropertyChanged(nameof(IsDarkroomWorkflow));
         OnPropertyChanged(nameof(ShowStandardFinish));
         OnPropertyChanged(nameof(IsEffectiveHdrEnabled));
+        OnPropertyChanged(nameof(HdrQuickToggleLabel));
         OnPropertyChanged(nameof(CanToggleHdr));
+        OnPropertyChanged(nameof(CanToggleHdrInWorkspace));
+        OnPropertyChanged(nameof(HdrLimitHint));
         OnPropertyChanged(nameof(HdrToggleTooltip));
         OnPropertyChanged(nameof(DisplayHdrHeadroom));
         OnPropertyChanged(nameof(CanChooseOutputSpace));

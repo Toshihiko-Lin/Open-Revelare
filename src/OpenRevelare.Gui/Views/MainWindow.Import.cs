@@ -1,13 +1,23 @@
 using Avalonia.Input;
 using Avalonia.Platform.Storage;
 using OpenRevelare.Application;
+using OpenRevelare.Core;
 using OpenRevelare.Gui.Services;
 
 namespace OpenRevelare.Gui.Views;
 
 public partial class MainWindow
 {
-    private async Task<bool> PrepareCaptureWorkflowAsync(Models.ImportConfig config)
+    internal void RollbackCapture(Models.ImportConfig config)
+    {
+        if (config.CaptureWorkflow is not { } run || ReferenceEquals(Vm?.ActiveCaptureWorkflow, run)) return;
+        CaptureWorkflow.CleanupRun(run);
+        config.CaptureWorkflow = null;
+        config.Paths.Clear();
+        config.Paths.AddRange(run.Sources.Select(s => s.OriginalPath));
+    }
+
+    internal async Task<bool> PrepareCaptureWorkflowAsync(Models.ImportConfig config)
     {
         if (Vm is not { } vm || config.CaptureProfile is not { } profile) return true;
         var engine = vm.PresentationColorManagement;
@@ -16,19 +26,26 @@ public partial class MainWindow
         try
         {
             string directory = System.IO.Path.Combine(System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(config.Paths[0]))!, "OpenRevelare-capture");
-            var run = await Task.Run(() => OpenRevelare.Core.CaptureWorkflow.Prepare(profile, config.CaptureMode,
+            var run = await Task.Run(() => CaptureWorkflow.Prepare(profile, config.CaptureMode,
                 config.Paths, directory, engine, (done, count) => Avalonia.Threading.Dispatcher.UIThread.Post(() =>
-                    vm.StatusText = Loc.F($"正在准备采集校准输入：{done}/{count}"))));
+                    vm.StatusText = Loc.F($"正在准备采集校准输入：{done}/{count}")), isPositiveFilm: config.IsPositiveFilm));
             config.CaptureWorkflow = run;
-            if (run.Mode != OpenRevelare.Core.CaptureWorkflowMode.RecordUpstream)
+            if (run.Mode is CaptureWorkflowMode.CameraTransmission or CaptureWorkflowMode.ScannerInputIcc)
             {
                 config.Paths.Clear(); config.Paths.AddRange(run.Sources.Select(s => s.WorkingPath));
-                config.TiffInputAssumption = OpenRevelare.Core.TiffInputAssumption.Linear;
+                config.TiffInputAssumption = TiffInputAssumption.Linear;
+                // The open gate owns spatial correction. Neither active mode can use raw-domain optics.
+                config.LccEnabled = false;
+                config.LccPath = null;
+                config.PathA = false;
+                config.CalDir = null;
+                config.CalRgbPaths = null;
             }
             return true;
         }
         catch (Exception ex)
         {
+            RollbackCapture(config);
             await new InfoDialog(Loc.T("采集校准准备失败"), ex.Message).ShowDialog(this);
             return false;
         }

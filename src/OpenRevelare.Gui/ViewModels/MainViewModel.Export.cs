@@ -387,7 +387,7 @@ public partial class MainViewModel
         // there is no matching patch to render and the (soft) preview stands in. The NEGATIVE view
         // does have one — see the negative flag threaded below.
         // A full-grade region must never cover a bypassed monitor image.
-        if (_showingBeforeEdits || ShowLogView || PreviewBypass != default) return;
+        if (_showingBeforeEdits || ShowLogView || IsDiNodeTapActive || PreviewBypass != default) return;
         bool negative = _showingNegative;
         // Read on the UI thread, where CurrentFrame is safe to touch, and captured for the
         // background render — the patch must carry the same gain as the preview it lands on.

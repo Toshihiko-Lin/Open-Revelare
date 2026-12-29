@@ -92,7 +92,11 @@ public partial class MainWindow
         if (!vm.IsDevelopOpen || !vm.IsDarkroomWorkflow) CloseContactSheet();
         UpdateOutputToolbar();
         UpdateDiNodes(vm);
-        if (vm.IsCinemaDiWorkflow) UpdateStockCards(vm);
+        if (vm.IsCinemaDiWorkflow)
+        {
+            UpdateLutCategories(vm);
+            UpdateStockCards(vm);
+        }
         ViewLogBtn.IsVisible = vm.CanChooseRenderWorkflow && (vm.IsCinemaDiWorkflow || vm.IsFilmCalibrationOpen);
         ViewLogBtn.Content = vm.IsFilmCalibrationOpen ? Loc.T("Cineon Log L") : Loc.T("Log 视图 (L)");
         if (!ViewLogBtn.IsVisible && vm.ShowLogView) vm.HideCineonLogView();

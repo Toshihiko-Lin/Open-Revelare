@@ -1,4 +1,4 @@
-﻿using System.Collections.ObjectModel;
+using System.Collections.ObjectModel;
 using System.Diagnostics;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
@@ -319,7 +319,7 @@ public partial class MainViewModel
                     ReportBackground(Loc.T("载入平场校正 …"));
                     lcc = LoadLccField(
                         incomingLccSourcePath, incomingPipelineVersion, incomingTiffInputAssumption,
-                        contentPaths.Count > 0 && RawDecode.IsRawExtension(contentPaths[0]));
+                        contentPaths.Count > 0 && RawDecode.IsRawExtension(contentPaths[0]), data.Meta.CaptureWorkflow);
                 }
                 else if (!string.IsNullOrEmpty(incomingLccSourcePath))
                     lccWarning = Loc.T("参考文件缺失：") + incomingLccSourcePath;
@@ -388,16 +388,16 @@ public partial class MainViewModel
         _useRelativeProjectPaths = data.UseRelativePaths;
         SetTiffInputAssumption(incomingTiffInputAssumption);
         _captureWorkflow = data.Meta.CaptureWorkflow;
+        _filmSystemProfile = data.Meta.FilmSystemProfile;
         // 旧模型的工程载入后画面会变——面板顶部据此提示重跑标定。
         _legacyCalibration = data.NeedsRecalibration;
-        NeedsRecalibration = data.NeedsRecalibration;
+        NeedsRecalibration = data.NeedsRecalibration || data.Meta.OpticalCalibrationStale;
         OnPropertyChanged(nameof(RecalibrationNoticeText));
         _calSourceDir = incomingCalSourceDir;
         _declaredPathA = data.Meta.SourcePath == "A";
         _calRgbPaths = incomingCalRgbPaths;
         _lccSourcePath = incomingLccSourcePath;
         _decoupleMatrix = dm; _decoupleChromaMatrix = cm;
-        NotifyCalibrationInfo();
         if (lcc is not null) { _lccFlatField = lcc; LccAvailable = true; LccStatus = Loc.T("已载入平场（工程）"); }
         else
         {
@@ -475,6 +475,7 @@ public partial class MainViewModel
                     else if (DiffersFromBaseline(fp))
                         fp.CalibrationOverride = Rescue(fp, "pre_baseline");
                 }
+                if (_filmSystemProfile != null) BakeSystemProfile(fp);
                 fp.DecoupleMatrix = dm; fp.DecoupleMode = DecoupleMode.Linear; fp.DecoupleChromaMatrix = cm;
                 fp.LccFlatField = incomingLccEnabled ? lcc : null;
                 Frames.Add(new RollFrame(pf.SourcePath, pf.IsVirtual, pf.PhysicalFrameId)
@@ -484,6 +485,7 @@ public partial class MainViewModel
         }
         finally { _reordering = false; }
         LccEnabled = incomingLccEnabled;
+        NotifyCalibrationInfo();
         IsBusy = false;
         CurrentFrame = Frames[0];   // triggers SwitchFrameAsync → decode + LoadParams + render
 
@@ -523,6 +525,7 @@ public partial class MainViewModel
     private async Task LoadRollWithConfigCoreAsync(ImportConfig cfg)
     {
         if (cfg.Paths.Count == 0) return;
+        cfg.FilmSystemProfile?.Validate();
 
         // No admission gate here any more. A TIFF that carries no usable ICC is resolved by
         // TiffInputDetector from the colorimetry the file itself declares, and only falls back to a
@@ -551,20 +554,25 @@ public partial class MainViewModel
                     ReportBackground(Loc.T("载入平场校正 …"));
                     lccField = LoadLccField(
                         cfg.LccPath, NewRollPipeline, cfg.TiffInputAssumption,
-                        RawDecode.IsRawExtension(cfg.Paths[0]));
+                        RawDecode.IsRawExtension(cfg.Paths[0]), cfg.CaptureWorkflow);
                     lccName = Path.GetFileName(cfg.LccPath);
                 }
-                if (cfg.PathA && !cfg.IsPositiveFilm && !string.IsNullOrWhiteSpace(cfg.CalDir))
+                if (cfg.PathA && !cfg.IsPositiveFilm && (cfg.CalRgbPaths is { Length: 3 } || !string.IsNullOrWhiteSpace(cfg.CalDir)))
                 {
                     ReportBackground(Loc.T("识别 R/G/B 校正图 …"));
-                    string[] candidates = Directory.EnumerateFiles(cfg.CalDir)
-                        .Where(RawDecode.IsRawExtension).OrderBy(path => path, StringComparer.Ordinal).ToArray();
-                    bool identifyFromMeans = candidates.Length == 3;
-                    if (identifyFromMeans) calRgb = candidates;
+                    bool identifyFromMeans = false;
+                    if (cfg.CalRgbPaths is { Length: 3 } registered) calRgb = registered.ToArray();
                     else
                     {
-                        var (rp, gp, bp) = DecoupleCalibration.FindRgbCalFiles(cfg.CalDir);
-                        calRgb = new[] { rp, gp, bp };
+                        string[] candidates = Directory.EnumerateFiles(cfg.CalDir!)
+                            .Where(RawDecode.IsRawExtension).OrderBy(path => path, StringComparer.Ordinal).ToArray();
+                        identifyFromMeans = candidates.Length == 3;
+                        if (identifyFromMeans) calRgb = candidates;
+                        else
+                        {
+                            var (rp, gp, bp) = DecoupleCalibration.FindRgbCalFiles(cfg.CalDir!);
+                            calRgb = [rp, gp, bp];
+                        }
                     }
 
                     (dm, cm) = CalibratePathA(
@@ -603,6 +611,7 @@ public partial class MainViewModel
         // Retain calibration SOURCE paths so a saved .ncproj can recompute matrices on load.
         _calSourceDir = cfg.PathA && !cfg.IsPositiveFilm ? cfg.CalDir : null;
         _captureWorkflow = cfg.CaptureWorkflow;
+        _filmSystemProfile = cfg.FilmSystemProfile;
         _declaredPathA = cfg.PathA && !cfg.IsPositiveFilm;
         _calRgbPaths = calRgb;
         _lccSourcePath = (cfg.LccEnabled && !string.IsNullOrWhiteSpace(cfg.LccPath)) ? cfg.LccPath : null;
@@ -613,7 +622,6 @@ public partial class MainViewModel
         // partway through the load.
         _cfgAutoInvert = cfg.AutoInvert && !cfg.IsPositiveFilm;
         _decoupleMatrix = dm; _decoupleChromaMatrix = cm;
-        NotifyCalibrationInfo();
         _lccFlatField = lccField;
         LccAvailable = lccField is not null;
         // Must be settled BEFORE LoadRollAsync: import-time auto inversion runs inside that call
@@ -627,6 +635,7 @@ public partial class MainViewModel
             AdoptLensfun(cfg.Lensfun, cfg.LensfunEnabled);
         }
         finally { _configLoad = wasConfigLoad; }
+        NotifyCalibrationInfo();
         LccStatus = lccField is not null
             ? Loc.T("已载入平场：") + lccName
             : Loc.T("未载入平场校正");
@@ -680,7 +689,7 @@ public partial class MainViewModel
         ScheduleRender();
         RestartThumbnails();
         StatusText = Loc.F($"导入完成（{Frames.Count} 帧") +
-                     (cfg.PathA ? Loc.T("，Path A 分光解耦") : "") + (lccField is not null ? Loc.T("，LCC 平场") : "") + "）";
+                     (dm is not null ? Loc.T("，Path A 分光解耦") : "") + (lccField is not null ? Loc.T("，LCC 平场") : "") + "）";
     }
 
     /// <summary>
@@ -854,7 +863,7 @@ public partial class MainViewModel
 
     /// <summary>Index-identical uniform samples from a pre/post pair, capped to a shared budget.
     /// The old path concatenated then reduced to roughly the same total; this keeps runtime flat.</summary>
-    private static (ImageBuffer Pre, ImageBuffer Post) PairedSamples(
+    internal static (ImageBuffer Pre, ImageBuffer Post) PairedSamples(
         ImageBuffer pre, ImageBuffer post, int budget)
     {
         int pixels = Math.Min(pre.PixelCount, post.PixelCount);
@@ -910,6 +919,7 @@ public partial class MainViewModel
         if (!_configLoad)   // config path pre-sets roll-level ops before this call; don't wipe them
         {
             _captureWorkflow = null;
+            _filmSystemProfile = null;
             _declaredPathA = false;
             _decoupleMatrix = null; _decoupleChromaMatrix = null;
             _calSourceDir = null; _calRgbPaths = null; _lccSourcePath = null;
@@ -951,6 +961,7 @@ public partial class MainViewModel
                 frame.Params.DarkroomSettings = DarkroomModeSettings.ForNewRoll();
                 frame.Params.CinemaDiSettings = new();
             }
+            BakeSystemProfile(frame.Params);
             frame.Params.IsPositiveFilm = isPositiveFilm;
             frame.Params.Monochrome = monochrome;
         }

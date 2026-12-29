@@ -90,6 +90,7 @@ public partial class InfoDialog : Window
         "N                  临时查看负片（对准片基用）\n" +
         "K                  按住查看除尘前，松开预览修复\n" +
         "J                  过曝 / 欠曝指示\n" +
+        "Ctrl+Shift+H       切换 HDR 动态范围\n" +
         "F / Ctrl+1         适合窗口 / 实际像素 100%\n" +
         "G / D              图库 / 修片 切换\n" +
         "回车 / Esc         裁切：应用 / 取消；其他采样：Esc 取消\n" +

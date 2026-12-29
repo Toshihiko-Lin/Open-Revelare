@@ -1,4 +1,3 @@
-using Avalonia.Controls;
 using System.Text.Json;
 using Avalonia.Platform.Storage;
 using OpenRevelare.Core;
@@ -8,39 +7,6 @@ namespace OpenRevelare.Gui.Views;
 
 internal sealed partial class DeviceCalibrationDialog
 {
-    private Step[] ScannerSteps(bool hasModel)
-    {
-        bool fit = _advanced.IsExpanded || _scanWorkflow.SelectedIndex == (int)ScannerCalibrationWorkflow.MeasuredDensity
-            || _measurement.SelectedIndex == (int)CaptureMeasurementTarget.StandardDensity
-            || _references.Any(r => r.Role is CalibrationReferenceRole.TargetImage or CalibrationReferenceRole.ValidationImage);
-        Control? mode = !hasModel ? _model
-            : _scanMode.SelectedIndex <= 0 || (fit && _scanMode.SelectedIndex != (int)ScannerAcquisitionMode.Transmission) ? _scanMode
-            : fit && _inputState.SelectedIndex != (int)CaptureSignalState.LinearDeviceChannels ? _inputState
-            : fit && _measurement.SelectedIndex != (int)CaptureMeasurementTarget.StandardDensity ? _measurement : null;
-        Control? driver = string.IsNullOrWhiteSpace(_scanSoftware.Text) ? _scanSoftware
-            : _scanBlack.SelectedIndex <= 0 ? _scanBlack : _scanSpatial.SelectedIndex <= 0 ? _scanSpatial
-            : string.IsNullOrWhiteSpace(_scanExport.Text) ? _scanExport : null;
-        var acquisition = new Step(Loc.T("① 型号与采集模式"), mode == null, mode == _model ? 0 : 2, mode ?? _scanMode);
-        var processing = new Step(Loc.T("② 驱动处理记录"), driver == null, 2, driver ?? _scanSoftware);
-        string label = Loc.T("③ 标准校准/参考");
-        bool identified = !string.IsNullOrWhiteSpace(_target.Text);
-        string identity = Loc.T("④ 色靶编号与独立性");
-        if (!fit)
-        {
-            bool registered = _references.Any(r => r.Role is CalibrationReferenceRole.InputIcc or CalibrationReferenceRole.TargetData);
-            return [acquisition, processing, new(label, registered, 1, _standard), new(identity, identified, 3, _target)];
-        }
-
-        CalibrationReferenceRole[] roles = [CalibrationReferenceRole.TargetImage, CalibrationReferenceRole.ValidationImage, CalibrationReferenceRole.TargetData];
-        var missing = roles.Where(role => _references.Count(r => r.Role == role) != 1).ToArray();
-        var training = _references.FirstOrDefault(r => r.Role == CalibrationReferenceRole.TargetImage);
-        var validation = _references.FirstOrDefault(r => r.Role == CalibrationReferenceRole.ValidationImage);
-        bool independent = training != null && validation != null && !SameScan(training, validation);
-        return [acquisition, processing,
-            new($"{label} ({3 - missing.Length}/3)", missing.Length == 0, 3, _role, missing.FirstOrDefault(CalibrationReferenceRole.TargetImage)),
-            new(identity, identified && independent, 3, identified ? _role : _target, CalibrationReferenceRole.ValidationImage)];
-    }
-
     private static bool SameScan(CalibrationReference training, CalibrationReference validation) =>
         Path.GetFullPath(training.Path).Equals(Path.GetFullPath(validation.Path),
             OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal)
@@ -70,7 +36,7 @@ internal sealed partial class DeviceCalibrationDialog
         Report(Loc.F($"已识别并登记 {pending.Count} 个标准文件。请保存配置。"));
         _scannerFileSummary.Text = string.Join("\n\n", summaries) + "\n\n"
             + Loc.T("请核对参考数据与实体色靶的编号。已使用输入 ICC 转换的扫描无需重复套用。");
-        _scannerFileDetails.IsExpanded = false;
+        _scannerFileDetails.IsExpanded = true;
         _scannerFileDetails.IsVisible = true;
     }
 
@@ -94,13 +60,11 @@ internal sealed partial class DeviceCalibrationDialog
         if (p.Kind != CalibrationDeviceKind.Scanner || p.Scanner.Mode != ScannerAcquisitionMode.Transmission
             || p.InputState != CaptureSignalState.LinearDeviceChannels || p.MeasurementTarget != CaptureMeasurementTarget.StandardDensity)
         {
-            SelectCategory(2);
             throw new InvalidOperationException(Loc.T("扫描拟合仅支持透射扫描、线性设备通道和指定参考密度目标。"));
         }
         if (string.IsNullOrWhiteSpace(p.Scanner.Software) || string.IsNullOrWhiteSpace(p.Scanner.ExportSettings)
             || p.Scanner.BlackCorrection == UpstreamCorrectionState.Unknown || p.Scanner.SpatialCorrection == UpstreamCorrectionState.Unknown)
         {
-            SelectCategory(2);
             throw new InvalidOperationException(Loc.T("请先记录扫描软件、导出设置以及驱动扣黑和白校准状态。"));
         }
         CalibrationReference One(CalibrationReferenceRole role)
@@ -108,7 +72,6 @@ internal sealed partial class DeviceCalibrationDialog
             var matches = p.References.Where(r => r.Role == role).ToArray();
             if (matches.Length != 1)
             {
-                SelectCategory(3);
                 throw new InvalidOperationException(Loc.T("请分别登记一张色靶图像、一张独立验证扫描和一份色靶参考数据。"));
             }
             return matches[0];

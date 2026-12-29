@@ -34,7 +34,6 @@ public static class Decouple
     // cross-pixel statistic, so the result is independent of any tiling.
     private static void ApplyLinear(float[] data, double[,] m)
     {
-        const double eps = 1e-6;
         double m00 = m[0, 0], m01 = m[0, 1], m02 = m[0, 2];
         double m10 = m[1, 0], m11 = m[1, 1], m12 = m[1, 2];
         double m20 = m[2, 0], m21 = m[2, 1], m22 = m[2, 2];
@@ -49,21 +48,24 @@ public static class Decouple
             double t1 = m10 * o0 + m11 * o1 + m12 * o2;
             double t2 = m20 * o0 + m21 * o1 + m22 * o2;
 
-            // Gamut map only pixels the matrix drove (near-)negative in some channel.
-            if (Math.Min(t0, Math.Min(t1, t2)) < eps)
-            {
-                double a0 = GamutAlpha(o0, t0, eps);
-                double a1 = GamutAlpha(o1, t1, eps);
-                double a2 = GamutAlpha(o2, t2, eps);
-                double a = Math.Clamp(Math.Min(a0, Math.Min(a1, a2)), 0.0, 1.0);
-                t0 = (1.0 - a) * o0 + a * t0;
-                t1 = (1.0 - a) * o1 + a * t1;
-                t2 = (1.0 - a) * o2 + a * t2;
-            }
-
+            BlendLinear(o0, o1, o2, ref t0, ref t1, ref t2);
             data[i] = (float)t0; data[i + 1] = (float)t1; data[i + 2] = (float)t2;
           }
         });
+    }
+
+    internal static bool BlendLinear(double o0, double o1, double o2, ref double t0, ref double t1, ref double t2)
+    {
+        const double eps = 1e-6;
+        if (Math.Min(t0, Math.Min(t1, t2)) >= eps) return false;
+        double a0 = GamutAlpha(o0, t0, eps);
+        double a1 = GamutAlpha(o1, t1, eps);
+        double a2 = GamutAlpha(o2, t2, eps);
+        double a = Math.Clamp(Math.Min(a0, Math.Min(a1, a2)), 0.0, 1.0);
+        t0 = (1.0 - a) * o0 + a * t0;
+        t1 = (1.0 - a) * o1 + a * t1;
+        t2 = (1.0 - a) * o2 + a * t2;
+        return true;
     }
 
     // Per-channel gamut blend factor: how far toward t_dec we can go before this

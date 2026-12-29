@@ -33,7 +33,7 @@
             </Border>
         </Grid>
         <StackPanel DockPanel.Dock="Bottom" Spacing="8" Margin="0,12,0,0">
-            <TextBlock Name="ReadyHint" Classes="dialogNote" Foreground="{DynamicResource WarnBrush}" IsVisible="False" />
+            <TextBlock Name="ReadyHint" MaxLines="3" TextTrimming="CharacterEllipsis" TextWrapping="Wrap" Classes="dialogNote" Foreground="{DynamicResource WarnBrush}" IsVisible="False" />
             <Grid ColumnDefinitions="*,Auto,Auto">
                 <TextBlock Name="Pipeline" Classes="outputSpecBar" Margin="0,0,8,0" />
                 <Button Grid.Column="1" Classes="btnAction" Height="{DynamicResource BtnActionHeight}" Content="{i18n:T '取消'}" IsCancel="True" Click="OnCancelClick" Margin="0,0,8,0" />
@@ -179,13 +179,30 @@
                     </Border>
                     <TextBlock Grid.Column="1" Name="PositiveImportHint" Classes="dialogNote" Text="{i18n:T '正片采用手动校准'}" />
                 </Grid>
-                <Expander Name="AdvancedOpticsExpander" Classes="inspectorSection disclosureRow"
-                          IsVisible="{Binding #ImportProcessingOptions.IsVisible}" IsExpanded="False">
+                <Expander Name="CaptureExpander" Classes="inspectorSection disclosureRow"
+                          Header="{i18n:T '设备采集校准'}" IsVisible="{Binding #ImportProcessingOptions.IsVisible}">
+                    <StackPanel Spacing="6">
+                        <Grid ColumnDefinitions="*,Auto">
+                            <ComboBox Name="CaptureProfileChoice" HorizontalAlignment="Stretch" Margin="0,0,6,0"
+                                      AutomationProperties.Name="{i18n:T '设备配置'}" />
+                            <Button Grid.Column="1" Name="ManageCaptureProfilesButton"
+                                    Content="{i18n:T '校准中心…'}" Click="OnManageCaptureProfiles" />
+                        </Grid>
+                        <ComboBox Name="CaptureModeChoice" HorizontalAlignment="Stretch"
+                                  AutomationProperties.Name="{i18n:T '采集校准模式'}" />
+                        <TextBlock Name="CaptureWorkflowHint" Classes="dialogNote" TextWrapping="Wrap" />
+                        <TextBlock Classes="fieldLabel" Text="{i18n:T '系统色卡标定（可选）'}" />
+                        <ComboBox Name="FilmSystemProfileChoice" HorizontalAlignment="Stretch"
+                                  AutomationProperties.Name="{i18n:T '系统色卡标定（可选）'}" />
+                        <TextBlock Name="FilmSystemProfileWarning" Classes="dialogNote" TextWrapping="Wrap" IsVisible="False" />
+                    </StackPanel>
+                </Expander>
+                <Expander Name="AdvancedOpticsExpander" Classes="inspectorSection disclosureRow" IsExpanded="False">
                     <Grid ColumnDefinitions="88,*" RowDefinitions="Auto,Auto">
                         <TextBlock Text="{i18n:T '翻拍光源'}" VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,8,0" />
                         <ComboBox Name="LightSourceChoice" Grid.Column="1" HorizontalAlignment="Stretch"
                                   SelectedIndex="0" SelectionChanged="OnLightSourceChanged"
-                                  ToolTip.Tip="{i18n:T '分别拍摄红、绿、蓝参考图和空白灯板 RAW，放在同一文件夹。软件会自动识别，用于校正通道串扰。'}">
+                                  ToolTip.Tip="{i18n:T '分别拍摄红、绿、蓝三张单色光参考图（共 3 张 RAW，勿混入白光图），放在同一文件夹。软件会自动识别 R/G/B，用于校正通道串扰。'}">
                             <ComboBoxItem Content="{i18n:T '白光（默认）'}" />
                             <ComboBoxItem Content="{i18n:T 'RGB 合成光（Path A）'}" />
                         </ComboBox>

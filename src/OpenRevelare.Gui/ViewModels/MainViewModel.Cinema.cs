@@ -10,18 +10,58 @@ namespace OpenRevelare.Gui.ViewModels;
 public partial class MainViewModel
 {
     public bool IsFilmPrint => IsCinemaDiWorkflow && _cinemaDiSettings.RenderBranch == CinemaDiRenderBranch.FilmPrint;
-    public bool ShowLegacyDigitalNotice => IsCinemaDiWorkflow && !IsFilmPrint && _cinemaDiSettings.LegacyDigital;
-    public void UpgradeLegacyDigitalToAces2()
+    public bool ShowLegacyDigitalNotice => IsCinemaDiWorkflow && !IsFilmPrint &&
+        _cinemaDiSettings.DigitalDrt == DigitalCinemaDrt.ClassicV1;
+
+    public bool ShowAces2Controls => IsCinemaDiWorkflow && ShowDigitalInfo &&
+        _cinemaDiSettings.DigitalDrt == DigitalCinemaDrt.Aces2V1;
+    public bool IsAces2ModernDisplay => Aces2Reference == Aces2ReferenceMode.ModernDisplay;
+    public bool IsAces2CinemaReference => Aces2Reference == Aces2ReferenceMode.CinemaReference;
+
+    public Aces2ReferenceMode Aces2Reference
     {
-        if (!ShowLegacyDigitalNotice || CurrentFrame is not { } frame) return;
-        CommitLiveParams(frame);
+        get => _cinemaDiSettings.Aces2Reference;
+        set
+        {
+            if (!IsCinemaDiWorkflow || !_paramsLoaded || CurrentFrame is not { } frame ||
+                !Enum.IsDefined(value) || value == Aces2Reference) return;
+            CommitUndo();
+            _cinemaDiSettings.Aces2Reference = value;
+            frame.Params.CinemaDiSettings.Aces2Reference = _cinemaDiSettings.Aces2Reference;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(IsAces2ModernDisplay));
+            OnPropertyChanged(nameof(IsAces2CinemaReference));
+            InvalidatePositiveThumbnail(frame);
+            ScheduleRender(singleFrameEdit: true);
+            CommitUndo();
+            ScheduleGallery();
+        }
+    }
+
+    public void UpgradeLegacyDigitalToAces2() => UpgradeDigital(wholeRoll: false);
+    public void UpgradeRollLegacyDigitalToAces2() => UpgradeDigital(wholeRoll: true);
+
+    private void UpgradeDigital(bool wholeRoll)
+    {
+        if (!IsCinemaDiWorkflow || !_paramsLoaded || CurrentFrame is not { } current) return;
+        CommitLiveParams(current);
+        var targets = Frames.Where(f => (wholeRoll || f == current) && f.Params.CinemaDiSettings is
+            { RenderBranch: CinemaDiRenderBranch.DigitalCinema, DigitalDrt: DigitalCinemaDrt.ClassicV1 }).ToArray();
+        if (targets.Length == 0) return;
+
         CommitUndo();
-        frame.Params.CinemaDiSettings.DigitalDrt = DigitalCinemaDrt.Aces2V1;
-        frame.Params.CinemaDiSettings.LegacyDigital = false;
-        LoadParams(frame.Params);
-        InvalidatePositiveThumbnail(frame);
+        foreach (var frame in targets)
+        {
+            var settings = frame.Params.CinemaDiSettings;
+            settings.DigitalDrt = DigitalCinemaDrt.Aces2V1;
+            settings.DigitalInitialized = true;
+            settings.LegacyDigital = false;
+            InvalidatePositiveThumbnail(frame);
+        }
+        if (targets.Contains(current)) LoadParams(current.Params);
         MarkEdit();
         CommitUndo();
+        if (wholeRoll) RestartThumbnails();
     }
 
     public CodeHistogram? PlacementBefore { get; private set; }
@@ -141,6 +181,7 @@ public partial class MainViewModel
             SyncPrintLut();
             NotifyDiControls();
         }
+        if (path != null) RevealPickedLutCategory(path);
         NotifyProjectDependencies();
     }
 
@@ -150,6 +191,7 @@ public partial class MainViewModel
         if (source.RenderBranch == CinemaDiRenderBranch.DigitalCinema)
         {
             target.DigitalDrt = source.DigitalDrt;
+            target.Aces2Reference = source.Aces2Reference;
             target.LegacyDigital = source.LegacyDigital;
             target.DigitalCreativeLut = source.DigitalCreativeLut;
             target.DigitalCreativeLutStrength = source.DigitalCreativeLutStrength;
@@ -176,10 +218,11 @@ public partial class MainViewModel
             }
             else
             {
-                cards.Add(new("", 0, ShowLegacyDigitalNotice ? Loc.T("无（纯 Classic）") : Loc.T("无（纯 ACES 2）"), LutAvailability.Ready));
+                cards.Add(new("", 0, _cinemaDiSettings.DigitalDrt == DigitalCinemaDrt.Aces2V1
+                    ? Loc.T("无（纯 ACES 2）") : Loc.T("无（纯 Classic）"), LutAvailability.Ready, "__none__"));
                 foreach (string path in _dropIns.Append(_cinemaDiSettings.DigitalCreativeLut)
                     .Where(p => p.Length != 0).Distinct(StringComparer.OrdinalIgnoreCase))
-                    cards.Add(Card(path, cards.Count, PrintLutMetadata.Read(path).Title));
+                    cards.Add(Card(path, cards.Count, ""));
             }
             return cards.ToArray();
         }
@@ -187,7 +230,12 @@ public partial class MainViewModel
 
     private CinemaStock Card(string path, int index, string name)
     {
-        if (PrintLuts.IsBuiltin(path)) return new(path, index, name, LutAvailability.Ready);
+        if (PrintStockCatalog.Find(path) is { } stock)
+            return stock.Group == "Historical"
+                ? new(path, index, name, LutAvailability.Ready, "__builtin_historical__", Loc.T("历史拷贝片"))
+                : new(path, index, name, LutAvailability.Ready, "__builtin_modern__", Loc.T("现代拷贝片"));
+        if (PrintLuts.IsBuiltin(path))
+            return new(path, index, name, LutAvailability.Ready, "__builtin_modern__", Loc.T("现代拷贝片"));
         var probe = PrintLutMetadata.Read(path);
         var state = PrintLutMetadata.EvaluateLutAvailability(probe, RenderWorkflowMode.CinemaDi, CinemaBranch, HdrEnabled);
         if (state.IsAvailable && path == ActiveCinemaLut)
@@ -199,7 +247,196 @@ public partial class MainViewModel
             if (IsFilmPrint && _cinemaDiSettings.ExternalContract is { } print &&
                 (HdrEnabled || print.Output != "Rec2020Pq" || print.DeriveSdr)) state = LutAvailability.Ready;
         }
-        return new(path, index, name, state);
+        if (!_dropInCategories.TryGetValue(path, out var folder))
+            return new(path, index, probe.Title, state, "__external__", Loc.T("外部文件"));
+        return folder.Length == 0
+            ? new(path, index, probe.Title, state, "__root__", Loc.T("我的 LUT"))
+            : new(path, index, probe.Title, state, "folder:" + folder, folder);
+    }
+
+    private string _selectedLutCategoryKey = "";
+    public string SelectedLutCategoryKey
+    {
+        get => _selectedLutCategoryKey;
+        set
+        {
+            if (SetProperty(ref _selectedLutCategoryKey, value ?? ""))
+                OnPropertyChanged(nameof(CopyImportedLutLabel));
+        }
+    }
+
+    private string _lutSearchQuery = "";
+    public string LutSearchQuery
+    {
+        get => _lutSearchQuery;
+        set => SetProperty(ref _lutSearchQuery, value ?? "");
+    }
+
+    internal IReadOnlyList<LutCategoryChip> LutCategories
+    {
+        get
+        {
+            var stocks = CinemaStocks.Where(s => s.CategoryKey != "__none__").ToArray();
+            var chips = new List<LutCategoryChip> { new("", Loc.T("全部"), stocks.Length) };
+            var categories = stocks.GroupBy(s => s.CategoryKey, StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(g => g.Key, g => new LutCategoryChip(g.Key, g.First().CategoryLabel, g.Count()),
+                    StringComparer.OrdinalIgnoreCase);
+            foreach (string folder in _dropInFolders)
+                categories.TryAdd("folder:" + folder, new("folder:" + folder, folder, 0));
+            chips.AddRange(categories.Values
+                .OrderBy(c => c.Key switch
+                {
+                    "__builtin_modern__" => 0, "__builtin_historical__" => 1,
+                    "__root__" => 2, "__external__" => 4, _ => 3
+                })
+                .ThenBy(c => c.Label, StringComparer.OrdinalIgnoreCase));
+            return chips;
+        }
+    }
+
+    public bool ShowLutCategories => IsCinemaDiWorkflow && ShowStockCards;
+
+    internal bool MatchesLutCategory(CinemaStock stock) => stock.CategoryKey == "__none__"
+        || (SelectedLutCategoryKey.Length == 0
+            || string.Equals(stock.CategoryKey, SelectedLutCategoryKey, StringComparison.OrdinalIgnoreCase))
+        && (string.IsNullOrWhiteSpace(LutSearchQuery)
+            || stock.Name.Contains(LutSearchQuery.Trim(), StringComparison.OrdinalIgnoreCase)
+            || stock.CategoryLabel.Contains(LutSearchQuery.Trim(), StringComparison.OrdinalIgnoreCase));
+
+    private void NotifyLutCategories()
+    {
+        ValidateSelectedLutCategory();
+        OnPropertyChanged(nameof(CinemaStocks));
+        OnPropertyChanged(nameof(LutCategories));
+        OnPropertyChanged(nameof(ShowLutCategories));
+        OnPropertyChanged(nameof(SelectedLutCategoryKey));
+        OnPropertyChanged(nameof(UserLutFolders));
+    }
+
+    private void ValidateSelectedLutCategory()
+    {
+        if (SelectedLutCategoryKey.Length == 0) return;
+        if (!LutCategories.Any(c => string.Equals(c.Key, SelectedLutCategoryKey, StringComparison.OrdinalIgnoreCase)))
+            SelectedLutCategoryKey = "";
+    }
+
+    private void RevealPickedLutCategory(string path)
+    {
+        if (SelectedLutCategoryKey.Length != 0 && CinemaStocks.Any(s => s.Path == path
+            && s.CategoryKey != "__none__"
+            && !string.Equals(s.CategoryKey, SelectedLutCategoryKey, StringComparison.OrdinalIgnoreCase)))
+            SelectedLutCategoryKey = "";
+    }
+
+    public IReadOnlyList<string> UserLutFolders => _dropInFolders;
+
+    public string ResolveLutFolderDirectory(string categoryKey) => PrintLuts.ResolveCategoryDirectory(
+        LutFolderPath, categoryKey.StartsWith("folder:", StringComparison.Ordinal) ? categoryKey[7..] : "");
+
+    private bool IsPathUnderLutFolder(string path)
+    {
+        if (string.IsNullOrWhiteSpace(path) || PrintLuts.IsBuiltin(path)) return false;
+        try
+        {
+            string root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(LutFolderPath)) + Path.DirectorySeparatorChar;
+            return Path.GetFullPath(path).StartsWith(root, StringComparison.OrdinalIgnoreCase);
+        }
+        catch { return false; }
+    }
+
+    public bool CreateLutFolder(string name)
+    {
+        try
+        {
+            string created = PrintLuts.CreateCategoryFolder(LutFolderPath, name);
+            RefreshPrintLuts(LutFolderPath);
+            SelectedLutCategoryKey = "folder:" + created;
+            StatusText = Loc.F($"已创建 LUT 文件夹：{created}");
+            return true;
+        }
+        catch (Exception ex) { StatusText = ex.Message; return false; }
+    }
+
+    public bool RenameLutFolder(string oldCategory, string newName)
+    {
+        try
+        {
+            var renamed = PrintLuts.RenameCategoryFolder(LutFolderPath, oldCategory, newName);
+            string prefix = renamed.OldDir + Path.DirectorySeparatorChar;
+            UpdateLutReferences(path => !PrintLuts.IsBuiltin(path)
+                && Path.GetFullPath(path).StartsWith(prefix, StringComparison.OrdinalIgnoreCase)
+                ? Path.Combine(renamed.NewDir, Path.GetRelativePath(renamed.OldDir, Path.GetFullPath(path))) : path);
+            RefreshPrintLuts(LutFolderPath);
+            SelectedLutCategoryKey = "folder:" + renamed.NewCategory;
+            StatusText = Loc.F($"已重命名 LUT 文件夹：{renamed.NewCategory}");
+            return true;
+        }
+        catch (Exception ex) { StatusText = ex.Message; return false; }
+    }
+
+    public bool DeleteEmptyLutFolder(string category)
+    {
+        try
+        {
+            PrintLuts.DeleteEmptyCategoryFolder(LutFolderPath, category);
+            if (string.Equals(SelectedLutCategoryKey, "folder:" + category, StringComparison.OrdinalIgnoreCase))
+                SelectedLutCategoryKey = "";
+            RefreshPrintLuts(LutFolderPath);
+            StatusText = Loc.F($"已删除空文件夹：{category}");
+            return true;
+        }
+        catch (Exception ex) { StatusText = ex.Message; return false; }
+    }
+
+    public bool MoveOrCopyLutToCategory(string sourcePath, string targetCategory, bool copy)
+    {
+        try
+        {
+            string dest = PrintLuts.PlaceLutInCategory(LutFolderPath, sourcePath, targetCategory, copy);
+            if (!copy)
+            {
+                string source = Path.GetFullPath(sourcePath);
+                UpdateLutReferences(path => !PrintLuts.IsBuiltin(path)
+                    && string.Equals(Path.GetFullPath(path), source, StringComparison.OrdinalIgnoreCase) ? dest : path);
+            }
+            RefreshPrintLuts(LutFolderPath);
+            StatusText = copy ? Loc.F($"已复制 LUT：{dest}") : Loc.F($"已移动 LUT：{dest}");
+            return true;
+        }
+        catch (Exception ex) { StatusText = ex.Message; return false; }
+    }
+
+    private void UpdateLutReferences(Func<string, string> relocate)
+    {
+        string Map(string path)
+        {
+            if (string.IsNullOrWhiteSpace(path)) return path;
+            try { return relocate(path); }
+            catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException) { return path; }
+        }
+
+        bool changed = false;
+        foreach (var frame in Frames)
+        {
+            var cinema = frame.Params.CinemaDiSettings;
+            string print = Map(cinema.PrintLut);
+            string creative = Map(cinema.DigitalCreativeLut);
+            if (cinema.PrintLut == print && cinema.DigitalCreativeLut == creative) continue;
+            cinema.PrintLut = print;
+            cinema.DigitalCreativeLut = creative;
+            frame.RefreshText();
+            changed = true;
+        }
+        _storedPrintLut = Map(_storedPrintLut);
+        _cinemaDiSettings.PrintLut = Map(_cinemaDiSettings.PrintLut);
+        _cinemaDiSettings.DigitalCreativeLut = Map(_cinemaDiSettings.DigitalCreativeLut);
+        if (_lutDraft is { } draft)
+        {
+            string path = Map(draft.Path);
+            if (path != draft.Path) _lutDraft = draft with { Path = path, Lut = PrintLuts.ReadDetached(path) };
+        }
+        if (changed) MarkEdit();
+        NotifyProjectDependencies();
     }
 
     internal string ActiveCinemaLut => IsFilmPrint ? _storedPrintLut : _cinemaDiSettings.DigitalCreativeLut;
@@ -233,7 +470,7 @@ public partial class MainViewModel
         OnPropertyChanged(nameof(ShowCreativeStrength));
         OnPropertyChanged(nameof(DigitalCreativeLutStrength));
         OnPropertyChanged(nameof(DiSignalStatusText));
-        OnPropertyChanged(nameof(CinemaStocks));
+        NotifyLutCategories();
     }
 
     internal string ImagingStatus
@@ -304,8 +541,8 @@ public partial class MainViewModel
         PrintExposureEv != 0 || PrintContrast != 0 || PrinterLightR != 0 || PrinterLightG != 0 || PrinterLightB != 0,
         Black != 0 || Shadows != 0 || Highlights != 0 || White != 0 || Saturation != 0 || HasDiCurveEdits);
     public bool CanBypassDiNode(DiNodeId node) => IsCinemaDiWorkflow && !IsFilmCalibrationOpen &&
-        DiStages.IsStageBypassEligible(node, ObservationMode);
-    public bool CanBypassAll => IsCinemaDiWorkflow && !IsFilmCalibrationOpen && DiStages.IsAnyBypassEligible(ObservationMode);
+        node <= DiMonitorNode && DiStages.IsStageBypassEligible(node, ObservationMode);
+    public bool CanBypassAll => CanBypassDiNode(DiNodeId.PrinterLights) || CanBypassDiNode(DiNodeId.OutputTrim);
     public bool DiBypassNode01 { get => _skipLights; set => SetBypass(ref _skipLights, value && CanBypassDiNode(DiNodeId.PrinterLights)); }
     public bool DiBypassNode03 { get => _skipTrim; set => SetBypass(ref _skipTrim, value && CanBypassDiNode(DiNodeId.OutputTrim)); }
     public bool DiBypassAll { get => _skipAll; set => SetBypass(ref _skipAll, value && CanBypassAll); }
@@ -314,12 +551,43 @@ public partial class MainViewModel
         (_skipAll || _skipLights) && CanBypassDiNode(DiNodeId.PrinterLights),
         (_skipAll || _skipTrim) && CanBypassDiNode(DiNodeId.OutputTrim));
 
+    internal string DiCalibrationStatus => ActiveFilmSystemProfile != null ? Loc.T("已定 · 色卡已启用")
+        : HasAnalyzedCalibration ? Loc.T("片基已定 · 已锁定") : Loc.T("底片校准 · 已锁定");
+
+    internal string DiLightsStatus
+    {
+        get
+        {
+            var parts = new List<string>(3);
+            if (PrintExposureEv != 0) parts.Add($"EV {PrintExposureEv:+0.00;-0.00;0}");
+            if (PrinterLightR != 0 || PrinterLightG != 0 || PrinterLightB != 0)
+                parts.Add($"{PrinterLightR:0.##}/{PrinterLightG:0.##}/{PrinterLightB:0.##}");
+            if (PrintContrast != 0) parts.Add($"{Loc.T("反差")} {PrintContrast:+0.00;-0.00;0}");
+            return string.Join(" · ", parts);
+        }
+    }
+
+    internal string DiTrimStatus
+    {
+        get
+        {
+            var parts = new List<string>(3);
+            if (Black != 0 || Shadows != 0 || Highlights != 0 || White != 0) parts.Add(Loc.T("光影"));
+            if (HasDiCurveEdits) parts.Add(Loc.T("曲线"));
+            if (Saturation != 0) parts.Add($"{Loc.T("饱和")} {Saturation:+0.00;-0.00;0}");
+            return string.Join(" · ", parts);
+        }
+    }
+
     public string DiSignalStatusText => ObservationMode switch
     {
         PreviewObservationMode.Negative => Loc.T("负片监看未经过"),
         PreviewObservationMode.BeforeEdits => Loc.T("调整前"),
-        PreviewObservationMode.CineonLog => DiStages.Lights && !PreviewBypass.Lights
-            ? Loc.T("配光后 Cineon 灰片") : Loc.T("原始 Cineon 灰片"),
+        PreviewObservationMode.CineonLog when DiMonitorNode == DiNodeId.FilmCal => Loc.T("01 底片校准后 · 原始 Cineon 灰片"),
+        PreviewObservationMode.CineonLog when DiMonitorNode == DiNodeId.PrinterLights => Loc.T("02 配光后 · Cineon 灰片")
+            + (PreviewBypass.Lights ? " · " + Loc.T("已旁路") : ""),
+        PreviewObservationMode.CineonLog => Loc.T("原始 Cineon 灰片"),
+        _ when DiMonitorNode == DiNodeId.PrintFilm => Loc.T("03 成像后 · 不含输出微调"),
         _ => (IsFilmPrint && HasPrintLut ? PrintLutNames[PrintLutIndex] : Loc.T("现代数字电影"))
             + (IsFilmPrint ? " · " + (PrintStockCatalog.Find(_storedPrintLut) != null ? Loc.T("配对 HDR")
                 : _printLutOutput == LutOutputEncoding.Rec2020Pq ? (HdrEnabled ? Loc.T("原生 HDR")
@@ -354,13 +622,19 @@ public partial class MainViewModel
             or nameof(PreviewImage) or nameof(PrintLutIndex) or nameof(PrintLutOutputIndex) or nameof(CinemaStocks)) ScheduleGallery();
         if (e.PropertyName == nameof(CurrentFrame)) ClearGallery();
         bool reset = e.PropertyName is nameof(CurrentFrame) or nameof(RenderWorkflow) or nameof(ActiveWorkbenchView);
-        if (!reset && e.PropertyName is not (nameof(ObservationMode) or nameof(HasNonNeutralDiPrintGrade)
+        if (reset || e.PropertyName == nameof(HasImage)) NotifyDiMonitor();
+        if (!reset && e.PropertyName is not (nameof(ObservationMode) or nameof(DiMonitorNode)
+            or nameof(ActiveFilmSystemProfile) or nameof(HasAnalyzedCalibration) or nameof(CalibrationRevision)
+            or nameof(HasNonNeutralDiPrintGrade)
             or nameof(HasPrintLut) or nameof(PrintLutIndex) or nameof(Black) or nameof(Shadows)
             or nameof(Highlights) or nameof(White) or nameof(Saturation) or nameof(HasDiCurveEdits))) return;
         // These changes already request a render. Never schedule another from a partial frame load.
-        if (reset || !CanBypassDiNode(DiNodeId.PrinterLights)) SetProperty(ref _skipLights, false, nameof(DiBypassNode01));
-        if (reset || !CanBypassDiNode(DiNodeId.OutputTrim)) SetProperty(ref _skipTrim, false, nameof(DiBypassNode03));
-        if (reset || !CanBypassAll) SetProperty(ref _skipAll, false, nameof(DiBypassAll));
+        // A cut suspends downstream bypass controls without forgetting the user's switches.
+        bool clear = reset || ObservationMode is PreviewObservationMode.Negative or PreviewObservationMode.BeforeEdits;
+        if (clear || !DiStages.Lights) SetProperty(ref _skipLights, false, nameof(DiBypassNode01));
+        if (clear || !DiStages.Trim) SetProperty(ref _skipTrim, false, nameof(DiBypassNode03));
+        if (clear || !CanBypassAll && e.PropertyName is not (nameof(DiMonitorNode) or nameof(ObservationMode)))
+            SetProperty(ref _skipAll, false, nameof(DiBypassAll));
         OnPropertyChanged(nameof(CanBypassAll));
         OnPropertyChanged(nameof(DiSignalStatusText));
     }

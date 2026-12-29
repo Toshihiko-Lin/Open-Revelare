@@ -519,12 +519,11 @@ public static class Pipeline
     /// <summary>
     /// Which chroma matrix the inversion should use.
     ///
-    /// Path A wins when present: its matrix is solved for that roll's own narrow-band light
-    /// source, so it describes a real measurement of THIS setup, where the C-41 matrix describes
-    /// the process in general. They occupy the same slot in the inversion and must not stack.
+    /// A system density fit owns this slot when present. Otherwise use measured
+    /// Path A compensation, then the optional process model. Never stack them.
     /// </summary>
     public static double[,]? ResolveChromaMatrix(FrameParams cal) =>
-        cal.DecoupleChromaMatrix ?? (cal.UseC41Crosstalk ? C41Crosstalk.Direction : null);
+        cal.SystemDensityMatrix ?? cal.DecoupleChromaMatrix ?? (cal.UseC41Crosstalk ? C41Crosstalk.Direction : null);
 
     /// <summary>Run Stage 1 and optionally the Basic rendering. None returns the physical
     /// buffer. Use the typed Render boundary for a graded DiV3 Cineon handoff.</summary>
@@ -605,10 +604,7 @@ public static class Pipeline
             src = LensCorrections.ApplyDistortion(src, cal.DistortionK1);
 
         // Every remaining pre-inversion op writes src.Data IN PLACE, so all of them have to be
-        // counted here — including the input-primaries transform further below, which is applied
-        // to the same buffer. It is null on every roll today (nothing sets it) but a project file
-        // can carry one, and leaving it out of this set would let it write through to the
-        // caller's buffer on the one configuration that reaches it.
+        // counted here, including the optional system profile's input transform.
         double[,]? inputMatrix = InputTransform.ToWorking(cal.InputPrimaries, cal.InputWhitePoint);
         bool inPlaceOps = cal.LccFlatField != null || cal.VignetteAmount != 0.0
                           || (cal.DustEnabled && cal.DustSpots.Count > 0)
@@ -639,11 +635,7 @@ public static class Pipeline
         // Before the inversion, because that is where t_base and the rest of Stage 1 are
         // calibrated; and before decouple, because decouple's matrix is solved in this space.
         //
-        // Skipped entirely when InputPrimaries is null, which is every roll today — nothing
-        // sets it. A profiled scanner TIFF is already carried into the working space by
-        // IccRead.ReadMatrix at load; RAW and unprofiled TIFF are not, and are treated as
-        // working-space data without being converted. That gap does not affect the density
-        // inversion (which is self-referential through t_base) but it does affect step 4.
+        // A missing declaration leaves the admitted RAW or TIFF values unchanged.
         if (cal.IsPositiveFilm) PositiveFilmCalibration.Apply(src.Data, cal, collapseWhite: cal.Monochrome);
 
         if (inputMatrix != null)

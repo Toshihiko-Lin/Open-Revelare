@@ -2,6 +2,7 @@ using System.Reflection;
 using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
 using Avalonia.Interactivity;
+using Avalonia.Input;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using OpenRevelare.Core;
@@ -48,6 +49,233 @@ public sealed class Wave4CinemaTests : IDisposable
     private static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
 
     [AvaloniaFact]
+    public async Task Inline_folder_actions_and_search_keep_cards_and_thumbnails_in_place()
+    {
+        using var vm = await PhaseBRoll.Open();
+        var w = Show(vm);
+        try
+        {
+            vm.RefreshPrintLuts(_dir.FullName);
+            Assert.True(w.LutCategoryBar.IsEffectivelyVisible);
+            Assert.True(w.LutSearchBox.IsEffectivelyVisible);
+            Click(w.LutCategoryBar.Children.OfType<Button>().Single(b => b.Name == "AddLutFolderBtn"));
+            Assert.True(w.LutFolderEditBar.IsVisible);
+            w.LutFolderNameInput.Text = "Empty";
+            w.LutFolderNameInput.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
+            Assert.False(w.LutFolderEditBar.IsVisible);
+            Assert.True(Directory.Exists(Path.Combine(_dir.FullName, "Empty")));
+            Assert.Equal("folder:Empty", vm.SelectedLutCategoryKey);
+            Assert.Contains(vm.LutCategories, c => c.Key == "folder:Empty" && c.Count == 0);
+            vm.RefreshPrintLuts(_dir.FullName);
+            Assert.Equal("folder:Empty", vm.SelectedLutCategoryKey);
+
+            Button FolderChip() => w.LutCategoryBar.Children.OfType<Button>()
+                .Single(b => b.Content?.ToString() == "Empty (0)");
+            var rename = FolderChip().ContextMenu!.Items.Cast<MenuItem>().First();
+            rename.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            Assert.Equal("Empty", w.LutFolderNameInput.Text);
+            w.LutFolderNameInput.Text = "Renamed";
+            Click(w.LutFolderConfirmBtn);
+            Assert.Equal("folder:Renamed", vm.SelectedLutCategoryKey);
+            Assert.False(Directory.Exists(Path.Combine(_dir.FullName, "Empty")));
+            var renamed = w.LutCategoryBar.Children.OfType<Button>().Single(b => b.Content?.ToString() == "Renamed (0)");
+            renamed.ContextMenu!.Items.Cast<MenuItem>().ElementAt(1).RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            Assert.DoesNotContain("Renamed", vm.UserLutFolders);
+            Assert.Empty(vm.SelectedLutCategoryKey);
+
+            string path = Look("Warm", "Rec.709", "Rec.709");
+            Assert.True(vm.MoveOrCopyLutToCategory(path, "Looks", copy: false));
+            var cards = w.StockCards.Children.Cast<Button>().ToArray();
+            var previews = vm.CinemaLutPreviews;
+            w.LutSearchBox.Text = "looks";
+            Assert.Equal("looks", vm.LutSearchQuery);
+            Assert.True(cards[0].IsVisible);
+            Assert.True(cards[1].IsVisible);
+            w.LutSearchBox.Text = "WARM";
+            Assert.True(cards[1].IsVisible);
+            w.LutSearchBox.Text = "no matches";
+            Assert.True(cards[0].IsVisible);
+            Assert.False(cards[1].IsVisible);
+            Assert.Equal(cards, w.StockCards.Children.Cast<Button>());
+            Assert.Same(previews, vm.CinemaLutPreviews);
+            Assert.Equal(vm.CinemaStocks.Length, cards.Length);
+
+            Click(w.LutCategoryBar.Children.OfType<Button>().Single(b => b.Name == "AddLutFolderBtn"));
+            w.LutFolderNameInput.Text = "Cancelled";
+            w.LutFolderNameInput.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape });
+            Assert.False(w.LutFolderEditBar.IsVisible);
+            Assert.False(Directory.Exists(Path.Combine(_dir.FullName, "Cancelled")));
+        }
+        finally { w.DataContext = null; w.Close(); }
+    }
+
+    [AvaloniaFact]
+    public async Task Moving_and_renaming_luts_preserves_live_and_all_roll_references()
+    {
+        using var vm = await PhaseBRoll.Open();
+        var w = Show(vm);
+        try
+        {
+            string path = Look("Active", "Rec.709", "Rec.709 Gamma 2.4");
+            vm.RefreshPrintLuts(_dir.FullName);
+            vm.SelectCinemaCard(vm.CinemaStocks.Single(s => s.Path == path));
+            Assert.Equal(path, vm.ActiveCinemaLut);
+            foreach (var frame in vm.Frames)
+            {
+                frame.Params.CinemaDiSettings.PrintLut = path;
+                frame.Params.CinemaDiSettings.DigitalCreativeLut = path;
+            }
+            typeof(MainViewModel).GetField("_storedPrintLut", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .SetValue(vm, path);
+            ((CinemaDiModeSettings)typeof(MainViewModel).GetField("_cinemaDiSettings", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .GetValue(vm)!).PrintLut = path;
+            Assert.True(vm.CreateLutFolder("Looks"));
+            Assert.Equal("folder:Looks", vm.SelectedLutCategoryKey);
+            vm.RefreshPrintLuts(_dir.FullName);
+            Assert.Equal("folder:Looks", vm.SelectedLutCategoryKey);
+            Assert.False(vm.DeleteEmptyLutFolder(".."));
+
+            var rootCard = w.StockCards.Children.Cast<Button>().Single(b => ((CinemaStock)b.Tag!).Path == path);
+            var move = rootCard.ContextMenu!.Items.Cast<MenuItem>().First();
+            Assert.False(move.Items.Cast<MenuItem>().First().IsEnabled);
+            move.Items.Cast<MenuItem>().Single(i => i.Header?.ToString() == "Looks")
+                .RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            string moved = Path.Combine(_dir.FullName, "Looks", "Active.cube");
+            Assert.Equal(moved, vm.ActiveCinemaLut);
+            Assert.False(File.Exists(path));
+            Assert.All(vm.Frames, frame =>
+            {
+                Assert.Equal(moved, frame.Params.CinemaDiSettings.PrintLut);
+                Assert.Equal(moved, frame.Params.CinemaDiSettings.DigitalCreativeLut);
+            });
+            Assert.False(vm.DeleteEmptyLutFolder("Looks"));
+            Assert.Contains("非空", vm.StatusText);
+            Assert.True(vm.RenameLutFolder("Looks", "Renamed / Nested"));
+            string renamed = Path.Combine(_dir.FullName, "Renamed", "Nested", "Active.cube");
+            Assert.Equal(renamed, vm.ActiveCinemaLut);
+            Assert.Equal(renamed, vm.RenderParamsForTest().CinemaDiSettings.PrintLut);
+            Assert.All(vm.Frames, frame =>
+            {
+                Assert.Equal(renamed, frame.Params.CinemaDiSettings.PrintLut);
+                Assert.Equal(renamed, frame.Params.CinemaDiSettings.DigitalCreativeLut);
+            });
+            Assert.NotNull(PrintLuts.ResolveCreative(renamed, vm.RenderParamsForTest().CinemaDiSettings.DigitalCreativeContract));
+        }
+        finally { w.DataContext = null; w.Close(); }
+    }
+
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task External_import_can_copy_into_the_selected_empty_folder(bool creative)
+    {
+        using var vm = await PhaseBRoll.Open();
+        var external = Directory.CreateTempSubdirectory("external-lut-");
+        string source = Path.Combine(external.FullName, "draft.cube");
+        File.WriteAllText(source, "TITLE \"Draft\"\nLUT_3D_SIZE 2\n" + string.Join("\n", Enumerable.Repeat(".4 .4 .4", 8)));
+        var w = Show(vm);
+        try
+        {
+            vm.RefreshPrintLuts(_dir.FullName);
+            if (!creative) vm.CinemaBranch = CinemaDiRenderBranch.FilmPrint;
+            Assert.True(vm.CreateLutFolder("Imported"));
+            vm.PickFileAsync = () => Task.FromResult<string?>(source);
+            await vm.PickCinemaLutAsync();
+            Assert.True(vm.HasLutImport);
+            Assert.True(w.CopyLutToLibraryCheck.IsVisible);
+            Assert.Contains("Imported", vm.CopyImportedLutLabel);
+            Assert.False(vm.CopyImportedLutToLibrary);
+            vm.CreativeInputIndex = 0;
+            vm.ConfirmCineonInput = true;
+            vm.PrintLutOutputIndex = 0;
+            w.CopyLutToLibraryCheck.IsChecked = true;
+            Assert.True(vm.CopyImportedLutToLibrary);
+            vm.ConfirmLutImport();
+            Assert.False(vm.HasLutImport);
+            string copied = Path.Combine(_dir.FullName, "Imported", "draft.cube");
+            Assert.Equal(copied, vm.ActiveCinemaLut);
+            Assert.Equal("folder:Imported", vm.SelectedLutCategoryKey);
+            Assert.True(File.Exists(source));
+            Assert.Equal(File.ReadAllText(source), File.ReadAllText(copied));
+            Assert.True(PrintLuts.IsCurrent(copied));
+            Assert.False(vm.CopyImportedLutToLibrary);
+            Assert.False(vm.CanCopyImportedLutToLibrary);
+        }
+        finally { w.DataContext = null; w.Close(); external.Delete(true); }
+    }
+
+    [AvaloniaFact]
+    public async Task Folder_chips_filter_in_place_and_keep_the_pure_engine_visible()
+    {
+        using var vm = await PhaseBRoll.Open();
+        var w = Show(vm);
+        try
+        {
+            Look("Root", "Rec.709", "Rec.709");
+            var nested = _dir.CreateSubdirectory("Kodak/2383");
+            string path = Path.Combine(nested.FullName, "look.cube");
+            File.Move(Look("Warm", "Rec.709", "Rec.709"), path);
+            vm.RefreshPrintLuts(_dir.FullName);
+            w.UpdateLayout();
+            Assert.Contains("Kodak / 2383 / Warm", vm.PrintLutNames);
+            Assert.Contains("Root", vm.PrintLutNames);
+            Assert.True(vm.ShowLutCategories);
+            Assert.Equal(2, vm.LutCategories[0].Count);
+            Assert.True(w.CinemaOpenLutFolderBtn.IsEffectivelyVisible);
+            Assert.True(w.LutCategoryBar.IsEffectivelyVisible);
+            Assert.Contains(w.LutCategoryBar.Children.OfType<Button>(), chip => chip.Content?.ToString()?.StartsWith("全部 (", StringComparison.Ordinal) == true);
+            Assert.Contains(w.LutCategoryBar.Children.OfType<Button>(), chip => chip.Content?.ToString()?.StartsWith("我的 LUT (", StringComparison.Ordinal) == true);
+            var cards = w.StockCards.Children.Cast<Button>().ToArray();
+            Assert.Equal(vm.CinemaStocks.Length, cards.Length);
+            Button nestedCard = cards.Single(card => ((CinemaStock)card.Tag!).Path == path);
+            Assert.Equal("Warm", ((CinemaStock)nestedCard.Tag!).Name);
+            var tag = (TextBlock)((StackPanel)nestedCard.Content!).Children[3];
+            Assert.True(tag.IsVisible);
+            Assert.Contains("Kodak / 2383", ToolTip.GetTip(nestedCard)?.ToString());
+            Button folderChip = w.LutCategoryBar.Children.OfType<Button>()
+                .Single(chip => chip.Content?.ToString()?.StartsWith("Kodak / 2383 (", StringComparison.Ordinal) == true);
+            Click(folderChip);
+            Assert.All(cards, card => Assert.Equal(vm.MatchesLutCategory((CinemaStock)card.Tag!), card.IsVisible));
+            Assert.True(nestedCard.IsVisible);
+            Assert.False(tag.IsVisible);
+            Assert.Same(nestedCard, w.StockCards.Children[((CinemaStock)nestedCard.Tag!).PickerIndex]);
+
+            vm.CinemaBranch = CinemaDiRenderBranch.FilmPrint;
+            w.UpdateLayout();
+            Assert.True(w.LutCategoryBar.IsEffectivelyVisible);
+            foreach (string label in new[] { "现代拷贝片", "历史拷贝片" })
+                Assert.Contains(w.LutCategoryBar.Children.OfType<Button>(), chip => chip.Content?.ToString()?.StartsWith(label + " (", StringComparison.Ordinal) == true);
+            cards = w.StockCards.Children.Cast<Button>().ToArray();
+            Assert.Equal(vm.CinemaStocks.Length, cards.Length);
+            Assert.All(cards, card => Assert.Equal(vm.MatchesLutCategory((CinemaStock)card.Tag!), card.IsVisible));
+
+            vm.CinemaBranch = CinemaDiRenderBranch.DigitalCinema;
+            w.UpdateLayout();
+            cards = w.StockCards.Children.Cast<Button>().ToArray();
+            Assert.Equal(vm.CinemaStocks.Length, cards.Length);
+            Assert.Equal("__none__", ((CinemaStock)cards[0].Tag!).CategoryKey);
+            Assert.True(cards[0].IsVisible);
+            Assert.Contains(w.LutCategoryBar.Children.OfType<Button>(), chip => chip.Content?.ToString()?.StartsWith("Kodak / 2383 (", StringComparison.Ordinal) == true);
+            Assert.All(cards, card => Assert.Equal(vm.MatchesLutCategory((CinemaStock)card.Tag!), card.IsVisible));
+
+            File.Delete(path);
+            File.Delete(Path.Combine(_dir.FullName, "Root.cube"));
+            vm.RefreshPrintLuts(_dir.FullName);
+            w.UpdateLayout();
+            Assert.True(vm.ShowLutCategories);
+            Assert.True(w.LutCategoryBar.IsEffectivelyVisible);
+            Assert.True(w.LutSearchBox.IsEffectivelyVisible);
+            Assert.Contains(vm.LutCategories, chip => chip.Key == "folder:Kodak / 2383" && chip.Count == 0);
+            vm.CinemaBranch = CinemaDiRenderBranch.FilmPrint;
+            w.UpdateLayout();
+            Assert.True(vm.ShowLutCategories);
+            Assert.True(w.LutCategoryBar.IsEffectivelyVisible);
+            Assert.Equal(vm.CinemaStocks.Length, w.StockCards.Children.Count);
+        }
+        finally { w.DataContext = null; w.Close(); }
+    }
+
+    [AvaloniaFact]
     public async Task Graph_names_required_nodes_and_legacy_notice_follow_the_active_engine()
     {
         using var vm = await PhaseBRoll.Open();
@@ -56,14 +284,16 @@ public sealed class Wave4CinemaTests : IDisposable
         {
             static void Label(Control card, string expected) =>
                 Assert.Contains(card.GetVisualDescendants().OfType<TextBlock>(), t => t.Text == Loc.T(expected));
-            Label(w.DiCard00, "00 底片校准");
-            Label(w.DiCard01, "01 Cineon 配光");
-            Label(w.PrinterLightDeck, "01 Cineon 配光");
-            Label(w.DiCard03, "03 输出微调");
-            Assert.Equal(Loc.T("03 输出微调"), w.TrimTab.Content);
+            Label(w.DiCard00, "01 底片校准");
+            Label(w.DiCard01, "02 Cineon 配光");
+            Label(w.PrinterLightDeck, "02 Cineon 配光");
+            Label(w.DiCard02, "03 成像");
+            Assert.Equal(Loc.T("03 成像"), w.StockTab.Content);
+            Label(w.DiCard03, "04 输出微调");
+            Assert.Equal(Loc.T("04 输出微调"), w.TrimTab.Content);
             Assert.Equal(Loc.T("前置必经节点，不可旁路"), ToolTip.GetTip(w.DiPower00));
             Assert.Equal(Loc.T("必经成像节点 · 按 L 检视进入前的 Cineon Log 灰片"), ToolTip.GetTip(w.DiCard02));
-            Assert.Equal(Loc.T("同时旁路 01 配光与 03 输出微调（保留 02 成像）"), ToolTip.GetTip(w.SkipAll));
+            Assert.Equal(Loc.T("同时旁路 02 配光与 04 输出微调（保留 03 成像）"), ToolTip.GetTip(w.SkipAll));
             Assert.True(w.DiModified02.IsVisible);
             Assert.Equal("ACES 2", w.DiStatus02.Text);
             Assert.False(w.LegacyDigitalNotice.IsVisible);
@@ -81,10 +311,11 @@ public sealed class Wave4CinemaTests : IDisposable
             var p = vm.CurrentFrame!.Params.Clone();
             p.CinemaDiSettings.SwitchBranch(CinemaDiRenderBranch.DigitalCinema);
             p.CinemaDiSettings.DigitalDrt = DigitalCinemaDrt.ClassicV1;
-            p.CinemaDiSettings.LegacyDigital = true;
+            p.CinemaDiSettings.LegacyDigital = false; // Already-saved projects can have a stale flag.
             typeof(MainViewModel).GetMethod("LoadParams", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(vm, [p]);
             Assert.True(w.LegacyDigitalNotice.IsEffectivelyVisible);
             Assert.Contains("Classic", w.DiStatus02.Text);
+            Assert.Equal(Loc.T("无（纯 Classic）"), vm.CinemaStocks[0].Name);
         }
         finally { w.DataContext = null; w.Close(); }
     }

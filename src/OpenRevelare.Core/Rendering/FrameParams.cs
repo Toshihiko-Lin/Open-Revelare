@@ -494,43 +494,10 @@ public sealed class FrameParams
     /// Applied after distortion, before vignette. Resized to the frame if dimensions differ.</summary>
     public ImageBuffer? LccFlatField { get; set; }
     /// <summary>
-    /// The colour space the decoded negative is treated as being in — CIE xy for the R, G and B
-    /// primaries, in that order. Null = sRGB's primaries, which is what the pipeline has always
-    /// assumed implicitly.
-    ///
-    /// WHY THIS EXISTS. Nothing ever declared what space the decoded negative occupied. Nothing
-    /// converted it either, so the density inversion silently treated the sensor's own primaries
-    /// as sRGB's — an assumption, never a measurement. Measured against DiVERE's Kodak Gold 200
-    /// dataset, letting these primaries move instead of pinning them to sRGB drops the fit error
-    /// by 28% (docs/calibration/solve_input_primaries.py). The fixed assumption is a real,
-    /// quantifiable error, and it sits at the INPUT — which is where it has to be fixed, not in a
-    /// downstream scalar like chroma_grade.
-    ///
-    /// WHAT IT IS NOT: the camera manufacturer's ColorMatrix. That describes how the sensor sees
-    /// a real SCENE, and a negative holds no scene — it holds dye densities. Three separate
-    /// attempts to push the camera matrix through this pipeline all failed on real film for that
-    /// reason. What belongs here is the EQUIVALENT primaries of the
-    /// whole chain, sensor spectral response composed with the film's dye transmission, and that
-    /// can only be solved from a chart — which is exactly what DiVERE's primaries_xy is.
-    ///
-    /// COUPLED TO t_base. The base is sampled in whatever space this declares, so changing one
-    /// invalidates the other. Both are roll-level calibration and must be re-established together.
-    ///
-    /// NOTHING SETS THIS TODAY, and that is deliberate rather than an oversight. Two shortcuts
-    /// look obvious and are both wrong:
-    ///
-    ///   • Defaulting it to sRGB would apply a real transform to data that is not in sRGB —
-    ///     swapping one error for another and re-rendering every existing roll.
-    ///   • Solving it from a chart the way docs/calibration/solve_input_primaries.py does returns
-    ///     a blue primary sitting on the white point and a triangle spanning 7% of sRGB's area.
-    ///     The optimiser used the primaries as free matrix coefficients to absorb the model's
-    ///     residual; it measured nothing about any sensor.
-    ///
-    /// The real calibration needs a chart PHOTOGRAPHED ONTO the film, copied on the rig being
-    /// calibrated, and solved JOINTLY with t_base and the endpoints — see THEORY.md, "Known
-    /// limitation: the input primaries are never declared". Until that exists, leaving this null
-    /// costs an off-diagonal residual on saturated colour (~0.53 on G→R); the diagonal part is
-    /// absorbed by t_base and the endpoints, which is why the picture still looks right.
+    /// Effective device + film primaries in CIE xy, ordered R, G, B. Null bypasses
+    /// the input transform. A chart fit describes the entire capture chain, so the
+    /// camera's scene ColorMatrix cannot be substituted for it. Measure roll base
+    /// and endpoints again whenever the system profile changes.
     /// </summary>
     public double[,]? InputPrimaries { get; set; }
 
@@ -546,10 +513,6 @@ public sealed class FrameParams
     /// to say, and adapting from an assumed D65 would apply a real Bradford transform to data
     /// nobody claimed was D65.
     ///
-    /// This comment used to read "null = D65" while the implementation used the working white.
-    /// The two never disagreed in practice because <see cref="InputPrimaries"/> is null on every
-    /// roll, so the white point is never read — but a project file can carry a declared pair in,
-    /// and then the comment would have been the only description of a transform it got wrong.
     /// </summary>
     public double[]? InputWhitePoint { get; set; }
 
@@ -560,6 +523,8 @@ public sealed class FrameParams
     public DecoupleMode DecoupleMode { get; set; } = DecoupleMode.Linear;
     /// <summary>Axis-accurate 3×3 chroma-compensation matrix fed into inversion; null = off.</summary>
     public double[,]? DecoupleChromaMatrix { get; set; }
+    /// <summary>Layer 2 override for endpoint-normalized density chroma. Leaves Path A intact.</summary>
+    public double[,]? SystemDensityMatrix { get; set; }
 
     /// <summary>
     /// Use the C-41 process crosstalk matrix (<see cref="C41Crosstalk.Direction"/>) in place of
@@ -717,9 +682,10 @@ public sealed class FrameParams
         VignetteAmount = VignetteAmount,
         VignetteFalloff = VignetteFalloff,
         LccFlatField = LccFlatField,
-        InputPrimaries = InputPrimaries,
+        InputPrimaries = (double[,]?)InputPrimaries?.Clone(),
         NegativeCameraToWorking = NegativeCameraToWorking,
-        InputWhitePoint = InputWhitePoint,
+        InputWhitePoint = (double[]?)InputWhitePoint?.Clone(),
+        SystemDensityMatrix = (double[,]?)SystemDensityMatrix?.Clone(),
         DecoupleMatrix = DecoupleMatrix,
         DecoupleMode = DecoupleMode,
         DecoupleChromaMatrix = DecoupleChromaMatrix,

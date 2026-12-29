@@ -1,5 +1,6 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:conv="using:Avalonia.Data.Converters"
         xmlns:i18n="using:OpenRevelare.Gui.Markup"
         xmlns:models="using:OpenRevelare.Gui.Models"
         xmlns:core="using:OpenRevelare.Core"
@@ -142,6 +143,9 @@
                                         <ctl:Icon Data="{StaticResource IcoFilm}" />
                                     </MenuItem.Icon>
                                 </MenuItem>
+                                <MenuItem Name="ViewHdrMenuItem" Header="{i18n:T '启用 HDR 动态范围'}" InputGesture="{i18n:Accel 'Shift+H'}"
+                                          ToggleType="CheckBox" IsChecked="{Binding IsEffectiveHdrEnabled, Mode=TwoWay}"
+                                          IsEnabled="{Binding CanToggleHdrInWorkspace}" />
                                 <Separator />
                                 <MenuItem Header="{i18n:T '适合窗口'}" InputGesture="F" Click="OnFitClick" IsEnabled="{Binding HasImage}">
                                     <MenuItem.Icon>
@@ -278,7 +282,7 @@
                         </StackPanel>
                     </StackPanel>
                 </ScrollViewer>
-                <Grid Name="NavigationActions" Grid.Column="2" ColumnDefinitions="Auto,Auto" HorizontalAlignment="Right" VerticalAlignment="Center">
+                <Grid Name="NavigationActions" Grid.Column="2" ColumnDefinitions="Auto,Auto,Auto" HorizontalAlignment="Right" VerticalAlignment="Center">
                     <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="2" Margin="0,0,6,0" IsVisible="{Binding !IsLibraryMode}">
                         <Button Name="UndoButton" Classes="icon" Click="OnUndoClick" IsEnabled="{Binding CanUndoActiveEdit}"
                                 AutomationProperties.Name="{i18n:T '撤销'}"
@@ -291,7 +295,7 @@
                             <ctl:Icon Data="{StaticResource IcoRedo}" />
                         </Button>
                     </StackPanel>
-                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" IsVisible="{Binding IsLibraryMode}">
+                    <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" IsVisible="{Binding IsLibraryMode}">
                         <Button Classes="quiet" Click="OnOpenProjectClick" ToolTip.Tip="{i18n:T '打开工程…'}"
                                 AutomationProperties.Name="{i18n:T '打开工程…'}">
                             <ctl:Icon Data="{StaticResource IcoFolder}" />
@@ -303,7 +307,62 @@
                             </Grid>
                         </Button>
                     </StackPanel>
-                    <StackPanel Name="DevelopExportGroup" Grid.Column="1" Orientation="Horizontal" Spacing="0" IsVisible="{Binding !IsLibraryMode}">
+                    <StackPanel Name="HdrQuickGroup" Grid.Column="1" Orientation="Horizontal" Margin="0,0,6,0">
+                        <StackPanel.IsVisible>
+                            <MultiBinding Converter="{x:Static conv:BoolConverters.And}">
+                                <Binding Path="!IsLibraryMode" />
+                                <Binding Path="HasImage" />
+                            </MultiBinding>
+                        </StackPanel.IsVisible>
+                        <ToggleButton Name="HdrQuickToggle" Classes="hdrQuickToggle" Classes.hdrActive="{Binding IsEffectiveHdrEnabled}"
+                                      Height="30" MinHeight="30" Padding="10,0" CornerRadius="4,0,0,4"
+                                      IsChecked="{Binding IsEffectiveHdrEnabled, Mode=TwoWay}" IsEnabled="{Binding CanToggleHdr}"
+                                      ToolTip.ShowOnDisabled="True" ToolTip.Tip="{Binding HdrToggleTooltip}"
+                                      AutomationProperties.Name="{i18n:T '切换 HDR 动态范围'}">
+                            <StackPanel Orientation="Horizontal" Spacing="6">
+                                <Ellipse Classes="hdrStatusDot" Width="6" Height="6" VerticalAlignment="Center" />
+                                <TextBlock Text="{Binding HdrQuickToggleLabel}" FontWeight="SemiBold" TextWrapping="NoWrap" />
+                            </StackPanel>
+                        </ToggleButton>
+                        <Button Name="HdrQuickSettingsButton" Classes="hdrQuickSettings" Classes.hdrActive="{Binding IsEffectiveHdrEnabled}"
+                                Height="30" MinHeight="30" Padding="5,0" Margin="1,0,0,0" CornerRadius="0,4,4,0"
+                                ToolTip.Tip="{i18n:T 'HDR 动态范围与上限设置'}" AutomationProperties.Name="{i18n:T 'HDR 设置'}">
+                            <ctl:Icon Data="{StaticResource IcoChevron}" Width="14" Height="14" RenderTransform="rotate(90deg)" />
+                            <Button.Flyout>
+                                <Flyout Placement="BottomEdgeAlignedRight">
+                                    <StackPanel Width="320" Spacing="10">
+                                        <Grid ColumnDefinitions="*,Auto">
+                                            <TextBlock Text="{i18n:T 'HDR 动态范围'}" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                            <ToggleSwitch Grid.Column="1" IsChecked="{Binding IsEffectiveHdrEnabled, Mode=TwoWay}"
+                                                          IsEnabled="{Binding CanToggleHdr}" OnContent="HDR" OffContent="SDR"
+                                                          ToolTip.ShowOnDisabled="True" ToolTip.Tip="{Binding HdrToggleTooltip}"
+                                                          AutomationProperties.Name="{i18n:T '切换 HDR 动态范围'}" />
+                                        </Grid>
+                                        <StackPanel IsVisible="{Binding IsEffectiveHdrEnabled}">
+                                            <ctl:SliderRow Name="QuickHdrLimitSlider" Label="{i18n:T 'HDR 上限'}" Minimum="0.5" Maximum="4"
+                                                           Decimals="1" Increment="0.1" DefaultValue="2.3" FormatString="+0.0"
+                                                           Value="{Binding HdrLimitStops, Mode=TwoWay}"
+                                                           InteractionStarted="OnSliderInteractionStarted" InteractionEnded="OnSliderInteractionEnded" />
+                                            <TextBlock Classes="readout" Text="{Binding HdrLimitText}" HorizontalAlignment="Right" Margin="0,-2,0,0" />
+                                        </StackPanel>
+                                        <TextBlock Text="{Binding HdrLimitHint}" Classes="groupHint" TextWrapping="Wrap" />
+                                        <Grid ColumnDefinitions="*,Auto" IsVisible="{Binding !IsDarkroomWorkflow}">
+                                            <TextBlock Classes="fieldLabel" Text="{i18n:T '整卷渲染空间'}" VerticalAlignment="Center" />
+                                            <ComboBox Grid.Column="1" IsVisible="{Binding CanChooseOutputSpace}"
+                                                      SelectedIndex="{Binding OutputSpaceIndex, Mode=TwoWay}"
+                                                      AutomationProperties.Name="{i18n:T '整卷渲染空间'}">
+                                                <ComboBoxItem Content="sRGB" />
+                                                <ComboBoxItem Content="Display P3" />
+                                                <ComboBoxItem Content="Adobe RGB" />
+                                            </ComboBox>
+                                            <TextBlock Grid.Column="1" IsVisible="{Binding IsEffectiveHdrEnabled}" Text="{i18n:T '不裁色域'}" VerticalAlignment="Center" />
+                                        </Grid>
+                                    </StackPanel>
+                                </Flyout>
+                            </Button.Flyout>
+                        </Button>
+                    </StackPanel>
+                    <StackPanel Name="DevelopExportGroup" Grid.Column="2" Orientation="Horizontal" Spacing="0" IsVisible="{Binding !IsLibraryMode}">
                             <Button Name="ExportButton" Classes="surfaceAction" AutomationProperties.Name="{i18n:T '导出当前帧…'}" Click="OnExportClick"
                                     IsEnabled="{Binding HasImage}" Height="30" MinHeight="30" CornerRadius="4,0,0,4" Padding="12,0"
                                     ToolTip.Tip="{i18n:T '导出当前帧（Ctrl+E）'}">
@@ -368,6 +427,7 @@
                     <TextBlock Name="DarkroomOutputSummaryText" MaxWidth="240" FontSize="11" Foreground="{DynamicResource TextDimBrush}" TextTrimming="CharacterEllipsis" />
                 </StackPanel>
                 <Button Name="RenderSummaryButton" Grid.Column="3" MaxWidth="240" Classes="renderSummary" HorizontalAlignment="Left"
+                        Classes.hdrActive="{Binding IsEffectiveHdrEnabled}"
                         HorizontalContentAlignment="Left" ToolTip.Tip="{i18n:T '打开整卷渲染设置'}">
                     <Grid ColumnDefinitions="*,Auto">
                         <TextBlock Text="{Binding OutputTargetSummary}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
@@ -1466,9 +1526,17 @@
             <Grid Name="CinemaWorkspace" Grid.Column="2" RowDefinitions="0,*,0,0,0,0" ColumnDefinitions="*,0,0,0,0">
                 <Grid Name="SerialGraph" DataContext="{x:Null}" ColumnDefinitions="Auto,*,Auto" Grid.Column="2" Grid.Row="1" RowDefinitions="Auto,*" Background="{DynamicResource Panel2Brush}" IsVisible="False">
                     <TextBlock Name="GraphTitle" Margin="6,0" Text="{i18n:T '串行节点'}" FontWeight="SemiBold" VerticalAlignment="Center" />
-                    <Grid Name="GraphHeader" VerticalAlignment="Center" Grid.Column="1" Grid.ColumnSpan="2" ColumnDefinitions="*,Auto,Auto" Height="28" Margin="6,0">
-                        <Button Name="FoldGraph" Grid.Column="1" Classes="ghost" Click="OnGraphFold" />
-                        <ToggleButton Name="SkipAll" Grid.Column="2" ToolTip.Tip="{i18n:T '同时旁路 01 配光与 03 输出微调（保留 02 成像）'}" IsEnabled="{Binding CanBypassAll}" IsChecked="{Binding DiBypassAll, Mode=TwoWay}" Content="{i18n:T '旁路配光与微调'}" />
+                    <Grid Name="GraphHeader" VerticalAlignment="Center" Grid.Column="1" Grid.ColumnSpan="2" ColumnDefinitions="Auto,Auto,*" Height="28" Margin="6,0" HorizontalAlignment="Right">
+                        <Button Name="StepDiBackButton" Classes="ghost icon" Click="OnStepDiBack" Content="◀" IsEnabled="{Binding CanStepDiBack}"
+                                ToolTip.Tip="{i18n:T '上一步监看'}" AutomationProperties.Name="{i18n:T '上一步监看'}" />
+                        <Button Name="StepDiForwardButton" Grid.Column="1" Classes="ghost icon" Click="OnStepDiForward" Content="▶" IsEnabled="{Binding CanStepDiForward}"
+                                ToolTip.Tip="{i18n:T '进入下一步'}" AutomationProperties.Name="{i18n:T '进入下一步'}" />
+                        <Viewbox Grid.Column="2" StretchDirection="DownOnly">
+                            <StackPanel Orientation="Horizontal">
+                                <Button Name="FoldGraph" Classes="ghost" Click="OnGraphFold" />
+                                <ToggleButton Name="SkipAll" ToolTip.Tip="{i18n:T '同时旁路 02 配光与 04 输出微调（保留 03 成像）'}" IsEnabled="{Binding CanBypassAll}" IsChecked="{Binding DiBypassAll, Mode=TwoWay}" Content="{i18n:T '旁路配光与微调'}" />
+                            </StackPanel>
+                        </Viewbox>
                     </Grid>
                     <ctl:SerialGraphGrid Name="GraphDotGrid" Grid.Row="1" Grid.ColumnSpan="3" IsHitTestVisible="False" ClipToBounds="True" />
                     <Grid Grid.Row="1" Name="GraphSlot" Grid.ColumnSpan="3" Margin="6,2,6,4">
@@ -1478,57 +1546,81 @@
                                 <Rectangle Name="DiFrame00" Classes="diFrame" RadiusX="6" RadiusY="6" />
                                 <Button Name="DiStage00" ToolTip.Tip="{i18n:T '底片校准为前置锁定节点，请在「底片校准」工作区调整'}" Tag="0" Click="OnDiStage" Classes="ghost diStage">
                                     <Grid RowDefinitions="*,Auto,Auto,*">
-                                        <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="3">
-                                            <Ellipse Name="DiModified00" Width="5" Height="5" Fill="{DynamicResource AccentBrush}" />
-                                            <TextBlock Text="{i18n:T '00 底片校准'}" FontWeight="SemiBold" FontSize="11" />
-                                        </StackPanel>
+                                        <Viewbox Grid.Row="1" StretchDirection="DownOnly" HorizontalAlignment="Left">
+                                            <StackPanel Orientation="Horizontal" Spacing="3">
+                                                <Ellipse Name="DiModified00" Width="5" Height="5" Fill="{DynamicResource AccentBrush}" />
+                                                <TextBlock Text="{i18n:T '01 底片校准'}" FontWeight="SemiBold" FontSize="11" />
+                                            </StackPanel>
+                                        </Viewbox>
                                         <TextBlock Name="DiStatus00" Grid.Row="2" Foreground="{DynamicResource TextDimBrush}" FontSize="10" TextTrimming="CharacterEllipsis" />
                                     </Grid>
                                 </Button>
-                                <Button Name="DiPower00" ToolTip.ShowOnDisabled="True" ToolTip.Tip="{i18n:T '前置必经节点，不可旁路'}" Classes="ghost icon" Tag="0" Click="OnDiPower" Width="20" Height="20" VerticalAlignment="Top" HorizontalAlignment="Right">
+                                <Button Name="DiPower00" ToolTip.ShowOnDisabled="True" ToolTip.Tip="{i18n:T '前置必经节点，不可旁路'}" Classes="ghost icon" Tag="0" Click="OnDiPower" Width="20" Height="18" MinHeight="0" VerticalAlignment="Top" HorizontalAlignment="Right">
                                     <ctl:Icon Data="{StaticResource IcoLock}" Width="13" Height="13" />
+                                </Button>
+                                <Button Name="DiTap00" Classes="ghost icon diTap" MinHeight="0" Height="18" Tag="0" Click="OnDiTap" IsEnabled="{Binding CanMonitorDi}"
+                                        ToolTip.Tip="{i18n:T '断开后续并监看此节点输出（再点恢复全链路）'}" AutomationProperties.Name="{i18n:T '断开后续并监看此节点输出（再点恢复全链路）'}">
+                                    <ctl:Icon Data="{StaticResource IcoVisualize}" Width="15" Height="15" />
                                 </Button>
                             </Grid>
                             <Grid Name="DiCard01">
                                 <Rectangle Name="DiFrame01" Classes="diFrame" RadiusX="6" RadiusY="6" />
                                 <Button Name="DiStage01" Tag="1" Click="OnDiStage" Classes="ghost diStage">
                                     <Grid RowDefinitions="*,Auto,Auto,*">
-                                        <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="3">
-                                            <Ellipse Name="DiModified01" Width="5" Height="5" Fill="{DynamicResource AccentBrush}" />
-                                            <TextBlock Text="{i18n:T '01 Cineon 配光'}" FontWeight="SemiBold" FontSize="11" />
-                                        </StackPanel>
+                                        <Viewbox Grid.Row="1" StretchDirection="DownOnly" HorizontalAlignment="Left">
+                                            <StackPanel Orientation="Horizontal" Spacing="3">
+                                                <Ellipse Name="DiModified01" Width="5" Height="5" Fill="{DynamicResource AccentBrush}" />
+                                                <TextBlock Text="{i18n:T '02 Cineon 配光'}" FontWeight="SemiBold" FontSize="11" />
+                                            </StackPanel>
+                                        </Viewbox>
                                         <TextBlock Name="DiStatus01" Grid.Row="2" Foreground="{DynamicResource TextDimBrush}" FontSize="10" TextTrimming="CharacterEllipsis" />
                                     </Grid>
                                 </Button>
-                                <Button Name="DiPower01" Classes="ghost icon" Tag="1" Click="OnDiPower" Width="20" Height="20" VerticalAlignment="Top" HorizontalAlignment="Right">
+                                <Button Name="DiPower01" Classes="ghost icon" Tag="1" Click="OnDiPower" Width="20" Height="18" MinHeight="0" VerticalAlignment="Top" HorizontalAlignment="Right">
                                     <ctl:Icon Data="{StaticResource IcoPower}" Width="13" Height="13" />
+                                </Button>
+                                <Button Name="DiTap01" Classes="ghost icon diTap" MinHeight="0" Height="18" Tag="1" Click="OnDiTap" IsEnabled="{Binding CanMonitorDi}"
+                                        ToolTip.Tip="{i18n:T '断开后续并监看此节点输出（再点恢复全链路）'}" AutomationProperties.Name="{i18n:T '断开后续并监看此节点输出（再点恢复全链路）'}">
+                                    <ctl:Icon Data="{StaticResource IcoVisualize}" Width="15" Height="15" />
                                 </Button>
                             </Grid>
                             <Grid Name="DiCard02">
                                 <Rectangle Name="DiFrame02" Classes="diFrame" RadiusX="6" RadiusY="6" />
                                 <Button Name="DiStage02" Tag="2" Click="OnDiStage" Classes="ghost diStage">
                                     <Grid RowDefinitions="*,Auto,Auto,*">
-                                        <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="3">
-                                            <Ellipse Name="DiModified02" Width="5" Height="5" Fill="{DynamicResource AccentBrush}" />
-                                            <TextBlock Text="{i18n:T '02 成像'}" FontWeight="SemiBold" FontSize="11" />
-                                        </StackPanel>
+                                        <Viewbox Grid.Row="1" StretchDirection="DownOnly" HorizontalAlignment="Left">
+                                            <StackPanel Orientation="Horizontal" Spacing="3">
+                                                <Ellipse Name="DiModified02" Width="5" Height="5" Fill="{DynamicResource AccentBrush}" />
+                                                <TextBlock Text="{i18n:T '03 成像'}" FontWeight="SemiBold" FontSize="11" />
+                                            </StackPanel>
+                                        </Viewbox>
                                         <TextBlock Name="DiStatus02" Grid.Row="2" Foreground="{DynamicResource TextDimBrush}" FontSize="10" TextTrimming="CharacterEllipsis" />
                                     </Grid>
+                                </Button>
+                                <Button Name="DiTap02" Classes="ghost icon diTap" MinHeight="0" Height="18" Tag="2" Click="OnDiTap" IsEnabled="{Binding CanMonitorDi}"
+                                        ToolTip.Tip="{i18n:T '断开后续并监看此节点输出（再点恢复全链路）'}" AutomationProperties.Name="{i18n:T '断开后续并监看此节点输出（再点恢复全链路）'}">
+                                    <ctl:Icon Data="{StaticResource IcoVisualize}" Width="15" Height="15" />
                                 </Button>
                             </Grid>
                             <Grid Name="DiCard03">
                                 <Rectangle Name="DiFrame03" Classes="diFrame" RadiusX="6" RadiusY="6" />
                                 <Button Name="DiStage03" Tag="3" Click="OnDiStage" Classes="ghost diStage">
                                     <Grid RowDefinitions="*,Auto,Auto,*">
-                                        <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="3">
-                                            <Ellipse Name="DiModified03" Width="5" Height="5" Fill="{DynamicResource AccentBrush}" />
-                                            <TextBlock Text="{i18n:T '03 输出微调'}" FontWeight="SemiBold" FontSize="11" />
-                                        </StackPanel>
+                                        <Viewbox Grid.Row="1" StretchDirection="DownOnly" HorizontalAlignment="Left">
+                                            <StackPanel Orientation="Horizontal" Spacing="3">
+                                                <Ellipse Name="DiModified03" Width="5" Height="5" Fill="{DynamicResource AccentBrush}" />
+                                                <TextBlock Text="{i18n:T '04 输出微调'}" FontWeight="SemiBold" FontSize="11" />
+                                            </StackPanel>
+                                        </Viewbox>
                                         <TextBlock Name="DiStatus03" Grid.Row="2" Foreground="{DynamicResource TextDimBrush}" FontSize="10" TextTrimming="CharacterEllipsis" />
                                     </Grid>
                                 </Button>
-                                <Button Name="DiPower03" Classes="ghost icon" Tag="3" Click="OnDiPower" Width="20" Height="20" VerticalAlignment="Top" HorizontalAlignment="Right">
+                                <Button Name="DiPower03" Classes="ghost icon" Tag="3" Click="OnDiPower" Width="20" Height="18" MinHeight="0" VerticalAlignment="Top" HorizontalAlignment="Right">
                                     <ctl:Icon Data="{StaticResource IcoPower}" Width="13" Height="13" />
+                                </Button>
+                                <Button Name="DiTap03" Classes="ghost icon diTap" MinHeight="0" Height="18" Tag="3" Click="OnDiTap" IsEnabled="{Binding CanMonitorDi}"
+                                        ToolTip.Tip="{i18n:T '监看完整输出'}" AutomationProperties.Name="{i18n:T '监看完整输出'}">
+                                    <ctl:Icon Data="{StaticResource IcoVisualize}" Width="15" Height="15" />
                                 </Button>
                             </Grid>
                             <Border Name="LogProbe" Padding="2,0" CornerRadius="2" ToolTip.Tip="{i18n:T 'LOG 探针'}" Background="{DynamicResource PanelBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding ShowLogView}">
@@ -1576,7 +1668,7 @@
                     <Grid Name="PrinterLightDeck" RowDefinitions="28,*,Auto,Auto,28" Grid.IsSharedSizeScope="True" Margin="8,0">
                         <Grid ColumnDefinitions="*,Auto,Auto">
                             <StackPanel Orientation="Horizontal" Spacing="3">
-                                <TextBlock Text="{i18n:T '01 Cineon 配光'}" VerticalAlignment="Center" FontWeight="SemiBold" />
+                                <TextBlock Text="{i18n:T '02 Cineon 配光'}" VerticalAlignment="Center" FontWeight="SemiBold" />
                                 <Button Name="PlacementButton" Classes="btnMicro" Content="Cineon" Click="OnPlacementOpen">
                                     <Button.Flyout>
                                         <Flyout>
@@ -1647,12 +1739,13 @@
                         <Grid ColumnDefinitions="*,Auto">
                             <Viewbox StretchDirection="DownOnly" HorizontalAlignment="Left">
                                 <StackPanel Orientation="Horizontal">
-                                    <RadioButton Name="StockTab" Classes="segment" GroupName="diDeck" IsChecked="True" Tag="2" Content="{i18n:T '02 成像'}" Click="OnDiStage" />
-                                    <RadioButton Name="TrimTab" Classes="segment" GroupName="diDeck" Tag="3" Content="{i18n:T '03 输出微调'}" Click="OnDiStage" />
+                                    <RadioButton Name="StockTab" Classes="segment" GroupName="diDeck" IsChecked="True" Tag="2" Content="{i18n:T '03 成像'}" Click="OnDiStage" />
+                                    <RadioButton Name="TrimTab" Classes="segment" GroupName="diDeck" Tag="3" Content="{i18n:T '04 输出微调'}" Click="OnDiStage" />
                                     <RadioButton Name="ScopesTab" Classes="segment" GroupName="diDeck" Content="{i18n:T '示波器'}" Click="OnDiScopes" />
                                 </StackPanel>
                             </Viewbox>
                             <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="2" IsVisible="{Binding #StockDeck.IsVisible}">
+                                <Button Name="CinemaOpenLutFolderBtn" Classes="ghost" Content="{i18n:T '目录'}" Click="OnOpenLutFolderClick" ToolTip.Tip="{i18n:T '打开用户 LUT 文件夹（支持建子文件夹自动分类）'}" />
                                 <Button Name="CinemaRefreshLutBtn" Classes="ghost icon" Click="OnRefreshLutListClick" ToolTip.Tip="{i18n:T '刷新 LUT 列表'}" AutomationProperties.Name="{i18n:T '刷新 LUT 列表'}">
                                     <ctl:Icon Data="{StaticResource IcoReset}" />
                                 </Button>
@@ -1667,18 +1760,43 @@
                                     <RadioButton Name="FilmPrintBranch" Grid.Column="1" Classes="segment" GroupName="diBranch" IsChecked="{Binding IsFilmPrint, Mode=OneWay}" Content="{i18n:T '模拟拷贝片'}" Click="OnCinemaBranch" />
                                 </Grid>
                             </Border>
-                            <Grid Grid.Row="1" RowDefinitions="Auto,*,Auto" IsVisible="{Binding ShowStockCards}">
+                            <Grid Grid.Row="1" RowDefinitions="Auto,Auto,*,Auto" IsVisible="{Binding ShowStockCards}">
                                 <StackPanel IsVisible="{Binding ShowDigitalInfo}" Spacing="2" Margin="4">
                                     <TextBlock Text="{Binding OutputTargetSummary}" FontSize="11" TextTrimming="CharacterEllipsis" />
                                     <WrapPanel IsVisible="{Binding ShowLegacyDigitalNotice}">
-                                        <Button Content="{i18n:T '升级至 ACES 2'}" Click="OnUpgradeDigital" />
-                                        <TextBlock Name="LegacyDigitalNotice" IsVisible="{Binding ShowLegacyDigitalNotice}" Text="{i18n:T 'ACES 2 的 470 中灰比旧版低约 0.87 EV'}" FontSize="11" TextWrapping="Wrap" VerticalAlignment="Center" />
+                                        <Button Name="UpgradeDigitalButton" Classes="btnMicro" Content="{i18n:T '升级至 ACES 2'}" Click="OnUpgradeDigital" />
+                                        <Button Name="UpgradeRollDigitalButton" Classes="btnMicro" Margin="4,0" Content="{i18n:T '整卷升级'}" Click="OnUpgradeRollDigital" />
+                                        <TextBlock Name="LegacyDigitalNotice" IsVisible="{Binding ShowLegacyDigitalNotice}" Text="{i18n:T '旧版数字电影使用经典曲线，升级后可选择 ACES 2 显示基准'}" FontSize="11" TextWrapping="Wrap" VerticalAlignment="Center" />
                                     </WrapPanel>
+                                    <Border Name="Aces2ReferenceBar" Classes="segmentGroove" IsVisible="{Binding ShowAces2Controls}" HorizontalAlignment="Left" Margin="0,2,0,0">
+                                        <StackPanel Orientation="Horizontal">
+                                            <RadioButton Name="Aces2ModernDisplayBtn" Classes="segment" GroupName="aces2Ref"
+                                                         IsChecked="{Binding IsAces2ModernDisplay, Mode=OneWay}"
+                                                         Content="{i18n:T '现代显示'}" Click="OnAces2ReferenceMode"
+                                                         ToolTip.Tip="{i18n:T '偏现代桌面显示观感：SDR 中灰对齐 0.183，HDR 按相对白点延展高光，不改变 02 配光'}" />
+                                            <RadioButton Name="Aces2CinemaRefBtn" Classes="segment" GroupName="aces2Ref"
+                                                         IsChecked="{Binding IsAces2CinemaReference, Mode=OneWay}"
+                                                         Content="{i18n:T '忠于电影'}" Click="OnAces2ReferenceMode"
+                                                         ToolTip.Tip="{i18n:T '严格遵循学院 ACES 2.0 暗室母版标准：SDR 100 nit（中灰 0.10），HDR 按 100 nit 绝对白映射'}" />
+                                        </StackPanel>
+                                    </Border>
                                 </StackPanel>
-                                <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
-                                    <WrapPanel Name="StockCards" />
+                                <StackPanel Grid.Row="1" Margin="4,0,4,4" Spacing="4" IsVisible="{Binding ShowLutCategories}">
+                                    <Grid ColumnDefinitions="*,Auto">
+                                        <WrapPanel Name="LutCategoryBar" VerticalAlignment="Center" />
+                                        <TextBox Name="LutSearchBox" Grid.Column="1" Width="120" Margin="6,0,0,0" FontSize="11" MinHeight="22" Padding="6,2" VerticalAlignment="Top"
+                                                 Watermark="{i18n:T '筛选 LUT…'}" Text="{Binding LutSearchQuery, Mode=TwoWay}" />
+                                    </Grid>
+                                    <StackPanel Name="LutFolderEditBar" Orientation="Horizontal" Spacing="4" IsVisible="False">
+                                        <TextBox Name="LutFolderNameInput" Width="160" FontSize="11" MinHeight="22" Padding="6,2" Watermark="{i18n:T '输入文件夹名称…'}" KeyDown="OnLutFolderInputKeyDown" />
+                                        <Button Name="LutFolderConfirmBtn" Classes="btnMicro" Content="{i18n:T '确定'}" Click="OnConfirmLutFolderEdit" />
+                                        <Button Name="LutFolderCancelBtn" Classes="btnMicro" Content="{i18n:T '取消'}" Click="OnCancelLutFolderEdit" />
+                                    </StackPanel>
+                                </StackPanel>
+                                <ScrollViewer Grid.Row="2" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+                                    <WrapPanel Name="StockCards" ContextRequested="OnStockCardsContextRequested" />
                                 </ScrollViewer>
-                                <ctl:SliderRow Name="CreativeStrength" Grid.Row="2" Label="{i18n:T '强度'}" Minimum="0" Maximum="1"
+                                <ctl:SliderRow Name="CreativeStrength" Grid.Row="3" Label="{i18n:T '强度'}" Minimum="0" Maximum="1"
                                     Decimals="2" Increment="0.01" DefaultValue="1" IsVisible="{Binding ShowCreativeStrength}" Value="{Binding DigitalCreativeLutStrength}" />
                             </Grid>
                             <ScrollViewer Grid.Row="1" IsVisible="{Binding HasLutImport}" HorizontalScrollBarVisibility="Disabled">
@@ -1698,6 +1816,8 @@
                                     <TextBlock Text="nits" VerticalAlignment="Center" />
                                 </StackPanel>
                                 <CheckBox IsVisible="{Binding !IsCreativeDraft}" Content="{i18n:T '确认输入为全范围 Cineon 印片密度'}" IsChecked="{Binding ConfirmCineonInput, Mode=TwoWay}" IsEnabled="{Binding NeedsCineonConfirmation}" />
+                                <CheckBox Name="CopyLutToLibraryCheck" IsVisible="{Binding CanCopyImportedLutToLibrary}"
+                                          IsChecked="{Binding CopyImportedLutToLibrary, Mode=TwoWay}" Content="{Binding CopyImportedLutLabel}" />
                                 <StackPanel Orientation="Horizontal" Spacing="6">
                                     <Button Content="{i18n:T '应用'}" Click="OnConfirmLutImport" />
                                     <Button Content="{i18n:T '取消'}" Click="OnCancelLutImport" />
@@ -1706,7 +1826,7 @@
                             </ScrollViewer>
                             <Grid Grid.Row="2" ColumnDefinitions="100,*" IsVisible="{Binding ShowLutOutput}">
                                 <TextBlock Classes="fieldLabel" Text="{i18n:T 'LUT 输出 (CST)'}" />
-                                <ComboBox Grid.Column="1" HorizontalAlignment="Stretch" IsEnabled="{Binding CanEditPrintLutContract}"
+                                <ComboBox Name="PrintLutContractCombo" Grid.Column="1" HorizontalAlignment="Stretch" IsEnabled="{Binding CanEditPrintLutContract}"
                                     PlaceholderText="{i18n:T '请选择输出编码'}"
                                     AutomationProperties.Name="{i18n:T 'LUT 输出 (CST)'}"
                                     SelectedIndex="{Binding PrintLutOutputIndex, Mode=TwoWay}">
@@ -3013,6 +3133,13 @@
                                                             <TextBlock Text="{i18n:T '自动色阶'}" VerticalAlignment="Center" />
                                                         </StackPanel>
                                                     </Button>
+                                                    <!-- The Standard inspector is suspended in other workflows. Keep the HDR toggle's availability and hint current. -->
+                                                    <ToggleButton Name="ToneHdrToggle" DataContext="{Binding $parent[Window].((vm:MainViewModel)DataContext)}"
+                                                                  Classes="hdrInlineToggle" Classes.hdrActive="{Binding IsEffectiveHdrEnabled}"
+                                                                  Height="24" MinHeight="24" Padding="8,0" FontSize="11" FontWeight="SemiBold" Content="HDR"
+                                                                  IsChecked="{Binding IsEffectiveHdrEnabled, Mode=TwoWay}" IsEnabled="{Binding CanToggleHdr, FallbackValue=False}"
+                                                                  ToolTip.ShowOnDisabled="True" ToolTip.Tip="{Binding HdrToggleTooltip}"
+                                                                  AutomationProperties.Name="{i18n:T '切换 HDR 动态范围'}" />
                                                 </StackPanel>
                                             </Grid>
                                         </Expander.Header>
@@ -3035,6 +3162,17 @@
                                                     </ToggleButton>
                                                 </ctl:SliderRow.LabelTool>
                                             </ctl:SliderRow>
+                                            <Border Name="ToneHdrLimitPanel" IsVisible="{Binding IsEffectiveHdrEnabled, FallbackValue=False}"
+                                                    Margin="0,6,0,0" Padding="0,4,0,0" BorderThickness="0,1,0,0"
+                                                    BorderBrush="{DynamicResource BorderSoftBrush}" ToolTip.Tip="{Binding HdrLimitHint}">
+                                                <StackPanel>
+                                                    <ctl:SliderRow Name="ToneHdrLimitSlider" Label="{i18n:T 'HDR 上限'}" Minimum="0.5" Maximum="4"
+                                                                   Decimals="1" Increment="0.1" DefaultValue="2.3" FormatString="+0.0"
+                                                                   Value="{Binding HdrLimitStops, Mode=TwoWay}"
+                                                                   InteractionStarted="OnSliderInteractionStarted" InteractionEnded="OnSliderInteractionEnded" />
+                                                    <TextBlock Classes="readout" Text="{Binding HdrLimitText}" HorizontalAlignment="Right" Margin="0,-2,0,0" />
+                                                </StackPanel>
+                                            </Border>
                                         </StackPanel>
                                     </Expander>
                                     <Expander Name="WhiteBalanceSection" Classes="inspectorSection" IsExpanded="True" IsVisible="{Binding IsColourRoll}" ToolTip.Tip="{Binding ColourAdjustmentHint}">
@@ -3181,8 +3319,15 @@
                             <Expander Classes="inspectorSection" Header="{i18n:T '当前帧'}" IsExpanded="True">
                                 <StackPanel Spacing="6">
                                     <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto">
-                                        <TextBlock Grid.Row="0" Classes="fieldLabel" Text="{i18n:T '设备状态'}" Margin="0,0,8,4" />
-                                        <TextBlock Grid.Row="0" Grid.Column="1" Text="{Binding DeviceCaptureStatus}" TextWrapping="Wrap" />
+                                        <StackPanel Grid.ColumnSpan="2" Spacing="4" Margin="0,0,0,6">
+                                            <TextBlock Text="{Binding CaptureLayerStatusText}" TextWrapping="Wrap" />
+                                            <Grid ColumnDefinitions="*,Auto">
+                                                <TextBlock Text="{Binding ColorLayerStatusText}" TextWrapping="Wrap" VerticalAlignment="Center" />
+                                                <Button Grid.Column="1" Name="SwitchFilmSystemButton" Margin="6,0,0,0"
+                                                        Content="{i18n:T '切换色卡…'}" Click="OnSwitchFilmSystemClick" />
+                                            </Grid>
+                                            <TextBlock Text="{Binding RollLayerStatusText}" TextWrapping="Wrap" />
+                                        </StackPanel>
                                         <TextBlock Grid.Row="1" Classes="fieldLabel" Text="{i18n:T '渲染设置'}" Margin="0,0,8,4" />
                                         <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding RenderSettingsSummary}" TextWrapping="Wrap" />
                                     </Grid>

@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.Shapes;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
+using Avalonia.Input;
 using Avalonia.Threading;
 using Avalonia.Media;
 using OpenRevelare.Core;
@@ -15,7 +16,20 @@ namespace OpenRevelare.Gui.Views;
 
 public partial class MainWindow
 {
+    private void OnAces2ReferenceMode(object? sender, RoutedEventArgs e)
+    {
+        if (Vm is { } vm) vm.Aces2Reference = sender == Aces2CinemaRefBtn
+            ? Aces2ReferenceMode.CinemaReference : Aces2ReferenceMode.ModernDisplay;
+    }
     private void OnUpgradeDigital(object? sender, RoutedEventArgs e) => Vm?.UpgradeLegacyDigitalToAces2();
+    private void OnUpgradeRollDigital(object? sender, RoutedEventArgs e) => Vm?.UpgradeRollLegacyDigitalToAces2();
+    private void OnStepDiBack(object? sender, RoutedEventArgs e) => Vm?.StepDiBack();
+    private void OnStepDiForward(object? sender, RoutedEventArgs e) => Vm?.StepDiForward();
+    private void OnDiTap(object? sender, RoutedEventArgs e)
+    {
+        if (sender is Button b && int.TryParse(b.Tag?.ToString(), out int id)) Vm?.ToggleDiNodeTap(id);
+    }
+
     private void OnPlacementOpen(object? sender, RoutedEventArgs e) => Vm?.RefreshPlacement();
 
     private void OnPlacePatch(object? sender, RoutedEventArgs e)
@@ -147,11 +161,11 @@ public partial class MainWindow
 
         GraphWires.Topology = topology;
         GraphWires.InvalidateVisual();
-        var (columns, rows, probeRow, probeColumn) = topology switch
+        var (columns, rows) = topology switch
         {
-            SerialGraphTopology.Horizontal => ("*,16,*,32,*,16,*", "*", 0, 3),
-            SerialGraphTopology.Vertical => ("*", "*,16,*,16,*,16,*", 3, 0),
-            _ => ("*,18,*", "*,28,*", 1, 2)
+            SerialGraphTopology.Horizontal => ("*,16,*,32,*,16,*", "*"),
+            SerialGraphTopology.Vertical => ("*", "*,16,*,16,*,16,*"),
+            _ => ("*,18,*", "*,28,*")
         };
         GraphNetwork.ColumnDefinitions = new(columns);
         GraphNetwork.RowDefinitions = new(rows);
@@ -166,23 +180,49 @@ public partial class MainWindow
             Grid.SetRow(GraphWires.Cards[i], row);
             Grid.SetColumn(GraphWires.Cards[i], column);
         }
-        Grid.SetRow(LogProbe, probeRow);
-        Grid.SetColumn(LogProbe, probeColumn);
-        LogProbe.VerticalAlignment = topology == SerialGraphTopology.Horizontal ? VerticalAlignment.Top : VerticalAlignment.Center;
         UpdateProbeGap();
     }
 
     private void UpdateProbeGap()
     {
-        if (GraphWires.Topology != SerialGraphTopology.Vertical) return;
-        // Keep the arrowhead clear of the badge without widening the other two gaps.
-        GraphNetwork.RowDefinitions[Grid.GetRow(LogProbe)].Height = new(LogProbe.IsVisible ? 28 : 16);
+        if (GraphNetwork.ColumnDefinitions.Count == 0) return;
+        bool first = GraphWires.ActiveThroughNode == 0 && LogProbe.IsVisible;
+        var columns = GraphNetwork.ColumnDefinitions;
+        var rows = GraphNetwork.RowDefinitions;
+        switch (GraphWires.Topology)
+        {
+            case SerialGraphTopology.Horizontal:
+                columns[1].Width = new(first ? 32 : 16);
+                columns[3].Width = new(first ? 16 : 32);
+                Grid.SetRow(LogProbe, 0);
+                Grid.SetColumn(LogProbe, first ? 1 : 3);
+                break;
+            case SerialGraphTopology.Vertical:
+                rows[1].Height = new(first ? 28 : 16);
+                rows[3].Height = new(!first && LogProbe.IsVisible ? 28 : 16);
+                Grid.SetRow(LogProbe, first ? 1 : 3);
+                Grid.SetColumn(LogProbe, 0);
+                break;
+            default:
+                columns[1].Width = new(first ? 32 : 18);
+                Grid.SetRow(LogProbe, first ? 0 : 1);
+                Grid.SetColumn(LogProbe, first ? 1 : 2);
+                break;
+        }
+        LogProbe.VerticalAlignment = Grid.GetRow(LogProbe) == 0 ? VerticalAlignment.Top : VerticalAlignment.Center;
         GraphWires.InvalidateVisual();
     }
 
     private void RefreshGraph(MainViewModel vm)
     {
+        if (GraphWires.ActiveThroughNode != (int)vm.DiMonitorNode)
+        {
+            GraphWires.ActiveThroughNode = (int)vm.DiMonitorNode;
+            GraphWires.InvalidateVisual();
+            UpdateProbeGap();
+        }
         var cards = GraphWires.Cards;
+        Button[] taps = [DiTap00, DiTap01, DiTap02, DiTap03];
         Rectangle[] frames = [DiFrame00, DiFrame01, DiFrame02, DiFrame03];
         Button?[] powers = [DiPower00, DiPower01, null, DiPower03];
         TextBlock[] statuses = [DiStatus00, DiStatus01, DiStatus02, DiStatus03];
@@ -191,19 +231,22 @@ public partial class MainWindow
         for (int i = 0; i < 4; i++)
         {
             var id = (DiNodeId)i;
-            bool cut = i > 0 && (vm.ShowLogView && i > 1 || vm.ObservationMode is PreviewObservationMode.Negative or PreviewObservationMode.BeforeEdits);
+            bool downstream = id > vm.DiMonitorNode;
+            bool cut = downstream || i > 0 && vm.ObservationMode is PreviewObservationMode.Negative or PreviewObservationMode.BeforeEdits;
+            taps[i].Classes.Set("tapped", vm.IsDiNodeTapActive && id == vm.DiMonitorNode);
             bool skipped = vm.PreviewBypass.IsStageModified(id);
             bool modified = i == 2 ? !cut : stages.IsStageModified(id);
             dots[i].IsVisible = modified;
             frames[i].Classes.Set("selected", i == vm.SelectedDiNode);
             frames[i].Classes.Set("cut", cut);
             cards[i].Opacity = cut ? .55 : skipped ? .75 : 1;
-            string status = i == 0 ? Loc.T("底片校准 · 已锁定") :
-                cut ? vm.ShowLogView ? Loc.T("Log 监看未经过") : vm.DiSignalStatusText :
-                i == 2 ? vm.ImagingStatus :
+            string status = downstream ? Loc.T("未进入此步") : cut ? vm.DiSignalStatusText :
+                id == DiNodeId.FilmCal ? vm.DiCalibrationStatus :
+                id == DiNodeId.PrintFilm ? vm.ImagingStatus :
                 !modified ? Loc.T("直通") : skipped ? Loc.T("已旁路") :
-                i == 1 ? Loc.T("Cineon · 配光已介入") : Loc.T("Display · 微调已介入");
+                id == DiNodeId.PrinterLights ? vm.DiLightsStatus : vm.DiTrimStatus;
             statuses[i].Text = status;
+            ToolTip.SetTip(statuses[i], status);
             if (powers[i] is { } power)
             {
                 power.IsEnabled = !vm.DiBypassAll && vm.CanBypassDiNode(id);
@@ -230,6 +273,124 @@ public partial class MainWindow
         }, DispatcherPriority.Loaded);
     }
 
+    private void UpdateLutCategories(MainViewModel vm)
+    {
+        LutCategoryBar.Children.Clear();
+        foreach (var chip in vm.LutCategories)
+        {
+            var button = new Button
+            {
+                Classes = { "btnMicro" }, Margin = new Thickness(0, 0, 4, 4),
+                Content = $"{chip.Label} ({chip.Count})"
+            };
+            button.Classes.Set("chosen", chip.Key == vm.SelectedLutCategoryKey);
+            button.Click += (_, _) => vm.SelectedLutCategoryKey = chip.Key;
+            if (chip.Key.StartsWith("folder:", StringComparison.Ordinal))
+            {
+                var rename = new MenuItem { Header = Loc.T("重命名文件夹…") };
+                rename.Click += (_, _) => BeginLutFolderEdit(chip.Label);
+                var delete = new MenuItem { Header = Loc.T("删除空文件夹"), IsEnabled = chip.Count == 0 };
+                delete.Click += (_, _) => vm.DeleteEmptyLutFolder(chip.Label);
+                var open = new MenuItem { Header = Loc.T("打开此文件夹") };
+                open.Click += (_, _) => OpenLutDirectory(() => vm.ResolveLutFolderDirectory(chip.Key));
+                button.ContextMenu = new ContextMenu { ItemsSource = new[] { rename, delete, open } };
+            }
+            LutCategoryBar.Children.Add(button);
+        }
+        var add = new Button
+        {
+            Name = "AddLutFolderBtn", Classes = { "btnMicro" }, Content = Loc.T("+ 文件夹"),
+            Margin = new Thickness(0, 0, 4, 4)
+        };
+        ToolTip.SetTip(add, Loc.T("新建用户 LUT 分类文件夹"));
+        add.Click += (_, _) =>
+        {
+            if (LutFolderEditBar.IsVisible && _renamingLutFolder == null) CloseLutFolderEdit();
+            else BeginLutFolderEdit(null);
+        };
+        LutCategoryBar.Children.Add(add);
+    }
+
+    private string? _renamingLutFolder;
+
+    private void BeginLutFolderEdit(string? category)
+    {
+        _renamingLutFolder = category;
+        LutFolderNameInput.Text = category ?? "";
+        LutFolderEditBar.IsVisible = true;
+        LutFolderNameInput.Focus();
+        LutFolderNameInput.SelectAll();
+    }
+
+    private void CloseLutFolderEdit()
+    {
+        LutFolderEditBar.IsVisible = false;
+        LutFolderNameInput.Text = "";
+        _renamingLutFolder = null;
+    }
+
+    private void OnConfirmLutFolderEdit(object? sender, RoutedEventArgs e)
+    {
+        if (Vm is not { } vm) return;
+        bool done = _renamingLutFolder is { } category
+            ? vm.RenameLutFolder(category, LutFolderNameInput.Text ?? "")
+            : vm.CreateLutFolder(LutFolderNameInput.Text ?? "");
+        if (done) CloseLutFolderEdit();
+    }
+
+    private void OnCancelLutFolderEdit(object? sender, RoutedEventArgs e) => CloseLutFolderEdit();
+
+    private void OnLutFolderInputKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter) OnConfirmLutFolderEdit(sender, e);
+        else if (e.Key == Key.Escape) CloseLutFolderEdit();
+        else return;
+        e.Handled = true;
+    }
+
+    private void OpenLutDirectory(Func<string> directory)
+    {
+        try { System.Diagnostics.Process.Start(ShellFolderLauncher.Create(directory())); }
+        catch (Exception ex) { if (Vm is { } vm) vm.StatusText = ex.Message; }
+    }
+
+    private ContextMenu? LutCardContextMenu(MainViewModel vm, CinemaStock stock)
+    {
+        bool external = stock.CategoryKey == "__external__";
+        if (!external && stock.CategoryKey != "__root__"
+            && !stock.CategoryKey.StartsWith("folder:", StringComparison.Ordinal)) return null;
+        var move = new MenuItem { Header = external ? Loc.T("复制到文件夹") : Loc.T("移动到文件夹") };
+        var targets = new List<MenuItem>();
+        foreach (string folder in new[] { "" }.Concat(vm.UserLutFolders))
+        {
+            string key = folder.Length == 0 ? "__root__" : "folder:" + folder;
+            var item = new MenuItem
+            {
+                Header = folder.Length == 0 ? Loc.T("我的 LUT（根目录）") : folder,
+                IsEnabled = !string.Equals(stock.CategoryKey, key, StringComparison.OrdinalIgnoreCase)
+            };
+            item.Click += (_, _) => vm.MoveOrCopyLutToCategory(stock.Path, folder, copy: external);
+            targets.Add(item);
+        }
+        move.ItemsSource = targets;
+        var reveal = new MenuItem { Header = Loc.T("在文件管理器中显示") };
+        reveal.Click += (_, _) => OpenLutDirectory(() => System.IO.Path.GetDirectoryName(stock.Path)!);
+        return new ContextMenu { ItemsSource = new[] { move, reveal } };
+    }
+
+    private void OnStockCardsContextRequested(object? sender, ContextRequestedEventArgs e)
+    {
+        // Unavailable looks still support library management while selection stays disabled.
+        foreach (var card in StockCards.Children.OfType<Button>())
+        {
+            if (card.IsEffectivelyEnabled || !card.IsVisible || card.ContextMenu == null
+                || !e.TryGetPosition(card, out var point) || !new Rect(card.Bounds.Size).Contains(point)) continue;
+            card.ContextMenu.Open(card);
+            e.Handled = true;
+            return;
+        }
+    }
+
     private void UpdateStockCards(MainViewModel vm)
     {
         var stocks = vm.CinemaStocks;
@@ -244,13 +405,18 @@ public partial class MainWindow
                 stack.Children.Add(new TextBlock { FontSize = 11, MaxLines = 1, TextTrimming = TextTrimming.CharacterEllipsis });
                 stack.Children.Add(new TextBlock { FontSize = 11, TextWrapping = TextWrapping.Wrap, MaxLines = 2,
                     TextTrimming = TextTrimming.CharacterEllipsis, FontWeight = FontWeight.SemiBold });
+                stack.Children.Add(new TextBlock { FontSize = 10, Opacity = 0.65, MaxLines = 1,
+                    TextTrimming = TextTrimming.CharacterEllipsis });
                 var button = new Button { Content = stack, Classes = { "stockCard" } };
                 ToolTip.SetShowOnDisabled(button, true);
                 button.Click += (_, _) => { if (Vm is { } model && button.Tag is CinemaStock stock) model.SelectCinemaCard(stock); };
                 StockCards.Children.Add(button);
             }
             var card = (Button)StockCards.Children[i];
+            bool wasVisible = card.IsVisible;
+            card.IsVisible = vm.MatchesLutCategory(stocks[i]);
             card.Tag = stocks[i];
+            card.ContextMenu = LutCardContextMenu(vm, stocks[i]);
             var children = ((StackPanel)card.Content!).Children;
             var state = stocks[i].Availability;
             card.IsEnabled = state.IsAvailable;
@@ -266,9 +432,15 @@ public partial class MainWindow
             var badge = (TextBlock)children[2];
             badge.IsVisible = state.ShortBadge.Length != 0;
             badge.Text = state.ShortBadge;
-            ToolTip.SetTip(card, state.DetailReason.Length == 0 ? name : name + "\n" + state.DetailReason);
+            var folder = (TextBlock)children[3];
+            folder.Text = stocks[i].CategoryLabel;
+            folder.IsVisible = stocks[i].CategoryKey.StartsWith("folder:", StringComparison.Ordinal)
+                && vm.SelectedLutCategoryKey.Length == 0;
+            string tip = name;
+            if (stocks[i].CategoryLabel.Length > 0) tip += $"\n{Loc.T("分类")}：{stocks[i].CategoryLabel}";
+            ToolTip.SetTip(card, state.DetailReason.Length == 0 ? tip : tip + "\n" + state.DetailReason);
             bool selected = stocks[i].Path == vm.ActiveCinemaLut;
-            if (selected && (renamed || !card.Classes.Contains("chosen"))) RevealStock(stocks[i].Path);
+            if (selected && card.IsVisible && (!wasVisible || renamed || !card.Classes.Contains("chosen"))) RevealStock(stocks[i].Path);
             card.Classes.Set("chosen", selected);
         }
     }

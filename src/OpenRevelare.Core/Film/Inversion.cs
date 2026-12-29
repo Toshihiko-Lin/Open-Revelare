@@ -128,7 +128,7 @@ public static class Inversion
         float[] dst = outImg.Data;
         int width = image.Width;
 
-        ParallelSweep.For(0, image.Height, y =>
+        void InvertRow(int y)
         {
             int rowStart = y * width * 3;
             int rowEnd = rowStart + width * 3;
@@ -219,8 +219,11 @@ public static class Inversion
                 }
                 dst[i] = o0; dst[i + 1] = o1; dst[i + 2] = o2;
             }
-        });
+        }
 
+        // A ColorChecker fit feeds a single row of patches through this same kernel.
+        if (image.Height == 1) InvertRow(0);
+        else ParallelSweep.For(0, image.Height, InvertRow);
         return outImg;
     }
 

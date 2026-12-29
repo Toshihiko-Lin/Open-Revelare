@@ -3,6 +3,12 @@ using System.Text.Json;
 
 namespace OpenRevelare.Core;
 
+public enum DeviceCalibrationCapability
+{
+    Unspecified, RecordUpstream, CameraDarkOpen, CameraRgbLight, CameraFlatField, ScannerInputIcc, ScannerMeasuredDensity,
+}
+public enum CameraBadPixelPolicy { PracticalRepairIsolated, StrictZeroTolerance }
+public enum ReferenceStackingPolicy { AutoMedianOrMean, SingleFrame, Mean, Median }
 public enum CalibrationDeviceKind { CameraCopy, Scanner }
 /// <summary>Requested physical quantity, never an assertion that calibration has succeeded.</summary>
 public enum CaptureMeasurementTarget { DeviceRelativeTransmission, DefinedSpectralTransmission, StandardDensity }
@@ -31,13 +37,17 @@ public sealed record ScannerCaptureSetup
     public string ExportSettings { get; init; } = "";
     public ScannerCalibrationWorkflow Workflow { get; init; }
 }
-public enum CalibrationReferenceRole { Dark, OpenGate, FlatField, TargetImage, TargetData, InputIcc, LightSpectrum, CameraResponse, ValidationImage }
+public enum CalibrationReferenceRole { Dark, OpenGate, FlatField, TargetImage, TargetData, InputIcc, LightSpectrum, CameraResponse, ValidationImage, RgbLightRed, RgbLightGreen, RgbLightBlue }
 public sealed record CalibrationReference(CalibrationReferenceRole Role, string Path, string Sha256);
 
 /// <summary>A reference collection, not a validated or automatically applied calibration.</summary>
 public sealed record DeviceCalibrationProfile
 {
-    public int SchemaVersion { get; init; } = 1;
+    public int SchemaVersion { get; init; } = 2;
+    public DeviceCalibrationCapability Capability { get; init; }
+    public CameraBadPixelPolicy BadPixelPolicy { get; init; } = CameraBadPixelPolicy.PracticalRepairIsolated;
+    public double MaxRepairedSampleFraction { get; init; } = 0.001;
+    public ReferenceStackingPolicy StackingPolicy { get; init; } = ReferenceStackingPolicy.AutoMedianOrMean;
     public string Id { get; init; } = Guid.NewGuid().ToString("N");
     public string Name { get; init; } = "";
     public CalibrationDeviceKind Kind { get; init; }
@@ -56,9 +66,31 @@ public sealed record DeviceCalibrationProfile
     public string Notes { get; init; } = "";
     public CalibrationReference[] References { get; init; } = [];
 
+    public DeviceCalibrationCapability EffectiveCapability()
+    {
+        if (Capability != DeviceCalibrationCapability.Unspecified) return Capability;
+        bool Has(CalibrationReferenceRole role) => References.Any(r => r.Role == role);
+        if (Kind == CalibrationDeviceKind.Scanner)
+        {
+            if (Scanner.Workflow == ScannerCalibrationWorkflow.MeasuredDensity) return DeviceCalibrationCapability.ScannerMeasuredDensity;
+            if (Has(CalibrationReferenceRole.InputIcc)) return DeviceCalibrationCapability.ScannerInputIcc;
+        }
+        else
+        {
+            if (Has(CalibrationReferenceRole.Dark) && Has(CalibrationReferenceRole.OpenGate)) return DeviceCalibrationCapability.CameraDarkOpen;
+            if (Has(CalibrationReferenceRole.RgbLightRed) && Has(CalibrationReferenceRole.RgbLightGreen)
+                && Has(CalibrationReferenceRole.RgbLightBlue)) return DeviceCalibrationCapability.CameraRgbLight;
+            if (Has(CalibrationReferenceRole.FlatField)) return DeviceCalibrationCapability.CameraFlatField;
+        }
+        return DeviceCalibrationCapability.RecordUpstream;
+    }
+
     public void Validate()
     {
-        if (SchemaVersion != 1) throw new InvalidDataException("Unsupported device calibration schema.");
+        if (SchemaVersion is not (1 or 2)) throw new InvalidDataException("Unsupported device calibration schema.");
+        if (!Enum.IsDefined(Capability) || !Enum.IsDefined(BadPixelPolicy) || !Enum.IsDefined(StackingPolicy)
+            || !double.IsFinite(MaxRepairedSampleFraction) || MaxRepairedSampleFraction is < 0 or > 0.05)
+            throw new InvalidDataException("Invalid calibration capability, stacking or bad-pixel policy.");
         if (!Guid.TryParseExact(Id, "N", out _) || string.IsNullOrWhiteSpace(Name)
             || string.IsNullOrWhiteSpace(DeviceModel) || !Enum.IsDefined(Kind)
             || !Enum.IsDefined(MeasurementTarget) || !Enum.IsDefined(InputState))
@@ -85,10 +117,19 @@ public sealed class DeviceCalibrationStore(string directory)
             foreach (string path in Directory.GetFiles(directory, "*.json").Order())
             {
                 try { profiles.Add(Read(path)); }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or ArgumentException)
+                catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException or JsonException or ArgumentException)
                 { errors.Add(Path.GetFileName(path) + ": " + ex.Message); }
             }
         LoadErrors = errors.ToArray(); return profiles.ToArray();
+    }
+
+    public bool Delete(string id)
+    {
+        if (id is not { Length: 32 } || !Guid.TryParseExact(id, "N", out _)) throw new ArgumentException("Invalid profile ID.", nameof(id));
+        string path = Path.Combine(directory, id + ".json");
+        if (!File.Exists(path)) return false;
+        File.Delete(path);
+        return true;
     }
 
     public static DeviceCalibrationProfile Read(string path)
@@ -130,14 +171,27 @@ public sealed class DeviceCalibrationStore(string directory)
         return new(role, path, digest);
     }
 
+    public static DeviceCalibrationProfile RelocateReference(DeviceCalibrationProfile profile, int referenceIndex, string newPath)
+    {
+        if ((uint)referenceIndex >= (uint)profile.References.Length) throw new ArgumentOutOfRangeException(nameof(referenceIndex));
+        var references = profile.References.ToArray();
+        references[referenceIndex] = Register(references[referenceIndex].Role, newPath);
+        return profile with { References = references };
+    }
+
     public static string[] CheckReferences(DeviceCalibrationProfile profile)
     {
         profile.Validate();
-        return profile.References.Select(r =>
+        return CheckReferences(profile.References);
+    }
+
+    public static string[] CheckReferences(IReadOnlyList<CalibrationReference> references)
+    {
+        return references.Select(r =>
         {
             try { return Register(r.Role, r.Path).Sha256.Equals(r.Sha256, StringComparison.OrdinalIgnoreCase) ? null : r.Path; }
-            catch (IOException) { return r.Path; }
-            catch (UnauthorizedAccessException) { return r.Path; }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+            { return r.Path; }
         }).OfType<string>().ToArray();
     }
 }

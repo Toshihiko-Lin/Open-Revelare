@@ -70,6 +70,7 @@ public partial class ImportDialog : Window
             .Select(extension => extension.ToUpperInvariant()));
         FileList.ItemsSource = Files;
         SetUpLensDetection();
+        SetUpCaptureProfiles();
         // Opens on whatever the last import chose (OnAcceptClick writes them back).
         Film0.IsChecked = true;
         (Settings.Current.AutoInvertOnImport ? AutoInvertChk : Manual).IsChecked = true;
@@ -119,16 +120,23 @@ public partial class ImportDialog : Window
         }
         EmptyDropHint.IsVisible = Files.Count == 0;
         FileTray.IsVisible = Files.Count > 0;
-        UpdateReadyUi();
+        RestoreCaptureChoice(raw);
     }
 
-    private void OnWorkflowChanged(object? sender, RoutedEventArgs e) => UpdateReadyUi();
+    private void OnWorkflowChanged(object? sender, RoutedEventArgs e)
+    {
+        if (CaptureModeChoice is not null && SelectedCaptureMode == CaptureWorkflowMode.CameraRgbLight
+            && sender is RadioButton { GroupName: "film" })
+            _ = CheckCaptureAsync();
+        else UpdateReadyUi();
+    }
 
     private void OnDestinationChanged(object? sender, RoutedEventArgs e)
     {
         if (ImportProcessingOptions is null) return;
         ImportProcessingOptions.IsVisible = !AddToCurrent;
         if (!AddToCurrent) QueueLensDetection();
+        _ = CheckCaptureAsync();
         _ = CheckCalibrationAsync();
     }
 
@@ -183,13 +191,15 @@ public partial class ImportDialog : Window
     private void UpdateReadyUi()
     {
         if (OkBtn is null || ReadyHint is null) return;
-        bool rgb = !AddToCurrent && UsesRgbLight;
+        AdvancedOpticsExpander.IsVisible = AllowsPathA;
+        bool rgb = AllowsPathA && UsesRgbLight;
         string issue = !rgb || (_calState == CalState.Valid && _calPendingFolder == CalEdit.Text) ? ""
             : _calState == CalState.Checking ? Loc.T("正在查找 RGB 校正图…") : Loc.T("请选择包含 RGB 校正图的文件夹。");
         CalDetect.IsVisible = rgb;
         CalDetect.Text = _calMessage ?? issue;
         AdvancedOpticsExpander.Header = UsesRgbLight ? Loc.T("翻拍光源 · RGB 合成光") : Loc.T("翻拍光源 · 白光");
-        if (UsesRgbLight) AdvancedOpticsExpander.IsExpanded = true;
+        if (rgb) AdvancedOpticsExpander.IsExpanded = true;
+        if (!AddToCurrent && _captureBlocker.Length > 0) issue = _captureBlocker;
         if (_scanCount > 0 && _scanCount < Files.Count) issue = Loc.T("请将扫描件和相机 RAW 分卷导入。");
 
         bool positive = FilmTypeChoice is 1 or 3;
@@ -259,7 +269,7 @@ public partial class ImportDialog : Window
         UpdateReadyUi();
         if (!OkBtn.IsEnabled) return;
         var request = new Submission(Files.ToArray(), AddToCurrent, FilmTypeChoice, SplitChk.IsChecked == true,
-            AutoInvertChk.IsChecked == true, !AddToCurrent && UsesRgbLight ? _calPendingFolder : null);
+            AutoInvertChk.IsChecked == true, AllowsPathA && UsesRgbLight ? _calPendingFolder : null);
         _acceptingImport = true;
         OkBtn.IsEnabled = false;
         try
@@ -272,19 +282,30 @@ public partial class ImportDialog : Window
                 cfg.IsPositiveFilm = request.Film is 1 or 3;
                 cfg.Monochrome = request.Film is 2 or 3;
                 cfg.AutoInvert = !cfg.IsPositiveFilm && request.Auto;
-                cfg.PathA = request.RgbFolder is not null;
-                cfg.CalDir = request.RgbFolder;
+                cfg.FilmSystemProfile = SelectedFilmSystemProfile;
+                cfg.CaptureProfile = SelectedCaptureProfile;
+                cfg.CaptureMode = SelectedCaptureMode;
+                cfg.PathA = !cfg.IsPositiveFilm && request.RgbFolder is not null;
+                cfg.CalDir = cfg.PathA ? request.RgbFolder : null;
+                ApplyOpticalReferences(cfg);
                 cfg.Lensfun = await FinishLensDetectionAsync(request.Paths[0]);
                 if (_lensClosed) return;
                 cfg.LensfunEnabled = cfg.Lensfun is not null;
                 bool scan = IsScan(request.Paths[0]);
-                if ((!cfg.IsPositiveFilm && Settings.Current.AutoInvertOnImport != cfg.AutoInvert)
-                    || (scan && Settings.Current.SplitStripsOnImport != cfg.SplitStrips))
+                var settings = Settings.Current;
+                if (!cfg.IsPositiveFilm) settings.AutoInvertOnImport = cfg.AutoInvert;
+                if (scan)
                 {
-                    if (!cfg.IsPositiveFilm) Settings.Current.AutoInvertOnImport = cfg.AutoInvert;
-                    if (scan) Settings.Current.SplitStripsOnImport = cfg.SplitStrips;
-                    Settings.Save();
+                    settings.SplitStripsOnImport = cfg.SplitStrips;
+                    settings.LastScannerCaptureProfileId = cfg.CaptureProfile?.Id;
+                    settings.LastScannerCaptureMode = cfg.CaptureMode;
                 }
+                else
+                {
+                    settings.LastCameraCaptureProfileId = cfg.CaptureProfile?.Id;
+                    settings.LastCameraCaptureMode = cfg.CaptureMode;
+                }
+                Settings.Save();
             }
             _acceptedDestination = request.Append;
             Result = cfg;

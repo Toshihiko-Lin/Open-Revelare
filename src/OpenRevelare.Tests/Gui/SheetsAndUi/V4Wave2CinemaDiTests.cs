@@ -27,6 +27,9 @@ public class V4Wave2CinemaDiTests
         vm.EnterDevelop();
         vm.RenderWorkflow = RenderWorkflowMode.CinemaDi;
         vm.PrintExposureEv = .45;
+        Assert.True(vm.IsAces2ModernDisplay);
+        vm.Aces2Reference = Aces2ReferenceMode.CinemaReference;
+        Assert.Equal(.45, vm.PrintExposureEv);
         vm.Saturation = .15;
         vm.HdrEnabled = true;
         var digital = vm.RenderParamsForTest();
@@ -41,6 +44,8 @@ public class V4Wave2CinemaDiTests
         vm.CinemaBranch = CinemaDiRenderBranch.DigitalCinema;
         Assert.Equal(.15, vm.Saturation);
         Assert.False(vm.HasPrintLut);
+        Assert.True(vm.IsAces2CinemaReference);
+        Assert.Equal(.45, vm.PrintExposureEv);
         vm.Saturation = .3;
         vm.CinemaBranch = CinemaDiRenderBranch.FilmPrint;
         var print = vm.RenderParamsForTest();
@@ -282,7 +287,7 @@ public class V4Wave2CinemaDiTests
             Assert.NotNull(window.FindControl<RadioButton>("DigitalCinemaBranch"));
             Assert.NotNull(window.FindControl<RadioButton>("FilmPrintBranch"));
             var deck = window.FindControl<Grid>("StockDeck")!;
-            var cst = Assert.Single(deck.GetVisualDescendants().OfType<ComboBox>());
+            var cst = deck.FindControl<ComboBox>("PrintLutContractCombo")!;
             Assert.False(cst.IsEffectivelyVisible);
             var cards = window.FindControl<WrapPanel>("StockCards")!;
             var scroll = cards.FindAncestorOfType<ScrollViewer>();

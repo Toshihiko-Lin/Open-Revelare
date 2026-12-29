@@ -312,26 +312,51 @@ public sealed class Aces2Output
         return (Clamp(r,0,_peak), Clamp(g,0,_peak), Clamp(b,0,_peak));
     }
 
-    internal static void Render(float[] codes, OutputTarget target)
+    public static readonly double ModernDisplaySceneGain = SolveModernDisplaySceneGain();
+
+    private static double SolveModernDisplaySceneGain()
+    {
+        var odt = For(100, ColorSpaces.Rec709);
+        double low = 1, high = 4;
+        for (int i = 0; i < 64; i++)
+        {
+            double gain = (low + high) / 2;
+            double grey = .18 * gain;
+            if (odt.Transform((grey, grey, grey)).X < .183) low = gain;
+            else high = gain;
+        }
+        return (low + high) / 2;
+    }
+
+    public static double RelativeHdrPeakNits(OutputTarget target) =>
+        Clamp(100d * target.HighlightHeadroom, 100d, 10000d);
+
+    internal static void Render(float[] codes, OutputTarget target,
+        Aces2ReferenceMode referenceMode = Aces2ReferenceMode.ModernDisplay)
     {
         bool hdr = target.IsExtended;
-        var odt = For(hdr ? target.PeakNits : 100, hdr ? ColorSpaces.Rec2020 : target.Space);
-        RenderLinear(codes, odt, hdr);
+        bool cinema = referenceMode == Aces2ReferenceMode.CinemaReference;
+        double peak = !hdr ? 100d : cinema ? target.PeakNits : RelativeHdrPeakNits(target);
+        var odt = For(peak, hdr ? ColorSpaces.Rec2020 : target.Space);
+        RenderLinear(codes, odt, hdr, cinema ? 1d : ModernDisplaySceneGain, hdr && cinema ? 100d / OutputTarget.ReferenceWhiteNits : 1d);
         if (!hdr) OutputRender.Encode(codes, target.Space);
     }
 
     // Keep the limiting primaries and the ACES 100-nit linear scale until PQ encoding.
-    internal static void RenderRec2020Linear(float[] codes, double peakNits) =>
-        RenderLinear(codes, For(peakNits, ColorSpaces.Rec2020), false);
+    internal static void RenderRec2020Linear(float[] codes, double peakNits, double sceneScale = 1d) =>
+        RenderLinear(codes, For(peakNits, ColorSpaces.Rec2020), false, sceneScale, 1d);
 
-    private static void RenderLinear(float[] codes, Aces2Output odt, bool toCarrier)
+    private static void RenderLinear(float[] codes, Aces2Output odt, bool toCarrier, double sceneScale, double carrierScale)
     {
         ParallelSweep.OverPixels(codes.Length/3, (from,to) =>
         {
             for (int p = from; p < to; p += 3)
             {
-                var linear = odt.Transform(FromCineon(1023d*codes[p],1023d*codes[p+1],1023d*codes[p+2]));
-                if (toCarrier) linear = Carrier.Apply((linear.X*100/203,linear.Y*100/203,linear.Z*100/203));
+                var scene = FromCineon(1023d*codes[p],1023d*codes[p+1],1023d*codes[p+2]);
+                if (sceneScale != 1d)
+                    scene = (scene.R * sceneScale, scene.G * sceneScale, scene.B * sceneScale);
+                var linear = odt.Transform(scene);
+                if (toCarrier) linear = Carrier.Apply((linear.X * carrierScale, linear.Y * carrierScale, linear.Z * carrierScale));
                 codes[p] = (float)linear.X;
                 codes[p+1] = (float)linear.Y;
                 codes[p+2] = (float)linear.Z;

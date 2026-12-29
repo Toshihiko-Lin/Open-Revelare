@@ -1,0 +1,358 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Controls.Templates;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Avalonia.Platform.Storage;
+using OpenRevelare.ColorManagement;
+using OpenRevelare.Core;
+using OpenRevelare.Gui.Interop;
+using OpenRevelare.Gui.Services;
+using OpenRevelare.Gui.ViewModels;
+using Role = OpenRevelare.Core.CalibrationReferenceRole;
+
+namespace OpenRevelare.Gui.Views;
+
+internal sealed partial class DeviceCalibrationDialog
+{
+    internal static FilmSystemProfileStore SystemStore() => new(Path.Combine(Settings.DataDir, "film-system-profiles"));
+    private readonly FilmSystemProfileStore _systemStore = SystemStore();
+    private readonly ListBox _systemProfiles = new() { Name = "SystemProfileListBox", Margin = new Thickness(0, 8) };
+    private readonly StackPanel _chartEditor = new() { Name = "ColorCheckerEditor", Spacing = 10 };
+    private readonly ColorCheckerCornerCanvas _trainingCanvas = new() { Name = "TrainingCorners", Height = 320 };
+    private readonly ColorCheckerCornerCanvas _validationCanvas = new() { Name = "ValidationCorners", Height = 320 };
+    private readonly TextBlock _trainingFile = Note(), _validationFile = Note(), _validationSummary = Note();
+    private readonly UniformGrid _swatches = new() { Name = "ColorCheckerSwatches", Rows = 4, Columns = 6 };
+    private readonly ComboBox _baseDevice = new() { Name = "BaseDeviceProfile" }, _process = new(),
+        _degree = new() { Name = "SystemCalibrationDegree", HorizontalAlignment = HorizontalAlignment.Stretch };
+    private readonly TextBox _stock = new() { Name = "FilmStock" }, _chartLight = new(),
+        _chartName = new() { Name = "SystemProfileName" }, _chartNotes = new();
+    private FilmSystemProfile? _solved;
+    private CalibrationReference? _training, _validation;
+    private bool _chartActive;
+    public FilmSystemProfile? SelectedFilmSystemProfile { get; private set; }
+
+    private void BuildColorChecker(bool select, bool apply)
+    {
+        _systemProfiles.ItemTemplate = new FuncDataTemplate<FilmSystemProfile>((p, _) => p == null ? null :
+            new StackPanel { MaxWidth = 190, Children =
+            {
+                new TextBlock { Text = p.Name, TextTrimming = TextTrimming.CharacterEllipsis, FontWeight = FontWeight.SemiBold },
+                Note(Loc.F($"{p.Process} · 验证 ΔE₀₀ {p.Validation.ValidationMeanDeltaE00:F2}")),
+            } });
+        _systemProfiles.SelectionChanged += async (_, _) =>
+        {
+            UpdateDelete();
+            if (_refreshingProfiles || _systemProfiles.SelectedItem is not FilmSystemProfile next) return;
+            if (_isDirty)
+            {
+                SelectChart(_chartActive ? _id : null);
+                if (!await ConfirmDraft()) return;
+            }
+            LoadChart(next);
+        };
+        SetOptions(_process, "C-41", "ECN-2", "E-6", Loc.T("其他"));
+        SetOptions(_degree, Loc.T("仅等效输入基色（推荐 · 6 参数）"), Loc.T("等效输入基色 + 中性保持密度矩阵（10 参数）"));
+        _degree.SelectionChanged += (_, _) => InvalidateChart();
+        _baseDevice.SelectionChanged += (_, _) => InvalidateChart();
+        _process.SelectionChanged += (_, _) => ChartEdited();
+        foreach (var field in new[] { _stock, _chartName, _chartNotes, _chartLight })
+            field.PropertyChanged += (_, e) =>
+            {
+                if (e.Property != TextBox.TextProperty) return;
+                _chartName.Watermark = DefaultChartName();
+                ChartEdited();
+            };
+
+        StackPanel Chart(bool validation, ColorCheckerCornerCanvas canvas, TextBlock file)
+        {
+            canvas.Changed += InvalidateChart;
+            var controls = new WrapPanel();
+            void Add(Button button)
+            {
+                button.Margin = new Thickness(0, 0, 6, 4);
+                controls.Children.Add(button);
+            }
+            Add(Action(validation ? "载入独立验证负片（可选）…" : "载入训练负片…",
+                () => PickChart(validation), validation ? "PickValidationChart" : "PickTrainingChart"));
+            Add(Action("重置四角", () => { canvas.ResetCorners(); return Task.CompletedTask; }));
+            Add(Action("旋转 90°", () => { canvas.Rotate(); return Task.CompletedTask; }));
+            if (validation) Add(Action("移除验证图", () =>
+            {
+                _validation = null;
+                file.Text = "";
+                canvas.SetImage(null);
+                return Task.CompletedTask;
+            }));
+            return new StackPanel { Spacing = 4, Children = { controls, file, canvas } };
+        }
+
+        _chartName.Watermark = DefaultChartName();
+        _chartEditor.Children.Add(PreferenceCard("步骤 1 · 载入色卡负片与四角定位",
+            Row("采集设备配置", _baseDevice), Row("胶片型号", _stock), Row("冲洗工艺", _process),
+            Row("光源与工作模式（可选）", _chartLight),
+            Note("选择拍摄在胶片上的 ColorChecker Classic 负片（RAW / TIFF）。拖动四角对齐色卡外框，金色 TL 对应 A1，灰阶在底行。青色框内为采样区。"),
+            Chart(false, _trainingCanvas, _trainingFile), Chart(true, _validationCanvas, _validationFile)));
+        var solve = Action("运行色卡求解与验证", SolveChart, "SolveColorCheckerButton");
+        solve.Classes.Add("primary");
+        _validationSummary.Name = "ColorCheckerValidation";
+        _chartEditor.Children.Add(PreferenceCard("步骤 2 · 求解与独立验证报告", _degree, solve,
+            _validationSummary, _swatches,
+            Note("左侧为目标，右侧为校准预测（sRGB 预览）。仅适用于相同设备、光源、胶片和冲洗条件。切换后请重新测量本卷片基和端点。")));
+        var save = Action("保存系统色卡", () => { SaveChart(); return Task.CompletedTask; }, "SaveFilmSystemProfileButton");
+        var use = Action(apply ? "保存并应用到当前卷" : "保存并选用系统色卡", () =>
+        {
+            SaveChart();
+            SelectedFilmSystemProfile = _solved;
+            Close();
+            return Task.CompletedTask;
+        }, "SaveAndSelectFilmSystemButton");
+        use.IsVisible = select || apply;
+        (use.IsVisible ? use : save).Classes.Add("primary");
+        _chartEditor.Children.Add(PreferenceCard("步骤 3 · 命名与保存", Row("配置名称", _chartName),
+            Row("备注（可选）", _chartNotes), DialogLayout.Actions(save, use)));
+    }
+
+    private void ReloadChartLibrary()
+    {
+        _systemProfiles.ItemsSource = _systemStore.LoadAll();
+        _baseDevice.ItemsSource = new[] { Loc.T("不使用设备校准配置") }.Concat(_profiles.Select(p => p.Name)).ToArray();
+        _baseDevice.SelectedIndex = 0;
+    }
+
+    private void SelectChart(string? id)
+    {
+        _refreshingProfiles = true;
+        try { _systemProfiles.SelectedItem = _systemProfiles.Items.OfType<FilmSystemProfile>().FirstOrDefault(p => p.Id == id); }
+        finally { _refreshingProfiles = false; }
+        UpdateDelete();
+    }
+
+    private void LoadChart(FilmSystemProfile? p, bool draft = false)
+    {
+        _loading = true;
+        try
+        {
+            _chartActive = true;
+            _saved.SelectedIndex = -1;
+            _id = p?.Id ?? Guid.NewGuid().ToString("N");
+            SelectChart(_id);
+            _training = _validation = null;
+            _trainingCanvas.SetImage(null);
+            _validationCanvas.SetImage(null);
+            _trainingFile.Text = p?.Sources.FirstOrDefault(s => s.Role == Role.TargetImage)?.Path;
+            _validationFile.Text = p?.Sources.FirstOrDefault(s => s.Role == Role.ValidationImage)?.Path;
+            _stock.Text = p?.FilmStock ?? "";
+            _chartName.Text = p?.Name ?? "";
+            _chartLight.Text = p?.LightSource ?? "";
+            _chartNotes.Text = p?.Notes ?? "";
+            _baseDevice.SelectedIndex = Array.FindIndex(_profiles, device => device.Id == p?.BaseDeviceProfileId) + 1;
+            _process.SelectedIndex = p?.Process switch { null or "C-41" => 0, "ECN-2" => 1, "E-6" => 2, _ => 3 };
+            _degree.SelectedIndex = (int)(p?.Degree ?? SystemCalibrationDegree.PrimariesOnly);
+            _measurementMetrics = null;
+            _isDirty = draft;
+            _solved = p;
+            DisplayValidation();
+            _scroll.Offset = default;
+            UpdateWorkflow();
+            Report(p == null ? Loc.T("新配置尚未保存。") : Loc.T("已载入验证报告。重新求解时请重新载入色卡并定位。"));
+        }
+        finally { _loading = false; }
+    }
+
+    private void ChartEdited()
+    {
+        if (_chartActive && !_loading && !_closed) _isDirty = true;
+    }
+
+    private void InvalidateChart()
+    {
+        if (!_chartActive || _loading || _closed || _refreshingProfiles) return;
+        ChartEdited();
+        _solved = null;
+        DisplayValidation();
+        UpdateWorkflow();
+        Report(Loc.T("请运行色卡求解与验证。"));
+    }
+
+    private async Task PickChart(bool validation)
+    {
+        var files = await StorageProvider.OpenFilePickerAsync(new() { Title = Loc.T("选择色卡负片（RAW / TIFF）") });
+        if (files.FirstOrDefault()?.TryGetLocalPath() is { } path) await LoadChartImage(path, validation);
+    }
+
+    internal async Task LoadChartImage(string path, bool validation)
+    {
+        var (reference, preview) = await Task.Run(() =>
+        {
+            if (!RawDecode.IsRawExtension(path) && Path.GetExtension(path).ToLowerInvariant() is not (".tif" or ".tiff"))
+                throw new InvalidOperationException(Loc.T("请选择 RAW 或 TIFF 色卡负片。"));
+            var source = DeviceCalibrationStore.Register(validation ? Role.ValidationImage : Role.TargetImage, path);
+            using var engine = new LittleCmsEngine();
+            var pixels = ImageIo.LoadWorkingPreview(path, 1200, ColorPipelineVersion.DiV3, engine,
+                TiffInputAssumption.Unspecified).Preview.Pixels;
+            var copy = new ImageBuffer(pixels.Width, pixels.Height, (float[])pixels.Data.Clone());
+            OutputRender.Encode(copy.Data, ColorSpaces.Srgb);
+            return (source, copy);
+        });
+        if (_closed) return;
+        if ((validation ? _training : _validation) is { } other && SameScan(reference, other))
+            throw new InvalidOperationException(Loc.T("独立验证需要不同的第二张色卡负片。"));
+        var bitmap = BitmapConvert.ToBitmap(preview);
+        if (validation) _validation = reference; else _training = reference;
+        (validation ? _validationFile : _trainingFile).Text = Path.GetFileName(path);
+        (validation ? _validationCanvas : _trainingCanvas).SetImage(bitmap);
+    }
+
+    private async Task SolveChart()
+    {
+        var training = _training ?? throw new InvalidOperationException(Loc.T("请先载入训练负片。"));
+        var validation = _validation;
+        var device = _baseDevice.SelectedIndex > 0 ? _profiles[_baseDevice.SelectedIndex - 1] : null;
+        var degree = (SystemCalibrationDegree)_degree.SelectedIndex;
+        var corners = _trainingCanvas.Corners;
+        var validationCorners = _validationCanvas.Corners;
+        Report(Loc.T("正在提取色块并验证…"));
+        var result = await Task.Run(() => SolveSources(training, validation, corners, validationCorners, device, degree));
+        if (_closed) return;
+        _solved = result with { Id = _id };
+        _isDirty = true;
+        DisplayValidation();
+        UpdateWorkflow();
+        Report(_validationSummary.Text!);
+        _validationSummary.BringIntoView();
+    }
+
+    private static FilmSystemProfile SolveSources(CalibrationReference training, CalibrationReference? validation,
+        (double X, double Y)[] corners, (double X, double Y)[] validationCorners,
+        DeviceCalibrationProfile? device, SystemCalibrationDegree degree)
+    {
+        using var engine = new LittleCmsEngine();
+        const ColorPipelineVersion version = ColorPipelineVersion.DiV3;
+        CalibrationReference[] sources = validation == null ? [training] : [training, validation];
+        if (DeviceCalibrationStore.CheckReferences(sources).Length > 0)
+            throw new IOException(Loc.T("色卡文件已更改，请重新载入。"));
+        var mode = ImportDialog.DeviceMode(device);
+        var paths = sources.Select(s => s.Path).ToArray();
+        CaptureWorkflowRun? run = null;
+        try
+        {
+            if (device != null)
+            {
+                run = CaptureWorkflow.Prepare(device, mode, paths, Path.GetTempPath(), engine);
+                paths = run.Sources.Select(s => s.WorkingPath).ToArray();
+            }
+            var assumption = mode is CaptureWorkflowMode.CameraTransmission or CaptureWorkflowMode.ScannerInputIcc
+                ? TiffInputAssumption.Linear : TiffInputAssumption.Unspecified;
+            ImageBuffer? flat = null;
+            if (mode is CaptureWorkflowMode.CameraRgbLight or CaptureWorkflowMode.CameraFlatField &&
+                device!.References.SingleOrDefault(r => r.Role == Role.FlatField) is { } lcc)
+                flat = MainViewModel.DecodeLccField(lcc.Path, version, assumption, true, run, engine);
+            // Corners are in source coordinates. Reuse the roll's photometric sampling
+            // path before fitting the input transform and (optional) Path A decoupling.
+            ImageBuffer Correct(ImageBuffer image, string path)
+            {
+                var optics = new FrameParams { LccFlatField = flat };
+                var lens = LensDetectionCache.Get(path);
+                AutoLensCorrection.Select(lens.Embedded, lens.Lensfun).Apply(optics, flat != null);
+                return MainViewModel.Stage1Source(image, optics);
+            }
+            double[,]? dm = null, cm = null;
+            if (mode == CaptureWorkflowMode.CameraRgbLight)
+            {
+                var means = RgbRoles.Select(role => ImageIo.RoiMeanFull(device!.References.Single(r => r.Role == role).Path,
+                    version, engine, assumption)).ToArray();
+                if (flat != null)
+                {
+                    var center = DecoupleCalibration.RoiMean(flat);
+                    foreach (var mean in means)
+                        for (int c = 0; c < 3; c++) mean[c] /= Math.Max(center[c], 1e-6);
+                }
+                dm = DecoupleCalibration.DecoupleMatrixFromRoiMeans(means[0], means[1], means[2]);
+                var pre = ImageIo.LoadWorkingPreview(paths[0], 720, version, engine, assumption).Preview.Pixels;
+                pre = Correct(pre, paths[0]);
+                var post = new ImageBuffer(pre.Width, pre.Height, (float[])pre.Data.Clone());
+                Decouple.Apply(post.Data, dm, DecoupleMode.Linear);
+                var pair = MainViewModel.PairedSamples(pre, post, 200_000);
+                cm = DecoupleCalibration.ChromaAxisCompensationMatrixFromEstimates(
+                    [DecoupleCalibration.ChromaAxisAmplificationDetailed(pair.Pre, pair.Post)]);
+            }
+            double[][] Sample(string path, (double X, double Y)[] quad)
+            {
+                var image = ImageIo.LoadWorking(path, version, engine, assumption).Pixels;
+                return ColorChecker24.ExtractPatches(Correct(image, path), quad);
+            }
+            var result = FilmSystemSolver.Solve(Sample(paths[0], corners), degree,
+                validation == null ? null : Sample(paths[1], validationCorners), dm, cm);
+            if (DeviceCalibrationStore.CheckReferences(sources).Length > 0)
+                throw new IOException(Loc.T("色卡文件已更改，请重新载入。"));
+            return result with
+            {
+                Sources = sources, BaseDeviceProfileId = device?.Id, BaseWorkflowMode = device == null ? null : mode,
+                BaseDeviceProfileSha256 = device == null ? null : FilmSystemProfile.DeviceDigest(device),
+            };
+        }
+        finally { CaptureWorkflow.CleanupRun(run); }
+    }
+
+    private void DisplayValidation()
+    {
+        _swatches.Children.Clear();
+        _validationSummary.Text = "";
+        if (_solved?.Validation is not { } v) return;
+        bool holdout = v.Mode == SystemValidationMode.InternalStratifiedHoldout;
+        _validationSummary.Text = (holdout ? Loc.T("单张留出交叉验证 · 18 训练 / 6 留出（*）") : Loc.T("独立第二张色卡验证"))
+            + "\n" + Loc.F($"基线平均 ΔE₀₀ {v.BaselineMeanDeltaE00:F2} → 验证平均 {v.ValidationMeanDeltaE00:F2} · 训练 {v.TrainMeanDeltaE00:F2}")
+            + "\n" + Loc.F($"最大误差 {v.ValidationMaxDeltaE00:F2} · 灰阶 {v.NeutralRampMeanDeltaE00:F2} · 矩阵条件数 {v.MatrixConditionNumber:F2} · 色域混合 {v.GamutBlendTriggerFraction:P1}");
+        static Border Swatch(double[] rgb, int column)
+        {
+            float[] data = [(float)rgb[0], (float)rgb[1], (float)rgb[2]];
+            OutputRender.Convert(data, ColorPipeline.Working, ColorSpaces.Srgb);
+            OutputRender.Encode(data, ColorSpaces.Srgb);
+            byte Code(int i) => (byte)Math.Round(Math.Clamp(data[i], 0, 1) * 255);
+            var tile = new Border { Height = 32, Background = new SolidColorBrush(Color.FromRgb(Code(0), Code(1), Code(2))) };
+            Grid.SetColumn(tile, column);
+            return tile;
+        }
+        for (int i = 0; i < 24; i++)
+        {
+            var target = ColorChecker24.Patches[i];
+            string star = holdout && FilmSystemSolver.HoldoutIndices.Contains(i) ? "*" : "";
+            _swatches.Children.Add(new StackPanel { Margin = new Thickness(2), Children =
+            {
+                new Grid { ColumnDefinitions = new ColumnDefinitions("*,*"), Children =
+                    { Swatch(target.AcesCg, 0), Swatch(v.PredictedAcesCg[i], 1) } },
+                new TextBlock { Text = $"{target.Id}{star} ΔE {v.PatchDeltaE00[i]:F1}", FontSize = 11,
+                    HorizontalAlignment = HorizontalAlignment.Center },
+            } });
+        }
+    }
+
+    private string DefaultChartName() => string.IsNullOrWhiteSpace(_stock.Text) ? "ColorChecker 24" : $"{_stock.Text.Trim()} · ColorChecker";
+
+    private FilmSystemProfile ChartSnapshot()
+    {
+        var p = _solved ?? throw new InvalidOperationException(Loc.T("请运行色卡求解与验证。"));
+        return p with
+        {
+            Name = string.IsNullOrWhiteSpace(_chartName.Text) ? DefaultChartName() : _chartName.Text.Trim(),
+            FilmStock = _stock.Text?.Trim() ?? "", Process = _process.SelectedIndex == 3 ? "Other" : (string)_process.SelectedItem!,
+            LightSource = _chartLight.Text ?? "", Notes = _chartNotes.Text ?? "",
+        };
+    }
+
+    private void SaveChart()
+    {
+        var profile = ChartSnapshot();
+        _systemStore.Save(profile);
+        _solved = profile;
+        _chartName.Text = profile.Name;
+        _refreshingProfiles = true;
+        try { _systemProfiles.ItemsSource = _systemStore.LoadAll(); }
+        finally { _refreshingProfiles = false; }
+        SelectChart(profile.Id);
+        _isDirty = false;
+        Report(Loc.T("已保存系统色卡配置。"));
+    }
+}

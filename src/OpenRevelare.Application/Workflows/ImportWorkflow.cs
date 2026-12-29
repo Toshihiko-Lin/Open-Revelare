@@ -66,7 +66,8 @@ public sealed class ImportWorkflow
         Func<TExistingRoll, Task> openExistingRollAsync,
         Func<TConfig, Task<bool>> prepareCaptureAsync,
         Func<TConfig, Task<bool>> runSplitPrePassAsync,
-        Func<TConfig, Task> loadRollAsync) where TExistingRoll : class
+        Func<TConfig, Task> loadRollAsync,
+        Action<TConfig>? onRollbackCapture = null) where TExistingRoll : class
     {
         if (findExistingRoll(config) is { } existing && !await confirmCreateNewOverExistingAsync(existing))
         {
@@ -75,9 +76,18 @@ public sealed class ImportWorkflow
         }
 
         if (!await prepareCaptureAsync(config)) return false;
-        if (!await runSplitPrePassAsync(config)) return false;
-        await loadRollAsync(config);
-        return true;
+        bool loaded = false;
+        try
+        {
+            if (!await runSplitPrePassAsync(config)) return false;
+            await loadRollAsync(config);
+            loaded = true;
+            return true;
+        }
+        finally
+        {
+            if (!loaded) onRollbackCapture?.Invoke(config);
+        }
     }
 
     public static bool ShouldOfferSplitDialog<TPlan>(

@@ -852,6 +852,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     [NotifyPropertyChangedFor(nameof(CanResetCropToSplitCell), nameof(ShowAutoCropSplitHint))]
     [NotifyPropertyChangedFor(nameof(CanSyncReferenceCrop))]
     [NotifyPropertyChangedFor(nameof(CanToggleLogView))]
+    [NotifyPropertyChangedFor(nameof(CanToggleHdrInWorkspace))]
     [NotifyPropertyChangedFor(nameof(DisplayStatus))]
     private bool _hasImage;
     [ObservableProperty] private string _fileName = "";
@@ -895,6 +896,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
 
     partial void OnCurrentFrameChanging(RollFrame? value)
     {
+        if (!_reordering && IsDiNodeTapActive) Observe(PreviewObservationMode.Normal);
         CancelDarkroomRotationEdit();
         CancelDarkroomOpticalCropEdit();
     }
@@ -997,6 +999,15 @@ public partial class MainViewModel : ViewModelBase, IDisposable
                 _paramsLoaded = false;
             }
             snap.RestoreFrames();
+            if (_filmSystemProfile != state.FilmSystemProfile)
+            {
+                CancelRollAnalysis();
+                _filmSystemProfile = state.FilmSystemProfile;
+                NeedsRecalibration = state.NeedsRecalibration;
+                ClearGreyCard();
+                foreach (var frame in Frames) InvalidatePositiveThumbnail(frame);
+                NotifyCalibrationInfo();
+            }
             NotifyCalibrationState();
             RefreshSplitPaths();
             SplitMargin = state.Margin;
@@ -1059,6 +1070,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
             return;
         }
         NotifyLensfunInfo();
+        NotifyCalibrationInfo();
         foreach (RollFrame frame in Frames)
             frame.Params.LccFlatField = value && LccAvailable ? _lccFlatField : null;
         InvalidateOpticalCalibration();
@@ -1104,17 +1116,36 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     /// RAW remains camera-native UniWB; TIFF follows the roll's exact ICC/fallback decision.</summary>
     private ImageBuffer LoadLccField(string path, ColorPipelineVersion pipelineVersion,
                                      TiffInputAssumption tiffInputAssumption,
-                                     bool expectedRaw)
+                                     bool expectedRaw, CaptureWorkflowRun? capture = null)
+        => DecodeLccField(path, pipelineVersion, tiffInputAssumption, expectedRaw, capture, ColorManagement);
+
+    internal static ImageBuffer DecodeLccField(string path, ColorPipelineVersion pipelineVersion,
+        TiffInputAssumption tiffInputAssumption, bool expectedRaw, CaptureWorkflowRun? capture,
+        IColorManagementEngine engine)
     {
         var sources = new SourceSnapshot(new[] { path });
         bool lccIsRaw = RawDecode.IsRawExtension(path);
-        if (lccIsRaw != expectedRaw)
+        // A registered TIFF can supply spatial illumination, but its RGB primaries cannot be
+        // multiplied into native camera channels. Use an achromatic linear field in this case.
+        bool brightnessOnly = expectedRaw && !lccIsRaw
+            && capture?.Mode is CaptureWorkflowMode.CameraFlatField or CaptureWorkflowMode.CameraRgbLight
+            && Path.GetExtension(path).ToLowerInvariant() is ".tif" or ".tiff";
+        if (lccIsRaw != expectedRaw && !brightnessOnly)
             throw new InvalidOperationException(expectedRaw
                 ? Loc.T("RAW 卷必须使用 RAW 平场参考图；TIFF 平场可能已经过色彩矩阵，不能安全地乘回相机原生通道。")
                 : Loc.T("TIFF 卷必须使用 TIFF 平场参考图；RAW 平场仍在相机原生通道，不能安全地乘到已表征的扫描 RGB。"));
         var (previews, _, _) = ImageIo.LoadWorkingPreviews(
-            path, pipelineVersion, ColorManagement, tiffInputAssumption, Lcc.MaxEdge);
-        ImageBuffer field = Lcc.FromDecoded(previews[0].Pixels);
+            path, pipelineVersion, engine, tiffInputAssumption, Lcc.MaxEdge);
+        var decoded = previews[0].Pixels;
+        if (brightnessOnly)
+        {
+            var gray = new ImageBuffer(decoded.Width, decoded.Height);
+            for (int i = 0; i < gray.Data.Length; i += 3)
+                gray.Data[i] = gray.Data[i + 1] = gray.Data[i + 2] =
+                    (decoded.Data[i] + decoded.Data[i + 1] + decoded.Data[i + 2]) / 3;
+            decoded = gray;
+        }
+        ImageBuffer field = Lcc.FromDecoded(decoded);
         sources.RequireCurrent();
         return CalibrationSources.Track(field, sources);
     }
@@ -2502,6 +2533,10 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         OnPropertyChanged(nameof(IsCinemaDiWorkflow));
         OnPropertyChanged(nameof(IsFilmPrint));
         OnPropertyChanged(nameof(ShowDigitalInfo));
+        OnPropertyChanged(nameof(ShowAces2Controls));
+        OnPropertyChanged(nameof(Aces2Reference));
+        OnPropertyChanged(nameof(IsAces2ModernDisplay));
+        OnPropertyChanged(nameof(IsAces2CinemaReference));
         OnPropertyChanged(nameof(ShowStockCards));
         OnPropertyChanged(nameof(CinemaBranch));
         OnPropertyChanged(nameof(ShowLegacyDigitalNotice));
@@ -2663,6 +2698,9 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         VignetteAmount = VignetteAmount,
         VignetteFalloff = VignetteFalloff,
         LccFlatField = LccEnabled && LccAvailable ? _lccFlatField : null,
+        InputPrimaries = _filmSystemProfile?.InputPrimaries,
+        InputWhitePoint = _filmSystemProfile?.InputWhitePoint,
+        SystemDensityMatrix = _filmSystemProfile?.DensityChromaMatrix,
         DecoupleMatrix = _decoupleMatrix,
         DecoupleMode = DecoupleMode.Linear,
         DecoupleChromaMatrix = _decoupleChromaMatrix,
@@ -2993,7 +3031,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         return Stage1Source(neg, BuildParams());
     }
 
-    private static ImageBuffer Stage1Source(ImageBuffer neg, FrameParams p)
+    internal static ImageBuffer Stage1Source(ImageBuffer neg, FrameParams p)
     {
         CalibrationSources.RequireCurrent(p);
         ImageBuffer? lcc = p.LccFlatField;
@@ -3009,7 +3047,8 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         // On a negative the two paths agree (both apply it), which is why this only showed up
         // after switching a roll to positive.
         bool decouple = HighlightEndpointPolicy.DomainOf(p.DecoupleMatrix, p.IsPositiveFilm) == CaptureValueDomain.DecoupledPathA;
-        if (lcc is null && p.EmbeddedLens is not { HasVignette: true } && !lensfunVignette && p.VignetteAmount == 0.0 && !decouple && !p.Monochrome) return neg;
+        var inputMatrix = p.IsPositiveFilm ? null : InputTransform.ToWorking(p.InputPrimaries, p.InputWhitePoint);
+        if (inputMatrix is null && lcc is null && p.EmbeddedLens is not { HasVignette: true } && !lensfunVignette && p.VignetteAmount == 0.0 && !decouple && !p.Monochrome) return neg;
 
         var src = new ImageBuffer(neg.Width, neg.Height, (float[])neg.Data.Clone())
             .InheritSourceFrom(neg);
@@ -3021,8 +3060,9 @@ public partial class MainViewModel : ViewModelBase, IDisposable
             LensfunCorrections.ApplyVignetting(src, p.Lensfun!);
         if (p.VignetteAmount != 0.0)
             LensCorrections.ApplyVignette(src.Data, src.Width, src.Height, p.VignetteAmount, p.VignetteFalloff);
+        if (inputMatrix != null) InputTransform.Apply(src.Data, inputMatrix);
         if (decouple)
-            Decouple.Apply(src.Data, p.DecoupleMatrix!, DecoupleMode.Linear);
+            Decouple.Apply(src.Data, p.DecoupleMatrix!, p.DecoupleMode);
         // The fold belongs here for the same reason decouple does: this method's contract is "the
         // buffer the density inversion is handed", and on a black-and-white roll that buffer is
         // folded. Measuring the unfolded channels and then rendering the folded one would put every
@@ -4939,6 +4979,9 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         // d_highlight — so if these two disagree the mismatch is baked into every iteration. The
         // input characterisation is here for the same reason: the net judges colour, so it must
         // judge it in the space the export uses.
+        InputPrimaries = _filmSystemProfile?.InputPrimaries,
+        InputWhitePoint = _filmSystemProfile?.InputWhitePoint,
+        SystemDensityMatrix = _filmSystemProfile?.DensityChromaMatrix,
         DecoupleMatrix = _decoupleMatrix,
         DecoupleMode = DecoupleMode.Linear,
         DecoupleChromaMatrix = _decoupleChromaMatrix,
@@ -5559,7 +5602,8 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     internal MainViewModel(Func<long?>? previewAvailableBytes)
     {
         _history = new(Frames, () => CurrentFrame, CommitLiveParams,
-            () => new(LccEnabled, _lccFlatField, _lccSourcePath, SplitMargin, _rollCalibration, _renderWorkflow),
+            () => new(LccEnabled, _lccFlatField, _lccSourcePath, SplitMargin, _rollCalibration, _renderWorkflow,
+                _filmSystemProfile, NeedsRecalibration),
             RestoreSnapshot, (undo, redo) => (CanUndo, CanRedo) = (undo, redo),
             () => ref _editVersion, MarkProjectDirty);
         _undo = _history.UndoSteps;
@@ -5732,7 +5776,9 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     /// Set to true up front rather than switched after the window appears, so there is no flash
     /// of the empty editor on the way in.
     /// </summary>
-    [ObservableProperty] private bool _isLibraryMode = true;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanToggleHdrInWorkspace))]
+    private bool _isLibraryMode = true;
 
     /// <summary>Show the roll wall. Flushes first: the wall is drawn from the catalog and the
     /// covers on disk, so a pending edit has to have landed before it is read back.</summary>
@@ -5837,6 +5883,8 @@ public partial class MainViewModel : ViewModelBase, IDisposable
                 RollWorkflow = CanChooseRenderWorkflow ? _renderWorkflow : null,
                 RollCalibration = CanChooseRenderWorkflow ? _rollCalibration.Clone() : null,
                 CaptureWorkflow = _captureWorkflow,
+                FilmSystemProfile = _filmSystemProfile,
+                OpticalCalibrationStale = NeedsRecalibration && !_legacyCalibration,
                 InputType = RollIsRaw ? "raw" : "tiff",
                 SourcePath = _declaredPathA ? "A" : "B",
                 TiffIsLinear = RollIsRaw

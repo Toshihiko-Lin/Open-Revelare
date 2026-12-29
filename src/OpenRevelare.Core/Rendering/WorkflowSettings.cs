@@ -164,6 +164,7 @@ public sealed class ModernModeSettings
 
 public enum CinemaDiRenderBranch { DigitalCinema, FilmPrint }
 public enum DigitalCinemaDrt { ClassicV1, Aces2V1 }
+public enum Aces2ReferenceMode { ModernDisplay, CinemaReference }
 public enum DarkroomBlackPointMode { PaperProof, DisplayBalanced }
 
 public sealed class CinemaDiModeSettings
@@ -187,6 +188,7 @@ public sealed class CinemaDiModeSettings
     }
 
     public DigitalCinemaDrt DigitalDrt { get; set; } = DigitalCinemaDrt.Aces2V1;
+    public Aces2ReferenceMode Aces2Reference { get; set; } = Aces2ReferenceMode.ModernDisplay;
     public string SceneAdapter => NegativeSceneAdapter.Id;
     public FinishAdjustments? PrintFinish { get; set; }
     public bool DigitalInitialized { get; set; } = true;
@@ -222,13 +224,13 @@ public sealed class CinemaDiModeSettings
         RenderBranch = branch;
     }
 
-    internal void MigrateLegacy()
+    internal void MigrateLegacy(bool preserveLegacyDigital = true)
     {
         bool print = !string.IsNullOrWhiteSpace(PrintLut);
         RenderBranch = print ? CinemaDiRenderBranch.FilmPrint : CinemaDiRenderBranch.DigitalCinema;
-        DigitalDrt = DigitalCinemaDrt.ClassicV1;
+        DigitalDrt = preserveLegacyDigital ? DigitalCinemaDrt.ClassicV1 : DigitalCinemaDrt.Aces2V1;
         DigitalInitialized = !print;
-        LegacyDigital = !print;
+        LegacyDigital = preserveLegacyDigital && !print;
         DigitalCreativeLut = "";
         DigitalCreativeLutStrength = 1;
         DigitalCreativeContract = null;
@@ -248,7 +250,7 @@ public sealed class CinemaDiModeSettings
         DigitalCreativeLut = DigitalCreativeLut, DigitalCreativeLutStrength = DigitalCreativeLutStrength,
         DigitalCreativeContract = DigitalCreativeContract,
         _branch = _branch, _explicitBranch = _explicitBranch,
-        DigitalDrt = DigitalDrt, PrintFinish = PrintFinish?.Clone(),
+        DigitalDrt = DigitalDrt, Aces2Reference = Aces2Reference, PrintFinish = PrintFinish?.Clone(),
         DigitalInitialized = DigitalInitialized, LegacyDigital = LegacyDigital, ExternalContract = ExternalContract,
         PrintExposureEv = PrintExposureEv, PrinterLights = [.. PrinterLights], PrintContrast = PrintContrast,
         PrintLut = PrintLut, PrintLutOutput = PrintLutOutput, Finish = Finish.Clone(),
@@ -256,7 +258,7 @@ public sealed class CinemaDiModeSettings
 
     public void Validate()
     {
-        if (!Enum.IsDefined(RenderBranch) || !Enum.IsDefined(DigitalDrt))
+        if (!Enum.IsDefined(RenderBranch) || !Enum.IsDefined(DigitalDrt) || !Enum.IsDefined(Aces2Reference))
             throw new ArgumentException("Invalid Cinema DI branch or DRT.");
         PrintFinish?.Validate();
         ExternalContract?.Validate(PrintLut, PrintLutOutput);

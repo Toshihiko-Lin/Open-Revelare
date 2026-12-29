@@ -157,7 +157,8 @@ public sealed partial class MainViewModel
                 sb.AppendLine("  Original: " + origin.OriginalPath);
                 sb.AppendLine("  Original SHA256: " + origin.OriginalSha256);
                 sb.AppendLine("  Working SHA256: " + origin.WorkingSha256);
-                sb.AppendLine("  Above-open CFA samples: " + origin.AboveOpenSamples);
+                if (capture.Mode == CaptureWorkflowMode.CameraTransmission)
+                    sb.AppendLine(Loc.F($"  CFA · 修补 {origin.RepairedSamples} · 高于无片场 {origin.AboveOpenSamples}"));
             }
         }
         if (RawDecode.IsRawExtension(path))

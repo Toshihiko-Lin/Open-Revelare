@@ -4,7 +4,8 @@ using OpenRevelare.Gui.Models;
 namespace OpenRevelare.Gui.Services;
 
 internal readonly record struct RollState(bool LccEnabled, ImageBuffer? LccField, string? LccPath,
-    double Margin, RollCalibration Calibration, RenderWorkflowMode Workflow);
+    double Margin, RollCalibration Calibration, RenderWorkflowMode Workflow,
+    FilmSystemProfile? FilmSystemProfile = null, bool NeedsRecalibration = false);
 
 /// <summary>Stable frame identities, detached parameter values, and roll settings at one undo step.</summary>
 internal sealed class RollSnapshot

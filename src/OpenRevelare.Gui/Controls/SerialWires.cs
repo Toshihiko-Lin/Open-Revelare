@@ -23,6 +23,7 @@ public sealed class SerialWires : Control
     internal IReadOnlyList<Grid> Cards { get; set; } = [];
     public SerialGraphTopology Topology { get; internal set; }
     public bool Ribbon { get; internal set; }
+    public int ActiveThroughNode { get; internal set; } = 3;
 
     internal static SerialGraphTopology ChooseTopology(bool ribbon, Size slot)
     {
@@ -47,7 +48,11 @@ public sealed class SerialWires : Control
 
     public override void Render(DrawingContext c)
     {
-        var pen = new Pen(Brushes.Gray, 1.5);
+        var active = ActiveThroughNode < 3 && this.TryFindResource("AccentBrush", ActualThemeVariant, out var resource)
+            && resource is IBrush accent ? accent : Brushes.Gray;
+        var pen = new Pen(active, 1.5);
+        var disconnected = new Pen(Brushes.Gray, 1.5, DashStyle.Dash);
+        var marker = new Pen(Brushes.Gray, 1.5);
         for (int i = 0; i + 1 < Cards.Count; i++)
         {
             var (start, tip) = Connection(i);
@@ -55,6 +60,15 @@ public sealed class SerialWires : Control
             if (delta.Length < 5) continue;
             var direction = delta / delta.Length;
             var wing = new Vector(-direction.Y, direction.X) * 3;
+            if (i >= ActiveThroughNode)
+            {
+                using (c.PushOpacity(.6)) c.DrawLine(disconnected, start, tip);
+                // Keep the slash clear of the LOG badge in the vertical gap.
+                var center = direction.Y != 0 ? tip - direction * 3 : start + delta / 2;
+                var slash = wing - direction * 1.5;
+                c.DrawLine(marker, center - slash, center + slash);
+                continue;
+            }
             c.DrawLine(pen, start, tip);
             c.DrawLine(pen, tip, tip - direction * 4 + wing);
             c.DrawLine(pen, tip, tip - direction * 4 - wing);

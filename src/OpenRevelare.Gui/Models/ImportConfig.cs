@@ -5,6 +5,7 @@ namespace OpenRevelare.Gui.Models;
 /// <summary>Result of the import dialog — port of Python ImportDialog.ImportResult.</summary>
 public sealed class ImportConfig
 {
+    public FilmSystemProfile? FilmSystemProfile { get; set; }
     public DeviceCalibrationProfile? CaptureProfile { get; set; }
     public CaptureWorkflowMode CaptureMode { get; set; }
     public CaptureWorkflowRun? CaptureWorkflow { get; set; }
@@ -21,6 +22,7 @@ public sealed class ImportConfig
     public bool IsPositiveFilm { get; set; }
     public bool Monochrome { get; set; }
     public bool PathA { get; set; }
+    public string[]? CalRgbPaths { get; set; }
     public string? CalDir { get; set; }     // Path A calibration directory (R/G/B blank-board RAWs)
     public bool LccEnabled { get; set; }
     public string? LccPath { get; set; }

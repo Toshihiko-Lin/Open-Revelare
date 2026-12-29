@@ -117,9 +117,10 @@ public abstract record RenderTransformIdentity
     public sealed record Paper(string Stock, double Grade, double Matte, double Flash, string Toning,
         double Red, double Green, double Blue, double Contrast, DarkroomBlackPointMode Mode, int BorderPixels = 0)
         : RenderTransformIdentity;
-    public sealed record Digital(double Peak) : RenderTransformIdentity;
+    public sealed record Digital(double Peak, Aces2ReferenceMode ReferenceMode = Aces2ReferenceMode.ModernDisplay) : RenderTransformIdentity;
     public sealed record Creative(DigitalCinemaDrt Drt, double Peak, bool Derived, string Path,
-        string FileSha256, string LatticeSha256, string Input, string Output, double MasterPeakNits, double Strength)
+        string FileSha256, string LatticeSha256, string Input, string Output, double MasterPeakNits, double Strength,
+        Aces2ReferenceMode ReferenceMode = Aces2ReferenceMode.ModernDisplay)
         : RenderTransformIdentity;
     public sealed record Print(string FileSha256, string LatticeSha256, string Output, double PeakNits)
         : RenderTransformIdentity;
@@ -135,13 +136,15 @@ public abstract record RenderTransformIdentity
             var look = di.DigitalCreativeContract!;
             return new Creative(di.DigitalDrt, p.DerivedFromPeakNits ?? (p.ResolvedOutputTarget.IsExtended ? p.HdrPeakNits : 100),
                 p.DerivedFromPeakNits.HasValue, di.DigitalCreativeLut, look.FileSha256, look.LatticeSha256,
-                look.Input, look.Output, look.MasterPeakNits, di.DigitalCreativeLutStrength);
+                look.Input, look.Output, look.MasterPeakNits, di.DigitalCreativeLutStrength,
+                di.DigitalDrt == DigitalCinemaDrt.Aces2V1
+                    ? di.Aces2Reference : Aces2ReferenceMode.ModernDisplay);
         }
         if (PrintStockCatalog.UsesWideBound(p))
         {
             bool hdr = p.ResolvedOutputTarget.IsExtended;
             if (p.CinemaDiSettings.RenderBranch == CinemaDiRenderBranch.DigitalCinema)
-                return new Digital(hdr ? p.HdrPeakNits : 100);
+                return new Digital(hdr ? p.HdrPeakNits : 100, p.CinemaDiSettings.Aces2Reference);
             if (PrintStockCatalog.Find(p.PrintLut) is { } stock)
             {
                 var member = hdr ? stock.Hdr : stock.Sdr;
@@ -181,11 +184,11 @@ public abstract record RenderTransformIdentity
                 writer.Write("digital/creative/v1/" + NegativeSceneAdapter.Id);
                 writer.Write((int)c.Drt); writer.Write(c.Peak); writer.Write(c.Derived);
                 writer.Write(c.Path); writer.Write(c.FileSha256); writer.Write(c.LatticeSha256);
-                writer.Write(c.Input); writer.Write(c.Output); writer.Write(c.MasterPeakNits); writer.Write(c.Strength);
+                writer.Write(c.Input); writer.Write(c.Output); writer.Write(c.MasterPeakNits); writer.Write(c.Strength); writer.Write((int)c.ReferenceMode);
                 break;
             case Digital digital:
                 writer.Write("aces2/v1/" + NegativeSceneAdapter.Id);
-                writer.Write(digital.Peak);
+                writer.Write(digital.Peak); writer.Write((int)digital.ReferenceMode);
                 break;
             case Print p:
                 writer.Write("film_print/cineon_print_density_full/v1");

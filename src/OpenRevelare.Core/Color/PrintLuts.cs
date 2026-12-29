@@ -4,6 +4,8 @@ using System.Runtime.CompilerServices;
 
 namespace OpenRevelare.Core;
 
+public readonly record struct LutFileEntry(string FullPath, string Category);
+
 /// <summary>A new external import binds both the exact file and the parsed lattice to its contract.</summary>
 public sealed record ExternalPrintContract(string FileSha256, string LatticeSha256, string InputOrigin,
     string OutputOrigin, string Output)
@@ -292,6 +294,202 @@ public static class PrintLuts
             return files;
         }
         catch { return Array.Empty<string>(); }
+    }
+
+    public static IReadOnlyList<LutFileEntry> ScanUserFolder(string dir)
+    {
+        if (string.IsNullOrWhiteSpace(dir)) return Array.Empty<LutFileEntry>();
+        var entries = new List<LutFileEntry>();
+        try
+        {
+            if (!Directory.Exists(dir)) return Array.Empty<LutFileEntry>();
+            string root = Path.GetFullPath(dir);
+            var pending = new Stack<string>();
+            pending.Push(root);
+            while (pending.Count > 0)
+            {
+                string current = pending.Pop();
+                try
+                {
+                    var currentInfo = new DirectoryInfo(current);
+                    if ((currentInfo.Attributes & (FileAttributes.Hidden | FileAttributes.System | FileAttributes.ReparsePoint)) != 0
+                        || currentInfo.Name.StartsWith(".", StringComparison.Ordinal)) continue;
+                    foreach (string file in Directory.EnumerateFiles(current, "*", SearchOption.TopDirectoryOnly))
+                    {
+                        try
+                        {
+                            if (!Path.GetExtension(file).Equals(".cube", StringComparison.OrdinalIgnoreCase)) continue;
+                            var info = new FileInfo(file);
+                            if ((info.Attributes & (FileAttributes.Hidden | FileAttributes.System | FileAttributes.ReparsePoint)) != 0)
+                                continue;
+                            string rel = Path.GetRelativePath(root, Path.GetDirectoryName(file) ?? root);
+                            string category = rel is "" or "." ? "" : string.Join(" / ",
+                                rel.Split([Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar], StringSplitOptions.RemoveEmptyEntries));
+                            entries.Add(new(info.FullName, category));
+                        }
+                        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException
+                            or NotSupportedException or System.Security.SecurityException) { }
+                    }
+
+                    foreach (string child in Directory.EnumerateDirectories(current, "*", SearchOption.TopDirectoryOnly))
+                    {
+                        try
+                        {
+                            string name = Path.GetFileName(child);
+                            var info = new DirectoryInfo(child);
+                            if (name.StartsWith(".", StringComparison.Ordinal)
+                                || (info.Attributes & (FileAttributes.Hidden | FileAttributes.System | FileAttributes.ReparsePoint)) != 0)
+                                continue;
+                            pending.Push(info.FullName);
+                        }
+                        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException
+                            or NotSupportedException or System.Security.SecurityException) { }
+                    }
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException
+                    or NotSupportedException or System.Security.SecurityException) { }
+            }
+        }
+        catch { }
+
+        try
+        {
+            return entries.OrderBy(e => e.Category, StringComparer.OrdinalIgnoreCase)
+                .ThenBy(e => Path.GetFileName(e.FullPath), StringComparer.OrdinalIgnoreCase)
+                .ThenBy(e => e.FullPath, StringComparer.OrdinalIgnoreCase)
+                .ThenBy(e => e.FullPath, StringComparer.Ordinal).ToArray();
+        }
+        catch { return entries.ToArray(); }
+    }
+
+    public static IReadOnlyList<string> ScanUserFolders(string dir)
+    {
+        var folders = new List<string>();
+        try
+        {
+            if (string.IsNullOrWhiteSpace(dir) || !Directory.Exists(dir)) return Array.Empty<string>();
+            string root = Path.GetFullPath(dir);
+            var pending = new Stack<string>();
+            pending.Push(root);
+            while (pending.TryPop(out string? current))
+            {
+                try
+                {
+                    var info = new DirectoryInfo(current);
+                    if (info.Name.StartsWith(".", StringComparison.Ordinal)
+                        || (info.Attributes & (FileAttributes.Hidden | FileAttributes.System | FileAttributes.ReparsePoint)) != 0)
+                        continue;
+                    if (current != root)
+                        folders.Add(string.Join(" / ", Path.GetRelativePath(root, current)
+                            .Split([Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar])));
+                    foreach (string child in Directory.EnumerateDirectories(current)) pending.Push(child);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException
+                    or NotSupportedException or System.Security.SecurityException) { }
+            }
+        }
+        catch { }
+        folders.Sort(StringComparer.OrdinalIgnoreCase);
+        return folders;
+    }
+
+    public static string NormalizeCategoryName(string? name)
+    {
+        if (string.IsNullOrWhiteSpace(name)) throw new ArgumentException(CoreText.T("文件夹名称无效。"));
+        string[] segments = name.Trim().Split(['/', '\\']).Select(s => s.Trim()).ToArray();
+        if (segments.Any(s => s.Length == 0 || s.StartsWith('.') || s.EndsWith('.')
+            || s.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 || s.IndexOfAny(['<', '>', ':', '"', '|', '?', '*']) >= 0))
+            throw new ArgumentException(CoreText.T("文件夹名称无效。"));
+        return string.Join(" / ", segments);
+    }
+
+    public static string ResolveCategoryDirectory(string rootDir, string category)
+    {
+        string root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(rootDir));
+        string dest = string.IsNullOrEmpty(category) ? root
+            : Path.GetFullPath(Path.Combine(root, Path.Combine(NormalizeCategoryName(category).Split(" / "))));
+        string prefix = Path.EndsInDirectorySeparator(root) ? root : root + Path.DirectorySeparatorChar;
+        if (dest != root && !dest.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+            throw new ArgumentException(CoreText.T("文件夹名称无效。"));
+        // Existing links/junctions must never redirect a category operation outside the library.
+        for (string? current = dest; current != null; current = Path.GetDirectoryName(current))
+        {
+            if (Path.Exists(current) && (File.GetAttributes(current) & FileAttributes.ReparsePoint) != 0)
+                throw new ArgumentException(CoreText.T("文件夹名称无效。"));
+            if (string.Equals(current, root, StringComparison.OrdinalIgnoreCase)) break;
+        }
+        return dest;
+    }
+
+    public static string CreateCategoryFolder(string rootDir, string name)
+    {
+        string category = NormalizeCategoryName(name);
+        Directory.CreateDirectory(ResolveCategoryDirectory(rootDir, category));
+        return category;
+    }
+
+    public static (string NewCategory, string OldDir, string NewDir) RenameCategoryFolder(
+        string rootDir, string oldCategory, string newName)
+    {
+        string oldDir = ResolveCategoryDirectory(rootDir, NormalizeCategoryName(oldCategory));
+        string category = NormalizeCategoryName(newName);
+        string newDir = ResolveCategoryDirectory(rootDir, category);
+        if (!Directory.Exists(oldDir)) throw new DirectoryNotFoundException(oldDir);
+        if (string.Equals(oldDir, newDir, StringComparison.OrdinalIgnoreCase))
+            return (NormalizeCategoryName(oldCategory), oldDir, oldDir);
+        if (newDir.StartsWith(oldDir + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+            throw new ArgumentException(CoreText.T("文件夹名称无效。"));
+        if (Directory.Exists(newDir)) throw new IOException(CoreText.T("目标文件夹已存在。"));
+        Directory.CreateDirectory(Path.GetDirectoryName(newDir)!);
+        Directory.Move(oldDir, newDir);
+        foreach (string path in Cache.Keys.Where(p => p.StartsWith(oldDir + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)))
+            Forget(path);
+        return (category, oldDir, newDir);
+    }
+
+    public static void DeleteEmptyCategoryFolder(string rootDir, string category)
+    {
+        string dir = ResolveCategoryDirectory(rootDir, NormalizeCategoryName(category));
+        if (!Directory.Exists(dir)) return;
+        if (Directory.EnumerateFileSystemEntries(dir).Any())
+            throw new IOException(CoreText.T("文件夹非空，请先移走或删除其中的文件。"));
+        Directory.Delete(dir, recursive: false);
+    }
+
+    public static string PlaceLutInCategory(string rootDir, string sourcePath, string targetCategory, bool copy)
+    {
+        string source = Path.GetFullPath(sourcePath);
+        if (!File.Exists(source)) throw new FileNotFoundException(CoreText.T("LUT 文件不存在。"), source);
+        if (!Path.GetExtension(source).Equals(".cube", StringComparison.OrdinalIgnoreCase))
+            throw new ArgumentException(CoreText.T("请选择 .cube 文件。"));
+        if (!copy)
+        {
+            string relative = Path.GetRelativePath(Path.GetFullPath(rootDir), Path.GetDirectoryName(source)!);
+            ResolveCategoryDirectory(rootDir, relative == "." ? "" : relative);
+            if ((File.GetAttributes(source) & FileAttributes.ReparsePoint) != 0)
+                throw new ArgumentException(CoreText.T("文件夹名称无效。"));
+        }
+        string destDir = ResolveCategoryDirectory(rootDir, targetCategory);
+        Directory.CreateDirectory(destDir);
+        string dest = Path.Combine(destDir, Path.GetFileName(source));
+        if (string.Equals(source, dest, StringComparison.OrdinalIgnoreCase)) return source;
+        string stem = Path.GetFileNameWithoutExtension(source);
+        string extension = Path.GetExtension(source);
+        int suffix = 2;
+        while (true)
+        {
+            try
+            {
+                if (copy) File.Copy(source, dest, overwrite: false);
+                else File.Move(source, dest);
+                if (!copy) Forget(sourcePath);
+                return Path.GetFullPath(dest);
+            }
+            catch (IOException) when (Path.Exists(dest))
+            {
+                dest = Path.Combine(destDir, $"{stem} ({suffix++}){extension}");
+            }
+        }
     }
 
     /// <summary>

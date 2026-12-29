@@ -6,7 +6,10 @@ using OpenRevelare.Gui.ViewModels;
 
 namespace OpenRevelare.Gui.Services;
 
-internal readonly record struct CinemaStock(string Path, int PickerIndex, string Name, LutAvailability Availability);
+internal readonly record struct CinemaStock(string Path, int PickerIndex, string Name,
+    LutAvailability Availability, string CategoryKey = "", string CategoryLabel = "");
+
+internal readonly record struct LutCategoryChip(string Key, string Label, int Count);
 
 /// <summary>Debounce the visible stock gallery and share one physical preparation across stocks.</summary>
 internal sealed class CinemaGalleryCoordinator(Lazy<IColorManagementEngine> colorManagement,

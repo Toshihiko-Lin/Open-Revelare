@@ -6,7 +6,7 @@ namespace OpenRevelare.Gui.Views;
 
 internal sealed class CalibrationCollectionGuide : Window
 {
-    public CalibrationCollectionGuide(bool camera)
+    public CalibrationCollectionGuide(bool camera, bool allowSwitch = false)
     {
         Title = Loc.T(camera ? "相机校准素材采集" : "扫描仪校准素材采集");
         Classes.Add("dialog"); Width = 720; Height = 640; MinWidth = 420; MinHeight = 350;
@@ -21,6 +21,12 @@ internal sealed class CalibrationCollectionGuide : Window
             body.Children.Add(phase);
             return phase;
         }
+        if (allowSwitch)
+        {
+            var switchGuide = new Button { Content = Loc.T("扫描仪校准素材采集") };
+            switchGuide.Click += async (_, _) => await new CalibrationCollectionGuide(false).ShowDialog(this);
+            body.Children.Add(switchGuide);
+        }
         if (camera)
         {
             Phase("1. 固定机位与曝光",
@@ -31,7 +37,9 @@ internal sealed class CalibrationCollectionGuide : Window
                 "保持相机电源、ISO、光圈、快门和机位不变，盖严镜头盖并防止其他漏光，拍一张 RAW。不要把快门改得更快，也不要关机。这张登记为暗场。拍完取下镜头盖，注意不要碰动对焦环或机位。");
             Phase("3. 拍摄胶片并试算",
                 "把胶片放回同一片架位置，用刚才固定的设置拍摄。不要因为负片看起来暗就改曝光。需要换设置时，为新设置重新拍无片场和暗场，另建配置。未曝光的橙色片边属于胶片片基，不是无片场。",
-                "从存储卡拷贝原始 RAW。在设备校准中选择相机翻拍，分别选择一张暗场和无片场 RAW，再用“测量相机样本”打开一张同条件的内容 RAW。试算成功后可保存配置。");
+                "暗场和无片场各推荐拍摄 3–5 张 RAW。在校准中心分别多选，再用同条件的实拍 RAW 试算体检。");
+            Phase("RGB 灯板与白光平场",
+                "固定机位、曝光和对焦，取出胶片，分别拍摄红、绿、蓝光各一张 RAW，单独放在同一文件夹。平场请使用同机位的均匀白光参考图。");
             Phase("4. 验证并保存",
                 "可以在不动设备和设置的情况下再拍一组独立参考及同片照片，用于检查稳定性。要验证绝对测量误差，还需要有实测数据的透射目标；不要求先把胶片冲洗成标准状态。不要只凭反转后看起来好看就判定采集已校准。",
                 "在设备校准窗口保存配置。配置会记录参考文件的位置，请保留原片及参考素材。");
@@ -63,6 +71,8 @@ internal sealed class CalibrationCollectionGuide : Window
             Phase("3. 核对参考与测量范围",
                 "标准文件入口会识别参考表、测量字段及输入 ICC，登记摘要和来源。Lab/XYZ 是色度参考，不会被转换成标准密度；输入 ICC 也不代表物理透射测量或负片反转已完成。保存配置不等于已经应用到胶卷。",
                 "需要透射阶梯的实测密度响应时，再展开高级入口。那里使用独立训练/验证扫描及带 ROI 的密度模板；普通 IT8 的 Lab/XYZ 不能直接填入该模板。参考定义、测量条件和材料范围必须来自实际参考，不从文件扩展名或扫描仪型号猜测。");
+            Phase("RGB 灯板与白光平场",
+                "固定机位、曝光和对焦，取出胶片，分别拍摄红、绿、蓝光各一张 RAW，单独放在同一文件夹。平场请使用同机位的均匀白光参考图。");
             Phase("4. 验证并保存", "在设备校准窗口保存配置。配置会记录参考文件的位置，请保留原片及参考素材。");
         }
         var close = new Button { Content = Loc.T("关闭"), IsCancel = true };

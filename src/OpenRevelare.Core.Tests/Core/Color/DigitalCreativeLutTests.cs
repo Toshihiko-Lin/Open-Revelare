@@ -137,6 +137,13 @@ public sealed class DigitalCreativeLutTests : IDisposable
         di.DigitalCreativeLutStrength = 0;
         Assert.Equal(pure.Fingerprint, Render(p).Fingerprint);
         Assert.Equal(pure.Pixels.Data, Render(p).Pixels.Data);
+        di.DigitalCreativeLutStrength = .5;
+        var modern = Render(p);
+        di.Aces2Reference = Aces2ReferenceMode.CinemaReference;
+        var cinema = Render(p);
+        Assert.NotEqual(modern.Fingerprint, cinema.Fingerprint);
+        Assert.NotEqual(modern.Pixels.Data, cinema.Pixels.Data);
+        di.Aces2Reference = Aces2ReferenceMode.ModernDisplay;
         di.Finish.BlackPoint = .04;
         foreach (double weight in new[] { .5, 1 })
         {
@@ -178,23 +185,29 @@ public sealed class DigitalCreativeLutTests : IDisposable
         }
     }
 
-    [Fact]
-    public void Pq_blends_absolute_codes_before_trim_and_derives_the_matched_template()
+    [Theory]
+    [InlineData(Aces2ReferenceMode.ModernDisplay)]
+    [InlineData(Aces2ReferenceMode.CinemaReference)]
+    public void Pq_blends_absolute_codes_before_trim_and_derives_the_matched_template(Aces2ReferenceMode mode)
     {
         var p = Digital();
         var pure = Render(p);
         Attach(p, "Rec.2020 PQ");
         Assert.Equal(pure.Fingerprint, Render(p).Fingerprint);
+        p.CinemaDiSettings.Aces2Reference = mode;
         p.HdrPeakNits = 600;
         p.CinemaDiSettings.DigitalCreativeLutStrength = .5;
         p.ActiveFinish.BlackPoint = .02;
         var master = Render(p);
         var expected = (float[])Film.Clone();
         LogEncoding.ToCineonDi(expected, p);
-        Aces2Output.RenderRec2020Linear(expected, 600);
+        bool relative = mode == Aces2ReferenceMode.ModernDisplay;
+        Aces2Output.RenderRec2020Linear(expected, relative ? 100d * p.ResolvedOutputTarget.HighlightHeadroom : 600,
+            relative ? Aces2Output.ModernDisplaySceneGain : 1d);
+        float white = relative ? OutputTarget.ReferenceWhiteNits : 100f;
         float[] post = [.55f, .46f, .42f];
         for (int i = 0; i < expected.Length; i++)
-            expected[i] = (Pq.FromNits(expected[i] * 100) + post[i % 3]) / 2;
+            expected[i] = (Pq.FromNits(expected[i] * white) + post[i % 3]) / 2;
         Pq.DecodeToCarrier(expected, OutputTarget.ReferenceWhiteNits);
         PrintStockCatalog.MapPeak(expected, 1000, p.ResolvedOutputTarget);
         var basePixels = (float[])expected.Clone();
@@ -217,6 +230,43 @@ public sealed class DigitalCreativeLutTests : IDisposable
     private static void AssertClose(float[] expected, float[] actual)
     {
         for (int i = 0; i < expected.Length; i++) Assert.InRange(Math.Abs(expected[i] - actual[i]), 0, .00003f);
+    }
+
+    [Fact]
+    public void Reference_roundtrips_and_migrates_legacy_white_settings()
+    {
+        var p = Digital();
+        string path = Path.Combine(_dir.FullName, "white.ncproj");
+        var sdr = Render(p);
+        p.CinemaDiSettings.Aces2Reference = Aces2ReferenceMode.CinemaReference;
+        Assert.NotEqual(sdr.Fingerprint, Render(p).Fingerprint);
+        p.HdrPeakNits = 1000;
+        Project.Save(path, new Project.Data { Frames = [new() { Params = p, SourcePath = FilePath }] });
+        var saved = File.ReadAllText(path);
+        Assert.Contains("aces2_reference", saved);
+        Assert.Contains("cinema_reference", saved);
+        Assert.DoesNotContain("hdr_white_mode", saved);
+        Assert.Equal(Aces2ReferenceMode.CinemaReference, Project.Load(path).Frames[0].Params.CinemaDiSettings.Aces2Reference);
+        var json = System.Text.Json.Nodes.JsonNode.Parse(saved)!;
+        var di = json["frames"]![0]!["cinema_di"]!.AsObject();
+        di.Remove("aces2_reference");
+        di["hdr_white_mode"] = "absolute_cinema";
+        File.WriteAllText(path, json.ToJsonString());
+        Assert.Equal(Aces2ReferenceMode.CinemaReference, Project.Load(path).Frames[0].Params.CinemaDiSettings.Aces2Reference);
+        di["aces2_reference"] = "modern_display";
+        File.WriteAllText(path, json.ToJsonString());
+        Assert.Equal(Aces2ReferenceMode.ModernDisplay, Project.Load(path).Frames[0].Params.CinemaDiSettings.Aces2Reference);
+        di.Remove("aces2_reference");
+        di.Remove("hdr_white_mode");
+        di["scene_adapter"] = NegativeSceneAdapter.LegacyRec709Id;
+        File.WriteAllText(path, json.ToJsonString());
+        var relative = Project.Load(path).Frames[0].Params;
+        Assert.Equal(Aces2ReferenceMode.ModernDisplay, relative.CinemaDiSettings.Aces2Reference);
+        Assert.NotEqual(RenderParametersKey.Controls(p, Di), RenderParametersKey.Controls(relative, Di));
+        Assert.NotEqual(Render(p).Fingerprint, Render(relative).Fingerprint);
+        di["scene_adapter"] = "unknown";
+        File.WriteAllText(path, json.ToJsonString());
+        Assert.Throws<InvalidDataException>(() => Project.Load(path));
     }
 
     [Fact]

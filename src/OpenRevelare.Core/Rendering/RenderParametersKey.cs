@@ -84,7 +84,7 @@ public static class RenderParametersKey
         }
         k.Bits(p.LccFlatField is { } field ? Fields.GetValue(field, static _ => new(Interlocked.Increment(ref _nextIdentity))).Value : 0);
         k.Matrix(p.DecoupleMatrix); k.Bits((int)p.DecoupleMode); k.Matrix(p.DecoupleChromaMatrix); k.Array(p.DecoupleChromaAmp);
-        k.Matrix(p.InputPrimaries); k.Array(p.InputWhitePoint);
+        k.Matrix(p.SystemDensityMatrix); k.Matrix(p.InputPrimaries); k.Array(p.InputWhitePoint);
         k.Add(p.DustEnabled);
         if (p.DustEnabled)
         {
@@ -129,6 +129,7 @@ public static class RenderParametersKey
             else
             {
                 k.Bits((int)cinema.DigitalDrt);
+                k.Bits((int)cinema.Aces2Reference);
                 if (p.OutputIntent != OutputIntent.None && p.UsesCreativeLut(version))
                 {
                     var look = cinema.DigitalCreativeContract!;

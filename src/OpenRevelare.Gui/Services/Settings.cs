@@ -50,6 +50,11 @@ public static class Settings
 {
     public sealed class Model
     {
+        public string? LastCameraCaptureProfileId { get; set; }
+        public CaptureWorkflowMode LastCameraCaptureMode { get; set; } = CaptureWorkflowMode.RecordUpstream;
+        public string? LastScannerCaptureProfileId { get; set; }
+        public CaptureWorkflowMode LastScannerCaptureMode { get; set; } = CaptureWorkflowMode.RecordUpstream;
+
         public int OnboardingVersion { get; set; }
         public bool DiGraphCollapsed { get; set; }
         private static double? PaneSize(double? value, double min, double max) =>

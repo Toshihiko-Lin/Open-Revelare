@@ -105,6 +105,7 @@ internal static class ProjectCodec
     private static JsonObject SerRollMeta(Project.RollMeta rm, bool di = true)
     {
         rm.CaptureWorkflow?.Validate();
+        rm.FilmSystemProfile?.Validate();
         var d = new JsonObject
         {
             ["input_type"] = rm.InputType,
@@ -126,6 +127,9 @@ internal static class ProjectCodec
             d["cal_rgb_paths"] = o;
         }
         if (rm.LccPath is not null) d["lcc_path"] = rm.LccPath;
+        if (rm.OpticalCalibrationStale) d["optical_calibration_stale"] = true;
+        if (rm.FilmSystemProfile is not null)
+            d["film_system_profile"] = JsonSerializer.SerializeToNode(rm.FilmSystemProfile);
         if (rm.CaptureWorkflow is not null)
             d["capture_workflow"] = JsonSerializer.SerializeToNode(rm.CaptureWorkflow);
         if (rm.LccEnabled is { } enabled) d["lcc_enabled"] = enabled;
@@ -153,6 +157,8 @@ internal static class ProjectCodec
         {
             RollWorkflow = ReadWorkflow(d),
             RollCalibration = d["roll_calibration"]?.Deserialize<RollCalibration>(WorkflowJson),
+            OpticalCalibrationStale = Bool(d, "optical_calibration_stale", false),
+            FilmSystemProfile = d["film_system_profile"]?.Deserialize<FilmSystemProfile>(),
             CaptureWorkflow = d["capture_workflow"]?.Deserialize<CaptureWorkflowRun>(),
             InputType = Str(d, "input_type", "raw"),
             SourcePath = Str(d, "source_path", "B"),
@@ -170,6 +176,7 @@ internal static class ProjectCodec
         DesCalibrationDiagnostics(d["calibration_diagnostics"] as JsonObject, result);
         result.RollCalibration?.Validate();
         result.CaptureWorkflow?.Validate();
+        result.FilmSystemProfile?.Validate();
         return result;
     }
 
@@ -271,8 +278,8 @@ internal static class ProjectCodec
             ["wb_offset"] = new JsonArray(0.0, 0.0, 0.0),
             ["chroma_channel_scale"] = Arr(p.ChromaChannelScale),
             ["scan_exposure_ev"] = 0.0,
-            // Input colour space. Written only when it departs from the sRGB default, so a
-            // project that never touched it stays byte-identical to one from an older build.
+            // Frozen Layer 2 inputs also travel with detached frame and batch snapshots.
+            ["system_density_matrix"] = p.SystemDensityMatrix is { } sm ? SerializeDensity(sm) : null,
             ["input_primaries"] = p.InputPrimaries is { } ip
                 ? new JsonArray(ip[0, 0], ip[0, 1], ip[1, 0], ip[1, 1], ip[2, 0], ip[2, 1])
                 : null,
@@ -454,6 +461,7 @@ internal static class ProjectCodec
         {
             new CurvePointConverter(),
             new TokenConverter<CinemaDiRenderBranch>("digital_cinema", "film_print"),
+            new TokenConverter<Aces2ReferenceMode>("modern_display", "cinema_reference"),
             new TokenConverter<DigitalCinemaDrt>("classic_v1", "aces2_v1"),
             new TokenConverter<DarkroomBlackPointMode>("paper_proof", "display_balanced"),
         },
@@ -524,6 +532,7 @@ internal static class ProjectCodec
             // Deliberately not read back. A stored 3.05 described a chroma boost compensating for
             // a colour-space conversion the pipeline was missing; that conversion now exists
             // (InputTransform / OutputRender), so honouring the old number would double up.
+            SystemDensityMatrix = DeserializeDensity(d["system_density_matrix"]),
             InputPrimaries = Xy3(d, "input_primaries"),
             InputWhitePoint = d["input_white_point"] is JsonArray wa && wa.Count == 2
                 ? new[] { wa[0]!.GetValue<double>(), wa[1]!.GetValue<double>() }
@@ -608,6 +617,9 @@ internal static class ProjectCodec
             p.ModernSettings = d["modern"]?.Deserialize<ModernModeSettings>(WorkflowJson) ?? p.ModernSettings;
             string flatLut = p.PrintLut;
             p.CinemaDiSettings = d["cinema_di"]?.Deserialize<CinemaDiModeSettings>(WorkflowJson) ?? p.CinemaDiSettings;
+            if (d["cinema_di"] is JsonObject settings && !settings.ContainsKey("aces2_reference") &&
+                settings["hdr_white_mode"]?.GetValue<string>() == "absolute_cinema")
+                p.CinemaDiSettings.Aces2Reference = Aces2ReferenceMode.CinemaReference;
             p.DarkroomSettings = d["darkroom"]?.Deserialize<DarkroomModeSettings>(WorkflowJson) ?? p.DarkroomSettings;
             var cinema = p.CinemaDiSettings;
             if (v7)
@@ -616,7 +628,7 @@ internal static class ProjectCodec
                     || d["darkroom"]?["black_point_mode"] is null)
                     throw new InvalidDataException("Missing v7 render settings.");
                 if (d["cinema_di"]?["scene_adapter"] is { } adapter &&
-                    adapter.GetValue<string>() != NegativeSceneAdapter.Id)
+                    !NegativeSceneAdapter.IsSupportedId(adapter.GetValue<string>()))
                     throw new InvalidDataException("Unsupported Cinema DI scene adapter.");
                 var stock = d["cinema_di"]?["film_print"];
                 cinema.PrintLut = stock?["path"]?.GetValue<string>() ?? "";
@@ -624,11 +636,15 @@ internal static class ProjectCodec
                 cinema.ExternalContract = stock?["contract"]?.Deserialize<ExternalPrintContract>(WorkflowJson);
                 if (stock != null && stock["source"]?.GetValue<string>() != (PrintStockCatalog.Find(cinema.PrintLut) != null ? "pack" : cinema.ExternalContract == null ? "legacy" : "external"))
                     throw new InvalidDataException("Inconsistent film_print source.");
-                if (PrintStockCatalog.Find(cinema.PrintLut) is { } pack &&
-                    (cinema.ExternalContract != null || stock?["revision"]?.GetValue<int>() != PrintStockCatalog.Revision ||
-                     stock?["sdr_sha256"]?.GetValue<string>() != pack.Sdr.Sha256 ||
-                     stock?["hdr_sha256"]?.GetValue<string>() != pack.Hdr.Sha256))
-                    throw new InvalidDataException("Print stock revision or member hash mismatch.");
+                if (PrintStockCatalog.Find(cinema.PrintLut) != null)
+                {
+                    int? revision = stock?["revision"]?.GetValue<int>();
+                    string? sdrSha = stock?["sdr_sha256"]?.GetValue<string>();
+                    string? hdrSha = stock?["hdr_sha256"]?.GetValue<string>();
+                    if (cinema.ExternalContract != null || revision is null or < 1 or > PrintStockCatalog.Revision ||
+                        string.IsNullOrWhiteSpace(sdrSha) || string.IsNullOrWhiteSpace(hdrSha))
+                        throw new InvalidDataException("Invalid print stock pack metadata.");
+                }
                 if (cinema.RenderBranch == CinemaDiRenderBranch.FilmPrint)
                     cinema.PrintFinish ??= cinema.Finish.Clone();
             }
@@ -636,8 +652,7 @@ internal static class ProjectCodec
             {
                 // Earlier relink tools could update only the flat path.
                 if (string.IsNullOrEmpty(p.PrintLut)) cinema.PrintLut = flatLut;
-                cinema.MigrateLegacy();
-                cinema.LegacyDigital &= p.RenderWorkflow == RenderWorkflowMode.CinemaDi;
+                cinema.MigrateLegacy(preserveLegacyDigital: p.RenderWorkflow == RenderWorkflowMode.CinemaDi);
                 p.DarkroomSettings.BlackPointMode = DarkroomBlackPointMode.PaperProof;
                 p.DarkroomSettings.PrePaperContrast = 1;
             }
@@ -672,6 +687,27 @@ internal static class ProjectCodec
     }
 
     // ── JSON helpers ──────────────────────────────────────────────────────────
+    private static JsonArray SerializeDensity(double[,] matrix)
+    {
+        FilmSystemProfile.ValidateDensity(matrix);
+        var rows = new JsonArray();
+        for (int i = 0; i < 3; i++) rows.Add(new JsonArray(matrix[i, 0], matrix[i, 1], matrix[i, 2]));
+        return rows;
+    }
+
+    private static double[,]? DeserializeDensity(JsonNode? node)
+    {
+        if (node is null) return null;
+        var rows = node.Deserialize<double[][]>();
+        if (rows is not { Length: 3 } || rows.Any(row => row is not { Length: 3 }))
+            throw new InvalidDataException("Invalid system density matrix.");
+        var matrix = new double[3, 3];
+        for (int i = 0; i < 3; i++)
+            for (int j = 0; j < 3; j++) matrix[i, j] = rows[i][j];
+        FilmSystemProfile.ValidateDensity(matrix);
+        return matrix;
+    }
+
     private static JsonArray Arr(double[] v) => new(v[0], v[1], v[2]);
     private static JsonArray Pts(List<(double X, double Y)> pts)
         => new(pts.Select(p => (JsonNode)new JsonArray(p.X, p.Y)).ToArray());

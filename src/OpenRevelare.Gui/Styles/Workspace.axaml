@@ -257,6 +257,46 @@
         <Setter Property="MinHeight" Value="24" />
         <Setter Property="CornerRadius" Value="{DynamicResource RadiusSm}" />
     </Style>
+    <Style Selector="ToggleButton.hdrQuickToggle, Button.hdrQuickSettings, ToggleButton.hdrInlineToggle">
+        <Setter Property="Background" Value="{DynamicResource Panel2Brush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource BorderSoftBrush}" />
+        <Setter Property="HorizontalContentAlignment" Value="Center" />
+        <Setter Property="MinWidth" Value="0" />
+    </Style>
+    <Style Selector="ToggleButton.hdrQuickToggle:pointerover /template/ ContentPresenter#PART_ContentPresenter,
+                     Button.hdrQuickSettings:pointerover /template/ ContentPresenter#PART_ContentPresenter,
+                     ToggleButton.hdrInlineToggle:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="{DynamicResource ControlHoverBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush2}" />
+    </Style>
+    <Style Selector="ToggleButton.hdrQuickToggle.hdrActive, Button.hdrQuickSettings.hdrActive, ToggleButton.hdrInlineToggle.hdrActive,
+                     Button.renderSummary.hdrActive">
+        <Setter Property="Foreground" Value="{DynamicResource AccentTextBrush}" />
+    </Style>
+    <Style Selector="ToggleButton.hdrQuickToggle.hdrActive /template/ ContentPresenter#PART_ContentPresenter,
+                     Button.hdrQuickSettings.hdrActive /template/ ContentPresenter#PART_ContentPresenter,
+                     ToggleButton.hdrInlineToggle.hdrActive /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="{DynamicResource AccentSoftBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+        <Setter Property="Foreground" Value="{DynamicResource AccentTextBrush}" />
+    </Style>
+    <Style Selector="ToggleButton.hdrQuickToggle:focus-visible /template/ ContentPresenter#PART_ContentPresenter,
+                     Button.hdrQuickSettings:focus-visible /template/ ContentPresenter#PART_ContentPresenter,
+                     ToggleButton.hdrInlineToggle:focus-visible /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="BorderBrush" Value="{DynamicResource FocusBrush}" />
+    </Style>
+    <Style Selector="Ellipse.hdrStatusDot">
+        <Setter Property="Stroke" Value="{DynamicResource TextMuteBrush}" />
+        <Setter Property="StrokeThickness" Value="1" />
+    </Style>
+    <Style Selector="ToggleButton.hdrQuickToggle.hdrActive Ellipse.hdrStatusDot">
+        <Setter Property="Stroke" Value="{DynamicResource AccentBrush}" />
+        <Setter Property="Fill" Value="{DynamicResource AccentBrush}" />
+    </Style>
+    <Style Selector="Button.renderSummary.hdrActive /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="{DynamicResource AccentSoftBrush}" />
+        <Setter Property="Foreground" Value="{DynamicResource AccentTextBrush}" />
+    </Style>
     <Style Selector="Border.taskRow">
         <Setter Property="Background" Value="{DynamicResource Panel2Brush}" />
         <Setter Property="CornerRadius" Value="{DynamicResource RadiusMd}" />
@@ -757,6 +797,7 @@
     </Style>
     <Style Selector="Grid#SerialGraph Button.icon">
         <Setter Property="Padding" Value="0" />
+        <Setter Property="MinHeight" Value="0" />
         <Setter Property="Height" Value="20" />
         <Setter Property="Width" Value="20" />
     </Style>
@@ -765,6 +806,18 @@
         <Setter Property="VerticalAlignment" Value="Stretch" />
         <Setter Property="HorizontalContentAlignment" Value="Stretch" />
         <Setter Property="Padding" Value="5,0" />
+    </Style>
+    <Style Selector="Grid#SerialGraph Button.diStage">
+        <Setter Property="Padding" Value="5,0,20,0" />
+    </Style>
+    <Style Selector="Grid#SerialGraph Button.diTap">
+        <Setter Property="VerticalAlignment" Value="Bottom" />
+        <Setter Property="HorizontalAlignment" Value="Right" />
+        <Setter Property="Foreground" Value="{DynamicResource TextDimBrush}" />
+    </Style>
+    <Style Selector="Grid#SerialGraph Button.diTap.tapped">
+        <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
     </Style>
     <Style Selector="Grid#GradingConsole Button.stockCard">
         <Setter Property="Width" Value="130" />
@@ -775,7 +828,7 @@
         <Setter Property="BorderThickness" Value="2" />
         <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush2}" />
     </Style>
-    <Style Selector="Grid#GradingConsole Button.stockCard.chosen">
+    <Style Selector="Grid#GradingConsole Button.stockCard.chosen, Grid#GradingConsole Button.btnMicro.chosen">
         <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
         <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
     </Style>

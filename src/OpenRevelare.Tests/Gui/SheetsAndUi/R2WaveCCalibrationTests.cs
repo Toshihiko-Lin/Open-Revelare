@@ -137,18 +137,17 @@ public sealed class R2WaveCCalibrationTests
     private static Button Action(Window dialog, string label) =>
         dialog.GetVisualDescendants().OfType<Button>().Single(b => Equals(b.Content, Loc.T(label)));
 
-    private static bool Complete(Window dialog, int index) =>
-        Assert.IsType<string>(Named<Button>(dialog, $"Readiness{index}").Content).StartsWith('✓');
-
-    private static ComboBox Picker(Window dialog) => dialog.GetVisualDescendants().OfType<ComboBox>()
-        .Single(c => c.PlaceholderText == Loc.T("选择已保存的配置"));
+    private static ListBox Picker(Window dialog) => Named<ListBox>(dialog, "ProfileListBox");
 
     private static void SelectProfile(Window dialog, string name)
     {
         var picker = Picker(dialog);
-        picker.SelectedItem = name;
+        picker.SelectedItem = picker.Items.Cast<DeviceCalibrationProfile>().Single(p => p.Name == name);
         Dispatcher.UIThread.RunJobs();
     }
+
+    private static string? SelectedName(Window dialog) => (Picker(dialog).SelectedItem as DeviceCalibrationProfile)?.Name;
+    private static string? Readiness(Window dialog) => Named<TextBlock>(dialog, "ReadinessBadge").Text;
 
     private static DeviceCalibrationProfile Profile(bool scanner)
     {
@@ -180,6 +179,38 @@ public sealed class R2WaveCCalibrationTests
     }
 
     [AvaloniaFact]
+    public void Delete_requires_confirmation_and_returns_to_an_empty_draft_without_removing_references()
+    {
+        var profile = Profile(false);
+        var dialog = new DeviceCalibrationDialog();
+        dialog.Show();
+        try
+        {
+            var delete = Named<Button>(dialog, "DeleteProfileButton");
+            Assert.False(delete.IsEnabled);
+            SelectProfile(dialog, profile.Name);
+            Assert.True(delete.IsEnabled);
+            Click(delete);
+            Dispatcher.UIThread.RunJobs();
+            Click(Action(Assert.Single(dialog.OwnedWindows), "取消"));
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(profile.Name, SelectedName(dialog));
+            Assert.True(delete.IsEnabled);
+            Click(delete);
+            Dispatcher.UIThread.RunJobs();
+            Click(Action(Assert.Single(dialog.OwnedWindows), "删除配置"));
+            Dispatcher.UIThread.RunJobs();
+            Assert.Null(SelectedName(dialog));
+            Assert.False(delete.IsEnabled || dialog.IsDirty);
+            Assert.True(Named<StackPanel>(dialog, "GoalPickerView").IsVisible);
+            Assert.DoesNotContain(profile.Name, Picker(dialog).Items.Cast<DeviceCalibrationProfile>().Select(p => p.Name));
+            Assert.False(File.Exists(Path.Combine(Settings.DataDir, "device-calibrations", profile.Id + ".json")));
+            Assert.Empty(DeviceCalibrationStore.CheckReferences(profile));
+        }
+        finally { dialog.Close(); }
+    }
+
+    [AvaloniaFact]
     public void Draft_cancel_restores_selection_and_save_clears_dirty_state()
     {
         var first = Profile(false);
@@ -193,15 +224,15 @@ public sealed class R2WaveCCalibrationTests
             var model = dialog.GetVisualDescendants().OfType<TextBox>().Single(b => b.Text == first.DeviceModel);
             model.Text = "";
             Assert.True(dialog.IsDirty);
-            Assert.False(Complete(dialog, 1));
+            Assert.Equal(Loc.T("未完成"), Readiness(dialog));
             SelectProfile(dialog, second.Name);
             var prompt = Assert.Single(dialog.OwnedWindows);
             Click(Action(prompt, "取消"));
             Dispatcher.UIThread.RunJobs();
-            Assert.Equal(first.Name, Picker(dialog).SelectedItem);
+            Assert.Equal(first.Name, SelectedName(dialog));
             Assert.True(dialog.IsDirty);
             model.Text = "Edited model";
-            Assert.True(Complete(dialog, 1));
+            Assert.Equal(Loc.T("已登记"), Readiness(dialog));
             Click(Action(dialog, "保存配置"));
             Assert.False(dialog.IsDirty);
             Assert.Equal(Loc.T("已保存配置，尚未应用到当前卷"), Named<TextBlock>(dialog, "OperationStatus").Text);
@@ -227,18 +258,18 @@ public sealed class R2WaveCCalibrationTests
             SelectProfile(dialog, profile.Name);
             var model = dialog.GetVisualDescendants().OfType<TextBox>().Single(b => b.Text == profile.DeviceModel);
             model.Text = "";
-            foreach (string label in new[] { "新建", "导入配置…" })
+            foreach (string label in new[] { "+ 新建校准…", "导入…" })
             {
                 Click(Action(dialog, label));
                 Dispatcher.UIThread.RunJobs();
                 Click(Action(Assert.Single(dialog.OwnedWindows), "取消"));
                 Dispatcher.UIThread.RunJobs();
                 Assert.True(dialog.IsDirty);
-                Assert.Equal(profile.Name, Picker(dialog).SelectedItem);
+                Assert.Equal(profile.Name, SelectedName(dialog));
             }
             void NewWithSave()
             {
-                Click(Action(dialog, "新建"));
+                Click(Named<Button>(dialog, "NewProfileButton"));
                 Dispatcher.UIThread.RunJobs();
                 Click(Action(Assert.Single(dialog.OwnedWindows), "保存更改"));
                 Dispatcher.UIThread.RunJobs();
@@ -249,9 +280,31 @@ public sealed class R2WaveCCalibrationTests
             model.Text = "Model B";
             NewWithSave();
             Assert.False(dialog.IsDirty);
-            Assert.Null(Picker(dialog).SelectedItem);
+            Assert.Null(SelectedName(dialog));
             SelectProfile(dialog, profile.Name);
             Assert.Equal("Model B", model.Text);
+        }
+        finally { dialog.Close(); }
+    }
+
+    [AvaloniaTheory]
+    [InlineData(0, CaptureSignalState.Unknown, DeviceCalibrationCapability.RecordUpstream)]
+    [InlineData(1, CaptureSignalState.LinearDeviceChannels, DeviceCalibrationCapability.ScannerInputIcc)]
+    [InlineData(2, CaptureSignalState.ColorManagedPixels, DeviceCalibrationCapability.RecordUpstream)]
+    public void Scanner_question_routes_only_unconverted_pixels_to_icc(int answer, CaptureSignalState state, DeviceCalibrationCapability capability)
+    {
+        var dialog = new DeviceCalibrationDialog();
+        dialog.Show();
+        try
+        {
+            Click(Named<Button>(dialog, "GoalScannerIcc"));
+            Named<ComboBox>(dialog, "ScannerIccAnswer").SelectedIndex = answer;
+            Named<TextBox>(dialog, "DeviceModel").Text = "Scanner";
+            Click(Named<Button>(dialog, "SaveProfileButton"));
+            var saved = Assert.IsType<DeviceCalibrationProfile>(Picker(dialog).SelectedItem);
+            Assert.Equal(CalibrationDeviceKind.Scanner, saved.Kind);
+            Assert.Equal(state, saved.InputState);
+            Assert.Equal(capability, saved.EffectiveCapability());
         }
         finally { dialog.Close(); }
     }
@@ -265,30 +318,37 @@ public sealed class R2WaveCCalibrationTests
         dialog.Show();
         try
         {
-            Assert.Equal(108, Named<Border>(dialog, "ReadinessSummary").Bounds.Height);
-            Assert.All(Enumerable.Range(1, 4), i => Assert.False(Complete(dialog, i)));
-            var nav = dialog.GetVisualDescendants().OfType<ListBox>().Single(b => b.Classes.Contains("preferencesNav"));
-            Click(Named<Button>(dialog, "Readiness2"));
-            Dispatcher.UIThread.RunJobs();
-            Assert.Equal(2, nav.SelectedIndex);
-            Assert.Contains(dialog.GetVisualDescendants().OfType<ComboBox>(), c => c.IsKeyboardFocusWithin);
-            Assert.False(dialog.IsDirty);
+            Assert.True(Named<StackPanel>(dialog, "GoalPickerView").IsVisible);
+            foreach (string goal in new[] { "CameraDarkOpen", "CameraRgbLight", "CameraFlatField", "ScannerIcc", "ScannerDensity", "RecordUpstream" })
+            {
+                Click(Named<Button>(dialog, "Goal" + goal));
+                dialog.UpdateLayout();
+                Assert.True(Named<StackPanel>(dialog, "EditorView").IsVisible);
+                Assert.Equal(Loc.T("未完成"), Readiness(dialog));
+                Assert.False(dialog.IsDirty);
+                Click(Named<Button>(dialog, "NewProfileButton"));
+            }
             SelectProfile(dialog, camera.Name);
-            Assert.All(Enumerable.Range(1, 4), i => Assert.True(Complete(dialog, i)));
+            Assert.Equal(Loc.T("已登记"), Readiness(dialog));
+            Click(Named<Button>(dialog, "DuplicateProfileButton"));
+            Assert.True(dialog.IsDirty);
+            Click(Action(dialog, "保存配置"));
+            var copy = Assert.IsType<DeviceCalibrationProfile>(Picker(dialog).SelectedItem);
+            Assert.NotEqual(camera.Id, copy.Id);
+            Assert.Equal(camera.References, copy.References);
             SelectProfile(dialog, scanner.Name);
-            Assert.All(Enumerable.Range(1, 4), i => Assert.True(Complete(dialog, i)));
-            Assert.Contains("3/3", Named<Button>(dialog, "Readiness3").Content?.ToString());
-            nav.SelectedIndex = 3;
+            Assert.Equal(Loc.T("已登记"), Readiness(dialog));
+            Named<Expander>(dialog, "AdvancedDetails").IsExpanded = true;
             dialog.UpdateLayout();
-            var remove = Action(dialog, "移除选中参考");
+            var remove = Named<Button>(dialog, "RemoveReferenceButton");
             Assert.False(remove.IsEnabled);
-            var files = dialog.GetVisualDescendants().OfType<ListBox>().Single(b => b != nav && b.Items.Count == 3);
+            var files = Named<ListBox>(dialog, "ReferenceList");
+            Assert.Equal(3, files.Items.Count);
             files.SelectedIndex = 1;
             Assert.True(remove.IsEnabled);
             Click(remove);
             Assert.False(remove.IsEnabled);
-            Assert.False(Complete(dialog, 3));
-            Assert.False(Complete(dialog, 4));
+            Assert.Equal(Loc.T("未完成"), Readiness(dialog));
             Assert.True(dialog.IsDirty);
             Click(Action(dialog, "保存配置"));
             Assert.False(dialog.IsDirty);

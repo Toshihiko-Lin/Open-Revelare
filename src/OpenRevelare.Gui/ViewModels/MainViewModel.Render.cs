@@ -202,12 +202,13 @@ public partial class MainViewModel
         if (working is null) return;
         WorkingFrame source = interactiveSource ?? working;
         bool log = ShowLogView;
-        bool logLights = log && IsCinemaDiWorkflow && !IsFilmCalibrationOpen && !PreviewBypass.Lights;
+        var monitorNode = DiMonitorNode;
+        bool logLights = log && monitorNode == DiNodeId.PrinterLights && !PreviewBypass.Lights;
         bool needsBitmap = !log || Avalonia.Application.Current is not null;
         int plot = AnalysisPlotIndex;
         p = log ? ForPreview(p) : DiagnosticPreviewParams(ForPreview(WithDustReviewPreview(p)).Clone());
         // PreparedKey hashes the effective snapshot, including the selected LUT and all finish fields.
-        var bypass = PreviewBypass;
+        var bypass = monitorNode == DiNodeId.PrintFilm ? PreviewBypass with { Trim = true } : PreviewBypass;
         if (!log && bypass != default) p = bypass.ApplyPreviewBypass(p);
         if (IsDarkroomWorkflow) p.HdrPeakNits = 0;
         ColorPipelineVersion pipelineVersion = _colorPipelineVersion;
@@ -290,7 +291,7 @@ public partial class MainViewModel
         void Apply()
         {
             using var publishTrace = RenderTrace.Scope("preview.publish");
-            if (_disposed || log != ShowLogView || ct.IsCancellationRequested || !ReferenceEquals(frame, CurrentFrame)
+            if (_disposed || log != ShowLogView || monitorNode != DiMonitorNode || ct.IsCancellationRequested || !ReferenceEquals(frame, CurrentFrame)
                 || !ReferenceEquals(working, _previewWorking) || pipelineVersion != _colorPipelineVersion
                 || (interactiveSource is not null && (!_interacting || _showingNegative || _showingBeforeEdits))
                 || sourceStamp is { IsCurrent: false })

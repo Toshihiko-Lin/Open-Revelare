@@ -332,8 +332,19 @@ public partial class MainWindow : Window
                     if (args.PropertyName == nameof(MainViewModel.SelectedDiNode)) SelectDiDeck(vm.SelectedDiNode);
                     if (args.PropertyName is nameof(MainViewModel.DiSignalStatusText) or nameof(MainViewModel.SelectedDiNode))
                         UpdateDiNodes(vm);
+                    if (args.PropertyName == nameof(MainViewModel.IsCinemaDiWorkflow)
+                        || args.PropertyName == nameof(MainViewModel.ShowStockCards)
+                        || vm.IsCinemaDiWorkflow && (args.PropertyName == nameof(MainViewModel.LutCategories)
+                        || args.PropertyName == nameof(MainViewModel.SelectedLutCategoryKey)
+                        || args.PropertyName == nameof(MainViewModel.ShowLutCategories)))
+                        UpdateLutCategories(vm);
                     if (args.PropertyName == nameof(MainViewModel.CinemaLutPreviews) ||
-                        vm.IsCinemaDiWorkflow && args.PropertyName is nameof(MainViewModel.PrintLutIndex) or nameof(MainViewModel.CinemaStocks)) UpdateStockCards(vm);
+                        vm.IsCinemaDiWorkflow && (args.PropertyName == nameof(MainViewModel.PrintLutIndex)
+                            || args.PropertyName == nameof(MainViewModel.CinemaStocks)
+                            || args.PropertyName == nameof(MainViewModel.LutSearchQuery)
+                            || args.PropertyName == nameof(MainViewModel.LutCategories)
+                            || args.PropertyName == nameof(MainViewModel.SelectedLutCategoryKey)))
+                        UpdateStockCards(vm);
                     if (args.PropertyName is nameof(MainViewModel.PrintLutIndex) or nameof(MainViewModel.CurrentFramePosition))
                         RefreshTimeline();
                     if (args.PropertyName is nameof(MainViewModel.IsOnboardingActive) or nameof(MainViewModel.OnboardingStep))
@@ -1687,9 +1698,18 @@ public partial class MainWindow : Window
         else if (ctrl && e.Key == Key.N) { OnOpenClick(this, e); e.Handled = true; }
         else if (ctrl && e.Key == Key.O && img) { OnAddImagesClick(this, e); e.Handled = true; }
         else if (ctrl && e.Key == Key.E && img) { OnExportClick(this, e); e.Handled = true; }
+        else if (e.KeyModifiers == (Accel | KeyModifiers.Shift) && e.Key == Key.H)
+        { e.Handled = ToggleWorkspaceHdr(); }
         else if (ctrl && shift && e.Key == Key.T) { OnToggleThemeClick(this, e); e.Handled = true; }
         else if (ctrl && e.Key == Key.OemComma) { OnPreferencesClick(this, e); e.Handled = true; }
         base.OnKeyDown(e);
+    }
+
+    private bool ToggleWorkspaceHdr()
+    {
+        if (Vm is not { CanToggleHdrInWorkspace: true } vm) return false;
+        vm.IsEffectiveHdrEnabled = !vm.IsEffectiveHdrEnabled;
+        return true;
     }
 
     // ── Copy / paste of a frame's parameters ────────────────────────────────────
@@ -2933,8 +2953,16 @@ public partial class MainWindow : Window
             },
             PrepareCaptureWorkflowAsync,
             RunSplitPrePassAsync,
-            vm.LoadRollWithConfigAsync);
-        if (loaded) vm.EnterDevelop();
+            vm.LoadRollWithConfigAsync,
+            onRollbackCapture: RollbackCapture);
+        if (!loaded) return;
+        // LoadRollWithConfigAsync can return early, e.g. if the outgoing roll cannot be saved.
+        if (cfg.CaptureWorkflow is { } run && !ReferenceEquals(vm.ActiveCaptureWorkflow, run))
+        {
+            RollbackCapture(cfg);
+            return;
+        }
+        vm.EnterDevelop();
     }
 
     private Task<bool> RunSplitPrePassAsync(ImportConfig cfg) =>
@@ -3390,7 +3418,36 @@ public partial class MainWindow : Window
     }
 
     private async void OnDeviceCalibrationClick(object? sender, RoutedEventArgs e)
-        => await new DeviceCalibrationDialog().ShowDialog(this);
+    {
+        var dialog = new DeviceCalibrationDialog(applyToRoll: Vm?.CurrentFrame != null);
+        await dialog.ShowDialog(this);
+        if (dialog.SelectedFilmSystemProfile is { } profile) Vm?.ApplyFilmSystemProfile(profile);
+    }
+
+    private void OnSwitchFilmSystemClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is not Button button || Vm is not { CurrentFrame: not null } vm) return;
+        var menu = new MenuFlyout();
+        void Add(string label, FilmSystemProfile? profile)
+        {
+            var item = new MenuItem { Header = (vm.ActiveFilmSystemProfile?.Id == profile?.Id ? "✓ " : "") + label };
+            item.Click += (_, _) => vm.ApplyFilmSystemProfile(profile);
+            menu.Items.Add(item);
+        }
+        Add(Loc.T("不使用系统色卡"), null);
+        try
+        {
+            var store = DeviceCalibrationDialog.SystemStore();
+            foreach (var profile in store.LoadAll())
+                Add(Loc.F($"{profile.Name} · 验证 ΔE₀₀ {profile.Validation.ValidationMeanDeltaE00:F2}"), profile);
+            if (store.LoadErrors.Length > 0) vm.StatusText = Loc.T("以下配置无法载入：") + string.Join("\n", store.LoadErrors);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { vm.StatusText = ex.Message; }
+        var manage = new MenuItem { Header = Loc.T("校准中心…") };
+        manage.Click += OnDeviceCalibrationClick;
+        menu.Items.Add(manage);
+        menu.ShowAt(button);
+    }
 
     private async void OnPreferencesClick(object? sender, RoutedEventArgs e) => await ShowPreferencesAsync();
 
@@ -3425,7 +3482,7 @@ public partial class MainWindow : Window
     private void OnOpenLutFolderClick(object? sender, RoutedEventArgs e)
     {
         e.Handled = true;
-        string dir = Services.Settings.LutDir;
+        string dir = Vm?.LutFolderPath ?? Services.Settings.LutDir;
         try
         {
             System.IO.Directory.CreateDirectory(dir);

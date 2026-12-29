@@ -81,6 +81,38 @@ public sealed class DiV3WaveTwoTests
     }
 
     [Fact]
+    public void Bundled_stocks_sample_graded_Cineon_density_directly_in_both_members()
+    {
+        using var cmm = new LittleCmsEngine();
+        var p = new FrameParams { RenderWorkflow = RenderWorkflowMode.CinemaDi, CinemaDiSettings = new() };
+        p.CinemaDiSettings.SwitchBranch(CinemaDiRenderBranch.FilmPrint);
+        foreach (var stock in PrintStockCatalog.Stocks)
+        {
+            p.PrintLut = stock.Id;
+            foreach (int peak in new[] { 0, 1000 })
+            {
+                p.HdrPeakNits = peak;
+                var target = p.ResolvedOutputTarget;
+                float[] film = [.26f, .12f, .08f, .04f, .15f, .31f];
+                var expected = (float[])film.Clone();
+                LogEncoding.ToCineonDi(expected, p);
+                var use = ColorPipeline.PrintLutFor(p, target, ColorPipelineVersion.DiV3)!.Value;
+                use.Lut.Apply(expected);
+                if (target.IsExtended)
+                {
+                    Pq.DecodeToCarrier(expected, OutputTarget.ReferenceWhiteNits);
+                    PrintStockCatalog.MapPeak(expected, stock.Hdr.PeakNits, target);
+                    OutputRender.Convert(expected, ColorSpaces.Rec2020, target.Space, GamutMapping.PreserveExtended);
+                }
+                else
+                    ColorPipeline.ConvertPrintLutNativeOutput(expected, ColorPipeline.NativeSpaceOf(use.Contract.Output), target.Space, cmm);
+                ColorPipeline.ToOutputTargetFor(film, p, target, ColorPipelineVersion.DiV3, cmm);
+                Assert.Equal(expected, film);
+            }
+        }
+    }
+
+    [Fact]
     public void Matched_grey_never_needs_negative_gain()
     {
         using var cmm = new LittleCmsEngine();
@@ -90,9 +122,35 @@ public sealed class DiV3WaveTwoTests
         var master = Pipeline.RenderPreparedFilm(film,p,film.PipelineVersion,cmm);
         var template = Pipeline.RenderPreparedFilm(film,p.SdrRendition(version:film.PipelineVersion),film.PipelineVersion,cmm);
         var paired = HdrGainMap.ColourMatchedSdrBase(template,master,ColorSpaces.Srgb);
-        Assert.Equal(.071485,master.Pixels.Data[0],4);
-        Assert.Equal(.1,Srgb.SrgbToLinear(template.Pixels.Data[0]),4);
-        Assert.Equal(.071485,Srgb.SrgbToLinear(paired.Pixels.Data[0]),4);
+        Assert.True(master.Pixels.Data[0] >= .183f);
+        Assert.Equal(.183,Srgb.SrgbToLinear(template.Pixels.Data[0]),4);
+        Assert.Equal(.183,Srgb.SrgbToLinear(paired.Pixels.Data[0]),4);
+        p.CinemaDiSettings.Aces2Reference = Aces2ReferenceMode.CinemaReference;
+        var cinemaSdr = Pipeline.RenderPreparedFilm(film,p.SdrRendition(version:film.PipelineVersion),film.PipelineVersion,cmm);
+        Assert.Equal(.1, Srgb.SrgbToLinear(cinemaSdr.Pixels.Data[0]), 4);
+        var absolute = Pipeline.RenderPreparedFilm(film,p,film.PipelineVersion,cmm);
+        Assert.Equal(.071485,absolute.Pixels.Data[0],4);
+        Assert.NotEqual(master.Fingerprint, absolute.Fingerprint);
+    }
+
+    [Fact]
+    public void Cineon_decodes_in_working_primaries_and_relative_hdr_preserves_the_neutral_ramp()
+    {
+        var scene = NegativeSceneAdapter.FromCineon(600,470,300);
+        var ap1 = NegativeSceneAdapter.Multiply(NegativeSceneAdapter.ToAp1, scene);
+        Assert.Equal(NegativeSceneAdapter.Decode(600), ap1.Item1, 8);
+        Assert.Equal(.18, ap1.Item2, 8);
+        Assert.Equal(NegativeSceneAdapter.Decode(300), ap1.Item3, 8);
+        var target = OutputTarget.Hdr(1000);
+        var codes = Enumerable.Range(95, 929).SelectMany(code => Enumerable.Repeat(code / 1023f, 3)).ToArray();
+        Aces2Output.Render(codes, target);
+        var sdr = Aces2Output.For(100, ColorSpaces.Rec709);
+        for (int code = 95; code <= 1023; code++)
+        {
+            double light = NegativeSceneAdapter.Decode(code) * Aces2Output.ModernDisplaySceneGain;
+            double grey = sdr.Transform((light, light, light)).Item1;
+            Assert.InRange(codes[(code - 95) * 3], grey - 1e-5, target.HighlightHeadroom + 1e-5);
+        }
     }
 
     // AP0 to linear limiting RGB, in units of 100 nits. Vectors from the

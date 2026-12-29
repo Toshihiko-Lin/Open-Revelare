@@ -137,11 +137,32 @@ public sealed class WorkflowIsolationAndCalibrationModelTests
         root["frames"]![0]!["render_workflow"] = name;
         var data = Read();
         Assert.Equal(mode, data.Meta.RollWorkflow);
+        var cinema = data.Frames[0].Params.CinemaDiSettings;
+        Assert.True(cinema.DigitalInitialized);
+        Assert.Equal(mode == RenderWorkflowMode.CinemaDi, cinema.LegacyDigital);
+        Assert.Equal(mode == RenderWorkflowMode.CinemaDi ? DigitalCinemaDrt.ClassicV1 : DigitalCinemaDrt.Aces2V1,
+            cinema.DigitalDrt);
         Assert.Equal(.42, data.Frames[0].Params.Shadows);
         root["roll_meta"]!["render_workflow"] = "cinema_di";
         Assert.Equal(.42, Read().Frames[0].Params.CinemaDiSettings.Finish.Shadows);
         root["roll_meta"]!["render_workflow"] = "DI";
         Assert.Throws<InvalidDataException>(() => Read());
+    }
+
+    [Theory]
+    [InlineData("cinema_di", RenderWorkflowMode.Modern, DigitalCinemaDrt.ClassicV1)]
+    [InlineData("darkroom", RenderWorkflowMode.CinemaDi, DigitalCinemaDrt.Aces2V1)]
+    public void V6_workflow_change_persists_the_engine_on_reopen(string workflow, RenderWorkflowMode next, DigitalCinemaDrt engine)
+    {
+        var root = JsonNode.Parse("""{"version":6,"color_pipeline_version":3,"roll_meta":{},"frames":[{"filename":"f"}]}""")!;
+        root["roll_meta"]!["render_workflow"] = workflow;
+        Project.Data Read(JsonNode json) => ProjectCodec.DeserializeJson(System.Text.Encoding.UTF8.GetBytes(json.ToJsonString()), "test.ncproj");
+        var roll = Read(root);
+        Assert.Equal(6, (int)ProjectCodec.BuildJson(roll)["version"]!);
+        roll.Meta.RollWorkflow = roll.Frames[0].Params.RenderWorkflow = next;
+        var saved = ProjectCodec.BuildJson(roll);
+        Assert.Equal(7, (int)saved["version"]!);
+        Assert.Equal(engine, Read(saved).Frames[0].Params.CinemaDiSettings.DigitalDrt);
     }
 
     [Fact]
