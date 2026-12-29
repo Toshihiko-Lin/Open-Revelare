@@ -1221,7 +1221,7 @@ static void PrintUsage()
         "  --lut-input cineon-print-density   confirm an unmarked DiV3 input\n" +
         "  --lut-output <enc>          what the cube emits: Rec709 | DciP3 | Srgb | Rec2020Pq\n" +
         "                              (default: the cube's header; required if it has none).\n" +
-        "                              Built in: :kodak-2383, :fujifilm-3513di\n" +
+        "                              Built in: or.vision2383.d65, or.eterna3513di.d65\n" +
         "  --lcc <path>                LCC flat-field reference; must match input family\n" +
         "                              (RAW+RAW or TIFF+TIFF), applied before Path A\n" +
         "  --lcc-linear                treat the LCC TIFF as linear (default: sRGB gamma)\n" +

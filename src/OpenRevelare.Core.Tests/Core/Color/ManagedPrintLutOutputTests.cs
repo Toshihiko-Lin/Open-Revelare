@@ -109,7 +109,7 @@ public sealed class ManagedPrintLutOutputTests
         var parameters = new FrameParams
         {
             OutputSpace = outputName,
-            PrintLut = ":kodak-2383",
+            PrintLut = "or.vision2383.d65",
             DisplayReferredStage2 = true,
         };
         using var engine = new RecordingEngine();
@@ -187,7 +187,7 @@ public sealed class ManagedPrintLutOutputTests
         var parameters = new FrameParams
         {
             OutputSpace = "AdobeRGB",
-            PrintLut = ":kodak-2383",
+            PrintLut = "or.vision2383.d65",
             DisplayReferredStage2 = false,
         };
         RenderedFrame frozen = Pipeline.Render(
@@ -218,7 +218,7 @@ public sealed class ManagedPrintLutOutputTests
         var parameters = new FrameParams
         {
             OutputSpace = "sRGB",
-            PrintLut = ":kodak-2383",
+            PrintLut = "or.vision2383.d65",
             DisplayReferredStage2 = true,
             Contrast = 1.0,
         };
@@ -264,7 +264,7 @@ public sealed class ManagedPrintLutOutputTests
     {
         FrameParams parameters = ConstantQuarterCurve();
         parameters.OutputSpace = "sRGB";
-        parameters.PrintLut = ":kodak-2383";
+        parameters.PrintLut = "or.vision2383.d65";
         parameters.DisplayReferredStage2 = displayReferredFlag;
         using var engine = new ConstantOutputEngine(0.5f);
 
@@ -310,7 +310,7 @@ public sealed class ManagedPrintLutOutputTests
             Saturation = 0.08,
         };
         FrameParams withLutParameters = withoutLutParameters.Clone();
-        withLutParameters.PrintLut = ":kodak-2383";
+        withLutParameters.PrintLut = "or.vision2383.d65";
 
         RenderedFrame withoutLut = Pipeline.Render(
             MakeWorkingFrame(MakeSyntheticNegative()),
@@ -369,7 +369,7 @@ public sealed class ManagedPrintLutOutputTests
         {
             OutputIntent = OutputIntent.None,
             OutputSpace = "DisplayP3",
-            PrintLut = ":kodak-2383",
+            PrintLut = "or.vision2383.d65",
             WbGains = new[] { 1.1, 0.9, 1.05 },
             Contrast = 0.2,
         };
@@ -401,14 +401,15 @@ public sealed class ManagedPrintLutOutputTests
     [Fact]
     public void Managed_v2_top_level_Rec709_LUT_applies_the_open_colour_headroom_path()
     {
+        // A near-white red channel and a strong contrast adjustment exercise the final bound.
+        using var cube = new SyntheticPrintCube(string.Join("\n", Enumerable.Repeat("0.98 0.68 0.52", 8)));
         var parameters = new FrameParams
         {
             OutputSpace = "Rec709",
-            PrintLut = ":kodak-2383",
+            PrintLut = cube.Locator,
             DisplayReferredStage2 = true,
-            ExposureEv = 0.15,
-            Contrast = 0.12,
-            Saturation = 0.07,
+            Contrast = 1,
+            Saturation = 0.4,
         };
         ImageBuffer expected = Pipeline.ProcessFrame(MakeSyntheticNegative(), parameters);
         using var neverCalled = StubEngine.NeverCalled();
@@ -525,7 +526,7 @@ public sealed class ManagedPrintLutOutputTests
         var parameters = new FrameParams
         {
             OutputSpace = "sRGB",
-            PrintLut = ":kodak-2383",
+            PrintLut = "or.vision2383.d65",
             DisplayReferredStage2 = true,
         };
         ImageBuffer sourcePixels = MakeSyntheticNegative();

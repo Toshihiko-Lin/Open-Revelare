@@ -22,19 +22,17 @@ namespace OpenRevelare.Tests;
 /// </summary>
 public sealed class LutInputDeclarationTests
 {
-    [Theory]
-    [InlineData(":kodak-2383")]
-    [InlineData(":fujifilm-3513di")]
-    public void Built_ins_declare_their_own_Cineon_input(string id)
+    [Fact]
+    public void Built_in_pairs_declare_their_own_Cineon_input()
     {
-        // Against the real shipped assets, for the reason its output-side twin gives: PrintLuts no
-        // longer hard-codes the answer, so a parsing regression has to fail here rather than turn
-        // every built-in stock into a conventional guess nobody notices.
-        CubeLut lut = PrintLuts.Resolve(id)!;
-
-        Assert.NotNull(lut);
-        Assert.Equal(LutInputEncoding.Cineon, lut.InputEncoding);
-        Assert.Equal(LutInputEncodingSource.Declared, lut.InputEncodingSource);
+        Assert.NotEmpty(PrintStockCatalog.Stocks);
+        foreach (var stock in PrintStockCatalog.Stocks)
+        foreach (var member in new[] { stock.Sdr, stock.Hdr })
+        {
+            CubeLut lut = PrintStockCatalog.Load(member);
+            Assert.Equal(LutInputEncoding.Cineon, lut.InputEncoding);
+            Assert.Equal(LutInputEncodingSource.Declared, lut.InputEncodingSource);
+        }
     }
 
     [Fact]

@@ -20,8 +20,11 @@ public class LegacyColorPipelineFixtureTests
     // output pixel. Filled from the M0 baseline after the fixtures are first rendered.
     private const string NoLutSrgbSha256 =
         "50bb7374af4c76bd8f761aa6197dfcd0f3790e77959f7219d64c526497d4328c";
-    private const string KodakAdobeSha256 =
+    private const string LegacyAdobeSha256 =
         "d9d1fc8211895d7148cfce0f76b72415383b5325df2c8d8cd21880f757ec7630";
+
+    // The film-print route uses the MIT-licensed or.vision2383.d65 SDR member in place of the vendor fixture.
+    private const string KodakAdobeSha256 = "721c83cd5a50f4eeb8cf159282d56cc40a2f6f8904810109fbb412471b51f56c";
 
     [Fact]
     public void Fixtures_distinguish_an_absent_flag_from_an_explicit_false()
@@ -45,7 +48,7 @@ public class LegacyColorPipelineFixtureTests
         Assert.False(project.NeedsRecalibration);
         Assert.Collection(project.Frames,
             noLut => AssertFrame(noLut, displayReferred: false, "sRGB", ""),
-            kodak => AssertFrame(kodak, displayReferred: false, "AdobeRGB", ":kodak-2383"));
+            kodak => AssertFrame(kodak, displayReferred: false, "AdobeRGB", "or.vision2383.d65"));
     }
 
     [Theory]
@@ -56,10 +59,18 @@ public class LegacyColorPipelineFixtureTests
         Project.Data project = Project.Load(FixturePath(fixture));
 
         string actualNoLut = RenderHash(project.Frames[0].Params);
-        string actualKodak = RenderHash(project.Frames[1].Params);
+        FrameParams adobe = project.Frames[1].Params;
+        string actualLegacyAdobe = RenderHash(adobe);
+        // The historical false flag bypasses the print LUT. Enable the print route on a clone.
+        FrameParams filmPrint = adobe.Clone();
+        filmPrint.DisplayReferredStage2 = true;
+        Assert.NotNull(PrintLuts.Resolve(filmPrint.PrintLut));
+        string actualKodak = RenderHash(filmPrint);
         var mismatches = new List<string>();
         if (!string.Equals(NoLutSrgbSha256, actualNoLut, StringComparison.Ordinal))
             mismatches.Add($"no-LUT sRGB: expected={NoLutSrgbSha256}, actual={actualNoLut}");
+        if (!string.Equals(LegacyAdobeSha256, actualLegacyAdobe, StringComparison.Ordinal))
+            mismatches.Add($"legacy AdobeRGB: expected={LegacyAdobeSha256}, actual={actualLegacyAdobe}");
         if (!string.Equals(KodakAdobeSha256, actualKodak, StringComparison.Ordinal))
             mismatches.Add($"Kodak 2383 AdobeRGB: expected={KodakAdobeSha256}, actual={actualKodak}");
 

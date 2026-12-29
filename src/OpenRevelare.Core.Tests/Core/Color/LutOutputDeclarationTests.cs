@@ -15,18 +15,15 @@ namespace OpenRevelare.Tests;
 /// </summary>
 public sealed class LutOutputDeclarationTests
 {
-    [Theory]
-    [InlineData(":kodak-2383")]
-    [InlineData(":fujifilm-3513di")]
-    public void Built_ins_declare_their_own_Rec709_output(string id)
+    [Fact]
+    public void Built_in_pairs_declare_Rec709_and_Rec2020_PQ_output()
     {
-        // Deliberately against the real shipped assets: this is what lets PrintLuts stop
-        // hard-coding the answer, so a parsing regression has to fail here rather than silently
-        // turn every built-in stock into an unusable cube at render time.
-        CubeLut lut = PrintLuts.Resolve(id)!;
-
-        Assert.NotNull(lut);
-        Assert.Equal(LutOutputEncoding.Rec709, lut.OutputEncoding);
+        Assert.NotEmpty(PrintStockCatalog.Stocks);
+        foreach (var stock in PrintStockCatalog.Stocks)
+        {
+            Assert.Equal(LutOutputEncoding.Rec709, PrintStockCatalog.Load(stock.Sdr).OutputEncoding);
+            Assert.Equal(LutOutputEncoding.Rec2020Pq, PrintStockCatalog.Load(stock.Hdr).OutputEncoding);
+        }
     }
 
     [Fact]

@@ -89,12 +89,12 @@ public sealed class LegacyVersusManagedRenderTests
         (float[] v1, float[] v2) = RenderBoth(() => new FrameParams
         {
             OutputSpace = outputSpace,
-            PrintLut = ":kodak-2383",
+            PrintLut = "or.vision2383.d65",
             DisplayReferredStage2 = true,
         });
 
         Assert.True(MaxDelta(v1, v2) > 0.01, $"expected a visible change, got {MaxDelta(v1, v2):F4}");
-        Assert.True(LegacyRecipe(true, ":kodak-2383").PixelProfileMismatch);
+        Assert.True(LegacyRecipe(true, "or.vision2383.d65").PixelProfileMismatch);
     }
 
     /// <summary>

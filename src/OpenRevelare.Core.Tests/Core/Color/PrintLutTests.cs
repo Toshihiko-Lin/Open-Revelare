@@ -562,18 +562,19 @@ public class PrintLutTests
 
     /// <summary>
     /// The two built-in stocks must resolve without touching the filesystem, because that is the
-    /// whole point of embedding them: a project stores <c>:kodak-2383</c> rather than a path, so
+    /// whole point of embedding them: a project stores <c>or.vision2383.d65</c> rather than a path, so
     /// it renders identically on a machine that has never seen a .cube file.
     /// </summary>
     [Theory]
-    [InlineData(":kodak-2383", "Rec709 Kodak 2383 D65")]
-    [InlineData(":fujifilm-3513di", "Rec709 Fujifilm 3513DI D65")]
-    public void A_built_in_stock_resolves_from_the_assembly(string sentinel, string name)
+    [InlineData("or.vision2383.d65")]
+    [InlineData("or.eterna3513di.d65")]
+    public void A_built_in_stock_resolves_from_the_assembly(string sentinel)
     {
         Assert.True(PrintLuts.IsBuiltin(sentinel));
 
         CubeLut lut = PrintLuts.Validate(sentinel);
-        Assert.Equal(name, lut.Title);          // the name the picker shows
+        Assert.Equal(sentinel + ".sdr", lut.Title);
+        Assert.Equal(PrintStockCatalog.Find(sentinel)!.Name, PrintLuts.Inspect(sentinel).Title);
         Assert.Equal(33, lut.Size);
         Assert.Equal(LutInputEncoding.Cineon, lut.InputEncoding);
         Assert.Equal(LutOutputEncoding.Rec709, lut.OutputEncoding);
@@ -587,13 +588,31 @@ public class PrintLutTests
     [Fact]
     public void Every_advertised_built_in_loads()
     {
-        Assert.NotEmpty(PrintLuts.Builtins);
-        foreach ((string id, string name) in PrintLuts.Builtins)
+        Assert.NotEmpty(PrintStockCatalog.Stocks);
+        foreach (var stock in PrintStockCatalog.Stocks)
         {
-            CubeLut? lut = PrintLuts.Resolve(id);
-            Assert.NotNull(lut);
-            Assert.Equal(name, lut!.Title);
+            Assert.Same(PrintStockCatalog.Load(stock.Sdr), PrintLuts.Resolve(stock.Id));
+            Assert.Equal(stock.Name, PrintLuts.Inspect(stock.Id).Title);
         }
+    }
+
+    [Theory]
+    [InlineData(":kodak-2383")]
+    [InlineData(":KODAK-2383")]
+    [InlineData(":fujifilm-3513di")]
+    public void Legacy_embedded_sentinels_are_recognized_but_missing(string sentinel)
+    {
+        Assert.True(PrintLuts.IsBuiltin(sentinel));
+        Assert.Null(PrintLuts.Resolve(sentinel));
+        Assert.Throws<InvalidDataException>(() => PrintLuts.Validate(sentinel));
+    }
+
+    [Fact]
+    public void A_missing_bundled_sentinel_is_recognized_without_a_substitute()
+    {
+        string sentinel = PrintLuts.BundledPrefix + "missing-" + Guid.NewGuid().ToString("N") + ".cube";
+        Assert.True(PrintLuts.IsBuiltin(sentinel));
+        Assert.Null(PrintLuts.Resolve(sentinel));
     }
 
     /// <summary>
@@ -624,7 +643,7 @@ public class PrintLutTests
     public void A_built_in_changes_the_render()
     {
         var withStock = new[] { 0.2f, 0.5f, 0.8f };
-        ColorPipeline.ToOutputSpaceFor(withStock, new FrameParams { PrintLut = ":kodak-2383" });
+        ColorPipeline.ToOutputSpaceFor(withStock, new FrameParams { PrintLut = "or.vision2383.d65" });
 
         var plain = new[] { 0.2f, 0.5f, 0.8f };
         ColorPipeline.ToOutputSpace(plain, ColorPipeline.DefaultOutput);

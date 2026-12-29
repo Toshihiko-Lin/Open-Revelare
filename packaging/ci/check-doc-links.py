@@ -22,7 +22,7 @@ SOURCE_PATH = re.compile(
 def documentation_files(root):
     paths = set((root / "docs").rglob("*.md"))
     paths.update(root.glob("README*.md"))
-    paths.update(root / name for name in ("CONTRIBUTING.md", "RELEASE.md", "SECURITY.md")
+    paths.update(root / name for name in ("CONTRIBUTING.md", "SECURITY.md")
                  if (root / name).is_file())
     return sorted(paths)
 

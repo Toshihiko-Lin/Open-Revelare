@@ -10,6 +10,8 @@ namespace OpenRevelare.Tests;
 /// </summary>
 public sealed class PrintLutPickerTests
 {
+    private const string PairedHdrNote = "配对 HDR · Rec.709 / BT.2020 PQ 1000";
+
     [Fact]
     public void Film_stock_categories_split_modern_and_historical_in_order()
     {
@@ -109,22 +111,21 @@ public sealed class PrintLutPickerTests
             vm.HdrEnabled = true;
             Assert.Equal("印片色 · 单调 HDR 影调", vm.PrintLutTargetNote);
             vm.PrintLutIndex = 1;
-            Assert.Equal("印片色 · 单调 HDR 影调", vm.PrintLutTargetNote);
+            Assert.Equal(PairedHdrNote, vm.PrintLutTargetNote);
         }
         finally { PrintLuts.Forget(path); dir.Delete(recursive: true); }
     }
 
     [Fact]
-    public void Cinema_DI_opens_with_no_LUT_and_paired_plus_legacy_stocks()
+    public void Cinema_DI_opens_with_no_LUT_and_offers_paired_stocks()
     {
         using var vm = new MainViewModel { RenderWorkflowIndex = 1 };
 
-        // 标准 + six legacy fixtures + eight paired stocks + 选择文件…
-        Assert.Equal(16, vm.PrintLutNames.Count);
-        Assert.Contains("Kodak EXR 5386 D65", vm.PrintLutNames);
+        // The first and last rows are the standard render and the file picker.
+        Assert.Equal(PrintStockCatalog.Stocks.Count + PrintLuts.Bundled().Count + 2, vm.PrintLutNames.Count);
         Assert.Equal(0, vm.PrintLutIndex);
         Assert.False(vm.HasPrintLut);
-        Assert.Contains(vm.PrintLutNames, n => n.Contains("Kodak 2383 D65", StringComparison.Ordinal));
+        Assert.All(PrintStockCatalog.Stocks, stock => Assert.Contains(stock.Name, vm.PrintLutNames));
     }
 
     [Fact]
@@ -134,15 +135,16 @@ public sealed class PrintLutPickerTests
         vm.PrintLutIndex = 1;
         Assert.True(vm.HasPrintLut);
 
+        string[] rows = vm.PrintLutNames.ToArray();
         vm.HdrEnabled = true;
-        Assert.Equal(16, vm.PrintLutNames.Count);
+        Assert.Equal(rows, vm.PrintLutNames.ToArray());
         Assert.Equal(1, vm.PrintLutIndex);
-        Assert.Equal("印片色 · 单调 HDR 影调", vm.PrintLutTargetNote);
+        Assert.Equal(PairedHdrNote, vm.PrintLutTargetNote);
 
         vm.HdrEnabled = false;
-        Assert.Equal(16, vm.PrintLutNames.Count);
+        Assert.Equal(rows, vm.PrintLutNames.ToArray());
         Assert.Equal(1, vm.PrintLutIndex);
-        Assert.Equal("", vm.PrintLutTargetNote);
+        Assert.Equal(PairedHdrNote, vm.PrintLutTargetNote);
 
         vm.PrintLutIndex = 0;
         vm.HdrEnabled = true;
@@ -152,10 +154,8 @@ public sealed class PrintLutPickerTests
     }
 
     [Fact]
-    public void A_cube_whose_header_declares_its_output_offers_no_declaration()
+    public void A_builtin_pair_offers_no_output_override()
     {
-        // The shipped film looks say "Display: ITU-Rec.709, Gamma 2.4" themselves; overriding
-        // that is how gamma-2.4 codes end up read as PQ luminance.
         using var vm = new MainViewModel { RenderWorkflowIndex = 1 };
         vm.PrintLutIndex = 1;
         Assert.True(vm.HasPrintLut);

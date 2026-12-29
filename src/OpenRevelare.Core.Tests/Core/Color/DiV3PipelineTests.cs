@@ -9,7 +9,7 @@ public sealed class DiV3PipelineTests
 {
     private const ColorPipelineVersion Di = ColorPipelineVersion.DiV3;
     private const ColorPipelineVersion V2 = ColorPipelineVersion.ManagedV2;
-    private const string Kodak = ":kodak-2383";
+    private const string Vision2383 = "or.vision2383.d65";
 
     [Fact]
     public void Workflow_defaults_to_native_and_rejects_invalid_values()
@@ -35,7 +35,7 @@ public sealed class DiV3PipelineTests
         Assert.NotEqual(neutral.Fingerprint, Pipeline.Render(source, cinema, Di, cmm).Fingerprint);
         p.PrintExposureEv = 1;
         p.PrinterLights = [5, -5, 3];
-        foreach (string path in new[] { Kodak, "missing-dormant.cube" })
+        foreach (string path in new[] { Vision2383, "missing-dormant.cube" })
         {
             p.PrintLut = path;
             Assert.Null(ColorPipeline.PrintLutFor(p, p.ResolvedOutputTarget, Di));
@@ -61,7 +61,7 @@ public sealed class DiV3PipelineTests
     public void Frozen_versions_ignore_workflow_even_with_a_print_stock(ColorPipelineVersion version)
     {
         using var cmm = new LittleCmsEngine();
-        var p = new FrameParams { PrintLut = Kodak, PrintExposureEv = 1, PrinterLights = [5, -5, 3] };
+        var p = new FrameParams { PrintLut = Vision2383, PrintExposureEv = 1, PrinterLights = [5, -5, 3] };
         var native = Pipeline.Render(Negative(), p, version, cmm);
         p.RenderWorkflow = RenderWorkflowMode.CinemaDi;
         var cinema = Pipeline.Render(Negative(), p, version, cmm);
@@ -237,21 +237,21 @@ public sealed class DiV3PipelineTests
     }
 
     [Fact]
-    public void One_stop_enters_the_Kodak_shoulder_before_display_encoding()
+    public void One_stop_enters_the_stock_shoulder_before_display_encoding()
     {
         using var cmm = new LittleCmsEngine();
-        var cal = new FrameParams { RenderWorkflow = RenderWorkflowMode.CinemaDi, PrintLut = Kodak, PrintExposureEv = 1, OutputSpace = ColorSpaces.Rec709.Name };
+        var cal = new FrameParams { RenderWorkflow = RenderWorkflowMode.CinemaDi, PrintLut = Vision2383, PrintExposureEv = 1, OutputSpace = ColorSpaces.Rec709.Name };
         double[] codes = { 685, 685, 685, 800, 800, 800 };
         var actual = codes.Select(Density).ToArray();
         ColorPipeline.ToOutputSpaceFor(actual, cal, Di, cmm);
         var expected = codes.Select(c => (float)((c + FrameParams.CineonCodesPerStop) / 1023)).ToArray();
-        PrintLuts.Validate(Kodak).Apply(expected);
+        PrintLuts.Validate(Vision2383).Apply(expected);
         for (int i = 0; i < actual.Length; i++) Assert.Equal(expected[i], actual[i], 1e-6f);
         Assert.True(Y(actual, 0) < Y(actual, 3) && Y(actual, 3) < 1);
     }
 
     [Fact]
-    public void All_six_print_stocks_preserve_highlight_order_including_the_magenta_regression()
+    public void An_SDR_print_cube_preserves_HDR_highlight_order_including_the_magenta_regression()
     {
         using var cmm = new LittleCmsEngine();
         var samples = new List<float>();
@@ -273,31 +273,28 @@ public sealed class DiV3PipelineTests
             Pair(peak - a, peak, peak - b);
             Pair(peak - a, peak - b, peak);
         }
-        var stocks = PrintLuts.Bundled();
-        Assert.Equal(6, stocks.Count);
-        foreach (var (id, _) in stocks)
-        {
-            var cal = new FrameParams { RenderWorkflow = RenderWorkflowMode.CinemaDi, PrintLut = id, HdrPeakNits = 1000 };
-            var hdr = samples.ToArray();
-            ColorPipeline.ToOutputTargetFor(hdr, cal, cal.ResolvedOutputTarget, Di, cmm);
-            Assert.True(Y(hdr, 0) < Y(hdr, 3), id);
-            int inversions = 0;
-            for (int i = 0; i < hdr.Length; i += 6)
-                if (!(Y(hdr, i + 3) >= Y(hdr, i))) inversions++;
-            Assert.Equal(0, inversions);
-        }
+        using var cube = new SyntheticPrintCube();
+        var cal = new FrameParams { RenderWorkflow = RenderWorkflowMode.CinemaDi, PrintLut = cube.Locator, HdrPeakNits = 1000 };
+        var hdr = samples.ToArray();
+        ColorPipeline.ToOutputTargetFor(hdr, cal, cal.ResolvedOutputTarget, Di, cmm);
+        Assert.True(Y(hdr, 0) < Y(hdr, 3));
+        int inversions = 0;
+        for (int i = 0; i < hdr.Length; i += 6)
+            if (!(Y(hdr, i + 3) >= Y(hdr, i))) inversions++;
+        Assert.Equal(0, inversions);
     }
 
     [Fact]
     public void Print_is_bit_exact_below_the_knee_and_uses_the_analytic_gain_on_neutrals()
     {
+        using var cube = new SyntheticPrintCube();
         using var cmm = new LittleCmsEngine();
-        var cal = new FrameParams { RenderWorkflow = RenderWorkflowMode.CinemaDi, PrintLut = Kodak, HdrPeakNits = 1000 };
+        var cal = new FrameParams { RenderWorkflow = RenderWorkflowMode.CinemaDi, PrintLut = cube.Locator, HdrPeakNits = 1000 };
         var target = cal.ResolvedOutputTarget;
         double[] codes = { 200, 470, 550, 685, 800, 1023 };
         float[] hdr = codes.SelectMany(c => Enumerable.Repeat(Density(c), 3)).ToArray();
         float[] print = (float[])hdr.Clone();
-        ColorPipeline.ToOutputSpaceVia(print, PrintLuts.Validate(Kodak), target.Space, Di, cmm);
+        ColorPipeline.ToOutputSpaceVia(print, PrintLuts.Validate(cube.Locator), target.Space, Di, cmm);
         ColorPipeline.ToOutputTargetFor(hdr, cal, target, Di, cmm);
         Assert.Equal(print[..9], hdr[..9]);
         for (int i = 3; i < codes.Length; i++)
@@ -310,24 +307,25 @@ public sealed class DiV3PipelineTests
     }
 
     [Theory]
-    [InlineData(0, "", 0)]
-    [InlineData(0, Kodak, 1)]
-    [InlineData(1000, "", 1)]
-    [InlineData(1000, Kodak, 0)]
-    [InlineData(1000, Kodak, 1)]
-    [InlineData(0, "", 1, true)]
-    public void Region_and_preparation_share_the_full_frame_signal(int peak, string stock, double points, bool handoff = false)
+    [InlineData(0, false, 0)]
+    [InlineData(0, true, 1)]
+    [InlineData(1000, false, 1)]
+    [InlineData(1000, true, 0)]
+    [InlineData(1000, true, 1)]
+    [InlineData(0, false, 1, true)]
+    public void Region_and_preparation_share_the_full_frame_signal(int peak, bool print, double points, bool handoff = false)
     {
         using var cmm = new LittleCmsEngine();
+        using var cube = print ? new SyntheticPrintCube() : null;
         var source = Negative();
-        var cal = new FrameParams { RenderWorkflow = RenderWorkflowMode.CinemaDi, HdrPeakNits = peak, PrintLut = stock, PrintExposureEv = 0.3,
+        var cal = new FrameParams { RenderWorkflow = RenderWorkflowMode.CinemaDi, HdrPeakNits = peak, PrintLut = cube?.Locator ?? "", PrintExposureEv = 0.3,
             PrinterLights = new[] { points, 0, -points }, OutputIntent = handoff ? OutputIntent.None : OutputIntent.Basic };
         var full = Pipeline.Render(source, cal, Di, cmm);
         var region = RegionRender.Render(source, cal, new RegionRender.Roi(0.25, 0, 0.5, 1), Di, cmm);
         Assert.Equal(full.Pixels.Data[3..9].Concat(full.Pixels.Data[15..21]).Select(BitConverter.SingleToInt32Bits),
             region.Image.Data.Select(BitConverter.SingleToInt32Bits));
         Assert.Equal(full.Recipe, region.Frame.Recipe);
-        if (peak > 0 && stock != "") Assert.Contains("D-038", full.Recipe.GamutPolicy);
+        if (peak > 0 && print) Assert.Contains("D-038", full.Recipe.GamutPolicy);
         var prepared = Pipeline.PrepareFilm(source, cal, Di);
         Assert.Equal(Di, prepared.PipelineVersion);
         Assert.Equal(full.Fingerprint, Pipeline.RenderPreparedFilm(prepared, cal, Di, cmm).Fingerprint);
@@ -431,13 +429,13 @@ public sealed class DiV3PipelineTests
         var codes = new List<double> { 993, 683, 333, 1023, 713, 363 };
         for (int c = -800; c <= 1700; c += 10)
             codes.AddRange([c, c - 310, c - 660, c + 30, c - 280, c - 630]);
-        var stocks = PrintLuts.Bundled();
-        Assert.Equal(6, stocks.Count);
+        using var identity = new SyntheticPrintCube();
+        using var reversing = new SyntheticPrintCube(ReversingCube);
         foreach (int peak in new[] { 600, 1000, 2000 })
-        foreach (var (id, _) in stocks)
+        foreach (var cube in new[] { identity, reversing })
         {
             var p = new FrameParams { RenderWorkflow = RenderWorkflowMode.CinemaDi, PrintContrast = contrast,
-                HdrPeakNits = peak, PrintLut = id };
+                HdrPeakNits = peak, PrintLut = cube.Locator };
             var target = p.ResolvedOutputTarget;
             float[] actual = codes.Select(Density).ToArray();
             float[] graded = [.. actual];
@@ -469,14 +467,31 @@ public sealed class DiV3PipelineTests
     }
 
     [Fact]
-    public void Kodak_2383_D65_corner_can_reverse_print_luma_despite_increasing_analytic_gain()
+    public void An_SDR_cube_can_reverse_print_luma_despite_increasing_analytic_gain()
     {
+        using var cube = new SyntheticPrintCube(ReversingCube);
         using var cmm = new LittleCmsEngine();
-        var p = new FrameParams { RenderWorkflow = RenderWorkflowMode.CinemaDi, PrintLut = Kodak,
+        var p = new FrameParams { RenderWorkflow = RenderWorkflowMode.CinemaDi, PrintLut = cube.Locator,
             PrintContrast = 1, HdrPeakNits = 1000 };
-        double[] codes = [993, 683, 333, 1023, 713, 363];
+        double[] codes = [615, 615, 615, 680, 680, 680];
         var actual = codes.Select(Density).ToArray();
+        var analytic = (float[])actual.Clone();
         ColorPipeline.ToOutputTargetFor(actual, p, p.ResolvedOutputTarget, Di, cmm);
+        p.CinemaDiSettings.SwitchBranch(CinemaDiRenderBranch.DigitalCinema);
+        ColorPipeline.ToOutputTargetFor(analytic, p, p.ResolvedOutputTarget, Di, cmm);
+        Assert.True(Y(analytic, 3) > Y(analytic, 0));
         Assert.True(Y(actual, 3) < Y(actual, 0), $"{Y(actual, 0)} -> {Y(actual, 3)}");
     }
+
+    // A grayscale lattice descending along the red axis isolates print luma reversals.
+    private const string ReversingCube = """
+        1 1 1
+        0 0 0
+        1 1 1
+        0 0 0
+        1 1 1
+        0 0 0
+        1 1 1
+        0 0 0
+        """;
 }

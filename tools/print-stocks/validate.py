@@ -37,7 +37,6 @@ def verify_publish(directory, stocks):
     notices = "THIRD_PARTY_NOTICES.txt"
     require((directory/notices).read_bytes() == (HERE.parents[1]/notices).read_bytes(), notices)
     legacy = list((PACK.parent/"Luts").glob("*.cube"))
-    require(len(legacy) == 6, "expected the six local Resolve fixtures")
     restricted = {digest(p.read_bytes()) for p in legacy}
     hash_text = [value.encode() for sha in restricted for value in (sha, sha.upper())]
     for path in directory.rglob("*"):

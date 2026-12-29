@@ -75,8 +75,12 @@ public sealed class DigitalCreativeLutTests : IDisposable
     public void Probe_classifies_failures_and_catalog_stocks()
     {
         Assert.Equal(LutProbeStatus.Missing, PrintLuts.Inspect(FilePath).Status);
-        Assert.True(PrintLuts.Inspect(":kodak-2383").IsBuiltin);
-        Assert.True(PrintLuts.Inspect(CinemaDiModeSettings.DefaultStock).IsPairedStock);
+        var legacy = PrintLuts.Inspect(":kodak-2383");
+        Assert.True(legacy.IsBuiltin);
+        Assert.False(legacy.IsPairedStock);
+        var paired = PrintLuts.Inspect(CinemaDiModeSettings.DefaultStock);
+        Assert.True(paired.IsBuiltin);
+        Assert.True(paired.IsPairedStock);
         File.WriteAllText(FilePath, "LUT_1D_SIZE 4\n");
         Assert.Equal(LutProbeStatus.Unsupported1D, CubeLut.Inspect(FilePath).Status);
         foreach (string name in new[] { "ARRI LogC", "ACEScct", "S-Log3", "DaVinci Intermediate", "Rec.709 Gamma 2.2" })

@@ -28,7 +28,7 @@
       "d_max_per_channel": [2.21, 2.34, 2.79],
       "output_intent": "basic",
       "output_space": "AdobeRGB",
-      "print_lut": ":kodak-2383",
+      "print_lut": "or.vision2383.d65",
       "wb_gains": [1.03, 1.0, 0.97],
       "exposure_ev": 0.25,
       "contrast": 0.18,

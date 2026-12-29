@@ -21,16 +21,18 @@ public sealed class DiV3WaveOneTests
     // Captured at ac13316 on win-x64 with the pinned CMM. The hash includes every pixel bit.
     [Theory]
     [InlineData("Digital", "a20bfaf2dd558f46581ddfc941bd7ef3359050b7fb78fa4e6f23f07480f38f05")]
-    [InlineData("Print", "cf497749ca97f5e07d0c7c3788c47b1bffc9bd0b610b1c61f13fd6c58d687862")]
+    // The Print case now renders through a synthetic SDR-only cube to keep the v6 writer path.
+    [InlineData("Print", "f55edea5c67652cf2fdfc4d3fe8d8b7e87cbd3714c9c786266e788772ccc61e4")]
     [InlineData("Paper", "669e10e764512b34ce2e91498c1b6ed74b99f8a7a75f12fb6b04673ed16c39f8")]
     [InlineData("Mono", "0bf548f44d857f93d407eaa44c71fc03ede689bda8c156705a0fbd130975485e")]
     public void Legacy_projects_keep_pixels_fingerprint_and_writer(string mode, string golden)
     {
         using var cmm = new LittleCmsEngine();
+        using var cube = mode == "Print" ? new SyntheticPrintCube() : null;
         var p = new FrameParams
         {
             RenderWorkflow = mode is "Digital" or "Print" ? RenderWorkflowMode.CinemaDi : RenderWorkflowMode.Darkroom,
-            PrintLut = mode == "Print" ? ":kodak-2383" : "", PrintExposureEv = .3, Shadows = .1, Monochrome = mode == "Mono",
+            PrintLut = cube?.Locator ?? "", PrintExposureEv = .3, Shadows = .1, Monochrome = mode == "Mono",
         };
         p.DarkroomSettings.PaperGrade = 2.5;
         p.DarkroomSettings.BwToning = "warm";
@@ -43,7 +45,10 @@ public sealed class DiV3WaveOneTests
         var expected = Pipeline.Render(DiV3PipelineTests.Negative(), p, Di, cmm);
         if (OperatingSystem.IsWindows() && System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture ==
             System.Runtime.InteropServices.Architecture.X64)
-            Assert.Equal(golden, Assert.IsType<RenderFingerprint.Computed>(expected.Fingerprint).Sha256Hex);
+        {
+            string fingerprint = Assert.IsType<RenderFingerprint.Computed>(expected.Fingerprint).Sha256Hex;
+            Assert.True(fingerprint == golden, $"expected={golden}, actual={fingerprint}");
+        }
         for (int version = 2; version <= 6; version++)
         {
             json["version"] = version;
@@ -83,7 +88,7 @@ public sealed class DiV3WaveOneTests
         Assert.Equal("digital_cinema", (string?)frame["cinema_di"]!["render_branch"]);
         Assert.Equal("classic_v1", (string?)frame["cinema_di"]!["digital_drt"]);
         Assert.Equal("paper_proof", (string?)frame["darkroom"]!["black_point_mode"]);
-        frame["print_lut"] = ":kodak-2383";
+        frame["print_lut"] = "or.vision2383.d65";
         var reopened = Read(json);
         var q = reopened.Frames.Single().Params;
         Assert.Equal(p.PrintLut, q.PrintLut);

@@ -100,7 +100,7 @@ public sealed class LutContractTests
     [Fact]
     public void The_contract_survives_clone_and_the_project_round_trip()
     {
-        var cal = new FrameParams { PrintLut = ":kodak-2383", PrintLutOutput = "DciP3" };
+        var cal = new FrameParams { PrintLut = "or.vision2383.d65", PrintLutOutput = "DciP3" };
         Assert.Equal("DciP3", cal.Clone().PrintLutOutput);
         Assert.Equal("", new FrameParams().PrintLutOutput);
 
@@ -139,10 +139,11 @@ public sealed class LutContractTests
     [Fact]
     public void PrintLutFor_answers_the_same_for_the_render_and_the_recipe()
     {
-        var sdrRoll = new FrameParams { OutputSpace = "sRGB", PrintLut = ":kodak-2383" };
+        using var cube = new SyntheticPrintCube();
+        var sdrRoll = new FrameParams { OutputSpace = "sRGB", PrintLut = cube.Locator };
         Assert.NotNull(ColorPipeline.PrintLutFor(sdrRoll, OutputTarget.Sdr(ColorSpaces.Srgb)));
         Assert.NotNull(ColorPipeline.PrintLutFor(sdrRoll, OutputTarget.Hdr(peakNits: 1000f)));
-        var hdrRoll = new FrameParams { OutputSpace = "sRGB", PrintLut = ":kodak-2383", PrintLutOutput = "Rec2020Pq" };
+        var hdrRoll = new FrameParams { OutputSpace = "sRGB", PrintLut = cube.Locator, PrintLutOutput = "Rec2020Pq" };
         Assert.Null(ColorPipeline.PrintLutFor(hdrRoll, OutputTarget.Sdr(ColorSpaces.Srgb)));
 
         var none = new FrameParams { OutputSpace = "sRGB", PrintLut = "" };
@@ -308,7 +309,7 @@ public sealed class LutContractTests
     }
 
     /// <summary>
-    /// D-034 pinned: through a real print stock on an extended target, every pixel is the SDR
+    /// D-034 pinned: through an SDR-only print cube on an extended target, every pixel is the SDR
     /// print rendering times ONE scalar ≥ 1 (its RGB ratios are the print's), the scalar is
     /// exactly 1 wherever the analytic family agrees with itself (below the knee — the print
     /// passes through bit-for-bit there), and it climbs above 1 in the highlights.
@@ -317,9 +318,10 @@ public sealed class LutContractTests
     public void A_print_stock_under_HDR_keeps_its_colour_and_takes_the_HDR_tone()
     {
         using var cmm = new LittleCmsEngine();
-        CubeLut lut = PrintLuts.Validate(":luts/Rec709 Kodak 2383 D65.cube");
+        using var cube = new SyntheticPrintCube();
+        CubeLut lut = PrintLuts.Validate(cube.Locator);
         var contract = new LutContract(LutInputEncoding.Cineon, LutOutputEncoding.Rec709);
-        var roll = new FrameParams { OutputSpace = "sRGB", PrintLut = ":luts/Rec709 Kodak 2383 D65.cube", HdrPeakNits = 1000d };
+        var roll = new FrameParams { OutputSpace = "sRGB", PrintLut = cube.Locator, HdrPeakNits = 1000d };
         OutputTarget target = roll.ResolvedOutputTarget;
 
         // Neutrals and a warm colour, from deep shadow to the top of the Cineon domain.
@@ -338,10 +340,17 @@ public sealed class LutContractTests
         ColorPipeline.ToOutputTargetFor(hdr, roll, target, ColorPipelineVersion.ManagedV2, cmm);
 
         // The analytic family, to know where the knee is for each sample.
-        float[] famSdr = input.ToArray(); float[] famHdr = input.ToArray();
-        ColorPipeline.ToOutputTargetFor(famSdr, new FrameParams { OutputSpace = "sRGB" }, OutputTarget.Sdr(ColorSpaces.Srgb), ColorPipelineVersion.ManagedV2, cmm);
-        OutputRender.Decode(famSdr, ColorSpaces.Srgb);
-        ColorPipeline.ToOutputTargetFor(famHdr, new FrameParams { OutputSpace = "sRGB", HdrPeakNits = 1000d }, target, ColorPipelineVersion.ManagedV2, cmm);
+        // Measure both shoulders in the same unbounded linear carrier.
+        float[] Analytic(float headroom)
+        {
+            float[] signal = input.ToArray();
+            LogEncoding.ToCineon(signal);
+            ColorPipeline.CineonToDisplay(signal, headroom, frozen: true);
+            OutputRender.Convert(signal, ColorPipeline.Working, target.Space, GamutMapping.PreserveExtended);
+            return signal;
+        }
+        float[] famSdr = Analytic(1f);
+        float[] famHdr = Analytic(target.HighlightHeadroom);
 
         bool sawLift = false;
         for (int p = 0; p < hdr.Length; p += 3)
@@ -365,52 +374,31 @@ public sealed class LutContractTests
     [Fact]
     public void The_SDR_rendition_keeps_a_print_stock_and_drops_an_HDR_LUT()
     {
-        var print = new FrameParams { OutputSpace = "AdobeRGB", PrintLut = ":luts/Rec709 Kodak 2383 D65.cube", HdrPeakNits = 1000d };
+        using var cube = new SyntheticPrintCube();
+        var print = new FrameParams { OutputSpace = "AdobeRGB", PrintLut = cube.Locator, HdrPeakNits = 1000d };
         FrameParams p = print.SdrRendition();
-        Assert.Equal(":luts/Rec709 Kodak 2383 D65.cube", p.PrintLut);
+        Assert.Equal(cube.Locator, p.PrintLut);
         Assert.Equal(0d, p.HdrPeakNits);
 
-        var hdrLut = new FrameParams { OutputSpace = "sRGB", PrintLut = ":luts/Rec709 Kodak 2383 D65.cube", PrintLutOutput = "Rec2020Pq", HdrPeakNits = 1000d };
+        var hdrLut = new FrameParams { OutputSpace = "sRGB", PrintLut = cube.Locator, PrintLutOutput = "Rec2020Pq", HdrPeakNits = 1000d };
         Assert.Equal("", hdrLut.SdrRendition().PrintLut);
         Assert.Equal("", hdrLut.SdrRendition().PrintLutOutput);
     }
 
-    // ── The shipped LUT folder ───────────────────────────────────────────────
-
     [Fact]
-    public void The_shipped_folder_offers_six_print_stocks_with_their_contracts_prefilled()
+    public void A_bundled_sentinel_lists_and_loads_a_loose_cube_with_its_declared_contract()
     {
-        IReadOnlyList<(string Id, string Name)> bundled = PrintLuts.Bundled();
-        Assert.Equal(6, bundled.Count);
-        foreach ((string id, string name) in bundled)
-        {
-            Assert.StartsWith(PrintLuts.BundledPrefix, id);
-            Assert.True(PrintLuts.IsBuiltin(id), id);
-            CubeLut lut = PrintLuts.Validate(id);
-            Assert.Equal(LutInputEncoding.Cineon, lut.InputEncoding);
-            Assert.Equal(LutInputEncodingSource.Declared, lut.InputEncodingSource);
-            Assert.Equal(LutOutputEncoding.Rec709, lut.OutputEncoding);
-            Assert.Equal(33, lut.Size);
-            Assert.StartsWith("Rec709 ", name);
-        }
-        Assert.Equal(3, bundled.Count(b => b.Name.Contains("2383", StringComparison.Ordinal)));
-        Assert.Equal(3, bundled.Count(b => b.Name.Contains("3513DI", StringComparison.Ordinal)));
-    }
+        using var cube = new SyntheticPrintCube(bundled: true);
+        string title = Path.GetFileNameWithoutExtension(cube.Locator[PrintLuts.BundledPrefix.Length..]);
 
-    [Theory]
-    [InlineData(":kodak-2383", "Rec709 Kodak 2383 D65")]
-    [InlineData(":fujifilm-3513di", "Rec709 Fujifilm 3513DI D65")]
-    public void Legacy_and_bundled_D65_sentinels_resolve_to_the_same_embedded_table(string legacy, string name)
-    {
-        CubeLut embedded = PrintLuts.Validate(legacy);
-        CubeLut shipped = PrintLuts.Validate(PrintLuts.BundledPrefix + name + ".cube");
-        Assert.Equal(embedded.ContentIdentity, shipped.ContentIdentity);
-        Assert.Equal(embedded.ContentIdentity, PrintLuts.Validate(legacy.ToUpperInvariant()).ContentIdentity);
-        Assert.Equal(embedded.ContentIdentity,
-            PrintLuts.Validate((PrintLuts.BundledPrefix + name + ".cube").ToUpperInvariant()).ContentIdentity);
-        // Older incremental build/install directories may still have external D65 copies;
-        // the picker must offer each stock once in either layout.
-        Assert.Single(PrintLuts.Bundled(), b => b.Name == name);
+        Assert.Equal((cube.Locator, title), Assert.Single(PrintLuts.Bundled(), b => b.Id == cube.Locator));
+        Assert.True(PrintLuts.IsBuiltin(cube.Locator));
+        CubeLut lut = PrintLuts.Validate(cube.Locator);
+        Assert.Same(lut, PrintLuts.Resolve(cube.Locator));
+        Assert.Equal(LutInputEncoding.Cineon, lut.InputEncoding);
+        Assert.Equal(LutInputEncodingSource.Declared, lut.InputEncodingSource);
+        Assert.Equal(LutOutputEncoding.Rec709, lut.OutputEncoding);
+        Assert.Equal(2, lut.Size);
         Assert.False(PrintLuts.IsBuiltin(":luts/../escape.cube"));
         Assert.False(PrintLuts.IsBuiltin(":luts/"));
     }

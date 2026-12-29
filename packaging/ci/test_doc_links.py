@@ -65,7 +65,7 @@ class DocumentationLinkTests(unittest.TestCase):
         self.assertIn("docs/nested/guide.md:3 -> ../gone.md", checked.stderr)
 
     def test_root_documentation_is_checked(self):
-        for name in ("README.md", "README.zh-CN.md", "CONTRIBUTING.md", "RELEASE.md", "SECURITY.md"):
+        for name in ("README.md", "README.zh-CN.md", "CONTRIBUTING.md", "SECURITY.md"):
             with self.subTest(name=name):
                 path = self.write(name, "[broken](missing.md)")
                 checked = self.check()

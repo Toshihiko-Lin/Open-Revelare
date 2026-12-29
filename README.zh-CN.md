@@ -413,7 +413,7 @@ dotnet test OpenRevelare.sln -c Release --no-build
 dotnet run --project src/OpenRevelare.Gui -c Release
 ```
 
-原生依赖构建说明：[LibRaw](packaging/libraw/README.md) · [Little CMS](packaging/lcms/README.md) · [HEIC](packaging/heif/README.md) · [GPU compute](packaging/compute/README.md)。平台打包与发布检查见 [RELEASE.md](RELEASE.md)。
+原生依赖构建说明：[LibRaw](packaging/libraw/README.md) · [Little CMS](packaging/lcms/README.md) · [HEIC](packaging/heif/README.md) · [GPU compute](packaging/compute/README.md)。
 
 </details>
 

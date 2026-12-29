@@ -12,23 +12,53 @@
     "src/OpenRevelare.Core/Assets/Lensfun/database.zip": {
       "max_bytes": 596564
     },
-    "src/OpenRevelare.Core/Assets/Luts/Rec709 Fujifilm 3513DI D55.cube": {
-      "max_bytes": 970588
+    "src/OpenRevelare.Core/Assets/PrintStocks/or.bw2302.d65.hdr.cube": {
+      "max_bytes": 1293881
     },
-    "src/OpenRevelare.Core/Assets/Luts/Rec709 Fujifilm 3513DI D60.cube": {
-      "max_bytes": 970588
+    "src/OpenRevelare.Core/Assets/PrintStocks/or.bw2302.d65.sdr.cube": {
+      "max_bytes": 1293880
     },
-    "src/OpenRevelare.Core/Assets/Luts/Rec709 Fujifilm 3513DI D65.cube": {
-      "max_bytes": 970623
+    "src/OpenRevelare.Core/Assets/PrintStocks/or.eterna3513di.d65.hdr.cube": {
+      "max_bytes": 1293887
     },
-    "src/OpenRevelare.Core/Assets/Luts/Rec709 Kodak 2383 D55.cube": {
-      "max_bytes": 970583
+    "src/OpenRevelare.Core/Assets/PrintStocks/or.eterna3513di.d65.sdr.cube": {
+      "max_bytes": 1293886
     },
-    "src/OpenRevelare.Core/Assets/Luts/Rec709 Kodak 2383 D60.cube": {
-      "max_bytes": 970583
+    "src/OpenRevelare.Core/Assets/PrintStocks/or.eterna3523xd.d65.hdr.cube": {
+      "max_bytes": 1293887
     },
-    "src/OpenRevelare.Core/Assets/Luts/Rec709 Kodak 2383 D65.cube": {
-      "max_bytes": 970613
+    "src/OpenRevelare.Core/Assets/PrintStocks/or.eterna3523xd.d65.sdr.cube": {
+      "max_bytes": 1293886
+    },
+    "src/OpenRevelare.Core/Assets/PrintStocks/or.exr5386.d65.hdr.cube": {
+      "max_bytes": 1293882
+    },
+    "src/OpenRevelare.Core/Assets/PrintStocks/or.exr5386.d65.sdr.cube": {
+      "max_bytes": 1293881
+    },
+    "src/OpenRevelare.Core/Assets/PrintStocks/or.kodak5383.d65.hdr.cube": {
+      "max_bytes": 1293884
+    },
+    "src/OpenRevelare.Core/Assets/PrintStocks/or.kodak5383.d65.sdr.cube": {
+      "max_bytes": 1293883
+    },
+    "src/OpenRevelare.Core/Assets/PrintStocks/or.kodak5384.d65.hdr.cube": {
+      "max_bytes": 1293884
+    },
+    "src/OpenRevelare.Core/Assets/PrintStocks/or.kodak5384.d65.sdr.cube": {
+      "max_bytes": 1293883
+    },
+    "src/OpenRevelare.Core/Assets/PrintStocks/or.vision2383.d65.hdr.cube": {
+      "max_bytes": 1293885
+    },
+    "src/OpenRevelare.Core/Assets/PrintStocks/or.vision2383.d65.sdr.cube": {
+      "max_bytes": 1293884
+    },
+    "src/OpenRevelare.Core/Assets/PrintStocks/or.vision2393.d65.hdr.cube": {
+      "max_bytes": 1293885
+    },
+    "src/OpenRevelare.Core/Assets/PrintStocks/or.vision2393.d65.sdr.cube": {
+      "max_bytes": 1293884
     }
   },
   "max_unlisted_bytes": 524288

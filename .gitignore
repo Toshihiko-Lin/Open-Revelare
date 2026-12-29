@@ -43,3 +43,9 @@ Library/
 
 # NuGet
 *.nupkg
+
+# DaVinci Resolve Film Look LUTs (vendor-licensed, never tracked or embedded)
+/src/OpenRevelare.Core/Assets/Luts/*.cube
+
+# Maintainer-only local release checklist
+/RELEASE.md

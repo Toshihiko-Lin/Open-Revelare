@@ -413,7 +413,7 @@ dotnet test OpenRevelare.sln -c Release --no-build
 dotnet run --project src/OpenRevelare.Gui -c Release
 ```
 
-Native dependency docs: [LibRaw](packaging/libraw/README.md) · [Little CMS](packaging/lcms/README.md) · [HEIC](packaging/heif/README.md) · [GPU compute](packaging/compute/README.md). Platform packaging and release checks are documented in [RELEASE.md](RELEASE.md).
+Native dependency docs: [LibRaw](packaging/libraw/README.md) · [Little CMS](packaging/lcms/README.md) · [HEIC](packaging/heif/README.md) · [GPU compute](packaging/compute/README.md).
 
 </details>
 

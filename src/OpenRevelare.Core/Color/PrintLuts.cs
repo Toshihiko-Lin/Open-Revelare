@@ -155,19 +155,8 @@ public static class PrintLuts
     }
 
     /// <summary>
-    /// The two stocks embedded in the assembly, keyed by the sentinel projects written before
-    /// D-033 store. Kept so those projects open unchanged; new picks come from
-    /// <see cref="Bundled"/>, which combines these resources with the shipped folder.
-    ///
-    /// WHY A SENTINEL AND NOT A PATH. A built-in has no stable path: it lives inside the
-    /// assembly, and the assembly moves with the install. Storing one would make a project
-    /// unopenable on another machine — exactly the failure the picker already works around for
-    /// user cubes ("文件缺失"). A sentinel names the stock rather than a location, so a roll
-    /// calibrated here renders the same anywhere the app is installed.
-    ///
-    /// The leading ':' cannot begin a real path on either platform, so a sentinel can never
-    /// collide with a file the user picked, and older projects — which only ever stored real
-    /// paths — are unaffected.
+    /// Historical embedded locators recognized for projects written before D-033.
+    /// Current builds provide paired stocks through <see cref="PrintStockCatalog"/>.
     /// </summary>
     public static readonly IReadOnlyList<(string Id, string Name)> Builtins = new[]
     {
@@ -176,23 +165,17 @@ public static class PrintLuts
     };
 
     /// <summary>
-    /// Prefix of the sentinel a project stores for a cube in the shipped folder:
-    /// <c>:luts/Rec709 Kodak 2383 D65.cube</c>. Same reasoning as the embedded sentinels — the
-    /// folder moves with the install, so the project names the file, not the location.
+    /// Prefix of the sentinel a project stores for a cube beside the installation.
     /// </summary>
     public const string BundledPrefix = ":luts/";
 
     /// <summary>
-    /// The LUT folder shipped beside the executable — <c>luts/</c> under the application base
-    /// directory, filled from <c>Assets/Luts</c> at build time. Read-only in practice (Program
-    /// Files, a signed .app, an AppImage mount); the user's own cubes go in the per-user drop-in
-    /// folder the GUI owns.
+    /// Optional compatibility folder for loose LUTs under the application base directory.
     /// </summary>
     public static readonly string BundledDir = Path.Combine(AppContext.BaseDirectory, "luts");
 
     /// <summary>
-    /// The shipped cubes, as (sentinel, display name) in name order. The two embedded D65
-    /// stocks are offered even without the folder; they need no duplicate external files.
+    /// Available compatibility cubes as (sentinel, display name) in name order.
     /// </summary>
     public static IReadOnlyList<(string Id, string Name)> Bundled()
     {
@@ -260,12 +243,6 @@ public static class PrintLuts
             ?? throw new InvalidDataException($"内置 LUT 缺失：{name}");
         using var reader = new StreamReader(stream);
         string fallback = Builtins.First(b => b.Id.Equals(id, StringComparison.OrdinalIgnoreCase)).Name;
-        // No out-of-band characterization passed on purpose, on EITHER end. These two assets
-        // declare "Input: Cineon Log" and "Display: ITU-Rec.709, Gamma 2.4" in their own headers,
-        // and CubeLut now reads both, so hard-coding either answer here would make the built-ins a
-        // whitelist the parser never exercises — and would let a parsing regression go unnoticed
-        // until a user's cube hit it. BuiltIns_declare_their_own_Rec709_output and
-        // BuiltIns_declare_their_own_Cineon_input pin that these files really do say it.
         return CubeLut.Parse(reader, fallback);
     }
 

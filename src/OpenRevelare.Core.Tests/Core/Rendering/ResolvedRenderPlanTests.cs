@@ -38,7 +38,7 @@ public sealed class ResolvedRenderPlanTests
             RenderWorkflow = mode, Monochrome = mono, IsPositiveFilm = positive, HdrPeakNits = peak,
             PositiveWhiteReferenceSet = positive, PositiveBlackReferenceSet = positive,
             DMaxPerChannel = [1.7, 1.5, 1.6],
-            OutputIntent = intent, PrintLut = mode == Cinema ? ":kodak-2383" : "",
+            OutputIntent = intent, PrintLut = mode == Cinema ? "or.vision2383.d65" : "",
             PrintExposureEv = .25, PrinterLights = [2, -1, 3], ExposureEv = .3, WbGains = [1.2, 1, .9],
             DMinPerChannel = [.1, .2, .3], CalibrationOverride = new()
             {
@@ -91,7 +91,7 @@ public sealed class ResolvedRenderPlanTests
 
         // Clone copies even dormant repair paths. A large path makes each resolution
         // (or a separate clone downstream) observable without production counters.
-        const int count = 65536;
+        const int count = 262144;
         const int bytes = count * 2 * sizeof(double);
         p.DustSpots.Add(new(.5, .5, .01, Path: new (double, double)[count]));
         void OneCopy(Action render)

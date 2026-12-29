@@ -301,7 +301,7 @@ public sealed class CliHeicAndExportTests
     [InlineData("--workflow", "di", "di")]
     [InlineData("--workflow", "Cinema-DI", "di")]
     [InlineData("--workflow", "cinemadi", "di")]
-    [InlineData("--print-lut", ":kodak-2383", "di")]
+    [InlineData("--print-lut", "or.vision2383.d65", "di")]
     [InlineData("--print-exposure", "0", "di")]
     [InlineData("--printer-lights", "0,0,0", "di")]
     public async Task Workflow_is_explicit_or_inferred_from_each_option(string? option, string? value, string expected)

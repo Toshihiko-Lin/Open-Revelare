@@ -33,20 +33,8 @@
     <None Include="..\..\packaging\metadata\licenses\*.txt" Link="licenses\metadata\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 
-  <!-- Local builds retain six legacy fixtures and both D65 sentinels. A publish must
-       never reuse a previously compiled assembly containing the embedded fixtures. -->
-  <PropertyGroup Condition="'$(_IsPublishing)' == 'true'">
-    <IntermediateOutputPath>obj/$(Configuration)/publish-clean/</IntermediateOutputPath>
-    <OutputPath>bin/$(Configuration)/publish-clean/</OutputPath>
-  </PropertyGroup>
   <ItemGroup Condition="'$(_IsPublishing)' == 'true'">
     <None Include="..\..\THIRD_PARTY_NOTICES.txt" Link="THIRD_PARTY_NOTICES.txt" CopyToPublishDirectory="PreserveNewest" />
-  </ItemGroup>
-  <ItemGroup Condition="'$(_IsPublishing)' != 'true'">
-    <None Include="Assets\Luts\*.cube" Link="luts\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="Never" />
-    <None Update="Assets\Luts\Rec709 Kodak 2383 D65.cube;Assets\Luts\Rec709 Fujifilm 3513DI D65.cube" CopyToOutputDirectory="Never" CopyToPublishDirectory="Never" />
-    <EmbeddedResource Include="Assets\Luts\Rec709 Kodak 2383 D65.cube" LogicalName="OpenRevelare.Core.Assets.Luts.kodak-2383.cube" />
-    <EmbeddedResource Include="Assets\Luts\Rec709 Fujifilm 3513DI D65.cube" LogicalName="OpenRevelare.Core.Assets.Luts.fujifilm-3513di.cube" />
   </ItemGroup>
 
 </Project>

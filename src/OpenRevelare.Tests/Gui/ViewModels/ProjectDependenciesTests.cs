@@ -43,7 +43,7 @@ public sealed class ProjectDependenciesTests
         {
             new() { SourcePath = source, Params = new() { PrintLut = lut } },
             new() { SourcePath = source, IsVirtual = true, Params = new() { PrintLut = lut } },
-            new() { SourcePath = source, Params = new() { PrintLut = PrintLuts.Builtins[0].Id } },
+            new() { SourcePath = source, Params = new() { PrintLut = "or.vision2383.d65" } },
         } };
         var entries = ProjectDependencies.Inspect(data);
         Assert.Equal(2, entries.Count);
@@ -118,14 +118,18 @@ public sealed class ProjectDependenciesTests
         {
             new() { SourcePath = Path.Combine(dir, "negative.tif") },
             new() { SourcePath = Path.Combine(dir, "negative.tif"), IsVirtual = true,
-                Params = new() { PrintLut = PrintLuts.Builtins[0].Id } },
+                Params = new() { PrintLut = "or.vision2383.d65" } },
         } });
         var root = JsonNode.Parse(File.ReadAllText(path))!;
         var meta = root["roll_meta"]!;
         meta["lcc_path"] = "refs/flat.tif"; meta["cal_source_path"] = "refs";
         meta["cal_rgb_paths"] = new JsonObject { ["R"] = "refs/r.tif", ["G"] = "refs/g.tif", ["B"] = "refs/b.tif" };
         foreach (var frame in root["frames"]!.AsArray()) frame!["source_path"] = "negative.tif";
-        root["frames"]![0]!["print_lut"] = "refs/look.cube";
+        root["frames"]![0]!["cinema_di"]!["film_print"] = new JsonObject
+        {
+            ["source"] = "legacy",
+            ["path"] = "refs/look.cube",
+        };
         File.WriteAllText(path, root.ToJsonString());
         string moved = Path.Combine(dir, "moved"); Directory.CreateDirectory(moved);
         string movedProject = Path.Combine(moved, "roll.ncproj"); File.Copy(path, movedProject);
@@ -135,7 +139,7 @@ public sealed class ProjectDependenciesTests
         Assert.Equal(Path.Combine(moved, "refs"), data.Meta.CalSourcePath);
         Assert.Equal(Path.Combine(moved, "refs", "g.tif"), data.Meta.CalRgbPaths!["G"]);
         Assert.Equal(Path.Combine(moved, "refs", "look.cube"), data.Frames[0].Params.PrintLut);
-        Assert.Equal(PrintLuts.Builtins[0].Id, data.Frames[1].Params.PrintLut);
+        Assert.Equal("or.vision2383.d65", data.Frames[1].Params.PrintLut);
         string copy = Path.Combine(dir, "copy.ncproj"); Project.Save(copy, data);
         Assert.Equal(data.Frames[0].SourcePath, Project.Load(copy).Frames[0].SourcePath);
     }

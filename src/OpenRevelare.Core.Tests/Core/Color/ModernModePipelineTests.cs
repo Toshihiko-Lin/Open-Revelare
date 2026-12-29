@@ -164,7 +164,7 @@ public sealed class ModernModePipelineTests
     {
         using var cmm = new LittleCmsEngine();
         var source = DiV3PipelineTests.Negative();
-        var p = new FrameParams { RenderWorkflow = workflow, HdrPeakNits = peak, PrintContrast = .65, PrintLut = ":kodak-2383",
+        var p = new FrameParams { RenderWorkflow = workflow, HdrPeakNits = peak, PrintContrast = .65, PrintLut = "or.vision2383.d65",
             ExposureEv = -.75, WbGains = [.8, 1, 1.3], Contrast = .4, Vibrance = .7, Shadows = .25, Highlights = -.5,
             BlackPoint = .03, Saturation = .1, CurvePointsM = [(.45, .5)] };
         var full = Pipeline.Render(source, p, Di, cmm);

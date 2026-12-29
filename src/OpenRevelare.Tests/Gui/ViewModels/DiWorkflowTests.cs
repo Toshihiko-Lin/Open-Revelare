@@ -67,7 +67,7 @@ public sealed class DiWorkflowTests
             ColorPipelineVersion = version,
             Meta = new() { InputType = "tiff", TiffIsLinear = version == ColorPipelineVersion.LegacyV1 ? null : true },
             Frames = [new() { SourcePath = Source("old.tif"), Params = new() { ExposureEv = .75,
-                PrintLut = lut ? ":kodak-2383" : "", DisplayReferredStage2 = false, WbGains = [1.2, 1, .9] } }],
+                PrintLut = lut ? "or.vision2383.d65" : "", DisplayReferredStage2 = false, WbGains = [1.2, 1, .9] } }],
         });
         using var vm = new MainViewModel();
         await vm.OpenProjectAsync(path);

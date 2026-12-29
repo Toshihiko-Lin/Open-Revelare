@@ -38,7 +38,7 @@ public sealed class WorkflowIsolationAndCalibrationModelTests
     public void Frozen_pipelines_always_read_the_original_finish(ColorPipelineVersion version, bool positive)
     {
         using var cmm = new LittleCmsEngine();
-        var p = new FrameParams { IsPositiveFilm = positive, BlackPoint = .1, Contrast = -.2, PrintLut = ":kodak-2383" };
+        var p = new FrameParams { IsPositiveFilm = positive, BlackPoint = .1, Contrast = -.2, PrintLut = "or.vision2383.d65" };
         var source = DiV3PipelineTests.Negative();
         var expected = Pipeline.Render(source, p, version, cmm);
         p.RenderWorkflow = RenderWorkflowMode.CinemaDi;

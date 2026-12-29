@@ -38,7 +38,7 @@ public class V4Wave2CinemaDiTests
         Assert.Equal(.15, vm.Saturation);
         Assert.False(vm.CanBypassDiNode(DiNodeId.PrintFilm));
         Assert.All(vm.CinemaStocks, s => Assert.NotEmpty(s.Path));
-        Assert.Equal(6 + PrintStockCatalog.Stocks.Count, vm.CinemaStocks.Length);
+        Assert.Equal(PrintLuts.Bundled().Count + PrintStockCatalog.Stocks.Count, vm.CinemaStocks.Length);
         Assert.Contains(vm.CinemaStocks, s => s.Path == "or.kodak5383.d65");
         vm.Saturation = -.22;
         vm.CinemaBranch = CinemaDiRenderBranch.DigitalCinema;
@@ -256,7 +256,7 @@ public class V4Wave2CinemaDiTests
         grade.PrinterLights = [1, -3, 2];
         grade = EffectiveFrameParameters.Resolve(grade, version);
         var film = Pipeline.PrepareFilm(source, grade, version);
-        foreach (string path in PrintLuts.Builtins.Select(stock => stock.Id).Prepend(""))
+        foreach (string path in PrintStockCatalog.Stocks.Select(stock => stock.Id).Prepend(""))
         {
             grade.PrintLut = path;
             grade.PrintLutOutput = path.Length == 0 ? "" : "Rec709";
@@ -294,7 +294,7 @@ public class V4Wave2CinemaDiTests
             Assert.NotNull(scroll);
             Assert.True(scroll.Extent.Height > scroll.Viewport.Height);
             Assert.Equal(vm.CinemaStocks, cards.Children.Cast<Button>().Select(b => (CinemaStock)b.Tag!));
-            int Index(string stock) => Array.FindIndex(vm.CinemaStocks, s => vm.PrintLutNames[s.PickerIndex].Contains(stock, StringComparison.Ordinal));
+            int Index(string stock) => Array.IndexOf(vm.CinemaStocks, Assert.Single(vm.CinemaStocks, s => s.Path == stock));
             byte[] Pixels(int i)
             {
                 var bitmap = Assert.IsType<Avalonia.Media.Imaging.WriteableBitmap>(vm.CinemaLutPreviews[i]);
@@ -304,9 +304,9 @@ public class V4Wave2CinemaDiTests
                 System.Runtime.InteropServices.Marshal.Copy(buffer.Address, bytes, 0, bytes.Length);
                 return bytes;
             }
-            int kodak = Index("Kodak 2383 D65"), fuji = Index("Fujifilm 3513DI D65");
+            int kodak = Index("or.vision2383.d65"), fuji = Index("or.eterna3513di.d65");
             var original = Pixels(kodak);
-            Assert.NotEqual(Pixels(0), original);
+            Assert.NotEqual(Pixels(Index("or.vision2393.d65")), original);
             Assert.NotEqual(Pixels(fuji), original);
             vm.BeginInteractive();
             vm.PrintExposureEv = .4;
@@ -320,10 +320,11 @@ public class V4Wave2CinemaDiTests
             int Depth() => ((System.Collections.ICollection)typeof(MainViewModel).GetField("_undo", Private)!.GetValue(vm)!).Count;
             int before = Depth();
             void Click(Control button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            Click(cards.Children[kodak]);
-            Assert.Equal(vm.CinemaStocks[kodak].PickerIndex, vm.PrintLutIndex);
+            int last = vm.CinemaStocks.Length - 1;
+            Click(cards.Children[last]);
+            Assert.Equal(vm.CinemaStocks[last].PickerIndex, vm.PrintLutIndex);
             Assert.Equal(before + 1, Depth());
-            Assert.Contains("chosen", cards.Children[kodak].Classes);
+            Assert.Contains("chosen", cards.Children[last].Classes);
             Dispatcher.UIThread.RunJobs();
             window.UpdateLayout();
             Assert.True(scroll.Offset.Y > 0);

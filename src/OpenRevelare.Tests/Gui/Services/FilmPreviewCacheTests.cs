@@ -75,7 +75,7 @@ public sealed class FilmPreviewCacheTests
         p.OutputSpace = output == "hdr" ? "sRGB" : output;
         p.HdrPeakNits = output == "hdr" ? 1000 : 0;
         p.OutputIntent = output == "none" ? OutputIntent.None : OutputIntent.Basic;
-        p.PrintLut = lut ? ":kodak-2383" : "";
+        p.PrintLut = lut ? "or.vision2383.d65" : "";
         using var cmm = new LittleCmsEngine();
         var film = Pipeline.PrepareFilm(source, p);
         var first = Pipeline.RenderPreparedFilm(film, p, version, cmm);
@@ -109,7 +109,7 @@ public sealed class FilmPreviewCacheTests
         [
             .. CreativeChanges(),
             p => p.OutputSpace = "DisplayP3", p => p.HdrPeakNits = 1000,
-            p => p.PrintLut = ":kodak-2383", p => p.DisplayReferredStage2 = !p.DisplayReferredStage2,
+            p => p.PrintLut = "or.vision2383.d65", p => p.DisplayReferredStage2 = !p.DisplayReferredStage2,
             p => p.OutputIntent = OutputIntent.None
         ];
         foreach (var change in changes)

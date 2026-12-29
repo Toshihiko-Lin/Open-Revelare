@@ -121,13 +121,14 @@ public sealed class WhiteFillAndHdrFallbackTests
             pixels.Data[i + 2] = hole ? 1 : 0.01f;
         }
         var source = Working(pixels);
+        using var cube = new SyntheticPrintCube();
         var parameters = new FrameParams
         {
             SprocketEnabled = true, SprocketThreshold = 0.9,
             WbGains = new[] { 1.6, 1.0, 0.6 }, ExposureEv = -1.5,
             CurvePointsR = new() { (0, 0), (1, 0.55) },
             Contrast = 0.2, Saturation = 0.5,
-            PrintLut = ":kodak-2383", OutputSpace = "Display P3", HdrPeakNits = hdr ? 800 : 0,
+            PrintLut = cube.Locator, OutputSpace = "Display P3", HdrPeakNits = hdr ? 800 : 0,
         };
         using var cmm = new LittleCmsEngine();
         var rendered = Pipeline.Render(source, parameters, version, cmm);

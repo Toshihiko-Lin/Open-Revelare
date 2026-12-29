@@ -22,7 +22,7 @@ internal static class WorkflowBenchmark
                 for (int i = 0; i < fixture.Data.Length; i++) fixture.Data[i] = 0.02f + random.NextSingle() * 0.8f;
                 string input = Path.Combine(root, "input.tif"), export = Path.Combine(root, "export.jpg");
                 TiffIO.ExportTiff16(fixture, input, TiffIO.CompressionMode.None);
-                foreach (string? stock in new string?[] { null, ":kodak-2383" })
+                foreach (string? stock in new string?[] { null, "or.vision2383.d65" })
                 {
                     float[]? reference = null;
                     float[]? referenceDelivery = null;

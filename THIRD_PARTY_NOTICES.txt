@@ -187,45 +187,12 @@ and bridge sources; see licenses/raw/ in the distribution for license texts.
     Includes Tmds.DBus.Protocol (MIT) on the Linux build.
 
 -------------------------------------------------------------------------------
-16. Resolve Film Look LUTs (local compatibility fixtures only)
-    ⚠ NOT COVERED BY THIS PROGRAM'S GPL-3.0 LICENCE — SEE BELOW
-    Author   : Blackmagic Design Pty Ltd
-    Source   : Shipped with DaVinci Resolve, under LUT/Film Looks/
-               ("Rec709 Kodak 2383 D55/D60/D65.cube",
-                "Rec709 Fujifilm 3513DI D55/D60/D65.cube")
-
-    Local builds embed two D65 fixtures to resolve the original :kodak-2383
-    and :fujifilm-3513di locators. The other four are loose files. Publish
-    builds exclude all six. The paired OpenRevelare print pack is generated
-    independently and uses none of the following fixtures.
-
-    "src/OpenRevelare.Core/Assets/Luts/Rec709 Kodak 2383 D55.cube"
-    "src/OpenRevelare.Core/Assets/Luts/Rec709 Kodak 2383 D60.cube"
-    "src/OpenRevelare.Core/Assets/Luts/Rec709 Kodak 2383 D65.cube"
-    "src/OpenRevelare.Core/Assets/Luts/Rec709 Fujifilm 3513DI D55.cube"
-    "src/OpenRevelare.Core/Assets/Luts/Rec709 Fujifilm 3513DI D60.cube"
-    "src/OpenRevelare.Core/Assets/Luts/Rec709 Fujifilm 3513DI D65.cube"
-
-    These third-party fixtures are excluded from published binaries. OpenRevelare's own GPL-3.0 grant does not extend to them and could not:
-    the copyright is Blackmagic Design's. They are made available by Blackmagic
-    Design under the DaVinci Resolve licence terms, which do not grant a general
-    right of redistribution; anyone redistributing OpenRevelare — and especially
-    anyone doing so commercially — should satisfy themselves of their own
-    position, or delete the six source LUT files listed above and
-    rebuild. Everything except those six 胶片风格 entries works without them,
-    and the picker still accepts any .cube the user supplies.
-
-    "Kodak" and "2383" are trademarks of Eastman Kodak Company; "Fujifilm" and
-    "3513DI" are trademarks of FUJIFILM Corporation. Neither company is
-    affiliated with, nor endorses, OpenRevelare. The names identify which film
-    stock each LUT emulates, nothing more.
-
-17. DiVERE measured paper characteristic (H&D) curves
+16. DiVERE measured paper characteristic (H&D) curves
     Copyright (c) 2025 V7
     MIT License (full text below)
     https://github.com/V7-Image/DiVERE
 
-    The twelve datasets embedded under src/OpenRevelare.Core/Assets/Papers/
+    The twelve paper datasets embedded in OpenRevelare.Core
     cover five Kodak RA-4 papers and seven Ilford MGFB grades. OpenRevelare
     sorts the samples, merges duplicates and applies monotone regression
     before evaluating the curves in its own pipeline. The neutral reference

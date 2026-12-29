@@ -310,7 +310,7 @@ public sealed class ManagedRegionRenderTests
     private static FrameParams ManagedParameters() => new()
     {
         OutputSpace = "DisplayP3",
-        PrintLut = ":kodak-2383",
+        PrintLut = "or.vision2383.d65",
         DisplayReferredStage2 = true,
         ExposureEv = 0.1,
         Contrast = 0.08,

@@ -76,7 +76,7 @@ public sealed class PhotoExportServiceTests : IDisposable
         };
         request.Parameters.RenderWorkflow = RenderWorkflowMode.CinemaDi;
         request.Parameters.PrintExposureEv = 0.5;
-        request.Parameters.PrintLut = ":kodak-2383";
+        request.Parameters.PrintLut = "or.vision2383.d65";
         var result = PhotoExportService.Export(request, _colorManagement);
         Assert.NotNull(result.SdrBase);
         Assert.Equal(ColorPipelineVersion.DiV3, result.Master.Recipe.PipelineVersion);
@@ -331,7 +331,7 @@ public sealed class PhotoExportServiceTests : IDisposable
     public void Pre_rendered_hdr_master_checks_sources_before_rendering_the_sdr_base()
     {
         var request = Request(PhotoExportContainer.Jpeg, "output.jpg", peak: 812);
-        request.Parameters.PrintLut = ":kodak-2383";
+        request.Parameters.PrintLut = "or.vision2383.d65";
         var master = Pipeline.Render(request.Working, request.Parameters, request.PipelineVersion, _colorManagement);
         long renderCalls = _colorManagement.GetDiagnostics().TransformCalls;
         Assert.True(renderCalls > 0);
@@ -547,7 +547,20 @@ public sealed class PhotoExportServiceTests : IDisposable
         Assert.False(ExportDependencyCheck.RequiresPrintLut(p, request.PipelineVersion, ExportDeliveryIntent.Finished));
         p.RenderWorkflow = RenderWorkflowMode.CinemaDi;
         Assert.Throws<NotSupportedException>(() => PhotoExportService.Export(request, _colorManagement));
-        p.PrintLut = ":kodak-2383";
+        p.PrintLut = Path.Combine(_directory.FullName, "pq.cube");
+        File.WriteAllText(p.PrintLut, """
+            # Input: Cineon Log
+            # Display: Rec.2100 PQ
+            LUT_3D_SIZE 2
+            0 0 0
+            1 0 0
+            0 1 0
+            1 1 0
+            0 0 1
+            1 0 1
+            0 1 1
+            1 1 1
+            """);
         p.PrintLutOutput = nameof(LutOutputEncoding.Rec2020Pq);
         Assert.False(ExportDependencyCheck.RequiresPrintLut(p, request.PipelineVersion, ExportDeliveryIntent.Finished));
         p.HdrPeakNits = 1000;

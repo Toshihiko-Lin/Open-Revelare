@@ -215,7 +215,8 @@ public sealed class ProjectColorPipelineVersionTests
     {
         WithTempProject(path =>
         {
-            var p = new FrameParams { RenderWorkflow = mode, PrintLut = ":kodak-2383", PrintExposureEv = 1 };
+            using var cube = new SyntheticPrintCube();
+            var p = new FrameParams { RenderWorkflow = mode, PrintLut = cube.Locator, PrintExposureEv = 1 };
             Project.Save(path, new Project.Data { Frames = [new() { SourcePath = path + ".tif", Params = p }] });
             var root = JsonNode.Parse(File.ReadAllText(path))!;
             var frame = root["frames"]![0]!.AsObject();
@@ -237,7 +238,7 @@ public sealed class ProjectColorPipelineVersionTests
     }
 
     [Theory]
-    [InlineData(":kodak-2383", 0, 0, RenderWorkflowMode.CinemaDi)]
+    [InlineData("or.vision2383.d65", 0, 0, RenderWorkflowMode.CinemaDi)]
     [InlineData("", -0.25, 0, RenderWorkflowMode.CinemaDi)]
     [InlineData("", 0, 2, RenderWorkflowMode.CinemaDi)]
     [InlineData(" ", 1e-13, 0, RenderWorkflowMode.Native)]

@@ -90,7 +90,7 @@ public sealed class RenderFingerprintTests
             blackPointCompensation: true));
         Assert.NotEqual(expected, RecipeHash(
             baseline.OutputProfile,
-            printLutIdentity: ":kodak-2383"));
+            printLutIdentity: "or.vision2383.d65"));
         Assert.NotEqual(expected, RecipeHash(
             baseline.OutputProfile,
             pixelProfileMismatch: true));
@@ -109,8 +109,8 @@ public sealed class RenderFingerprintTests
             FingerprintForPrintLut(":kodak-2383"),
             FingerprintForPrintLut(":KODAK-2383"));
         Assert.NotEqual(
-            FingerprintForPrintLut(":kodak-2383"),
-            FingerprintForPrintLut(":fujifilm-3513di"));
+            FingerprintForPrintLut("or.vision2383.d65"),
+            FingerprintForPrintLut("or.eterna3513di.d65"));
         Assert.NotEqual(firstMachinePath, FingerprintForPrintLut(string.Empty));
     }
 

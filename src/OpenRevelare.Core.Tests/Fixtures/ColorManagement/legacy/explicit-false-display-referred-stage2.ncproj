@@ -30,7 +30,7 @@
       "output_intent": "basic",
       "display_referred_stage2": false,
       "output_space": "AdobeRGB",
-      "print_lut": ":kodak-2383",
+      "print_lut": "or.vision2383.d65",
       "wb_gains": [1.03, 1.0, 0.97],
       "exposure_ev": 0.25,
       "contrast": 0.18,

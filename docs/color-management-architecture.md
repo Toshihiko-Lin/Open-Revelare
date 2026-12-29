@@ -458,12 +458,9 @@ recipe 的 `PrintLutIdentity`：内置为记号，外部文件为 `sha256:` + `C
 "must carry a portable built-in identity"，即 D-018 放行的文件在渲染时又被拒——这就是用户看到的
 "达芬奇成品 LUT 用不了"。
 
-**随程序发行的 LUT 文件夹**（2026-09-13 傍晚追加）：`Assets/Luts/*.cube` 原样复制到产物的 `luts/`（`PrintLuts.BundledDir`），
-选片器列在最前，工程存 `:luts/<文件名>` 记号（可移植，`IsBuiltin` 为真、进 fingerprint）。内容：Resolve 的六张
-Rec709 Film Looks（2383 / 3513DI × D55 / D60 / D65）。**不自带 HDR LUT**：市面上没有 Cineon 进、PQ 出的 3D 成品，
-曾烘过两张"HDR Standard N nits"（= 无 LUT 渲染本身），用户指出它和【HDR 上限】重复、选了没变化，已删；HDR LUT 由
-调色人在 Resolve 里以 Cineon Film Log 时间线、Rec.2100 ST2084 输出生成。两张 D65 仍嵌进程序集，`:kodak-2383` /
-`:fujifilm-3513di` 旧记号照旧解析，不再作为固定行出现在选片器里。用户自己的 cube 仍放 per-user 的 `Settings.LutDir`。
+**LUT 兼容性**：本地构建和发布包都内置 OpenRevelare 配对印片。Resolve 印片 LUT 不再随构建捆绑。
+旧工程的 `:kodak-2383` 和 `:fujifilm-3513di` 记号仍会被识别，但会呈现为 LUT 缺失，需要重新链接。
+`:luts/<文件名>` 仍可读取应用旁 `luts/` 中同名的 cube。用户也可以把自己的 cube 放在 `Settings.LutDir`。
 
 颜色管理保持的是颜色/观感，不是跨不同 TRC 的相同 code value。"保留 native 数值再贴目标 ICC"明确禁止。
 PQ 是绝对量：以 203 nits 母版白的 LUT 落在载体 1.0 上、拐点以下与 SDR rendition 一致；以 100 nits 为白的

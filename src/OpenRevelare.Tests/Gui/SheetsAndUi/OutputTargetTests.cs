@@ -16,8 +16,8 @@ public sealed class OutputTargetTests
     [InlineData("sRGB", "")]
     [InlineData("AdobeRGB", "")]
     [InlineData("Rec709", "")]
-    [InlineData("sRGB", ":kodak-2383")]
-    [InlineData("AdobeRGB", ":kodak-2383")]
+    [InlineData("sRGB", "or.vision2383.d65")]
+    [InlineData("AdobeRGB", "or.vision2383.d65")]
     public void Sdr_target_is_bit_exact_with_the_established_terminal_on_both_versions(
         string outputSpace,
         string printLut)
@@ -447,7 +447,7 @@ public sealed class OutputTargetTests
 
         ColorPipeline.ToOutputTargetFor(
             withLut,
-            new FrameParams { OutputSpace = "sRGB", PrintLut = ":kodak-2383" },
+            new FrameParams { OutputSpace = "sRGB", PrintLut = "or.vision2383.d65" },
             target,
             ColorPipelineVersion.ManagedV2,
             cmm);

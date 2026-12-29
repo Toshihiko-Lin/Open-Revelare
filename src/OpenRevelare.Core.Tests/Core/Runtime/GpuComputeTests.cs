@@ -389,7 +389,7 @@ public sealed class GpuComputeTests
                 CompatibilityPolicy.LegacyTreatNumbersAsWorking,TransferState.Unknown,NumericRange.Extended);
             var source = new WorkingFrame(pixels,WorkingSpaceId.LinearAcesCgV1,WorkingAdmission.LegacyUncharacterizedPassthrough,
                 new SourceDescriptor("test:gpu","GPU parity fixture",encoding,"generated float32"));
-            foreach (var stock in PrintLuts.Builtins)
+            foreach (var stock in PrintStockCatalog.Stocks)
                 foreach (double peak in new[] { 0d,1000d })
                 {
                     var parameters = new FrameParams { PrintLut=stock.Id, HdrPeakNits=peak,
@@ -462,7 +462,7 @@ public sealed class GpuComputeTests
     public void Gpu_cube_is_exact_for_real_stocks_domain_edges_and_dispatch_tail()
     {
         using var session = new GpuComputeSession();
-        foreach (var stock in PrintLuts.Builtins)
+        foreach (var stock in PrintStockCatalog.Stocks)
         {
             var lut = PrintLuts.Resolve(stock.Id)!;
             var source = Fixture(47, 23).Data;

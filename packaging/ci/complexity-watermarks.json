@@ -6,37 +6,50 @@
     "src/OpenRevelare.Core/Input/Raw/CameraMatrixFallback.cs"
   ],
   "files": {
+    "src/OpenRevelare.Cli/Program.cs": 1277,
+    "src/OpenRevelare.Core/Color/ColorPipeline.cs": 1164,
     "src/OpenRevelare.Core/Film/Sprocket.cs": 1239,
-    "src/OpenRevelare.Gui/ViewModels/MainViewModel.Project.cs": 1213,
-    "src/OpenRevelare.Gui/ViewModels/MainViewModel.Roll.cs": 2251,
-    "src/OpenRevelare.Gui/ViewModels/MainViewModel.cs": 5789,
-    "src/OpenRevelare.Gui/Views/MainWindow.axaml.cs": 3425
+    "src/OpenRevelare.Gui/ViewModels/MainViewModel.Project.cs": 1247,
+    "src/OpenRevelare.Gui/ViewModels/MainViewModel.Roll.cs": 2665,
+    "src/OpenRevelare.Gui/ViewModels/MainViewModel.cs": 6215,
+    "src/OpenRevelare.Gui/Views/MainWindow.axaml.cs": 3661,
+    "src/OpenRevelare.Gui/Views/PreferencesDialog.axaml.cs": 1114
   },
   "types": {
+    "GreyWorldCorrector": {
+      "files": 1,
+      "lines": 1277,
+      "shared_fields": 0
+    },
+    "OpenRevelare.Core.FilmParams": {
+      "files": 1,
+      "lines": 609,
+      "shared_fields": 37
+    },
     "OpenRevelare.Core.Sprocket": {
       "files": 1,
       "lines": 1239,
       "shared_fields": 0
     },
     "OpenRevelare.Gui.ViewModels.MainViewModel": {
-      "files": 22,
-      "lines": 13145,
-      "shared_fields": 247
+      "files": 32,
+      "lines": 16955,
+      "shared_fields": 336
     },
     "OpenRevelare.Gui.Views.DeviceCalibrationDialog": {
-      "files": 2,
-      "lines": 580,
-      "shared_fields": 50
+      "files": 5,
+      "lines": 1777,
+      "shared_fields": 128
     },
     "OpenRevelare.Gui.Views.MainWindow": {
-      "files": 7,
-      "lines": 5662,
-      "shared_fields": 87
+      "files": 15,
+      "lines": 8815,
+      "shared_fields": 142
     },
     "OpenRevelare.Gui.Views.PreferencesDialog": {
       "files": 1,
-      "lines": 918,
-      "shared_fields": 38
+      "lines": 1114,
+      "shared_fields": 44
     }
   }
 }

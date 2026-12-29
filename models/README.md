@@ -69,4 +69,4 @@ If you are one of the authors of these weights and would like us to stop hosting
 ## See Also
 
 - **Optional PURE Neg / FibreNet dust detection component:** Hosted as a separate platform download under MIT / upstream BSD / Node.js runtime notices; see [packaging/pureneg/README.md](../packaging/pureneg/README.md) and [src/OpenRevelare.Gui/Assets/pureneg/NOTICE.txt](../src/OpenRevelare.Gui/Assets/pureneg/NOTICE.txt) (PURE Neg brand artwork belongs to its original rights holders and is not covered by the software MIT or GPL licenses).
-- **Other separately licensed assets (including Resolve LUT local fixtures excluded from published builds):** See the complete inventory in [THIRD_PARTY_NOTICES.txt](../THIRD_PARTY_NOTICES.txt).
+- **Other third-party licenses and notices:** See the complete inventory in [THIRD_PARTY_NOTICES.txt](../THIRD_PARTY_NOTICES.txt).

@@ -38,7 +38,7 @@ public sealed class ProjectArchiveTests
             {
                 new() { SourcePath = first, Params = new() { PrintLut = lut, ExposureEv = 1.25 } },
                 new() { SourcePath = first, IsVirtual = true, Params = new() { PrintLut = lut, ExposureEv = -0.5 } },
-                new() { SourcePath = second, Params = new() { PrintLut = PrintLuts.Builtins[0].Id } },
+                new() { SourcePath = second, Params = new() { PrintLut = "or.vision2383.d65" } },
             },
         };
         string target = Path.Combine(dir, "archive");
@@ -57,7 +57,7 @@ public sealed class ProjectArchiveTests
         Assert.NotEqual(restored.Frames[0].SourcePath, restored.Frames[2].SourcePath);
         Assert.Equal(1.25, restored.Frames[0].Params.ExposureEv);
         Assert.Equal(-0.5, restored.Frames[1].Params.ExposureEv);
-        Assert.Equal(PrintLuts.Builtins[0].Id, restored.Frames[2].Params.PrintLut);
+        Assert.Equal("or.vision2383.d65", restored.Frames[2].Params.PrintLut);
         Assert.All(ProjectDependencies.Inspect(restored), e => Assert.Equal(ProjectDependencies.Availability.Present, e.State));
         using var manifest = JsonDocument.Parse(File.ReadAllText(Path.Combine(moved, "checksums.json")));
         var files = manifest.RootElement.GetProperty("Files"); Assert.Equal(7, files.GetArrayLength());

@@ -128,7 +128,7 @@ public class ColorManagementModelTests
 
     [Theory]
     [InlineData("sRGB", "")]
-    [InlineData("AdobeRGB", ":kodak-2383")]
+    [InlineData("AdobeRGB", "or.vision2383.d65")]
     public void Typed_render_is_float_for_float_identical_to_ProcessFrame(
         string outputSpace,
         string printLut)
@@ -167,7 +167,7 @@ public class ColorManagementModelTests
 
         RenderedFrame withLut = Pipeline.Render(
             MakeWorkingFrame(MakeSyntheticNegative()),
-            new FrameParams { OutputSpace = "AdobeRGB", PrintLut = ":kodak-2383" });
+            new FrameParams { OutputSpace = "AdobeRGB", PrintLut = "or.vision2383.d65" });
 
         Assert.True(withLut.Recipe.PixelProfileMismatch);
         Assert.NotEqual(withLut.Recipe.RequestedOutputProfile.Identity, withLut.OutputProfile.Identity);
