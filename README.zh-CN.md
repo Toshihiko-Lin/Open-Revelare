@@ -104,41 +104,113 @@ OpenRevelare 2.0 是一款处理负片和反转片的独立数字暗房。它用
 
 ## 界面与示例
 
-### 整卷校准
+以下 2.0 界面截图均使用程序生成的虚拟样片，按功能主次简要说明各工作流与弹窗的能力定位与设计思路。
 
-<p align="center"><img src="docs/assets/editor-filmbase.jpg" width="100%" alt="Cineon 整卷校准"></p>
-<p align="center"><sub>旧版界面中的整卷校准。2.0 的三种成片模式都使用「底片校准」面板里的设置。</sub></p>
+### 底片校准与三种成片模式
 
-### 单帧成片调整
+#### 底片物理校准 · 反演与成片拆层
 
-<p align="center"><img src="docs/assets/editor-scenebase.jpg" width="100%" alt="Display 帧编辑"></p>
-<p align="center"><sub>旧版界面中的单帧调整。到了 2.0，标准、电影 DI 和相纸放印各自保留自己的设置。</sub></p>
+将「底片物理反演」与「成片创意调整」彻底拆层：先在密度域统一测定整卷片基、通道平衡与密度端点并锁定为基线，让三种成片模式共享同一物理起点；仅在个别曝光异常帧启用单帧覆盖，避免反复重调或整卷偏色漂移。
+
+<p align="center"><img src="docs/assets/v2/calibration-zh.png" width="100%" alt="底片物理校准"></p>
+
+#### 标准模式 · 场景线性重建与通用修片
+
+面向日常修片的场景线性工作流，把底片密度重建为场景线性光，并在 SDR 与 HDR 下通过解析肩部平滑承接高光。保留白平衡、光影、OKLCh 自然饱和度、三区色彩平衡与曲线等熟悉工具，同时支持在成片调整前交出 32 位场景线性正像 DNG。
+
+<p align="center"><img src="docs/assets/v2/mode-standard-zh.png" width="100%" alt="标准模式"></p>
+
+#### 电影 DI · 串行节点与拷贝片调色台
+
+借鉴电影数字中间片的串行管线思路，把底片校准、Cineon 印片配光、成像变换与输出微调拆分为独立可控的 01–04 节点（支持单节点检视与旁路）。围绕 Cineon 码值 470 配光，并提供现代数字电影（ACES 2 / 经典 DRT）与 8 款 MIT 许可 SDR/HDR 模拟拷贝片双分支，兼顾科学一致性与胶片印片观感。
+
+<p align="center"><img src="docs/assets/v2/mode-cinema-di-zh.png" width="100%" alt="电影 DI 模式"></p>
+
+#### 相纸放印 · 光学放大机与银盐相纸模拟
+
+基于 Kodak Endura 系列与 Ilford MGFB 等实测相纸特性曲线及 YMC 二向色 / RGB 加色放大机头建模，在 SDR 下模拟反射式银盐印样。整体按真实暗房从换片、F-stop 定时曝光、滤色包调色到曝光试条、号数试片与校色环的定片逻辑组织，而不是把暗房简化成滤镜预设。
+
+<p align="center"><img src="docs/assets/v2/mode-darkroom-zh.png" width="100%" alt="相纸放印模式"></p>
+
+### 图库与浮动修补工具
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/assets/library.jpg" width="100%" alt="图库"></td>
-    <td width="50%"><img src="docs/assets/contactsheet-light.jpg" width="100%" alt="整卷印样"></td>
-  </tr>
-  <tr>
-    <td align="center"><sub>在图库里管理和筛选胶卷，也可以恢复工程</sub></td>
-    <td align="center"><sub>按胶片条排版的印样，页上印有卷信息</sub></td>
+    <td width="50%" valign="top">
+      <p align="center"><img src="docs/assets/v2/library-zh.png" width="100%" alt="图库"></p>
+      <b>图库与工程恢复</b><br>
+      <sub>以「整卷」而非零散文件作为最小管理单位，通过缓存印样封面快速浏览多卷的成片模式与校准状态，无需重新解码 RAW；针对源文件或 <code>.ncproj</code> 移动场景内置无损重定位恢复机制。</sub>
+    </td>
+    <td width="50%" valign="top">
+      <p align="center"><img src="docs/assets/v2/tool-dust-crop-zh.png" width="100%" alt="浮动除尘与裁切工具箱"></p>
+      <b>浮动除尘与裁切工具箱</b><br>
+      <sub>除尘与裁切设计为可浮动、可分离至副屏的跨模式工具，避免为了局部修补打断当前成片流程或改变视图状态；统一整合 PURE Neg AI、红外通道与手动修补，兼顾效率与精细控制。</sub>
+    </td>
   </tr>
 </table>
 
-### 反转结果
+### 核心功能弹窗
 
 <table>
   <tr>
-    <td width="33%"><img src="docs/assets/reversal-raw.jpg" width="100%" alt="翻拍原始输入"></td>
-    <td width="33%"><img src="docs/assets/reversal-nlp.jpg" width="100%" alt="NLP 自动反转结果"></td>
-    <td width="33%"><img src="docs/assets/reversal-after.jpg" width="100%" alt="OpenRevelare 反转结果"></td>
+    <td width="50%" valign="top">
+      <p align="center"><img src="docs/assets/v2/dialog-device-calibration-zh.png" width="100%" alt="设备与色彩校准中心"></p>
+      <b>设备与色彩校准中心</b><br>
+      <sub>把翻拍与扫描两套输入标定收束进统一向导：支持暗场/无片场、RGB 窄带光源解耦、LCC 平场、ColorChecker 24 系统建模及扫描仪 IT8/ICC 接入，并在架构层防呆避免输入 ICC 重复应用。</sub>
+    </td>
+    <td width="50%" valign="top">
+      <p align="center"><img src="docs/assets/v2/dialog-export-zh.png" width="100%" alt="导出与科学交接"></p>
+      <b>导出与科学交接</b><br>
+      <sub>以「交付意图」而非零散格式参数为入口，清晰区分成品图像（JPEG / 10 位 HDR HEIC / 16 位 TIFF）、外部调色 DNG 与 32 位浮点科学交接（场景线性 DNG 1.4 / Cineon 对数 TIFF），确保色彩空间与精确 ICC 契约不出错。</sub>
+    </td>
   </tr>
   <tr>
-    <td align="center"><sub>翻拍原始输入</sub></td>
-    <td align="center"><sub>NLP 自动反转结果</sub></td>
-    <td align="center"><sub>OpenRevelare 反转结果</sub></td>
+    <td width="50%" valign="top">
+      <p align="center"><img src="docs/assets/v2/dialog-split-zh.png" width="100%" alt="底片分割工作台"></p>
+      <b>底片分割工作台</b><br>
+      <sub>专为扫描条片与翻拍长条设计的非破坏性拆帧环节：自动识别画格并支持倾角拉直、朝向与裁切余量微调，同时支持把已校准布局复用到同卷其余同向条片，减少整卷重复操作。</sub>
+    </td>
+    <td width="50%" valign="top">
+      <p align="center"><img src="docs/assets/v2/dialog-contact-sheet-zh.png" width="100%" alt="整卷印样预览"></p>
+      <b>整卷印样预览</b><br>
+      <sub>将整卷作品沉淀为带胶卷、相机、ISO 与工艺信息的可归档印样，支持浅色/深色纸面与 HDR 导出，既方便选片复盘，也适合随原片长期归档。</sub>
+    </td>
   </tr>
 </table>
+
+<details>
+<summary>更多实用弹窗：导入、LUT 库、整卷同步与偏好设置</summary>
+
+<br>
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <p align="center"><img src="docs/assets/v2/dialog-import-zh.png" width="100%" alt="导入向导"></p>
+      <b>导入向导</b><br>
+      <sub>把导入前的关键决策前置到同一入口：在建卷或追加文件时一次性声明底片类型、是否拆帧、校准策略与设备/光源配置，让后续管线从一开始就落在正确的色彩域上。</sub>
+    </td>
+    <td width="50%" valign="top">
+      <p align="center"><img src="docs/assets/v2/dialog-lut-library-zh.png" width="100%" alt="LUT 库"></p>
+      <b>LUT 库</b><br>
+      <sub>为自定义 <code>.cube</code> 3D LUT 提供集中管理与色彩契约核验机制，明确标识输入/输出域是否已确认，避免把显示域 LUT 误套到 Cineon 对数信号上。</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <p align="center"><img src="docs/assets/v2/dialog-sync-zh.png" width="100%" alt="整卷同步"></p>
+      <b>整卷同步</b><br>
+      <sub>按校准层、工作流专属层与通用影调层拆分同步粒度，让批量统一整卷风格时能精确保留单帧的独立微调。</sub>
+    </td>
+    <td width="50%" valign="top">
+      <p align="center"><img src="docs/assets/v2/dialog-preferences-zh.png" width="100%" alt="偏好设置"></p>
+      <b>偏好设置</b><br>
+      <sub>集中管理外观主题、语言、GPU 加速、<code>MemoryProfile</code> 内存策略与本地缓存/可选模型路径，并保持数据目录透明可控、卸载不丢失用户工程。</sub>
+    </td>
+  </tr>
+</table>
+
+</details>
 
 ## 功能
 

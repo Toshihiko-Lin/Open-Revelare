@@ -104,41 +104,113 @@ OpenRevelare saves your changes automatically. It writes the `.ncproj` beside th
 
 ## Interface and examples
 
-### Roll calibration
+The 2.0 interface screenshots below use synthetic virtual sample frames and outline each workflow's role and design rationale.
 
-<p align="center"><img src="docs/assets/editor-filmbase.jpg" width="100%" alt="Cineon roll calibration"></p>
-<p align="center"><sub>Roll calibration in the old interface. In 2.0, all three finishing modes use the settings from the Film Calibration panel.</sub></p>
+### Film calibration and three finishing modes
 
-### Frame finishing
+#### Physical Film Calibration — separating physical inversion from creative finishing
 
-<p align="center"><img src="docs/assets/editor-scenebase.jpg" width="100%" alt="Display frame editing"></p>
-<p align="center"><sub>Frame adjustments in the old interface. In 2.0, Standard, Cinema DI and Darkroom each keep their own settings.</sub></p>
+Separates physical film inversion from creative finishing: measure and lock the roll's film base, channel balance and density endpoints once so all three workflows share a consistent physical starting point, using per-frame overrides only to rescue outlier exposures.
+
+<p align="center"><img src="docs/assets/v2/calibration-en.png" width="100%" alt="Physical Film Calibration workspace"></p>
+
+#### Standard — scene-linear reconstruction for everyday finishing
+
+A scene-linear workflow for everyday finishing that reconstructs scene light and rolls off highlights smoothly with an analytic shoulder in both SDR and HDR. Keeps familiar white-balance, tone, OKLCh vibrance, three-zone colour balance and curve controls while letting you hand off a 32-bit scene-linear positive DNG before creative grading.
+
+<p align="center"><img src="docs/assets/v2/mode-standard-en.png" width="100%" alt="Standard finishing mode"></p>
+
+#### Cinema DI — serial node grading and film print emulation
+
+Follows a motion-picture DI pipeline by separating film calibration, Cineon printer-light grading, imaging and output trim into independent 01–04 serial nodes that can be previewed or bypassed individually. Grades around Cineon code 470 and splits into Digital Cinema (ACES 2 / Classic DRT) and eight MIT-licensed SDR/HDR Film Print stocks.
+
+<p align="center"><img src="docs/assets/v2/mode-cinema-di-en.png" width="100%" alt="Cinema DI grading mode"></p>
+
+#### Darkroom — optical enlarger and silver-halide paper simulation
+
+Simulates reflective silver-halide prints in SDR from measured paper curves (Kodak Endura stocks, Ilford MGFB and Neutral RA-4) and modelled YMC dichroic / additive RGB heads. Structured around real darkroom print-making—carrier swapping, F-stop timing, filtration, test strips, grade proofs and ring-around trials—rather than canned look presets.
+
+<p align="center"><img src="docs/assets/v2/mode-darkroom-en.png" width="100%" alt="Darkroom printing mode"></p>
+
+### Library and floating tools
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/assets/library.jpg" width="100%" alt="Library"></td>
-    <td width="50%"><img src="docs/assets/contactsheet-light.jpg" width="100%" alt="Contact sheet"></td>
-  </tr>
-  <tr>
-    <td align="center"><sub>Manage and filter rolls, or recover a project in the library</sub></td>
-    <td align="center"><sub>Contact sheet with a film-strip layout and roll information printed on the page</sub></td>
+    <td width="50%" valign="top">
+      <p align="center"><img src="docs/assets/v2/library-en.png" width="100%" alt="Library"></p>
+      <b>Library &amp; project recovery</b><br>
+      <sub>Treats each roll—not loose image files—as the primary archive unit, displaying cached contact-sheet covers, workflow and calibration status without re-decoding RAWs, with built-in non-destructive relocation if a project or folder moves.</sub>
+    </td>
+    <td width="50%" valign="top">
+      <p align="center"><img src="docs/assets/v2/tool-dust-crop-en.png" width="100%" alt="Floating Dust and Crop toolbox"></p>
+      <b>Floating Dust &amp; Crop toolbox</b><br>
+      <sub>Designed as a cross-mode floating or detachable toolbox so retouching and cropping never disrupt the active finishing workflow or viewport state, unifying optional PURE Neg AI, infrared channels and manual healing in one place.</sub>
+    </td>
   </tr>
 </table>
 
-### Reversal result
+### Core feature dialogs
 
 <table>
   <tr>
-    <td width="33%"><img src="docs/assets/reversal-raw.jpg" width="100%" alt="Camera-copied raw input"></td>
-    <td width="33%"><img src="docs/assets/reversal-nlp.jpg" width="100%" alt="NLP automatic reversal result"></td>
-    <td width="33%"><img src="docs/assets/reversal-after.jpg" width="100%" alt="OpenRevelare reversal result"></td>
+    <td width="50%" valign="top">
+      <p align="center"><img src="docs/assets/v2/dialog-device-calibration-en.png" width="100%" alt="Device Calibration Center"></p>
+      <b>Device &amp; Color Calibration Center</b><br>
+      <sub>Unifies camera-copying and scanner calibration in a task-driven centre—supporting dark/open gate, RGB narrow-band decoupling, LCC flat-fielding, ColorChecker 24 profiling and IT8/ICC scanner imports while guarding against double-applied input ICC transforms.</sub>
+    </td>
+    <td width="50%" valign="top">
+      <p align="center"><img src="docs/assets/v2/dialog-export-en.png" width="100%" alt="Export and scientific handoffs"></p>
+      <b>Export &amp; scientific handoffs</b><br>
+      <sub>Organised by delivery intent rather than scattered format switches—clearly separating finished SDR/HDR images (JPEG, 10-bit HEIC, 16-bit TIFF), external grading DNGs and 32-bit float scientific handoffs (Scene-Linear DNG 1.4 and Cineon Log TIFF) with exact ICC contracts.</sub>
+    </td>
   </tr>
   <tr>
-    <td align="center"><sub>Raw input</sub></td>
-    <td align="center"><sub>NLP automatic reversal</sub></td>
-    <td align="center"><sub>OpenRevelare result</sub></td>
+    <td width="50%" valign="top">
+      <p align="center"><img src="docs/assets/v2/dialog-split-en.png" width="100%" alt="Strip Splitting workbench"></p>
+      <b>Strip Splitting workbench</b><br>
+      <sub>A non-destructive splitter for scanner and camera-copied strips: auto-detects frames with tilt straightening, per-frame orientation and crop margins, and reuses one verified layout across aligned strips in the same roll.</sub>
+    </td>
+    <td width="50%" valign="top">
+      <p align="center"><img src="docs/assets/v2/dialog-contact-sheet-en.png" width="100%" alt="Contact Sheet preview"></p>
+      <b>Contact Sheet preview</b><br>
+      <sub>Turns a roll into an archival proof sheet stamped with film stock, camera, ISO and process in light or dark paper styles, supporting SDR and HDR export for review and long-term archiving.</sub>
+    </td>
   </tr>
 </table>
+
+<details>
+<summary>More utility dialogs: Import, LUT Library, Roll Sync and Preferences</summary>
+
+<br>
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <p align="center"><img src="docs/assets/v2/dialog-import-en.png" width="100%" alt="Import wizard"></p>
+      <b>Import wizard</b><br>
+      <sub>Front-loads roll-level setup at import—film type, strip detection, analysis policy and saved device or light-source profiles—so the inversion pipeline starts in the right colour domain from frame one.</sub>
+    </td>
+    <td width="50%" valign="top">
+      <p align="center"><img src="docs/assets/v2/dialog-lut-library-en.png" width="100%" alt="LUT Library"></p>
+      <b>LUT Library</b><br>
+      <sub>Centralises custom <code>.cube</code> 3D LUTs with explicit input/output colour-contract status so display-referred LUTs are not mistakenly applied to Cineon log signals.</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <p align="center"><img src="docs/assets/v2/dialog-sync-en.png" width="100%" alt="Roll Sync"></p>
+      <b>Roll Sync</b><br>
+      <sub>Splits batch sync by calibration layer, active-workflow layer and shared tone layer so rolling out look changes preserves deliberate per-frame tweaks.</sub>
+    </td>
+    <td width="50%" valign="top">
+      <p align="center"><img src="docs/assets/v2/dialog-preferences-en.png" width="100%" alt="Preferences"></p>
+      <b>Preferences</b><br>
+      <sub>Manages theme, language, GPU acceleration, <code>MemoryProfile</code> memory policies and local cache or optional model paths while keeping user data directories explicit and intact across upgrades.</sub>
+    </td>
+  </tr>
+</table>
+
+</details>
 
 ## Features
 

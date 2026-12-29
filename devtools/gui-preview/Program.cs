@@ -23,15 +23,23 @@ internal static class Program
     [STAThread]
     public static void Main(string[] args)
     {
+        bool readmeScreenshots = args.Contains("--readme-screenshots");
         string output = Path.GetFullPath(args.FirstOrDefault(arg => !arg.StartsWith("--", StringComparison.Ordinal))
-            ?? (args.Contains("--v2-audit") ? "docs/gui-audit/renders-v2" : "docs/gui-audit/renders"));
+            ?? (readmeScreenshots ? "docs/assets/v2" : args.Contains("--v2-audit") ? "docs/gui-audit/renders-v2" : "docs/gui-audit/renders"));
         Directory.CreateDirectory(output);
         string isolated = Path.Combine(Path.GetTempPath(), "OpenRevelare-gui-preview", Guid.NewGuid().ToString("N"));
         Environment.SetEnvironmentVariable("OPENREVELARE_CONFIG_DIR", Path.Combine(isolated, "config"));
         Environment.SetEnvironmentVariable("OPENREVELARE_DATA_DIR", Path.Combine(isolated, "data"));
+        if (readmeScreenshots) Environment.SetEnvironmentVariable("OPENREVELARE_REDUCED_MOTION", "1");
         AppBuilder.Configure<App>().UseSkia()
             .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
             .SetupWithoutStarting();
+        if (readmeScreenshots)
+        {
+            try { ReadmeScreenshots.Run(output); }
+            finally { if (Directory.Exists(isolated)) Directory.Delete(isolated, recursive: true); }
+            return;
+        }
         if (args.Contains("--enlarger-preview")) {
             EnlargerRigPreview.Run(output);
             return;

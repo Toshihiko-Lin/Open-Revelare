@@ -547,7 +547,7 @@ internal static class V2AuditPreview
         }
     }
 
-    private static void Settle(Window window)
+    internal static void Settle(Window window)
     {
         window.UpdateLayout();
         AvaloniaHeadlessPlatform.ForceRenderTimerTick();
@@ -555,7 +555,7 @@ internal static class V2AuditPreview
         window.UpdateLayout();
     }
 
-    private static void Inside(Control control, Control parent)
+    internal static void Inside(Control control, Control parent)
     {
         var point = control.TranslatePoint(default, parent) ?? throw new Exception($"Detached {control.Name}");
         var end = control.TranslatePoint(new Point(control.Bounds.Width, control.Bounds.Height), parent)
