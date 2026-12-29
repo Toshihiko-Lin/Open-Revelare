@@ -49,6 +49,10 @@
                             <StackPanel Spacing="8" VerticalAlignment="Center" HorizontalAlignment="Center">
                                 <ctl:Icon Data="{StaticResource IcoFilm}" HorizontalAlignment="Center" />
                                 <TextBlock Text="{i18n:T '拖入底片文件或文件夹'}" HorizontalAlignment="Center" />
+                                <Border HorizontalAlignment="Center" Background="{DynamicResource ElevatedBrush}"
+                                        BorderBrush="{DynamicResource BorderSoftBrush}" BorderThickness="1" CornerRadius="9" Padding="8,2">
+                                    <TextBlock Classes="readout" Text="RAW · DNG · TIFF · FFF · JPEG" FontSize="12" />
+                                </Border>
                                 <StackPanel Orientation="Horizontal" Spacing="6" HorizontalAlignment="Center">
                                     <Button Content="{i18n:T '选择文件…'}" Click="OnAddFiles" />
                                     <Button Content="{i18n:T '选择文件夹…'}" Click="OnAddFolder" />
@@ -180,7 +184,18 @@
                     <TextBlock Grid.Column="1" Name="PositiveImportHint" Classes="dialogNote" Text="{i18n:T '正片采用手动校准'}" />
                 </Grid>
                 <Expander Name="CaptureExpander" Classes="inspectorSection disclosureRow"
-                          Header="{i18n:T '设备采集校准'}" IsVisible="{Binding #ImportProcessingOptions.IsVisible}">
+                          IsVisible="{Binding #ImportProcessingOptions.IsVisible}">
+                    <Expander.Header>
+                        <Grid ColumnDefinitions="Auto,*">
+                            <TextBlock Text="{i18n:T '设备采集校准'}" VerticalAlignment="Center" />
+                            <Border Grid.Column="1" Name="CaptureProfileBadge" IsVisible="False" HorizontalAlignment="Left"
+                                    Background="{DynamicResource ElevatedBrush}" BorderBrush="{DynamicResource BorderSoftBrush}"
+                                    BorderThickness="1" CornerRadius="8" Padding="7,2" Margin="8,0,0,0">
+                                <TextBlock Name="CaptureProfileSummary" FontSize="12" TextTrimming="CharacterEllipsis"
+                                           ToolTip.Tip="{Binding #CaptureProfileSummary.Text}" />
+                            </Border>
+                        </Grid>
+                    </Expander.Header>
                     <StackPanel Spacing="6">
                         <Grid ColumnDefinitions="*,Auto">
                             <ComboBox Name="CaptureProfileChoice" HorizontalAlignment="Stretch" Margin="0,0,6,0"
@@ -194,7 +209,8 @@
                         <TextBlock Classes="fieldLabel" Text="{i18n:T '系统色卡标定（可选）'}" />
                         <ComboBox Name="FilmSystemProfileChoice" HorizontalAlignment="Stretch"
                                   AutomationProperties.Name="{i18n:T '系统色卡标定（可选）'}" />
-                        <TextBlock Name="FilmSystemProfileWarning" Classes="dialogNote" TextWrapping="Wrap" IsVisible="False" />
+                        <TextBlock Name="FilmSystemProfileWarning" Foreground="{DynamicResource WarnBrush}"
+                                   TextWrapping="Wrap" IsVisible="False" />
                     </StackPanel>
                 </Expander>
                 <Expander Name="AdvancedOpticsExpander" Classes="inspectorSection disclosureRow" IsExpanded="False">

@@ -755,19 +755,15 @@ public partial class SplitDialog : Window
     }
 
     /// <summary>
-    /// State the cost, not just the setting.
-    ///
-    /// The margin is a trade — every extra bit of room to drag into is preview resolution the frame
-    /// does not get, at exactly 1/(1+2m) of an exact cut. A bare "0.15" hides that; the percentage
-    /// is what lets someone choose, and it is why 0 reads as a complete answer rather than as off.
+    /// Express preview resolution relative to an exact cut.
     /// </summary>
     private void UpdateMarginLabel()
     {
         double m = MarginSlider.Value;
         MarginLbl.Text = $"{m * 100:F0}%";
         MarginHintLbl.Text = m <= 0.0005
-            ? Loc.T("精确切：预览最清晰，但裁切时无法把边往外拉")
-            : Loc.F($"裁切时每边可外扩 {m * 100:F0}%，预览分辨率为精确切的 {100.0 / (1 + 2 * m):F0}%");
+            ? Loc.T("精确切 · 预览分辨率 100%")
+            : Loc.F($"单边余量 {m * 100:F0}% · 预览分辨率 {100.0 / (1 + 2 * m):F0}%");
     }
 
     private void UpdateCountLabel() => CountLbl.Text = _current is null ? "—" : _current.FrameCount.ToString();

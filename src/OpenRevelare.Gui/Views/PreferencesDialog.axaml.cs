@@ -50,6 +50,7 @@ public sealed class PreferencesDialog : Window
     private ComboBox _exportConcurrency = new();
     private ComboBox _gpu = new();
     private ListBox _category = new();
+    private Action? _updateCategoryLayout;
     private TextBlock _dngNote = new();
     private TextBlock _concurrencyNote = new();
     private CheckBox _autoInvert = new();
@@ -101,6 +102,7 @@ public sealed class PreferencesDialog : Window
         Width = 720; MinWidth = 560; MinHeight = 440;
         Height = 560;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
+        SizeChanged += (_, _) => _updateCategoryLayout?.Invoke();
         // Title-bar close, Escape and Cancel all discard the same preview (D08).
         _storageTimer.Tick += (_, _) => _refreshStorage?.Invoke();
         PropertyChanged += (_, e) =>
@@ -314,19 +316,15 @@ public sealed class PreferencesDialog : Window
         // internals and puts every directory/budget in one predictable place.
         Control general = CategoryPage(
             Loc.T("通用"),
-            Loc.T("界面外观、语言和每次导入时采用的默认行为。"),
             PreferenceCard(Loc.T("外观与语言"),
                 Row(Loc.T("界面主题"), _theme),
                 // Deliberately bilingual and NOT translated: this is the row you have to find
                 // when the UI is in a language you cannot read.
                 Row("界面语言 / Language", _language)),
-            PreferenceCard(Loc.T("导入默认值"),
-                _autoInvert,
-                Description(Loc.T("只设置下一次导入的默认状态；导入窗口仍可逐次修改。"))));
+            PreferenceCard(Loc.T("导入默认值"), _autoInvert));
 
         Control imaging = CategoryPage(
             Loc.T("图像处理"),
-            Loc.T("设置 RAW 解码、降噪与底片预览色彩。"),
             PreferenceCard(Loc.T("RAW 解码"),
                 Row(Loc.T("RAW 解码后端"), _backend),
                 _dngNote,
@@ -337,7 +335,6 @@ public sealed class PreferencesDialog : Window
         environmentNote.IsVisible = !_gpu.IsEnabled;
         Control performance = CategoryPage(
             Loc.T("性能"),
-            Loc.T("设置内存管理、硬件加速、解码并发与导出资源用量。"),
             BuildMemoryCard(),
             PreferenceCard(Loc.T("硬件与解码"),
                 Row(Loc.T("GPU 加速"), _gpu),
@@ -351,7 +348,6 @@ public sealed class PreferencesDialog : Window
 
         Control storage = CategoryPage(
             Loc.T("存储与组件"),
-            Loc.T("管理转换缓存、图库缩略图和除尘训练样本的位置与空间上限。"),
             PreferenceCard(Loc.T("磁盘空间概览"), overview),
             PreferenceCard(Loc.T("DNG 转换缓存"),
                 _cacheOn,
@@ -373,14 +369,22 @@ public sealed class PreferencesDialog : Window
         var pageHost = new Grid();
         foreach (Control page in pages) pageHost.Children.Add(page);
 
+        string[] categories = [Loc.T("通用"), Loc.T("图像处理"), Loc.T("性能"), Loc.T("存储与组件")];
+        int initialCategory = Math.Clamp(v.Category, 0, pages.Length - 1);
         _category = new ListBox
         {
-            ItemsSource = new[] { Loc.T("通用"), Loc.T("图像处理"), Loc.T("性能"), Loc.T("存储与组件") },
+            Name = "CategorySidebar", Width = 164, ItemsSource = categories,
             ItemTemplate = new Avalonia.Controls.Templates.FuncDataTemplate<string>((label, _) =>
                 new TextBlock { Text = label, TextWrapping = TextWrapping.Wrap }),
-            SelectedIndex = Math.Clamp(v.Category, 0, pages.Length - 1),
+            SelectedIndex = initialCategory,
             Classes = { "preferencesNav" },
         };
+        var compactPicker = new ComboBox
+        {
+            Name = "CompactCategoryPicker", ItemsSource = categories, SelectedIndex = initialCategory,
+            Margin = new Thickness(0, 0, 0, 12), HorizontalAlignment = HorizontalAlignment.Stretch,
+        };
+        Avalonia.Automation.AutomationProperties.SetName(compactPicker, Loc.T("首选项分类"));
         void ShowCategory()
         {
             int selected = Math.Clamp(_category.SelectedIndex, 0, pages.Length - 1);
@@ -393,7 +397,15 @@ public sealed class PreferencesDialog : Window
             }
             else _storageTimer.Stop();
         }
-        _category.SelectionChanged += (_, _) => ShowCategory();
+        _category.SelectionChanged += (_, _) =>
+        {
+            if (_category.SelectedIndex >= 0) compactPicker.SelectedIndex = _category.SelectedIndex;
+            ShowCategory();
+        };
+        compactPicker.SelectionChanged += (_, _) =>
+        {
+            if (compactPicker.SelectedIndex >= 0) _category.SelectedIndex = compactPicker.SelectedIndex;
+        };
         ShowCategory();
 
         var save = new Button { Content = Loc.T("保存"), IsDefault = true, Classes = { "primary" } };
@@ -418,9 +430,10 @@ public sealed class PreferencesDialog : Window
             Build(Snapshot());
         };
 
-        var contentGrid = new Grid { ColumnDefinitions = new ColumnDefinitions("164,1,*") };
+        var contentGrid = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,Auto,*") };
         contentGrid.Children.Add(_category);
-        var divider = new Border { Background = App.Current?.FindResource("BorderSoftBrush") as IBrush };
+        var divider = new Border { Width = 1 };
+        divider.Bind(Border.BackgroundProperty, new DynamicResourceExtension("BorderSoftBrush"));
         Grid.SetColumn(divider, 1);
         contentGrid.Children.Add(divider);
         var pageScroll = new ScrollViewer
@@ -432,8 +445,21 @@ public sealed class PreferencesDialog : Window
         Grid.SetColumn(pageScroll, 2);
         contentGrid.Children.Add(pageScroll);
 
+        var navigation = new Grid { RowDefinitions = new RowDefinitions("Auto,*") };
+        navigation.Children.Add(compactPicker);
+        Grid.SetRow(contentGrid, 1);
+        navigation.Children.Add(contentGrid);
+        _updateCategoryLayout = () =>
+        {
+            double width = Bounds.Width > 0 ? Bounds.Width : Width;
+            bool compact = width < 640;
+            _category.IsVisible = divider.IsVisible = !compact;
+            compactPicker.IsVisible = compact;
+            pageScroll.Margin = compact ? default : new Thickness(20, 0, 0, 0);
+        };
+        _updateCategoryLayout();
         _category.SelectionChanged += (_, _) => pageScroll.Offset = default;
-        Content = DialogLayout.Compose(contentGrid, DialogLayout.Actions(cancel, save), null, null, scrollBody: false);
+        Content = DialogLayout.Compose(navigation, DialogLayout.Actions(cancel, save), null, null, scrollBody: false);
     }
 
     private static StackPanel Immediate(Button action)
@@ -462,11 +488,10 @@ public sealed class PreferencesDialog : Window
         Classes = { "dialogNote" },
     };
 
-    private static StackPanel CategoryPage(string title, string description, params Control[] sections)
+    private static StackPanel CategoryPage(string title, params Control[] sections)
     {
         var page = new StackPanel { Spacing = 10 };
         page.Children.Add(new TextBlock { Text = title, Classes = { "preferenceCategoryTitle" } });
-        page.Children.Add(Description(description));
         foreach (Control section in sections) page.Children.Add(section);
         return page;
     }
@@ -643,12 +668,18 @@ public sealed class PreferencesDialog : Window
         Header = title, Content = content, Margin = new Thickness(0, 0, 0, 8),
     };
 
-    private static Grid DirectoryRow(Control path, Button browse, Button clear)
+    private static StackPanel DirectoryRow(Control path, Button browse, Button clear)
     {
-        var row = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto,Auto") };
-        Grid.SetColumn(browse, 1); Grid.SetColumn(clear, 2);
-        row.Children.Add(path); row.Children.Add(browse); row.Children.Add(clear);
-        return row;
+        browse.Margin = clear.Margin = default;
+        return new StackPanel
+        {
+            Spacing = 6,
+            Children =
+            {
+                path,
+                new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { browse, clear } },
+            },
+        };
     }
 
     private MemoryProfile SelectedMemoryProfile => (MemoryProfile)Math.Max(0, _memoryProfile.SelectedIndex);

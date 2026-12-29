@@ -24,6 +24,15 @@
         <Style Selector="TextBlock.groupHint">
             <Setter Property="Margin" Value="0" />
         </Style>
+        <Style Selector="Border.scopeBadge">
+            <Setter Property="Background" Value="{DynamicResource Panel2Brush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource BorderSoftBrush}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CornerRadius" Value="8" />
+            <Setter Property="Padding" Value="6,1" />
+            <Setter Property="Margin" Value="6,0,0,0" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
         <!-- Keep RadioButton group/keyboard semantics while making each entire card selectable. -->
         <Style Selector="RadioButton.exportFormat">
             <Setter Property="HorizontalAlignment" Value="Stretch" />
@@ -96,7 +105,12 @@
                                     <Grid ColumnDefinitions="*,12,*">
                                         <StackPanel Grid.Column="0">
                                             <StackPanel Spacing="6">
-                                                <TextBlock Classes="sectionHead" Text="{i18n:T '胶片机身'}"/>
+                                                <WrapPanel>
+                                                    <TextBlock Classes="sectionHead" Text="{i18n:T '胶片机身'}"/>
+                                                    <Border Classes="scopeBadge" IsVisible="{Binding #CameraSyncChk.IsChecked}">
+                                                        <TextBlock Classes="fieldLabel" Text="{i18n:T '整卷记忆'}" />
+                                                    </Border>
+                                                </WrapPanel>
                                                 <ComboBox Name="CameraLibraryBox" HorizontalAlignment="Stretch"
                                                           SelectionChanged="OnCameraSelected"/>
                                                 <StackPanel Spacing="3">
@@ -115,7 +129,12 @@
                                         </StackPanel>
                                         <StackPanel Grid.Column="2">
                                             <StackPanel Spacing="6">
-                                                <TextBlock Classes="sectionHead" Text="{i18n:T '胶片镜头'}"/>
+                                                <WrapPanel>
+                                                    <TextBlock Classes="sectionHead" Text="{i18n:T '胶片镜头'}"/>
+                                                    <Border Classes="scopeBadge" IsVisible="{Binding #LensSyncChk.IsChecked}">
+                                                        <TextBlock Classes="fieldLabel" Text="{i18n:T '整卷记忆'}" />
+                                                    </Border>
+                                                </WrapPanel>
                                                 <ComboBox Name="LensLibraryBox" HorizontalAlignment="Stretch"
                                                           SelectionChanged="OnLensSelected"/>
                                                 <StackPanel Spacing="3">
@@ -133,7 +152,10 @@
                                             </StackPanel>
                                         </StackPanel>
                                     </Grid>
-                                    <TextBlock Classes="groupHint" Text="{i18n:T '确认导出后记住机身和镜头；曝光与日期不记忆。'}"/>
+                                    <WrapPanel>
+                                        <TextBlock Classes="sectionHead" Text="{i18n:T '曝光与日期'}" />
+                                        <Border Classes="scopeBadge"><TextBlock Classes="fieldLabel" Text="{i18n:T '按帧填写'}" /></Border>
+                                    </WrapPanel>
                                     <Grid ColumnDefinitions="*,12,*" RowDefinitions="Auto,8,Auto">
                                         <StackPanel Grid.Row="0" Grid.Column="0">
                                             <StackPanel Spacing="3">
@@ -180,7 +202,6 @@
                                     </Grid>
                                 </StackPanel>
                                 <CheckBox Name="FilmInfoChk" Content="{i18n:T '导出时写入胶片拍摄信息'}" IsCheckedChanged="OnAnyChanged"/>
-                                <TextBlock Classes="groupHint" Text="{i18n:T '空白字段不会沿用翻拍信息。曝光和日期按帧填写。取消同步可单独设置机身或镜头。'}"/>
                                 <StackPanel Spacing="3">
                                     <TextBlock Classes="formatDetail" Text="{i18n:T '数字化来源（当前帧）'}"/>
                                     <TextBlock Name="SourceExifSummaryLbl" Classes="groupHint" TextWrapping="Wrap"/>
@@ -256,7 +277,7 @@
                 <Border Name="FinishedForm" Classes="section">
                     <StackPanel Spacing="6">
                         <CheckBox Name="IncludeDarkroomPaperBorder" IsChecked="True" />
-                        <TextBlock Name="BladeHint" FontSize="11" TextWrapping="Wrap" Text="{i18n:T '尺框仅供预览，不会导出。'}" />
+                        <TextBlock Name="BladeHint" Classes="outputSpecBar" Text="{i18n:T '仅导出白边，不含尺框'}" />
                         <TextBlock Classes="sectionHead" Text="{i18n:T '格式'}" />
                         <Grid ColumnDefinitions="*,8,*,8,*"
                               Margin="0,2,0,4">
@@ -319,8 +340,8 @@
                                     <ComboBoxItem Content="{i18n:T '单层 HDR（PQ）'}" />
                                     <ComboBoxItem Content="{i18n:T 'Adaptive HDR（标准增益图）'}" />
                                 </ComboBox>
-                                <TextBlock Grid.Row="1" Grid.Column="1" Classes="groupHint" Margin="0,3,0,0"
-                                           Text="{i18n:T '单层 HDR 使用 PQ，通常较小，需要兼容的查看器。Adaptive HDR 包含 SDR 主图和增益图，通常较大，兼容的系统和应用可显示 HDR。'}" />
+                                <TextBlock Grid.Row="1" Grid.Column="1" Classes="outputSpecBar" Margin="0,3,0,0"
+                                           Text="{i18n:T 'PQ：单层体积小 · Adaptive：SDR 主图 + 增益图，兼容性佳'}" />
                             </Grid>
                             <Grid Name="HeicQualityRow" ColumnDefinitions="86,*">
                                 <TextBlock Grid.Column="0" Classes="fieldLabel" Text="{i18n:T '品质'}" />
@@ -347,8 +368,8 @@
                                                    FormatString="0.#" ValueChanged="OnAnyChanged" />
                                     <TextBlock Classes="fieldLabel" Text="MB" />
                                 </StackPanel>
-                                <TextBlock Grid.Row="1" Grid.Column="1" Classes="groupHint" Margin="0,3,0,0"
-                                           Text="{i18n:T '先降低品质（最低 40），再按需缩小尺寸。'}" />
+                                <TextBlock Grid.Row="1" Grid.Column="1" Classes="outputSpecBar" Margin="0,3,0,0"
+                                           Text="{i18n:T '质量 ≥40 → 缩小尺寸'}" />
                             </Grid>
                         </StackPanel>
                         <Border Height="1" Background="{DynamicResource BorderSoftBrush}" Margin="0,6" />
@@ -377,8 +398,8 @@
                             <StackPanel Grid.Column="1" Spacing="3">
                                 <CheckBox Name="IccChk" Content="{i18n:T '嵌入 ICC 配置文件'}"
                                           IsCheckedChanged="OnIccChanged" />
-                                <TextBlock Classes="groupHint"
-                                           Text="{i18n:T 'sRGB 可不嵌入：看图软件默认按 sRGB 处理。'}" />
+                                <TextBlock Classes="outputSpecBar"
+                                           Text="{i18n:T 'sRGB 通常可省略；宽色域建议嵌入'}" />
                             </StackPanel>
                         </Grid>
 
@@ -410,8 +431,8 @@
                             <TextBlock Grid.Row="0" Grid.Column="0" Classes="fieldLabel" Text="{i18n:T '锐化'}" />
                             <ComboBox Grid.Row="0" Grid.Column="1" Name="SharpenBox"
                                       HorizontalAlignment="Stretch" SelectionChanged="OnAnyChanged" />
-                            <TextBlock Grid.Row="1" Grid.Column="1" Classes="groupHint" Margin="0,3,0,0"
-                                       Text="{i18n:T '按导出尺寸锐化，也会增强颗粒。'}" />
+                            <TextBlock Grid.Row="1" Grid.Column="1" Classes="outputSpecBar" Margin="0,3,0,0"
+                                       Text="{i18n:T '按输出尺寸锐化（会轻微增强颗粒）'}" />
                         </Grid>
                     </StackPanel>
                 </Border>
@@ -436,26 +457,19 @@
                             <ComboBox Grid.Column="1" Name="NamePresetBox" HorizontalAlignment="Stretch"
                                       SelectionChanged="OnNamePresetChanged" />
                         </Grid>
-                        <!-- 字段表由 code-behind 填：文本里带花括号，XAML 解析器会把它读成标记扩展。 -->
                         <Grid Name="CustomNameRow" ColumnDefinitions="86,*" RowDefinitions="Auto,Auto">
                             <TextBlock Grid.Row="0" Grid.Column="0" Classes="fieldLabel"
                                        Text="{i18n:T '模板'}" />
                             <TextBox Grid.Row="0" Grid.Column="1" Name="NameTemplateBox"
                                      TextChanged="OnTemplateChanged" />
-                            <TextBlock Grid.Row="1" Grid.Column="1" Classes="groupHint" Margin="0,3,0,0"
-                                       Name="NameTokensLbl" />
+                            <TextBlock Grid.Row="1" Name="NameTokensLbl" Classes="fieldLabel" Text="{i18n:T '命名字段'}" />
+                            <WrapPanel Grid.Row="1" Grid.Column="1" Name="NameTokenPills" Margin="0,5,0,0" />
                         </Grid>
                         <Grid Name="PreviewRow" ColumnDefinitions="86,*">
                             <TextBlock Grid.Column="0" Classes="fieldLabel" Text="{i18n:T '实例'}"
                                        VerticalAlignment="Top" />
                             <TextBlock Grid.Column="1" Name="NamePreviewLbl" Classes="readout"
                                        TextWrapping="Wrap" VerticalAlignment="Top" />
-                        </Grid>
-                        <!-- 单张导出：这一节决定的是保存对话框预填的名字，说一句，否则这里的
-                             选择看起来像是会直接落盘。 -->
-                        <Grid Name="SingleNameHintRow" ColumnDefinitions="86,*">
-                            <TextBlock Grid.Column="1" Classes="groupHint"
-                                       Text="{i18n:T '保存时可修改文件名。'}" />
                         </Grid>
                         <StackPanel Name="ConflictGroup" Spacing="6" Margin="0,6,0,0">
                             <Border Height="1" Background="{DynamicResource BorderSoftBrush}" Margin="0,0,0,6" />

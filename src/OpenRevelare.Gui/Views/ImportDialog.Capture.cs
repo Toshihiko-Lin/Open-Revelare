@@ -12,11 +12,17 @@ public partial class ImportDialog
         && FilmSystemProfileChoice.SelectedIndex <= _filmProfiles.Length
         ? _filmProfiles[FilmSystemProfileChoice.SelectedIndex - 1] : null;
 
-    private void UpdateFilmWarning()
+    private void UpdateCaptureHeader()
     {
-        var p = SelectedFilmSystemProfile;
-        FilmSystemProfileWarning.IsVisible = p != null && !p.Matches(SelectedCaptureProfile, SelectedCaptureMode);
-        FilmSystemProfileWarning.Text = Loc.T(" · 与当前采集设备配置不匹配");
+        var system = SelectedFilmSystemProfile;
+        var device = SelectedCaptureProfile;
+        string summary = string.Join(" · ", new[] { device?.Name, system?.Name }
+            .Where(name => !string.IsNullOrWhiteSpace(name)));
+        CaptureProfileSummary.Text = summary;
+        CaptureProfileBadge.IsVisible = summary.Length > 0;
+        FilmSystemProfileWarning.IsVisible = system is not null && !system.Matches(device, SelectedCaptureMode);
+        FilmSystemProfileWarning.Text = Loc.T("与当前采集设备配置不匹配");
+        if (FilmSystemProfileWarning.IsVisible) CaptureExpander.IsExpanded = true;
     }
 
     private DeviceCalibrationProfile[] _captureProfiles = [];
@@ -86,7 +92,10 @@ public partial class ImportDialog
             _manualCaptureChoice = true;
             _ = CheckCaptureAsync();
         };
-        FilmSystemProfileChoice.SelectionChanged += (_, _) => UpdateFilmWarning();
+        FilmSystemProfileChoice.SelectionChanged += (_, _) =>
+        {
+            if (!_updatingCaptureChoices) UpdateCaptureHeader();
+        };
         ReloadCaptureProfiles();
     }
 
@@ -141,23 +150,24 @@ public partial class ImportDialog
 
     private async Task CheckCaptureAsync()
     {
-        UpdateFilmWarning();
+        UpdateCaptureHeader();
         int request = ++_captureRequest;
         var profile = SelectedCaptureProfile;
         var mode = SelectedCaptureMode;
-        void Show(string hint, string blocker = "")
+        void Show(string hint, string blocker = "", bool hasWarning = false)
         {
             _captureBlocker = blocker;
             if (mode is CaptureWorkflowMode.CameraTransmission or CaptureWorkflowMode.ScannerInputIcc) hint += "\n" + Loc.T("已启用设备采集校准，暂不同时叠加独立 RGB 分光解耦。");
             if (_captureLibraryWarning.Length > 0) hint += "\n" + _captureLibraryWarning;
-            CaptureWorkflowHint.Text = hint;
-            CaptureExpander.Header = profile is null ? Loc.T("设备采集校准") : Loc.T("设备采集校准") + " · " + profile.Name;
+            CaptureWorkflowHint.Text = hint.Trim();
+            CaptureWorkflowHint.IsVisible = CaptureWorkflowHint.Text.Length > 0;
+            if (hasWarning || _captureLibraryWarning.Length > 0) CaptureExpander.IsExpanded = true;
             UpdateReadyUi();
         }
 
         if (AddToCurrent || profile is null)
         {
-            Show(Loc.T("先在设备校准中保存配置，再在这里选择。"));
+            Show("");
             return;
         }
         string[] paths = Files.ToArray();
@@ -183,7 +193,8 @@ public partial class ImportDialog
                 : mode == CaptureWorkflowMode.CameraRgbLight ? Loc.T("使用已登记的 RGB 参考和可选平场，直接使用原始 RAW。")
                 : Loc.F($"预检通过。将生成浮点 TIFF 工作副本，按每张 4800 万像素估算约需 {result.EstimatedWorkingBytes / 1e9:F2} GB。");
         }
-        Show(hint, result.Issues.FirstOrDefault(i => i.Severity == CapturePreflightSeverity.Blocker)?.Message ?? "");
+        Show(hint, result.Issues.FirstOrDefault(i => i.Severity == CapturePreflightSeverity.Blocker)?.Message ?? "",
+            result.Issues.Any(i => i.Severity is CapturePreflightSeverity.Warning or CapturePreflightSeverity.Blocker));
     }
 
     private async void OnManageCaptureProfiles(object? sender, RoutedEventArgs e)

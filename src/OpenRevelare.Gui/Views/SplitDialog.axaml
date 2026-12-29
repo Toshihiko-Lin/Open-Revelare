@@ -56,9 +56,10 @@
                 <Border Width="2" />
             </Border>
             <Grid Grid.Column="2" Name="PreviewPane" RowDefinitions="Auto,*,Auto" Margin="12,0">
-                <Grid ColumnDefinitions="Auto,*" Margin="0,0,0,6">
-                    <StackPanel Orientation="Horizontal">
-                        <TextBlock Classes="fieldLabel" Text="{i18n:T '旋转视图'}" />
+                <Grid ColumnDefinitions="*,Auto" Margin="0,0,0,6">
+                    <WrapPanel>
+                    <StackPanel Orientation="Horizontal" Spacing="4" Margin="0,0,8,0">
+                        <TextBlock Classes="fieldLabel" Margin="0,0,6,0" Text="{i18n:T '视图旋转（仅预览）'}" />
                         <Button Name="PreviewLeft" Classes="icon iconCompact" Width="30" Height="30" MinHeight="30" Click="OnRotateLeftClick" ToolTip.Tip="{i18n:T '逆时针旋转 90°（仅影响预览）'}"
                                 AutomationProperties.Name="{i18n:T '逆时针旋转 90°（仅影响预览）'}">
                             <ctl:Icon Data="{StaticResource IcoRotateCcw}" />
@@ -67,7 +68,8 @@
                                 AutomationProperties.Name="{i18n:T '顺时针旋转 90°（仅影响预览）'}">
                             <ctl:Icon Data="{StaticResource IcoRotateCw}" />
                         </Button>
-                        <Border Width="1" Margin="6,5" Background="{DynamicResource BorderSoftBrush}" />
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal" Spacing="4">
                         <Button Classes="icon iconCompact" Width="30" Height="30" MinHeight="30" Click="OnZoomOutClick" ToolTip.Tip="{i18n:T '缩小'}" AutomationProperties.Name="{i18n:T '缩小'}">
                             <ctl:Icon Data="{StaticResource IcoMinus}" />
                         </Button>
@@ -76,9 +78,10 @@
                         <Button Classes="icon iconCompact" Width="30" Height="30" MinHeight="30" Click="OnZoomInClick" ToolTip.Tip="{i18n:T '放大'}" AutomationProperties.Name="{i18n:T '放大'}">
                             <ctl:Icon Data="{StaticResource IcoPlus}" />
                         </Button>
-                        <Button Classes="btnTool" MinHeight="{DynamicResource BtnToolHeight}" Content="{i18n:T '复位视图'}" Click="OnZoomResetClick" Margin="6,0,0,0"
+                        <Button Classes="quiet btnTool" MinHeight="{DynamicResource BtnToolHeight}" Content="{i18n:T '复位视图'}" Click="OnZoomResetClick" Margin="6,0,0,0"
                                 ToolTip.Tip="{i18n:T '回到适应窗口、未旋转'}" />
                     </StackPanel>
+                    </WrapPanel>
                     <Button Grid.Column="1" Classes="icon iconCompact" Width="30" Height="30" MinHeight="30" Content="?" HorizontalAlignment="Right"
                             AutomationProperties.Name="{i18n:T '操作说明'}">
                         <Button.Flyout>
@@ -125,7 +128,6 @@
                                     <RadioButton Grid.Column="1" Name="SkipChk" Classes="dialogSegment" GroupName="cut" Content="{i18n:T '整张'}" Click="OnSkipToggled" />
                                 </Grid>
                             </Border>
-                            <TextBlock IsVisible="{Binding #SkipChk.IsChecked}" Classes="dialogNote" Text="{i18n:T '此文件将作为完整图像导入'}" />
                             <StackPanel Spacing="6" IsVisible="{Binding !#SkipChk.IsChecked}">
                                 <Grid ColumnDefinitions="66,*">
                                     <TextBlock Classes="fieldLabel" Text="{i18n:T '画幅'}" />
@@ -203,7 +205,7 @@
                                 <TextBlock Grid.Column="2" Name="MarginLbl" Classes="readout" MinWidth="42"
                                            TextAlignment="Right" VerticalAlignment="Center" />
                             </Grid>
-                            <TextBlock Name="MarginHintLbl" TextWrapping="Wrap" Foreground="{DynamicResource TextMuteBrush}" FontSize="11" />
+                            <TextBlock Name="MarginHintLbl" Classes="outputSpecBar" />
                             <Button Name="ApplyBtn" HorizontalAlignment="Stretch" Click="OnApplyLayoutClick">
                                 <TextBlock Name="ApplyLabel" TextWrapping="Wrap" TextAlignment="Center" />
                             </Button>

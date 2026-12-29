@@ -128,11 +128,18 @@
             <Border Name="FilterSidebarExpandStrip" Width="36" IsVisible="False"
                     Background="{DynamicResource PanelBrush}" BorderBrush="{DynamicResource PaneDividerBrush}"
                     BorderThickness="0,0,1,0">
-                <Button Name="FilterSidebarExpandBtn" Classes="icon" Click="OnToggleFilterSidebar"
-                        Margin="0,16,0,0" HorizontalAlignment="Center" VerticalAlignment="Top"
-                        ToolTip.Tip="{i18n:T '展开筛选栏'}" AutomationProperties.Name="{i18n:T '展开筛选栏'}">
-                    <ctl:Icon Data="{StaticResource IcoChevron}" />
-                </Button>
+                <StackPanel Margin="0,16,0,0" Spacing="6">
+                    <Button Name="FilterSidebarExpandBtn" Classes="icon" Click="OnToggleFilterSidebar"
+                            HorizontalAlignment="Center"
+                            ToolTip.Tip="{i18n:T '展开筛选栏'}" AutomationProperties.Name="{i18n:T '展开筛选栏'}">
+                        <ctl:Icon Data="{StaticResource IcoChevron}" />
+                    </Button>
+                    <Border Name="ActiveFilterBadge" IsVisible="{Binding HasActiveFilter}" HorizontalAlignment="Center"
+                            Background="{DynamicResource ElevatedBrush}" BorderBrush="{DynamicResource BorderSoftBrush}"
+                            BorderThickness="1" CornerRadius="8" Padding="4,1" ToolTip.Tip="{i18n:T '已启用的筛选条件'}">
+                        <TextBlock Name="ActiveFilterCount" Classes="readout" FontSize="12" />
+                    </Border>
+                </StackPanel>
             </Border>
         </Grid>
 
@@ -178,7 +185,7 @@
                 </Border>
             </Grid>
             <DockPanel Grid.Row="1" IsVisible="{Binding HasActiveFilter}" Margin="5,4">
-                <Button DockPanel.Dock="Right" Classes="quiet btnTool" IsVisible="{Binding !NoMatches}" Content="{i18n:T '清除'}" Click="OnClearFiltersClick" />
+                <Button DockPanel.Dock="Right" Classes="quiet btnTool" Content="{i18n:T '清除'}" Click="OnClearFiltersClick" />
                 <Border DockPanel.Dock="Right" IsVisible="{Binding HasOverflow}" Background="{DynamicResource ElevatedBrush}"
                         CornerRadius="10" VerticalAlignment="Center" Padding="8,3" Margin="4,0">
                     <TextBlock Text="{Binding FilterOverflow}" />
@@ -201,10 +208,8 @@
                 <TextBlock Grid.Column="5" Text="{i18n:T '工作流 / 校准'}" />
                 <TextBlock Grid.Column="6" Text="{i18n:T '更新日期'}" />
             </Grid>
-            <StackPanel Grid.Row="3" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="10" IsVisible="{Binding NoMatches}">
-                <TextBlock Text="{i18n:T '没有匹配的结果'}" HorizontalAlignment="Center" />
-                <Button Classes="btnAction" HorizontalAlignment="Center" Content="{i18n:T '清除筛选'}" Click="OnClearFiltersClick" />
-            </StackPanel>
+            <TextBlock Grid.Row="3" IsVisible="{Binding NoMatches}" Text="{i18n:T '没有匹配的结果'}"
+                       HorizontalAlignment="Center" VerticalAlignment="Center" />
             <ScrollViewer Grid.Row="3" Name="RollWallScroll" Margin="0,4,0,0" IsVisible="{Binding !NoMatches}"
                           HorizontalScrollBarVisibility="Disabled" BringIntoViewOnFocusChange="False">
                 <ItemsControl Name="Wall" Classes="wall" Classes.list="{Binding ListView}" ItemsSource="{Binding Rows}"
@@ -239,7 +244,7 @@
                                             </Border.ContextMenu>
 
                                             <Panel>
-                                                <Grid RowDefinitions="26,194,54" Classes="binder">
+                                                <Grid RowDefinitions="26,188,60" Classes="binder">
                                                     <TextBlock Text="{Binding StockTag}" FontSize="12" Margin="9,0,32,0" Classes="readout"
                                                                Foreground="{DynamicResource TextDimBrush}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
                                                     <Border Grid.Row="1" Background="{DynamicResource ContactMatBrush}">
@@ -251,13 +256,14 @@
                                                             </Border>
                                                         </Panel>
                                                     </Border>
-                                                    <StackPanel Grid.Row="2" Margin="9,1" Spacing="1">
+                                                    <StackPanel Grid.Row="2" Margin="9,4" Spacing="2">
                                                         <TextBlock Text="{Binding Title}" ToolTip.Tip="{Binding Title}" FontSize="14" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
                                                         <DockPanel>
                                                             <Button DockPanel.Dock="Right" Classes="recovery" IsVisible="{Binding Missing}" Click="OnRelocateClick"
                                                                     Content="{i18n:T '重新定位'}" Padding="4,0" Height="30" FontSize="12" />
                                                             <TextBlock Classes="rollStatus" Classes.missing="{Binding Missing}" Text="{Binding CardStatus}"
-                                                                       ToolTip.Tip="{Binding CardStatus}" VerticalAlignment="Center" FontSize="12" TextTrimming="CharacterEllipsis" />
+                                                                       ToolTip.Tip="{Binding CardStatus}" VerticalAlignment="Center" FontSize="12"
+                                                                       TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" />
                                                         </DockPanel>
                                                     </StackPanel>
                                                 </Grid>

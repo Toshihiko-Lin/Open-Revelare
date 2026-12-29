@@ -1,29 +1,29 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Layout;
 using Avalonia.Media;
-using Avalonia.Controls.Primitives;
+using Avalonia.Threading;
 
 namespace OpenRevelare.Gui.Views;
 
 /// <summary>
-/// 本帧技术报告 — the numbers this frame's rendering rests on and where each came from, as text.
-///
-/// Deliberately a plain monospaced dump with a copy button rather than a laid-out panel: its two
-/// uses are reading one line to find a wrong assumption, and pasting the whole thing into an issue.
-/// Both want text that can be selected, and neither wants a design.
+/// Selectable diagnostic text for inspecting or sharing the current frame's rendering inputs.
 /// </summary>
 public sealed class FrameReportDialog : Window
 {
     public FrameReportDialog(string report)
     {
         Title = Loc.T("诊断");
+        Classes.Add("dialog");
         Width = 640;
         Height = 560;
+        MinWidth = 360;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
 
         var text = new TextBox
         {
+            Name = "ReportText",
             Text = report,
             IsReadOnly = true,
             AcceptsReturn = true,
@@ -34,35 +34,52 @@ public sealed class FrameReportDialog : Window
             // line selectable, which is the other thing people do with it.
             VerticalAlignment = VerticalAlignment.Stretch,
         };
+        ScrollViewer.SetHorizontalScrollBarVisibility(text, ScrollBarVisibility.Auto);
+        ScrollViewer.SetVerticalScrollBarVisibility(text, ScrollBarVisibility.Auto);
 
-        var copy = new Button { Content = Loc.T("复制全部") };
+        string firstLine = report.Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
+            .FirstOrDefault() ?? Loc.T("诊断");
+        var summary = new TextBlock
+        {
+            Text = firstLine, FontWeight = FontWeight.SemiBold, MaxLines = 1,
+            TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(0, 0, 12, 0),
+        };
+        ToolTip.SetTip(summary, firstLine);
+        var wrap = new ToggleButton { Name = "WordWrapToggle", Content = Loc.T("自动换行"), Classes = { "btnAction" } };
+        wrap.IsCheckedChanged += (_, _) =>
+        {
+            bool enabled = wrap.IsChecked == true;
+            text.TextWrapping = enabled ? TextWrapping.Wrap : TextWrapping.NoWrap;
+            ScrollViewer.SetHorizontalScrollBarVisibility(text, enabled ? ScrollBarVisibility.Disabled : ScrollBarVisibility.Auto);
+        };
+        var toolbar = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Margin = new Thickness(0, 0, 0, 8) };
+        Grid.SetColumn(wrap, 1);
+        toolbar.Children.Add(summary);
+        toolbar.Children.Add(wrap);
+
+        string copyLabel = Loc.T("复制全部");
+        var copy = new Button { Content = copyLabel };
+        var resetCopy = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
+        resetCopy.Tick += (_, _) => { copy.Content = copyLabel; resetCopy.Stop(); };
+        Closed += (_, _) => resetCopy.Stop();
         copy.Click += async (_, _) =>
         {
-            if (Clipboard is { } clipboard) await clipboard.SetTextAsync(report);
+            if (Clipboard is not { } clipboard) return;
+            try
+            {
+                await clipboard.SetTextAsync(report);
+                copy.Content = Loc.T("已复制");
+            }
+            catch { copy.Content = Loc.T("无法复制报告"); }
+            if (!IsVisible) return;
+            resetCopy.Stop();
+            resetCopy.Start();
         };
 
         var close = new Button { Content = Loc.T("关闭"), IsCancel = true };
         close.Click += (_, _) => Close();
 
-        var buttons = new StackPanel
-        {
-            Orientation = Orientation.Horizontal,
-            HorizontalAlignment = HorizontalAlignment.Right,
-            Spacing = 8,
-            Margin = new Thickness(0, 8, 0, 0),
-        };
-        buttons.Children.Add(copy);
-        buttons.Children.Add(close);
-
-        var root = new DockPanel { Margin = new Thickness(20) };
-        DockPanel.SetDock(buttons, Dock.Bottom);
-        root.Children.Add(buttons);
-        root.Children.Add(new ScrollViewer
-        {
-            Content = text,
-            HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
-            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-        });
-        Content = root;
+        Content = DialogLayout.Compose(text, DialogLayout.Actions(copy, close), toolbar, null, scrollBody: false);
     }
 }

@@ -331,7 +331,7 @@ public sealed class R2WaveBLibraryImportSplitTests
             Assert.All(fields, field => Assert.False(string.IsNullOrEmpty(AutomationProperties.GetName(field))));
             fields.OfType<TextBox>().Single(b => b.Text == "F3").Text = "F4";
             Dispatcher.UIThread.RunJobs();
-            Assert.Contains(dialog.GetVisualDescendants().OfType<TextBlock>(), b => b.Text == "— · HP5 · — · F4");
+            Assert.Contains(dialog.GetVisualDescendants().OfType<TextBlock>(), b => b.Text == "HP5 · F4");
         }
         finally { dialog.Close(); }
     }

@@ -130,7 +130,6 @@ public partial class ExportDialog : Window
         // export governed by a setting it could neither see nor change: to change it you had to
         // open the roll-export dialog. What a single frame does NOT need is the conflict policy,
         // because its save dialog does ask before replacing a file.
-        SingleNameHintRow.IsVisible = !rollMode;
         foreach (OutputSharpen.Level level in ExportOptions.SharpenLevels)
             SharpenBox.Items.Add(new ComboBoxItem { Content = ExportOptions.SharpenName(level) });
 
@@ -141,9 +140,25 @@ public partial class ExportDialog : Window
             NamePresetBox.Items.Add(new ComboBoxItem { Content = ExportOptions.NameTemplateName(template) });
         NamePresetBox.Items.Add(new ComboBoxItem { Content = ExportOptions.NameTemplateName(null) });
 
-        NameTokensLbl.Text = Loc.T(
-            "{Original} 原文件名 · {Seq} 帧序号 · {Roll} 卷名 · {RollNo} 卷号 · "
-            + "{Camera} 机身 · {Film} 胶卷 · {Date} 冲洗日期；空字段连同相邻分隔符一并省略。");
+        foreach (var (token, label) in new[]
+        {
+            ("{frame}", Loc.T("原文件名")), ("{roll}", Loc.T("卷名")), ("{film}", Loc.T("胶卷")),
+            ("{camera}", Loc.T("机身")), ("{index}", Loc.T("帧序号")),
+            ("{RollNo}", Loc.T("卷号")), ("{Date}", Loc.T("冲洗日期")),
+        })
+        {
+            var pill = new Button { Content = token, Classes = { "btnMicro" }, Margin = new Thickness(0, 0, 4, 4) };
+            ToolTip.SetTip(pill, label);
+            pill.Click += (_, _) =>
+            {
+                string text = NameTemplateBox.Text ?? "";
+                int caret = Math.Clamp(NameTemplateBox.CaretIndex, 0, text.Length);
+                NameTemplateBox.Text = text.Insert(caret, token);
+                NameTemplateBox.Focus();
+                NameTemplateBox.CaretIndex = caret + token.Length;
+            };
+            NameTokenPills.Children.Add(pill);
+        }
 
         Load(Settings.Current.Export);
         _loadingFilmFrame = false;
@@ -248,7 +263,7 @@ public partial class ExportDialog : Window
 
     /// <summary>
     /// The template in force: the selected scheme's, or whatever the user typed under 自定义…. Blank
-    /// falls back to the default rather than to an empty name.
+    /// falls back to the default. The new pill aliases resolve to the existing renderer tokens.
     /// </summary>
     private string SelectedNameTemplate
     {
@@ -258,7 +273,8 @@ public partial class ExportDialog : Window
                 return ExportOptions.NameTemplates[NamePresetBox.SelectedIndex];
             return string.IsNullOrWhiteSpace(NameTemplateBox.Text)
                 ? ExportNaming.Default
-                : NameTemplateBox.Text!;
+                : NameTemplateBox.Text!.Replace("{frame}", "{Original}", StringComparison.OrdinalIgnoreCase)
+                    .Replace("{index}", "{Seq}", StringComparison.OrdinalIgnoreCase);
         }
     }
 

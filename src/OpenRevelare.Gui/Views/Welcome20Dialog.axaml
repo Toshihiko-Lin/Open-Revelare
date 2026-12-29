@@ -1,15 +1,27 @@
 <Window Classes="dialog" xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:ctl="using:OpenRevelare.Gui.Controls" xmlns:i18n="using:OpenRevelare.Gui.Markup" x:Class="OpenRevelare.Gui.Views.Welcome20Dialog"
-        Width="720" MaxHeight="620" SizeToContent="Height" CanResize="False" WindowStartupLocation="CenterOwner"
+        Width="640" MinWidth="500" MaxHeight="620" SizeToContent="Height" CanResize="True" WindowStartupLocation="CenterOwner"
         Title="OpenRevelare 2.0" Background="{DynamicResource PanelBrush}">
-    <ScrollViewer>
-    <StackPanel Margin="22" Spacing="18">
-        <Border Background="#191919" Padding="26,24" CornerRadius="6">
-            <StackPanel Spacing="16">
-                <TextBlock Text="OPENREVELARE   /   2.0" FontSize="11" Foreground="#B8B8B8" LetterSpacing="2" />
-                <Image Source="avares://OpenRevelare/Assets/branding/contact-sheet-wordmark-inverted.png"
-                       Stretch="Uniform" MaxHeight="76" HorizontalAlignment="Left" />
-                <TextBlock Foreground="#D8D8D8" Text="{i18n:T '底片校准 → 冲印 → 导出'}" TextWrapping="Wrap" />
+    <ScrollViewer VerticalContentAlignment="Center">
+    <StackPanel Margin="22" Spacing="18" VerticalAlignment="Center">
+        <Border Background="{DynamicResource Panel2Brush}" BorderBrush="{DynamicResource BorderSoftBrush}"
+                BorderThickness="1" Padding="20,16" CornerRadius="6">
+            <Border.Resources>
+                <ResourceDictionary>
+                    <ResourceDictionary.ThemeDictionaries>
+                        <ResourceDictionary x:Key="Dark">
+                            <Bitmap x:Key="WelcomeWordmark">avares://OpenRevelare/Assets/branding/contact-sheet-wordmark-inverted.png</Bitmap>
+                        </ResourceDictionary>
+                        <ResourceDictionary x:Key="Light">
+                            <Bitmap x:Key="WelcomeWordmark">avares://OpenRevelare/Assets/branding/contact-sheet-wordmark.png</Bitmap>
+                        </ResourceDictionary>
+                    </ResourceDictionary.ThemeDictionaries>
+                </ResourceDictionary>
+            </Border.Resources>
+            <StackPanel Spacing="8" HorizontalAlignment="Center">
+                <Image Source="{DynamicResource WelcomeWordmark}" Stretch="Uniform" MaxHeight="72" />
+                <TextBlock Foreground="{DynamicResource TextDimBrush}" Text="{i18n:T '底片校准 → 冲印 → 导出'}"
+                           HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" />
             </StackPanel>
         </Border>
         <TextBlock Classes="sectionHead" Text="{i18n:T '先校准底片，再选择冲印方式'}" TextWrapping="Wrap" />
@@ -30,17 +42,14 @@
                 <TextBlock Classes="dialogNote" Text="{i18n:T '选相纸，用试条校准曝光。'}" />
             </StackPanel>
         </Grid>
-        <Grid ColumnDefinitions="*,Auto,Auto" Margin="0,12,0,0">
-            <StackPanel>
-                <CheckBox Name="Remember" IsChecked="True" Content="{i18n:T '下次不再自动显示'}" />
-                <TextBlock Classes="dialogNote" Text="{i18n:T '可在「帮助」菜单重新打开'}" />
-            </StackPanel>
-            <Button Grid.Column="1" Margin="0,0,6,0" Content="{i18n:T '开始使用'}" Click="OnStart" />
-            <Button Grid.Column="2" Classes="primary" Click="OnGuide" IsDefault="True">
+        <Grid ColumnDefinitions="*,Auto,Auto" Margin="0,8,0,0">
+            <CheckBox Name="Remember" IsChecked="True" Content="{i18n:T '下次不再自动显示'}" />
+            <Button Grid.Column="1" Classes="btnAction" Margin="8,0" Click="OnGuide">
                 <StackPanel Orientation="Horizontal" Spacing="6">
                     <TextBlock Text="{i18n:T '查看引导'}" /><ctl:Icon Data="{StaticResource IcoChevronRight}" />
                 </StackPanel>
             </Button>
+            <Button Grid.Column="2" Classes="primary btnPrimary" Content="{i18n:T '开始使用'}" Click="OnStart" IsDefault="True" />
         </Grid>
     </StackPanel>
     </ScrollViewer>

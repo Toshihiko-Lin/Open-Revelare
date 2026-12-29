@@ -41,7 +41,7 @@
             <Border Grid.Row="2" Classes="segmentGroove" HorizontalAlignment="Center" Margin="0,10,0,0">
                 <StackPanel Orientation="Horizontal">
                     <RadioButton Name="FitView" Classes="segment" GroupName="View" Content="{i18n:T '适应页面'}" IsChecked="True" IsCheckedChanged="OnViewChanged" />
-                    <RadioButton Name="DetailView" Classes="segment" GroupName="View" Content="{i18n:T '查看细节 (100%)'}" IsCheckedChanged="OnViewChanged" />
+                    <RadioButton Name="DetailView" Classes="segment" GroupName="View" Content="{i18n:T '100% 细节'}" IsCheckedChanged="OnViewChanged" />
                     <RadioButton Name="DoubleView" Classes="segment" GroupName="View" Content="200%" IsCheckedChanged="OnViewChanged" />
                 </StackPanel>
             </Border>
@@ -59,13 +59,12 @@
                     </UniformGrid>
                 </Border>
             </Grid>
-            <Border Name="SettingsPanel" Grid.Column="2" Grid.Row="1" Grid.RowSpan="2" Width="308" HorizontalAlignment="Right"
+            <Border Name="SettingsPanel" Grid.Column="2" Grid.Row="1" Grid.RowSpan="2" Width="308" HorizontalAlignment="Right" VerticalAlignment="Top"
                     Background="{DynamicResource PanelBrush}">
                 <DockPanel>
-                    <TextBlock DockPanel.Dock="Bottom" Classes="dialogNote" Margin="0,12,0,0" Text="{i18n:T '版式与卷信息更改将保留；关闭不会导出文件。'}" />
                     <Grid>
                         <ScrollViewer IsVisible="{Binding #LayoutTab.IsChecked}">
-                            <StackPanel Spacing="8" Margin="0,0,8,0">
+                            <StackPanel Spacing="10" Margin="0,0,8,0">
                                 <TextBlock Classes="sectionHead" Text="{i18n:T '印样样式'}" />
                                 <Border Classes="segmentGroove">
                                     <UniformGrid Columns="2">
@@ -99,7 +98,7 @@
                                         </RadioButton>
                                     </UniformGrid>
                                 </Border>
-                                <TextBlock Classes="sectionHead" Margin="0,10,0,0" Text="{i18n:T '版面比例'}" />
+                                <TextBlock Classes="sectionHead" Margin="0,4,0,0" Text="{i18n:T '版面比例'}" />
                                 <Border Classes="segmentGroove">
                                     <UniformGrid Name="AspectPanel" Columns="4">
                                         <RadioButton Name="Aspect0" Classes="dialogSegment" GroupName="Aspect" Content="{i18n:T '自动'}" IsCheckedChanged="OnAspectChanged" />
@@ -108,14 +107,14 @@
                                         <RadioButton Name="Aspect3" Classes="dialogSegment" GroupName="Aspect" Content="3:2" IsCheckedChanged="OnAspectChanged" />
                                     </UniformGrid>
                                 </Border>
-                                <TextBlock Classes="sectionHead" Margin="0,10,0,0" Text="{i18n:T '页面方向'}" />
+                                <TextBlock Classes="sectionHead" Margin="0,4,0,0" Text="{i18n:T '页面方向'}" />
                                 <Border Classes="segmentGroove">
                                     <UniformGrid Name="OrientPanel" Columns="2">
                                         <RadioButton Name="OrientWide" Classes="dialogSegment" GroupName="Orient" Content="{i18n:T '横向'}" IsCheckedChanged="OnOrientChanged" />
                                         <RadioButton Name="OrientTall" Classes="dialogSegment" GroupName="Orient" Content="{i18n:T '纵向'}" IsCheckedChanged="OnOrientChanged" />
                                     </UniformGrid>
                                 </Border>
-                                <TextBlock Classes="sectionHead" Margin="0,10,0,0" Text="{i18n:T '导出尺寸'}" />
+                                <TextBlock Classes="sectionHead" Margin="0,4,0,0" Text="{i18n:T '导出尺寸'}" />
                                 <Border Classes="segmentGroove">
                                     <UniformGrid Name="SizePanel" Columns="3">
                                         <RadioButton Name="Size0" Classes="dialogSegment" GroupName="Size" Content="6 MP" IsCheckedChanged="OnSizeChanged" />
@@ -123,65 +122,65 @@
                                         <RadioButton Name="Size2" Classes="dialogSegment" GroupName="Size" Content="24 MP" IsCheckedChanged="OnSizeChanged" />
                                     </UniformGrid>
                                 </Border>
-                                <StackPanel Name="HdrPanel" Spacing="4" Margin="0,10,0,0" IsVisible="False">
-                                    <CheckBox Name="HdrBox" Content="{i18n:T 'HDR 印样'}" IsCheckedChanged="OnHdrChanged" />
-                                    <TextBlock Classes="dialogNote" Text="{i18n:T '仅本次导出 · 预览为 SDR，导出保留 HDR'}" />
-                                </StackPanel>
+                                <Border Name="HdrPanel" IsVisible="False" CornerRadius="4" Padding="8,2"
+                                        Background="{DynamicResource Panel2Brush}">
+                                    <CheckBox Name="HdrBox" Content="{i18n:T '预览 SDR · 导出 HDR'}" IsCheckedChanged="OnHdrChanged" />
+                                </Border>
                             </StackPanel>
                         </ScrollViewer>
                         <ScrollViewer IsVisible="{Binding #ArchiveTab.IsChecked}">
                             <StackPanel Spacing="6" Margin="0,0,10,0">
-                                <TextBlock Classes="dialogNote" Text="{i18n:T '内容将印在页面上，不写入 EXIF'}" />
+                                <TextBlock Classes="sectionHead" Text="{i18n:T '印样信息条（不写入 EXIF）'}" TextWrapping="Wrap" />
                                 <TextBlock Classes="sectionHead" Margin="0,8,0,0" Text="{i18n:T '拍摄'}" />
                                 <Grid ColumnDefinitions="*,10,*">
                                     <StackPanel Grid.Column="0" Grid.ColumnSpan="3" Spacing="3">
-                                        <TextBlock Classes="dialogNote" Text="{i18n:T '相机'}" />
+                                        <TextBlock Classes="fieldLabel" Text="{i18n:T '相机'}" />
                                         <TextBox AutomationProperties.Name="{i18n:T '相机'}" Text="{Binding CameraBody}" />
                                     </StackPanel>
                                 </Grid>
                                 <Grid ColumnDefinitions="*,10,*">
                                     <StackPanel Grid.Column="0" Grid.ColumnSpan="3" Spacing="3">
-                                        <TextBlock Classes="dialogNote" Text="{i18n:T '胶卷'}" />
+                                        <TextBlock Classes="fieldLabel" Text="{i18n:T '胶卷'}" />
                                         <TextBox AutomationProperties.Name="{i18n:T '胶卷'}" Text="{Binding FilmStock}" />
                                     </StackPanel>
                                 </Grid>
                                 <Grid ColumnDefinitions="*,10,*">
                                     <StackPanel Grid.Column="0" Grid.ColumnSpan="1" Spacing="3">
-                                        <TextBlock Classes="dialogNote" Text="ISO / EI" />
+                                        <TextBlock Classes="fieldLabel" Text="ISO / EI" />
                                         <TextBox AutomationProperties.Name="ISO / EI" Text="{Binding FilmIso}" />
                                     </StackPanel>
                                     <StackPanel Grid.Column="2" Grid.ColumnSpan="1" Spacing="3">
-                                        <TextBlock Classes="dialogNote" Text="{i18n:T '卷号'}" />
+                                        <TextBlock Classes="fieldLabel" Text="{i18n:T '卷号'}" />
                                         <TextBox AutomationProperties.Name="{i18n:T '卷号'}" Text="{Binding RollNumber}" />
                                     </StackPanel>
                                 </Grid>
                                 <TextBlock Classes="sectionHead" Margin="0,8,0,0" Text="{i18n:T '冲洗'}" />
                                 <Grid ColumnDefinitions="*,10,*">
                                     <StackPanel Grid.Column="0" Grid.ColumnSpan="3" Spacing="3">
-                                        <TextBlock Classes="dialogNote" Text="{i18n:T '冲洗店'}" />
+                                        <TextBlock Classes="fieldLabel" Text="{i18n:T '冲洗店'}" />
                                         <TextBox AutomationProperties.Name="{i18n:T '冲洗店'}" Text="{Binding DevLab}" />
                                     </StackPanel>
                                 </Grid>
                                 <Grid ColumnDefinitions="*,10,*">
                                     <StackPanel Grid.Column="0" Grid.ColumnSpan="1" Spacing="3">
-                                        <TextBlock Classes="dialogNote" Text="{i18n:T '工艺'}" />
+                                        <TextBlock Classes="fieldLabel" Text="{i18n:T '工艺'}" />
                                         <TextBox AutomationProperties.Name="{i18n:T '工艺'}" Text="{Binding DevProcess}" />
                                     </StackPanel>
                                     <StackPanel Grid.Column="2" Grid.ColumnSpan="1" Spacing="3">
-                                        <TextBlock Classes="dialogNote" Text="{i18n:T '日期'}" />
+                                        <TextBlock Classes="fieldLabel" Text="{i18n:T '日期'}" />
                                         <TextBox AutomationProperties.Name="{i18n:T '日期'}" Text="{Binding DevDate}" />
                                     </StackPanel>
                                 </Grid>
                                 <TextBlock Classes="sectionHead" Margin="0,8,0,0" Text="{i18n:T '记录'}" />
                                 <Grid ColumnDefinitions="*,10,*">
                                     <StackPanel Grid.Column="0" Grid.ColumnSpan="3" Spacing="3">
-                                        <TextBlock Classes="dialogNote" Text="{i18n:T '地点'}" />
+                                        <TextBlock Classes="fieldLabel" Text="{i18n:T '地点'}" />
                                         <TextBox AutomationProperties.Name="{i18n:T '地点'}" Text="{Binding Location}" />
                                     </StackPanel>
                                 </Grid>
                                 <Grid ColumnDefinitions="*,10,*">
                                     <StackPanel Grid.Column="0" Grid.ColumnSpan="3" Spacing="3">
-                                        <TextBlock Classes="dialogNote" Text="{i18n:T '备注'}" />
+                                        <TextBlock Classes="fieldLabel" Text="{i18n:T '备注'}" />
                                         <TextBox AutomationProperties.Name="{i18n:T '备注'}" Text="{Binding RollNote}" AcceptsReturn="True" Height="96" TextWrapping="Wrap" />
                                     </StackPanel>
                                 </Grid>

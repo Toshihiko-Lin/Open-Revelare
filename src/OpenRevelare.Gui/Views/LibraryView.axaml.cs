@@ -1,6 +1,8 @@
 using System.Diagnostics;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Data;
+using Avalonia.Data.Converters;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Platform.Storage;
@@ -29,6 +31,16 @@ public partial class LibraryView : UserControl
     public LibraryView()
     {
         InitializeComponent();
+        ActiveFilterCount.Bind(TextBlock.TextProperty, new MultiBinding
+        {
+            Bindings = { new Binding(nameof(LibraryViewModel.ActiveFilters)), new Binding(nameof(LibraryViewModel.SearchText)) },
+            Converter = new FuncMultiValueConverter<object, string>(values =>
+            {
+                var inputs = values.ToArray();
+                int facets = (inputs[0] as IEnumerable<FilterOption>)?.Count() ?? 0;
+                return (facets + (string.IsNullOrWhiteSpace(inputs[1] as string) ? 0 : 1)).ToString();
+            }),
+        });
         DataContextChanged += (_, _) => SizeCards();
         RollWallScroll.SizeChanged += (_, _) => SizeCards();
         RollWallScroll.PropertyChanged += (_, e) =>

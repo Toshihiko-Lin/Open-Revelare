@@ -50,13 +50,18 @@ public sealed class RollInfoDialog : Window
             group.Children.Add(new TextBlock { Text = heading, Classes = { "sectionHead" } });
             foreach (var (label, editor) in fields)
             {
-                var caption = new TextBlock { Text = label, VerticalAlignment = VerticalAlignment.Center };
+                var caption = new TextBlock { Text = label, MinWidth = 76, Margin = new Thickness(0, 0, 12, 0),
+                    VerticalAlignment = VerticalAlignment.Center };
                 AutomationProperties.SetName(editor, label);
                 AutomationProperties.SetLabeledBy(editor, caption);
                 Grid.SetColumn(editor, 1);
                 group.Children.Add(new Grid
                 {
-                    ColumnDefinitions = new ColumnDefinitions("108,*"),
+                    ColumnDefinitions =
+                    {
+                        new ColumnDefinition(GridLength.Auto) { SharedSizeGroup = "RollInfoLabel" },
+                        new ColumnDefinition(GridLength.Star),
+                    },
                     Children = { caption, editor },
                 });
             }
@@ -69,17 +74,19 @@ public sealed class RollInfoDialog : Window
         cancel.Click += (_, _) => Close(null);
 
         var panel = new StackPanel { Spacing = 4 };
+        Grid.SetIsSharedSizeScope(panel, true);
         var title = new TextBlock { Text = rollTitle, Classes = { "dialogTitle" },
             TextTrimming = TextTrimming.CharacterEllipsis, MaxLines = 1 };
         ToolTip.SetTip(title, rollTitle);
         panel.Children.Add(title);
-        var preview = new TextBlock { Classes = { "outputSpecBar" }, MaxLines = 1,
-            TextWrapping = TextWrapping.NoWrap, TextTrimming = TextTrimming.CharacterEllipsis };
+        var preview = new TextBlock { Classes = { "outputSpecBar" }, MaxLines = 2,
+            TextWrapping = TextWrapping.Wrap, TextTrimming = TextTrimming.CharacterEllipsis };
         panel.Children.Add(preview);
         void UpdatePreview()
         {
-            preview.Text = string.Join(" · ", new[] { _number.Text, _film.Text, _format.Text, _camera.Text }
-                .Select(value => string.IsNullOrWhiteSpace(value) ? "—" : value.Trim()));
+            string summary = string.Join(" · ", new[] { _number.Text, _film.Text, _format.Text, _camera.Text }
+                .Where(value => !string.IsNullOrWhiteSpace(value)).Select(value => value!.Trim()));
+            preview.Text = summary.Length == 0 ? Loc.T("未填写卷信息") : summary;
             ToolTip.SetTip(preview, preview.Text);
         }
         foreach (var editor in new[] { _number, _film, _camera }) editor.TextChanged += (_, _) => UpdatePreview();
