@@ -8,7 +8,7 @@
   <img src="src/OpenRevelare.Gui/Assets/branding/contact-sheet-wordmark.png" width="520" alt="OpenRevelare">
 </p>
 
-<p align="center"><b>面向胶片摄影的开源数字暗房</b><br>从翻拍 RAW、扫描 TIFF 到整卷正片，完成校准、修片与导出。</p>
+<p align="center"><b>负片与反转片的开源数字暗房</b><br>无论是相机翻拍还是扫描，都可以按卷校准、修图和导出。</p>
 
 <p align="center">
   <a href="https://github.com/Toshihiko-Lin/Open-Revelare/releases/latest"><img alt="Windows x64" src="https://img.shields.io/badge/Windows-x64%20installer-1677ff?style=for-the-badge&logo=windows11&logoColor=white"></a>
@@ -34,20 +34,25 @@
 
 ## 项目概览
 
-OpenRevelare 是为相机翻拍和扫描胶片设计的独立桌面软件。导入同一卷底片，统一校准片基，再逐帧调整与批量导出；无需订阅，也无需依赖其他修图软件。
+OpenRevelare 2.0 是一款处理负片和反转片的独立数字暗房。它用 C# / .NET 8 和 Avalonia 开发，可在 Windows、Linux 和 macOS 上运行。相机翻拍的 RAW、扫描仪输出的 TIFF 或兼容 DNG，以及 8 位 JPEG、BMP 和 PNG 都能导入。无需注册账号或订阅，也不用另装修图软件。
 
-彩色负片包含橙色片基与染料层，翻拍或扫描的原始文件通常存在色偏。OpenRevelare 将输入还原为线性光并去除片基色罩，在 Cineon 对数密度域中完成白平衡与反转，再输出正片。
+用**底片物理校准**为整卷设定片基和密度端点，确认后就可以锁定。碰到个别曝光异常的照片，可以单独覆盖这张的校准参数。DiV3 负片的三种成片模式都从这套校准出发。
 
-- **可解释**：片基、最大密度、通道平衡等参数均有明确含义。
-- **可复现**：工程参数保存在图像旁的 `.ncproj` 文件中，源文件不被修改。
-- **本地优先**：无需账号，图像处理可离线完成；更新检查和可选模型下载使用网络。反转管线由共享 CPU Core 完成；受支持的 Windows/macOS 设备可使用 GPU 加速部分缩放、锐化与 LUT 操作。
-- **跨平台**：C# / .NET 8 + Avalonia，支持 Windows、Linux 和 macOS。
+1. **标准**重建场景线性光。在 SDR 和 HDR 下都用解析肩部曲线让高光平滑过渡。修片时可调白平衡、影调、三区色彩平衡、曲线和 OKLCh 自然饱和度。想在其他软件里接着调色，可以在成片调整前把重建的正像导出为 32 位浮点场景线性正像 DNG 1.4。
+2. **电影 DI** 按 01–04 串行节点处理图像。可在适用的节点查看中间结果或旁路节点，原有调整不受影响。用二维印片调光轮配光，也可以围绕 Cineon 码值 470 调整 LUT 前的曝光和反差。按 `L` 查看 Cineon Log。DiV3 v7 有两条输出分支。
+   - **现代数字电影**的 ACES 2 观看变换可选「现代显示」或「忠于电影」，也可以使用经典 DRT 和显示域创意 LUT。
+   - **模拟拷贝片**内置八种采用 MIT 许可的印片，每种都有 SDR 和 HDR 版本，可在 LUT 图库里实时预览。自定义 Cineon `.cube` LUT 可按文件夹分类，在面板里搜索。八种印片为 Kodak VISION 2383、Kodak VISION Premier 2393、Fujifilm Eterna-CP 3513DI、Fujifilm Eterna-CP 3523XD、Kodak 2302 B&W、Kodak 5383、Kodak 5384 和 Kodak EXR 5386。同一款印片的两个版本都把码值 470 映射到 D65 中灰、码值 1023 映射到 D65 白。SDR 采用 Rec.709 Gamma 2.4，HDR 采用 BT.2020 PQ。
 
-适用于相机翻拍或扫描的整卷底片处理、参数归档和跨设备重算。支持 HDR 编辑与导出；Linux 屏幕预览目前明确使用 SDR 回退。不提供逐卷色卡标定；文物翻拍、商业存档和科研用途可使用 [DiVERE](https://github.com/flipswitchingmonkey/DiVERE)。
+   电影 DI 可导出 32 位浮点 Cineon 印片密度 TIFF，可选基础密度，也可以把 LUT 前的配光一并导出。
+3. **相纸放印**模拟光学放大机和银盐相纸，以 SDR 呈现相纸的反射效果。七种相纸选项中，Kodak Endura Premier、Portra Endura、Supra Endura、Ultra Endura、Ektacolor Edge 和 Ilford MGFB（00、0–5 号）采用实测曲线，Neutral RA-4 则是派生的中性参考。YMC 二向色滤色头和 RGB LED 放大机头都按真实硬件建模。可用放大尺框做光学裁切，导出时也可保留纸基白边。背光观片台铺满工作区，可以叠放片夹。用灰卡和暗部测光拟合相纸响应，再用试条、号数试片和校色环比较效果。纸黑可选「物理纸面打样」或「屏幕黑点适配」，也可以调纸前反差（`K`）、预闪、哑光和黑白调色。
+
+在「设置 → 设备校准…」打开**设备与色彩校准中心**。相机翻拍时，可以用暗场、无片场和 LCC 平场作参考，也可以做 RGB 窄带校准。用拍有 ColorChecker Classic 24 色卡的负片求解 6 或 10 参数的 `FilmSystemProfile`，还可以另用一张色卡负片独立验证。校准扫描仪时，可用 SilverFast 或 VueScan 的 IT8 流程，也可用 ArgyllCMS。校准中心会防止输入 ICC 变换重复应用。DiVERE 仍适合专业文物翻拍、商业归档和科研，也是 MIT 许可相纸曲线数据的来源。[DiVERE](https://github.com/flipswitchingmonkey/DiVERE)
+
+图像都在本地处理，源文件保持原样。CLI 和图形界面共用的 CPU Core 负责反转和色彩管理。在受支持的 Windows（D3D11）和 macOS（Metal）设备上，软件会自适应地用 GPU 加速缩放、锐化、导出时合并缩放与锐化，以及 3D 印片 LUT 插值。DiV3 标准模式和符合条件的彩色相纸放印可以复用留在 GPU 上的底片数据来完成成片处理。校准时会把 GPU 的结果与 CPU 核对，也可以回退到 CPU。在偏好设置里，`MemoryProfile` 可选「自动」「低内存」或「高性能」，还可以实时查看内存用量、释放缓存。[GPU 计算](packaging/compute/README.md)
 
 ## 安装
 
-发行包位于 [Releases](https://github.com/Toshihiko-Lin/Open-Revelare/releases/latest)，已包含 .NET 运行时。
+到 [Releases](https://github.com/Toshihiko-Lin/Open-Revelare/releases/latest) 下载对应平台的发行包，包里已包含 .NET 运行时。
 
 | 平台 | 包 | 状态与要求 |
 |---|---|---|
@@ -72,7 +77,7 @@ OpenRevelare 是为相机翻拍和扫描胶片设计的独立桌面软件。导�
   chmod +x OpenRevelare-*.AppImage && ./OpenRevelare-*.AppImage
   ```
 
-  若无法直接启动，可添加 `--appimage-extract-and-run`。Linux 当前使用 SDR 预览；HDR 编辑与导出仍可用。
+  如果启动不了，可以加上 `--appimage-extract-and-run`。Linux 目前用 SDR 预览，仍可编辑和导出 HDR。
 
 </details>
 
@@ -80,40 +85,34 @@ OpenRevelare 是为相机翻拍和扫描胶片设计的独立桌面软件。导�
 
 | 阶段 | 作用域 | 内容 |
 |---|---|---|
-| **FilmBase** | 整卷 | 片基透射率、最大密度、通道平衡和反转参数；物理还原结果 |
-| **SceneBase** | 单帧 | 色温、曝光、对比度、饱和度和曲线；创作调整 |
+| **底片物理校准** | 整卷基线与单帧覆盖 | 片基透射率、密度端点与通道平衡，以及镜头校正、LCC 平场等输入校正 |
+| **三模式成片调整** | 整卷工作流与独立的单帧调整 | 标准、电影 DI 和相纸放印分别保留自己的成片设置，切换模式后可继续使用 |
 
-两阶段分离后，物理参数可在整卷范围内复用，单帧调整不会改变物理还原结果。
-
-### 三项原则
-
-1. **色罩是物理量**：通过片基采样获得，不以视觉猜测替代测量。
-2. **密度域是计算域**：色罩表现为近似常量偏移，白平衡和反转可按线性关系计算。
-3. **还原与创作分离**：FilmBase 负责一致性，SceneBase 负责表达。
+新建负片卷使用 DiV3。打开或保存 v1/v2 旧工程时，原来的渲染效果会保留。需要时可以自行迁移到 DiV3。
 
 ## 处理流程
 
-首次使用可先阅读 [第一卷：从导入到重新打开](src/OpenRevelare.Gui/Assets/docs/FIRST-ROLL.md)，应用内「帮助 → 操作指引 / 技术原理 → 第一卷」也可离线查看。
+首次使用可先阅读[第一卷](src/OpenRevelare.Gui/Assets/docs/FIRST-ROLL.md)，也可在应用的「帮助」菜单中查阅。
 
-1. **导入**：导入 RAW、扫描 TIFF 或其他支持的图像，并填写胶卷、相机和冲洗信息。
-2. **整卷校准**：自动估计片基、白平衡、暗端和 `d_max`，必要时手动修正。
-3. **整卷同步**：将 FilmBase 参数应用于整卷或选定帧。
-4. **帧编辑**：在 SceneBase 中逐帧调整色温、曝光、对比度、饱和度和曲线。
-5. **导出**：输出 TIFF、JPEG、HEIC、线性 DNG 或场景线性 ACEScg TIFF。初次使用可先导出 sRGB JPEG 用于分享，或 16-bit TIFF 用于继续修图。
+1. **导入**源文件，填好卷信息。手头有保存过的设备配置就可以直接选用。碰到长条片，也可以拆成单帧。
+2. **校准底片**，测定整卷的片基、通道平衡和密度端点。确认后锁定基线，有特殊曝光的照片可以单独调整校准参数。
+3. **选择成片工作流**。负片可在标准模式修片、在电影 DI 调色，或在相纸放印中模拟放大。反转片采用独立的白端与黑端校准。
+4. **使用除尘与裁切**检查修补效果、拉直照片、选好裁切范围。工具箱可以浮在工作区上方，也能拆成单独的窗口。
+5. **导出或归档**成片、科学交接文件或带卷信息的整卷印样。把原文件、工程和工程引用的素材一起留好，以后还可以重新处理。
 
-修改会自动写入磁盘；源目录可写时 `.ncproj` 与源图像位于同一目录，否则使用下方所列的用户级 `rolls` 回退目录。
+软件会自动保存修改。源目录可写时，`.ncproj` 就存在源文件旁边。源目录只读时，软件会把工程存到下方列出的个人 `rolls` 目录。
 
 ## 界面与示例
 
-### Cineon 校准
+### 整卷校准
 
 <p align="center"><img src="docs/assets/editor-filmbase.jpg" width="100%" alt="Cineon 整卷校准"></p>
-<p align="center"><sub>整卷缩略图、当前帧和共享物理参数集中在 Cineon 页面。</sub></p>
+<p align="center"><sub>旧版界面中的整卷校准。2.0 的三种成片模式都使用「底片校准」面板里的设置。</sub></p>
 
-### Display 调整
+### 单帧成片调整
 
 <p align="center"><img src="docs/assets/editor-scenebase.jpg" width="100%" alt="Display 帧编辑"></p>
-<p align="center"><sub>Display 页面用于单帧创作调整，不改变 FilmBase 参数。</sub></p>
+<p align="center"><sub>旧版界面中的单帧调整。到了 2.0，标准、电影 DI 和相纸放印各自保留自己的设置。</sub></p>
 
 <table>
   <tr>
@@ -121,8 +120,8 @@ OpenRevelare 是为相机翻拍和扫描胶片设计的独立桌面软件。导�
     <td width="50%"><img src="docs/assets/contactsheet-light.jpg" width="100%" alt="整卷印样"></td>
   </tr>
   <tr>
-    <td align="center"><sub>按胶卷管理、筛选和恢复工程</sub></td>
-    <td align="center"><sub>包含齿孔排版和卷信息的整版印样</sub></td>
+    <td align="center"><sub>在图库里管理和筛选胶卷，也可以恢复工程</sub></td>
+    <td align="center"><sub>按胶片条排版的印样，页上印有卷信息</sub></td>
   </tr>
 </table>
 
@@ -145,23 +144,25 @@ OpenRevelare 是为相机翻拍和扫描胶片设计的独立桌面软件。导�
 
 | 类别 | 能力 |
 |---|---|
-| 反转 | Cineon 密度域反转、自动标定、窄带光源解耦（Path A）、黑白负片模式 |
-| 色彩 | ACEScg 工作空间；sRGB、Display P3、Adobe RGB 输出；精确 ICC 管理；Stage 2 调整 |
-| 预处理 | LCC 平场、Lensfun 离线镜头匹配、畸变与暗角校正、齿孔遮罩和几何裁切，均在线性光域完成 |
-| 工作流 | 按卷管理、整卷同步、虚拟副本、画幅预设、80 步撤销重做、直方图与波形图 |
-| 输出 | 16-bit TIFF、JPEG、10-bit HEIC、线性 DNG、32-bit 浮点场景线性 ACEScg TIFF、HDR 增益图 JPEG；文件名模板、缩放和锐化选项 |
-| 风格 / HDR | Cineon 输入 `.cube` 印片风格、SDR/HDR 整卷渲染、以档数表示的 HDR 上限、HDR 印样；直接 PQ 或 Adaptive HDR HEIC（需查看器支持） |
-| 报告 | 本帧技术报告，记录输入域、片基来源和反转参数 |
+| 反转与底片校准 | 彩色与黑白负片的 Cineon 密度域反转、自动校准、整卷锁定和单帧覆盖，以及反转片端点校准 |
+| 三种工作流 | 标准模式重建场景光、电影 DI 双分支调色、相纸放印模拟反射式 SDR 印样 |
+| 设备校准与镜头校正 | 相机和扫描仪配置、ColorChecker Classic 24、LCC 平场、窄带光源解耦（Path A）、内嵌镜头元数据或 Lensfun 离线匹配、畸变与暗角校正 |
+| 拆帧与 135 自动裁切 | 三栏拆帧工作台可处理扫描条片和相机 RAW。可以重检、拉直、设定方向，把拆帧布局用到同卷其他条片，或把拆出的单帧导出为无损 16 位 TIFF。[135 自动裁切](docs/auto-crop-135.md)可裁成画面 3:2 或带边框 37:35。 |
+| 除尘与裁切 | 浮动或可分离工具箱、可选 PURE Neg AI、VueScan RGBI DNG 和多页红外 TIFF、支持 `Alt+单击` 取样的手动修补与去划痕工具、羽化、不透明度及污点检视（`A`） |
+| 工作流与示波器 | 可调整大小的面板、直方图、波形图、RGB 分量图、矢量示波器、整卷同步、虚拟副本、撤销与重做、归档印样和 `MemoryProfile` |
+| 成片输出 | 16 位 TIFF、JPEG（含 HDR 增益图 JPEG，支持的分支使用 Matched Base v2）、10 位直接 PQ 或 Adaptive HDR HEIC、16 位成片线性 DNG、sRGB、Display P3 和 Adobe RGB 等色彩管理 SDR 输出的精确 ICC、导出模板、缩放和锐化 |
+| 科学交接 | 32 位浮点场景线性正像 DNG 1.4、32 位浮点 Cineon 印片密度对数 TIFF，以及适用旧版和反转片工作流的 32 位浮点场景线性 ACEScg TIFF |
+| 诊断与归档 | 单帧报告记录输入域、片基来源和反转参数。还有 CLI 输入审计、胶片拍摄 EXIF 和器材库。整卷印样可保存浅色或深色版式、印上卷信息，也可导出 HDR。 |
 
-支持的输入包括 DNG、NEF、CR2/CR3、ARW、RAF、RW2、ORF、PEF、IIQ、哈苏/Flextight `.fff`、TIFF，以及 8 位 JPEG（`.jpg`、`.jpeg`、`.jpe`、`.jfif`）、BMP 和 PNG。HEIC 仅支持导出。
+可以导入 DNG、NEF、CR2/CR3、ARW、RAF、RW2、ORF、PEF、IIQ、哈苏/Flextight `.fff`、TIFF，以及 8 位 JPEG（`.jpg`、`.jpeg`、`.jpe`、`.jfif`）、BMP 和 PNG。HEIC 只用于导出。
 
 ## 工作原理
 
-透射率 `T` 转换为对数密度：
+处理时，先把透射率 `T` 换算成对数密度。
 
 $$D = -\log_{10}(T)$$
 
-片基归一化、密度域白平衡和反转分别为：
+下面三个公式依次对应片基归一化、密度域白平衡和反转。
 
 $$T_{norm} = T / T_{base}$$
 
@@ -169,43 +170,42 @@ $$D_{corr}[c] = D[c] \times w_{high}[c] + w_{offset}[c]$$
 
 $$T_{pos} = 10^{\left(\frac{R_{out}}{D_{max}[c]}D[c]-R_{out}\right)}$$
 
-单帧处理顺序为：线性化 → 线性域光学校正 →（可选）光源解耦 → 片基扣除 → 密度域白平衡 → 反转 → 输出。应用内「帮助 → 操作指引 / 技术原理」提供完整说明。
+DiV3 先把输入线性化，再按需做光学校正、LCC 和 Path A。扣除片基后，在密度域平衡各通道，再反转成 `PreparedFilm`（带填充遮罩、经指数运算得到的印片密度）。标准模式重建场景线性光，电影 DI 在 Cineon 印片密度域调色，相纸放印则计算相纸反射率。显示或导出前，启用色彩管理的 SDR 图像会经过精确的 ICC 转换，HDR 图像则走扩展线性输出路径。信号和文件如何在各环节交接，见[色彩管理架构](docs/color-management-architecture.md)。
 
 ## 数据位置
 
 | 内容 | Windows | Linux / macOS |
 |---|---|---|
-| 设置与卷索引 | `%APPDATA%\OpenRevelare` | `$XDG_CONFIG_HOME/OpenRevelare/`（默认 `~/.config`） |
-| 印样缓存 | `%LOCALAPPDATA%\OpenRevelare\sheets` | `$XDG_CACHE_HOME/OpenRevelare/sheets/`（默认 `~/.cache`） |
-| DNG 解码缓存 | 源文件旁的 `.revelare-cache/` | 同左 |
-| 印片 LUT 放置目录 | `%LOCALAPPDATA%\OpenRevelare\luts` | `$XDG_DATA_HOME/OpenRevelare/luts/`（默认 `~/.local/share`） |
+| 设置与卷索引（`settings.json`、`catalog.json`） | `%APPDATA%\OpenRevelare\` | `$XDG_CONFIG_HOME/OpenRevelare/` |
+| 印样缓存 | `%LOCALAPPDATA%\OpenRevelare\sheets\` | `$XDG_CACHE_HOME/OpenRevelare/sheets/` |
+| DNG 解码缓存（Adobe 转换的 DNG） | 默认在源文件旁的 `.revelare-cache/` | 同左 |
+| 自定义 LUT | `%LOCALAPPDATA%\OpenRevelare\luts\` | `$XDG_DATA_HOME/OpenRevelare/luts/` |
+| 设备校准配置 | `%LOCALAPPDATA%\OpenRevelare\device-calibrations\` | `$XDG_DATA_HOME/OpenRevelare/device-calibrations/` |
+| 胶片系统配置 | `%LOCALAPPDATA%\OpenRevelare\film-system-profiles\` | `$XDG_DATA_HOME/OpenRevelare/film-system-profiles/` |
+| 可选 Deep-WB 模型 | `%LOCALAPPDATA%\OpenRevelare\models\net_awb.onnx` | `$XDG_DATA_HOME/OpenRevelare/models/net_awb.onnx` |
 | 工程文件 | 源目录可写时为其中的 `.ncproj`；否则 `%APPDATA%\OpenRevelare\rolls` | 源目录可写时为其中的 `.ncproj`；否则 `$XDG_CONFIG_HOME/OpenRevelare/rolls/` |
 
-缓存位置与上限可在偏好设置中调整；卸载不会删除上述数据。
+表里列的是默认路径。XDG 的配置、缓存和数据根目录默认分别为 `~/.config`、`~/.cache` 和 `~/.local/share`。设置 `OPENREVELARE_CONFIG_DIR` 和 `OPENREVELARE_DATA_DIR` 可以更改配置和数据根目录。缓存放在哪里、最多占多少空间也能调整。自定义印样缓存使用 `.revelare-sheets/` 子目录。卸载软件后，这些数据还会保留。
 
 ## 文档导航
 
-- [爱普生 VueScan 扫描 DNG](docs/scanner-dng.md)：支持范围、导入设置与验证样本。
-
-- [第一卷](src/OpenRevelare.Gui/Assets/docs/FIRST-ROLL.md)：从导入、校准、修片到导出与重新打开工程。
-- [操作指南](src/OpenRevelare.Gui/Assets/docs/GUIDE.md)：界面控件与日常工作流。
-- [技术原理](src/OpenRevelare.Gui/Assets/docs/THEORY.md)：色彩与反转模型。
-- [更新日志](CHANGELOG.md)：各版本功能与修复记录。
-- [参与贡献](CONTRIBUTING.md) · [安全政策](SECURITY.md) · [第三方声明](THIRD_PARTY_NOTICES.txt)。
+- [第一卷](src/OpenRevelare.Gui/Assets/docs/FIRST-ROLL.md) · [操作指南](src/OpenRevelare.Gui/Assets/docs/GUIDE.md) · [技术原理](src/OpenRevelare.Gui/Assets/docs/THEORY.md)
+- [文档索引](docs/README.md) · [色彩管理架构](docs/color-management-architecture.md) · [扫描仪 DNG](docs/scanner-dng.md) · [印片包](tools/print-stocks/README.md)
+- [更新日志](CHANGELOG.md) · [参与贡献](CONTRIBUTING.md) · [安全政策](SECURITY.md) · [第三方声明](THIRD_PARTY_NOTICES.txt)
 
 ## 常见问题
 
-**可以导入 8 位扫描件吗？** 可以。JPEG、BMP 和 PNG 扫描件优先使用嵌入的 RGB ICC 配置文件，否则按 sRGB 处理。仅读取 RGB 图像数据，不使用透明度。新扫描的负片建议优先保存为每通道 16 位的 TIFF，以减少反转后出现色带的风险。
+**可以导入 8 位扫描件吗？** 可以。JPEG、BMP 和 PNG 扫描件有嵌入的 RGB ICC 配置就用它，没有就按 sRGB 处理。软件只读 RGB 通道，忽略透明度。下次扫负片时，建议存成每通道 16 位的 TIFF，反转后更不容易出现色带。
 
-**修片会改动原片吗？** 不会。调整保存在 `.ncproj` 工程中。完整备份时请同时保留原片、工程、LUT 与校正参考文件；导出的 TIFF 不能代替完整归档。
+**修片会改动原片吗？** 不会。调整都存在 `.ncproj` 工程里。即使已经导出了 TIFF，也请把原片、工程、LUT 和校准参考文件一起备份，方便以后重新处理这卷。
 
-**为什么 HDR 在其他软件中看起来不同？** HDR 显示取决于操作系统、屏幕与查看器。Linux 使用 SDR 预览回退。整卷导出前，建议先在目标查看器中检查一张样片。
+**为什么 HDR 在其他软件中看起来不同？** HDR 的显示效果取决于操作系统、屏幕和看图软件。Linux 上的预览会退回 SDR。整卷导出前，可以先导出一张，在准备使用的看图软件里确认效果。
 
-**必须安装智能色偏修正模型吗？** 不需要。Deep-WB 是可选功能，接受许可后才单独下载；其 CC BY-NC-SA 4.0 非商业许可与软件的 GPL 许可不同，使用前请阅读[模型许可说明](models/README.md)。
+**必须安装智能色偏修正模型吗？** 不需要。想用 Deep-WB，可以接受许可后单独下载。模型采用 CC BY-NC-SA 4.0 非商业许可，和软件的 GPL 许可分开。使用前请阅读[模型许可说明](models/README.md)。
 
 ## 从源码构建
 
-需要 .NET 8 SDK、Python 3.12+、CMake 3.21+ 和 C/C++ 工具链（Windows：Visual Studio 2022 C++；macOS：Xcode 命令行工具；Linux：GCC/Clang）。x64 平台构建 HEIC 还需要 PATH 中可用的 NASM 2.13+。首次构建原生依赖需要联网下载经过校验的源码。
+构建前请装好 .NET 8 SDK、Python 3.12+、CMake 3.21+ 和 C/C++ 工具链。Windows 用 Visual Studio 2022 C++，macOS 用 Xcode 命令行工具，Linux 用 GCC/Clang。在 x64 平台上构建 HEIC 时，还要确保 PATH 里有 NASM 2.13+。首次构建会联网下载原生依赖的源码，并按固定的校验值检查下载内容。
 
 先获取源码：
 
@@ -233,6 +233,8 @@ python3 packaging/compute/build.py
 python3 packaging/heif/build.py
 ```
 
+如需 macOS 原生呈现，请在 macOS 上另行运行 `bash packaging/macos/build-macos-presenter.sh`。
+
 然后编译、测试并启动：
 
 ```bash
@@ -243,13 +245,21 @@ dotnet run --project src/OpenRevelare.Gui -c Release
 
 [LibRaw](packaging/libraw/README.md) · [Little CMS](packaging/lcms/README.md) · [HEIC](packaging/heif/README.md) · [GPU compute](packaging/compute/README.md). 平台打包与发布检查见 [RELEASE.md](RELEASE.md)。
 
-命令行前端：
+CLI 和 GUI 共用渲染与导出代码。下面的命令演示如何处理负片 TIFF、导出供后续调色的文件，以及检查输入文件。
 
 ```bash
-dotnet run --project src/OpenRevelare.Cli -- -i neg.tiff -o pos.tiff --input-linear --color-space sRGB
+dotnet run --project src/OpenRevelare.Cli -- -i neg.tiff -o standard.tiff --workflow modern
+dotnet run --project src/OpenRevelare.Cli -- -i neg.tiff -o digital.tiff --workflow di --cinema-branch digital --drt aces2
+dotnet run --project src/OpenRevelare.Cli -- -i neg.tiff -o print.tiff --workflow di --cinema-branch film-print --print-stock or.vision2383.d65@1
+dotnet run --project src/OpenRevelare.Cli -- -i neg.tiff -o darkroom.tiff --workflow darkroom --paper kodak-endura-premier
+dotnet run --project src/OpenRevelare.Cli -- -i neg.tiff -o scene-linear.dng --dng-scene-linear
+dotnet run --project src/OpenRevelare.Cli -- -i neg.tiff -o cineon-base.tiff --raw-handoff
+dotnet run --project src/OpenRevelare.Cli -- audit-input --input neg.tiff --output input-audit.json
 ```
 
-`--input-linear` 与 `--input-srgb` 互斥。为兼容旧版对拍脚本，CLI 仍接受 `--d-max`、`--grade`、`--pivot` 和 `--scan-exposure-ev`，但这些参数现在是空操作；当前反相由两端密度标定与输出范围控制。
+如果 TIFF 没有可用的 ICC，可以用 `--input-linear` 或 `--input-srgb` 指定输入，两者只能选一个。反转使用校准后的两个密度端点和输出范围。旧参数 `--d-max`、`--grade`、`--pivot` 和 `--scan-exposure-ev` 仍可传入，但不会影响结果。
+
+`--dng-scene-linear` 导出 32 位浮点 DNG 1.4 正像，取的是创意白平衡、曝光调整和显示高光压缩之前的结果。`--raw-handoff` 把基础 Cineon 印片密度写成无 ICC 的 32 位浮点 TIFF。电影 DI 可用 `--intent none` 导出带 LUT 前配光的版本。在旧版或反转片工作流里，`--intent none` 导出带 ICC 的 32 位浮点场景线性 ACEScg TIFF。
 
 开发前请阅读 [CONTRIBUTING.md](CONTRIBUTING.md)。标定实验见 [`docs/calibration/`](docs/calibration/)，色彩管理记录见 [`docs/color-management-architecture.md`](docs/color-management-architecture.md)。
 
@@ -257,21 +267,23 @@ dotnet run --project src/OpenRevelare.Cli -- -i neg.tiff -o pos.tiff --input-lin
 
 代码采用 **GPL-3.0-only**，见 [LICENSE](LICENSE)。
 
-可选自动除尘集成使用 [easonzhangbin 的 PURE Neg](https://github.com/easonzhangbin/PURENeg) 及其底层 [Magnus Holmes 的 film-dust](https://github.com/magholmes/film-dust) 引擎的 MIT 许可代码。本软件通过[集成 fork](https://github.com/Toshihiko-Lin/PURENeg) 的固定版本接入；组件范围、版本与许可声明见 [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt)。
+可选的自动灰尘检测功能使用 MIT 许可代码，来自 [easonzhangbin 维护的 PURE Neg](https://github.com/easonzhangbin/PURENeg) 和 [Magnus Holmes 开发的 film-dust](https://github.com/magholmes/film-dust) 引擎。OpenRevelare 使用[集成 fork](https://github.com/Toshihiko-Lin/PURENeg) 的固定版本。组件范围、版本和许可声明见 [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt)。
 
-顶部「文件 → 导出训练数据包…」可通过完整检测画面的缩略图逐张选择要分享的当前审核或本次会话已应用样本，默认全不选；沿用 PURENeg 的蒙版文件与训练标签结构。使用方式、隐私范围和平台组件方案见[训练数据包说明](docs/pureneg-training-pack.md)。
+如果想分享 PURE Neg 训练数据，可以从已审核或已应用的样本中手动挑选要导出的内容。默认不会选中任何样本。[训练数据包格式与隐私说明](docs/pureneg-training-pack.md)
 
-Deep-WB 为可选下载：首次点击「智能色偏修正」时确认许可后安装，也可运行 `OpenRevelare.Cli --install-deep-wb`。默认安装包不含模型权重。 GitHub 下载失败时自动尝试 [Gitee 国内镜像](https://gitee.com/Toshihiko-Lin/openrevelare-models/releases/download/deep-wb-v1/net_awb.onnx)，也可手动下载后离线安装。ONNX 推理运行库仍随包提供。
+想安装可选的 Deep-WB 模型，可以在首次使用「智能色偏修正」时接受许可，也可以运行 `OpenRevelare.Cli --install-deep-wb`。默认安装包已包含 ONNX 运行库，模型权重需要另行下载。GitHub 下载失败时会自动改用 [Gitee 国内镜像](https://gitee.com/Toshihiko-Lin/openrevelare-models/releases/download/deep-wb-v1/net_awb.onnx)。也可以手动下载后离线安装。
 
 `models/net_awb.onnx` 为 Deep White-Balance Editing 模型，按 **CC BY-NC-SA 4.0** 单独授权，不属于本项目 GPL 范围。详情见 [models/README.md](models/README.md) 与 [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt)。
 
-主要参考：[LightSourceDecouple](https://github.com/karasuyasabou/LightSourceDecouple)、[DiVERE](https://github.com/flipswitchingmonkey/DiVERE) 和 darktable `negadoctor`。
+八种成对 SDR/HDR 印片基于 Jan Lohse 的 MIT 许可光谱胶片模型生成。暗房的实测相纸特性曲线来自 DiVERE（Copyright © 2025 V7，MIT）。[spectral_film_lut](https://github.com/JanLohse/spectral_film_lut) · [印片包](tools/print-stocks/README.md) · [第三方声明](THIRD_PARTY_NOTICES.txt)
+
+其他参考包括 darktable 的 `negadoctor` 和 [LightSourceDecouple](https://github.com/karasuyasabou/LightSourceDecouple)。
 
 ## 项目来源与致谢
 
-特别感谢 **[easonzhangbin 与 PURE Neg 贡献者](https://github.com/easonzhangbin/PURENeg)** 开放胶片除尘工作，为本软件的自动检测提供基础；也感谢 **[Magnus Holmes](https://github.com/magholmes/film-dust)** 提供底层 film-dust 引擎。欢迎访问 PURE Neg 原项目，了解其完整工作流并支持作者。
+感谢 **[easonzhangbin 与 PURE Neg 贡献者](https://github.com/easonzhangbin/PURENeg)** 分享胶片除尘代码，OpenRevelare 的自动灰尘检测就用到了这部分工作。也感谢 **[Magnus Holmes](https://github.com/magholmes/film-dust)** 开发底层的 film-dust 引擎。欢迎去 PURE Neg 原项目看看完整的除尘流程，也欢迎支持作者。
 
-项目最初是作者用于个人胶片翻拍的工具，经过用户反馈和底层重构后，于 2026 年 8 月以跨平台开源项目发布。感谢以下用户对早期开发与完善提供的支持：
+这个项目最初是作者给自己写的胶片翻拍工具。收到用户反馈、重写核心代码之后，项目于 2026 年 8 月跨平台开源发布。感谢下面几位朋友在开发早期给予的支持。
 
 - 豆腐
 - Caramello_焦糖玛奇朵
@@ -281,7 +293,7 @@ Deep-WB 为可选下载：首次点击「智能色偏修正」时确认许可后
 
 ## 项目支持
 
-项目由个人持续维护，核心功能以 GPL-3.0-only 开源。若项目对工作流程有帮助，可通过以下方式提供支持：
+OpenRevelare 由个人维护，代码以 GPL-3.0-only 开源。如果它帮你省了些修片的功夫，欢迎通过下方的方式支持项目。
 
 <p align="center">
   <img src="docs/assets/donate-wechat.png" width="220" alt="微信支付">
@@ -290,11 +302,9 @@ Deep-WB 为可选下载：首次点击「智能色偏修正」时确认许可后
 
 ## 限制与反馈
 
-- 不提供逐卷色卡标定。
-- 8-bit TIFF 暗部可能出现色带，建议使用 16-bit 输入。
-- Linux 使用明确标注的 SDR 屏幕预览回退，但 HDR 编辑和导出仍可用。
-- macOS 原生呈现仍待真机验证；TIFF/CPU 渲染不受影响。
+- 8 位扫描件反转后可能出现色带，暗部尤为明显。新扫描建议使用 16 位输入。
+- Linux 上的预览会退回 SDR，界面上会注明。HDR 仍可编辑和导出。
+- macOS 原生呈现仍待真机验证。CPU 渲染和 TIFF 导出仍可用。
+- 内置印片是模拟效果，相纸曲线是实测参考数据。实验室未对两者所涉及的乳剂逐一认证。
 
-请通过 [issue](https://github.com/Toshihiko-Lin/Open-Revelare/issues) 报告问题，并附系统版本、相机或扫描仪型号、输入格式与错误信息；不要上传含隐私内容的原片。
-
-<p align="center"><sub>OpenRevelare 以 GPL-3.0-only 开源发布。</sub></p>
+报告问题时，请写明系统版本、所用工作流、相机或扫描仪型号、输入格式和错误信息。需要附上复现文件时，请只发有权公开的文件。[GitHub Issues](https://github.com/Toshihiko-Lin/Open-Revelare/issues)

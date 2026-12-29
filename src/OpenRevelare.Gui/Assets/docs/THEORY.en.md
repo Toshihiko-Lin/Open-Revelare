@@ -1,653 +1,449 @@
-# OpenRevelare — How It Works
+# OpenRevelare 2.0 · How it works
 
-This document specifies the colour transformations by which a digitised negative sample becomes a
-positive. For operating instructions, see [GUIDE.en.md](GUIDE.en.md).
+A colourist, a display and a sheet of photographic paper all need different values for the same point on a negative. Following that point from the light transmitted through the film to the final image shows how DiV3 v7 derives its six signals. For operating instructions, see User guide.
 
-The processing chain consists of a front end and a core. The front end comprises three parallel
-paths (Path A / Path B / TIFF), all of which output linear light. The core is the Cineon
-density-domain inversion, which applies identical processing to the output of all three paths.
+## 1. Light, density and colour spaces
 
----
+### 1.1 Two stages
 
-## 1. Colour space division
+Stage 1 prepares the film for all three workflows. Decoding and capture correction produce linear samples. The app then corrects for the lens and flat field, handles dust and perforations, and applies any required primary transform and lamp separation. It inverts the negative using measured endpoints before applying geometry. From that same prepared film, Stage 2 can reconstruct scene light, render a cinema print or simulate photographic paper. Finished exports, scientific handoffs and the display draw on the signal at different stages.
 
-### 1.1 Chain structure
+### 1.2 Why basis changes matter
 
-```
-input primaries ─[input transform]─▶ working space ACEScg (scene-referred, linear)
-                              │  −log10
-                              ▼
-                        density domain: inversion / t_base / per-channel endpoints
-                        no colour operations
-                              │  10^x
-                              ▼
-                        ACEScg (linear positive)
-                              │
-                        [step 4: primaries and gamma together]
-                              ▼
-                        output space (display-encoded)
-                              │
-                          Stage 2 frame edits
-                              │
-                ┌─────────────┴─────────────┐
-                ▼                            ▼
-           exported file                  preview
-```
+Each channel integrates the product of the illuminant spectrum $I$, film transmittance $\tau$ and detector response $s_c$ over wavelength. Ideally, dividing by the reading with the film removed gives the channel transmittance
 
-### 1.2 Primaries in the density domain
+$$T_c=\frac{\int I(\lambda)\tau(\lambda)s_c(\lambda)\,d\lambda}{\int I(\lambda)s_c(\lambda)\,d\lambda}$$
 
-$-\log_{10}$ is a per-channel change of scale and does not alter the chromatic meaning of a
-channel: the primaries entering the log domain are the primaries leaving it. All gamut conversion
-therefore sits at the input and output ends, and the density domain contains no colour operations.
+Optical density $d_c=-\log_{10}T_c$ changes the scale of each channel without mixing channels. When each layer has positive transmittance, successive layers multiply the transmittances, so their densities add. Channel mixing by a matrix $M$ generally gives different results depending on whether it comes before or after the logarithm.
 
-### 1.3 Working space and output space
+$$-\log_{10}(MT)\ne M(-\log_{10}T)$$
 
-The two serve different functions and are declared separately.
+This is why the app corrects sensor crosstalk in linear light. Residual dye errors can be fitted later in the chroma plane of endpoint-aligned densities. Even when the two matrices have the same dimensions, they are not interchangeable.
 
-**Working space** is the carrier through the inversion, set to ACEScg. Its gamut encloses every
-output space, so saturated dyes outside sRGB pass through the density domain intact and are placed
-by the output transform at the end of the chain.
+### 1.3 Working and output spaces
 
-**Output space** is the domain in which the Stage 2 adjustment controls are defined. Control
-semantics depend on a bounded display-referred space: contrast pivots on 0.5 as mid-grey, the
-levels endpoints are 0 and 1, and curve control points lie on a bounded perceptual ramp. ACEScg
-mid-grey 0.18 lands at 0.489 after step 4 converts it into the display space (Rec709 transfer
-function).
-
-ACEScg is scene-linear and unbounded, and therefore serves as the working space rather than the
-output space.
-
----
+The linear working space is ACEScg, with AP1 primaries and a D60 white point. Inputs with a complete colour characterisation are converted into this space. Where an explicit input convention permits it, uncharacterised channels can serve as their own reference for density calculations. Interpreting those values as AP1 later is an approximation. The output space defines its own primaries, white point, transfer curve and ICC profile. The monitor ICC profile applies only to the final display.
 
 ## 2. Input front ends
 
-The three paths are parallel and all output linear light. They differ in how linearisation is
-performed, and in whether their output carries a colour space declaration.
+### 2.1 Path B and white-light RAW
 
-### 2.1 Path B — broad-spectrum copy (camera RAW)
+As broad-spectrum light passes through the three dye layers, each photosite integrates light across several absorption bands. The default native decoder calls LibRaw 0.22.3 through the bundled C++ bridge. For negatives, it keeps the camera’s native linear values by setting all UniWB gains to unity and omitting as-shot white balance, the camera colour matrix and display gamma. AHD demosaicing converts conventional Bayer data to floating-point RGB.
 
-A white light source (tungsten or daylight light box) approximates a continuous spectrum,
-illuminating all three CMY dye layers across every band simultaneously; the camera's three
-channels each read a mixed signal.
+The decoder can process independent strips or tiles in parallel. Comparing the file’s black and white levels with the decoded levels and checking for saturation helps distinguish panel clipping from a black-level error. When the dark frame $B$, open-gate frame $O$ and sample $S$ match in size and capture conditions, the camera correction at each valid mosaic site is
 
-A RAW file stores the sensor's raw photon counts (Bayer mosaic). White balance, tone curves and
-colour matrices applied by the camera body alter the film base's physical transmittance, so
-decoding must take the camera's native linear light:
+$$T=\frac{S-B}{O-B}$$
 
-- camera white balance off, all channel gains at 1 (UniWB)
-- no colour matrix applied
-- gamma of 1
-- AHD demosaic
-- output normalised to float32 in [0,1]
+Division cannot recover the signal if the denominator is non-positive or if the sample or reference has clipped. LCC corrects spatial variation in the optical path. Applying the flat a second time cannot restore clipped detail.
 
-Decoding back ends: rawpy / LibRaw (default, cross-platform); Adobe DNG Converter (optional on
-Windows, via the two steps RAW → Bayer DNG → linear DNG, using the Adobe demosaic algorithm).
+### 2.2 Path A and narrow-band RGB separation
 
-Output sits in the camera's native primaries.
+For Path A, all three lamps illuminate the film together. Each open-gate reference records just one lamp. The strongest channel identifies the lamp colour, and the window from 40% to 60% along each image axis gives the mean vectors $v_R,v_G,v_B$. With LCC enabled, the app corrects the reference means using the centre mean of the flat and corrects the film image pixel by pixel with that same flat. Measuring amplification after both corrections keeps corner casts out of the roll-wide estimate.
 
-### 2.2 Path A — narrow-spectrum copy (camera RAW + RGB separation)
+Each column of the observation matrix $A$ gives the response of every sensor channel to one lamp at unit intensity. Dividing each row of the inverse by its row sum gives a matrix $M$ that preserves inputs with equal channel values.
 
-Monochromatic RGB LEDs illuminate the negative in separation, each colour of light exciting
-principally the absorption of its corresponding dye layer. The decoding baseline matches Path B
-(the same UniWB starting point, a precondition for the calibration matrix acting on content
-frames), with channel-crosstalk separation added.
+$$A=[v_R\mid v_G\mid v_B],\quad U=A^{-1}$$
+$$M_{ij}=\frac{U_{ij}}{\sum_k U_{ik}},\quad \sum_j M_{ij}=1$$
 
-#### 2.2.1 Physical basis of the separation
+Similar lamp spectra can make the matrix ill-conditioned, amplifying noise during inversion. For a linear input column vector $x$, let $y=Mx$. Negative coefficients in the inverse can drive a channel below zero. To limit that risk, the blend uses $\varepsilon=10^{-6}$ and only channels for which $x_c-y_c>10^{-10}$ constrain the mixing fraction.
 
-Under white light the responses of the three dye layers alias together at the sensor. Narrow-band
-R/G/B cuts the inter-layer coupling, making the aliasing a measurable linear mixture that can
-therefore be calibrated and inverted.
+$$a_c=\frac{x_c-\varepsilon}{x_c-y_c}$$
+$$\alpha=\max(0,\min(1,\min_c a_c))$$
+$$T=(1-\alpha)x+\alpha y$$
 
-#### 2.2.2 Calibration matrix
+All other channels take $a_c=1$. Where separation is already safe, $\alpha=1$ gives the full correction, so only pixels at risk blend back towards the input. A density-domain alternative uses the projection in section 5 to preserve the mean and transform chroma alone. Once the logarithm has been taken, however, mixing channels cannot exactly undo the original addition of sensor signals.
 
-Three calibration frames containing no film are captured (R, G and B lamps each illuminating a
-blank area separately), each yielding a mean sensor vector across the three channels $v_R,\ v_G,\
-v_B$. These are assembled into an observation matrix, inverted, and each row divided by its row
-sum:
+### 2.3 TIFF, scanner DNG and 8-bit rasters
 
-$$M_\text{obs} = [v_R \mid v_G \mid v_B], \qquad M = \text{rowNorm}(M_\text{obs}^{-1})$$
+Treating the encoded value $u=T^{1/\gamma}$ as linear transmittance gives a density of $d/\gamma$. Curves that depart from a power law, differences between channels and shadow quantisation can also affect the colour cast. A small error in transmittance changes density by approximately
 
-Properties of $M$: diagonal elements > 1, off-diagonal elements negative, row sums of 1.
+$$\Delta d\approx-\frac{\Delta T}{T\ln 10}$$
 
-Calibration frames are assigned by content recognition: the mean of the three channels is taken
-over a central 40%–60% window and classified by $\text{argmax}$. With the R lamp illuminating a
-blank light box, the sensor's R channel reads higher than G/B; the G and B lamps follow the same
-relation. The relation holds under both the white-light mode and the base-neutral mode.
+A valid embedded ICC profile takes priority. OpenRevelare uses the bundled LittleCMS 2.19.1 to apply the full profile and convert the input to linear ACEScg in one pass. This covers both matrix/TRC and A2B/CLUT profiles, including PCS adaptation. The app records the profile identity and decoding decision. If it rejects an ICC profile, check the reason and choose a fallback explicitly. A device input ICC profile applies only to matching device channels that have yet to undergo colour conversion.
 
-#### 2.2.3 Domain of matrix application
+Without a usable embedded colour declaration, `TiffInputDetector` checks four sources of information in order.
 
-Two implementations use the same $M$, applied in different signal domains.
+1. If `SampleFormat` specifies IEEE floating point, the detector assumes linear data.
+2. The TIFF 6.0 white point and primary chromaticities, together with a usable `TransferFunction`, describe the input space.
+3. Exif `ColorSpace` can identify sRGB or Adobe RGB.
+4. For scanner output, a Flextight gamma declaration in the file takes precedence over an inference based on a known application in the `Software` tag.
 
-**Linear domain (default)**: CFA channel crosstalk occurs at the photoelectric conversion stage
-and is a linear superposition, so the matrix is applied to linear transmittance:
+If the evidence is inconclusive, the app shows that it has assumed sRGB and offers a linear override. The sRGB route applies the full colour transform. The linear fallback accepts the values as supplied and leaves the primaries unknown. A manufacturer’s gamma value alone cannot identify them either. The input policy is stored in the project and forms part of the cache key.
 
-$$T_\text{dec} = T_\text{raw} \cdot M^T$$
+For scanner DNGs the decoder first validates the RGB, LinearRaw or supported RGBI structure. A recognised VueScan IR channel or a separate greyscale IR page in a TIFF can reveal defects through local absorption once broad shading has been removed. IR stays separate from the colour channels. An 8-bit JPEG, BMP or PNG contains a limited set of discrete levels, so converting to floating point cannot restore lost gradation.
 
-The off-diagonal elements of $M$ are negative, so a channel may fall below 0 in the shadows. So
-that the subsequent $-\log_{10}$ acts on positive values, a blend coefficient bringing the minimum
-channel to $\varepsilon = 10^{-6}$ is computed for each pixel that would carry a negative channel:
+### 2.4 What the three input routes must provide
 
-$$T_\text{out}[i] = (1 - \alpha_i)\,T_\text{raw}[i] + \alpha_i\,T_\text{dec}[i], \qquad \alpha_i = \min_c \frac{T_\text{raw}[i,c] - \varepsilon}{T_\text{raw}[i,c] - T_\text{dec}[i,c]}$$
+All three routes must deliver linear light with a clear basis for interpreting the input. Calibration references and film images must undergo the same processing. Slides retain positive polarity. Sampling the light source replaces camera white balance, while viewing exposure and black mapping are handled separately. The endpoint direction and three workflows that follow apply only to negatives.
 
-Highlights and mid-tones take $\alpha = 1$ and are fully decoupled; only the deepest shadow pixels
-retreat locally. The operation is per-pixel and contains no cross-pixel statistic. For film with a
-base transmittance of 0.2–0.8 and a content density range of 0.3–2.5, measured impact is under 1%
-of pixels, corresponding to densities > 2.5D, which map to near-white highlights in the positive.
+## 3. Input primaries and system calibration
 
-**Density domain**: after conversion into the density domain, luminance and chroma are separated
-and the matrix acts on chroma alone:
+### 3.1 Why diagonal gain cancels
 
-$$D_\text{mean} = \tfrac{1}{3}(D_R + D_G + D_B), \qquad D_\text{chroma} = D - D_\text{mean}$$
-$$D'_\text{chroma} = D_\text{chroma}\,M^T - \overline{D_\text{chroma}\,M^T}, \qquad D_\text{out} = D_\text{mean} + D'_\text{chroma}$$
+A fixed channel gain $k_c>0$ multiplies the sample transmittance and both reference transmittances by the same factor. All three densities therefore shift by $-\log_{10}k_c$. Let $l_c,h_c$ denote the absolute endpoints and $z_c$ the sample’s normalised position.
 
-Output density is dominated by the positive $D_\text{mean}$ and no negative values arise. The
-matrix acts in the log domain, so the linear proportionality of the crosstalk is subject to
-nonlinear distortion; the numeric ranges of highlights (low density) and shadows (high density)
-differ considerably, so the matrix acts asymmetrically at the two ends. This implementation
-depends on an estimated $T_\text{base}$, and extreme chroma requires a global alpha attenuation,
-applied uniformly to all pixels.
+$$z_c=\frac{d_c-l_c}{h_c-l_c}$$
+$$\frac{(d_c-b)-(l_c-b)}{(h_c-b)-(l_c-b)}=z_c$$
 
-| | Linear domain (default) | Density domain |
-|---|---|---|
-| Correspondence to CFA crosstalk | exact | approximate (log domain) |
-| Negative-value risk | handled by gamut mapping | none |
-| Information change | local retreat on deepest shadows | nonlinear distortion on all pixels |
-| Decoupling completeness | 99%+ of pixels fully decoupled | may attenuate globally to 70–90% |
-| Dependence on $T_\text{base}$ | none | yes |
+Setting $b=\log_{10}k_c$ shows how the shift cancels in both numerator and denominator. More generally, any common affine transformation of the density axis with positive slope cancels, provided the image and references are in the same domain and remain unclipped. Additive errors such as flare fall outside this case.
 
-#### 2.2.4 chroma_amp
+### 3.2 Off-diagonal residual
 
-Channel differences in the linear domain are amplified nonlinearly by $-\log_{10}$ in the density
-domain: decoupling raises the degree of channel separation, and density chroma widens accordingly.
-The amplification factor is
+For a transform $M$, removing the diagonal gains $K$ on the right leaves a residual matrix $R=MK^{-1}$ with ones on the diagonal and non-zero cross terms. The following numerical example omits white-point adaptation. It illustrates the factorisation only and cannot serve as the output ICC transform.
 
-$$\text{chroma\_amp} = \frac{\text{std}(D_\text{chroma,\ after})}{\text{std}(D_\text{chroma,\ before})}$$
+$$M=\begin{pmatrix}1.7313&-0.6040&-0.0801\\-0.1316&1.1348&-0.0087\\-0.0246&-0.1258&1.0656\end{pmatrix}$$
+$$R\approx\begin{pmatrix}1&-0.5323&-0.0752\\-0.0760&1&-0.0082\\-0.0142&-0.1109&1\end{pmatrix}$$
 
-It is divided back out of the chroma component during inversion (see 4.5). This term corrects a
-narrow-band light-source characteristic and is unrelated to the film.
+With $K_{ii}=M_{ii}$, the green-to-red coefficient is still about −0.53. For the transmittance transform $T'=MT$, the entries of the density Jacobian are
 
-Output sits in the camera's native primaries.
+$$\frac{\partial d'_i}{\partial d_j}=\frac{M_{ij}T_j}{\sum_k M_{ik}T_k}$$
 
-### 2.3 TIFF — scanner output
+Because the cross derivatives depend on the colour of the pixel, fitting a slope and intercept to each channel independently cannot generally cancel them. The greys may be neutral while saturated colours are still inaccurate. Nor do the row sums give a percentage colour cast for the finished photograph.
 
-The first step of the inversion, $D = -\log_{10}(T)$, requires linear transmittance as input. The
-logarithm is more sensitive at small values, so a gamma deviation is amplified more in the shadows
-than in the highlights, appearing as colour drift after inversion.
+### 3.3 ColorChecker 24 and FilmSystemProfile
 
-Scanner software may apply an output TRC and write a complete device-colour description into an
-ICC profile. ManagedV2 no longer splits that profile into hand-written TRC and matrix stages, nor
-does it infer linearity from tag shapes. A valid embedded ICC is treated as one atomic input
-declaration and transformed to linear ACEScg in a single operation by the app-pinned LittleCMS.
-Matrix/TRC and A2B/CLUT profiles therefore follow the same path, and a usable embedded ICC always
-wins over any fallback selection.
+The chart must be photographed on film because the equivalent primaries describe the combined response of the scene, emulsion, processing, light panel, lens and detector. Camera dark and open-gate frames or scanner IT8 calibration characterise capture alone and cannot isolate the emulsion response. Revalidate the fit whenever the stock, process or rig changes.
 
-#### 2.3.1 Valid embedded ICC
+The six-parameter model fits three pairs of $x,y$ coordinates at D60 to construct a linear transform to AP1. The solver rejects singular matrices and candidates whose 1-norm condition number exceeds 15. The ten-parameter fit adds four coefficients in the chroma basis defined in section 5. The Path A lamp separation matrix stays fixed throughout the fit.
 
-The decoder first reads and validates the complete ICC payload, then constructs the input profile
-from those exact bytes. LittleCMS jointly evaluates curves, device primaries, PCS adaptation, and
-profile LUTs. On success the `WorkingFrame` is declared linear ACEScg, while diagnostics retain the
-profile identity, transform policy, and decode recipe. Missing matrix tags are not permission to
-bypass colour conversion.
+Each trial transforms the linear patch values and computes their density $x$. For the training neutrals, the solver fits a temporary affine function to the logarithms of the target ACEScg components $y$. Valid slopes are positive and lie between 0.1 and 10.
 
-#### 2.3.2 Explicit fallback for a missing or unusable ICC
+$$a=\frac{n\sum xy-\sum x\sum y}{n\sum x^2-(\sum x)^2}$$
+$$b=\frac{\sum y-a\sum x}{n}$$
 
-A newly imported TIFF roll must select one roll-level assumption:
+The optimiser predicts patch colours with the same inversion operator used for photographs and measures ΔE₀₀ in Lab. In the data term below, neutral patches carry a weight of 1.5 and the others a weight of 1. Additional penalties apply to excessive shifts in primaries or matrix coefficients, samples that require blending and poorly conditioned transforms.
 
-- **Linear** admits the numeric samples unchanged and declares a linear transfer function, while
-  explicitly leaving the primaries uncharacterized. It is not a claim that the file is ACEScg.
-- **sRGB** uses the exact app-built sRGB profile and LittleCMS to convert into linear ACEScg.
+$$L=\frac{\sum_i w_i(\Delta E_{00,i})^2}{\sum_i w_i}$$
 
-ManagedV2 fails closed when neither is selected; bit depth is no longer a colour-policy guess. The
-choice is persisted in the project and participates in full-image, preview, region, and cache
-identity. If an embedded ICC is malformed, only an explicit fallback may replace it, and the
-rejection reason is retained in the decode recipe. The versioned bit-depth compatibility path is
-reserved for old projects in which the field is absent.
+With two independent chart exposures, the solver trains on all 24 patches of the first, then freezes the neutral fit and exposure before testing all 24 patches of the second. With one chart it trains on 18 patches and reserves six for validation. The report keeps those held-out predictions even though the final parameters are refitted on all 24 patches. Compare the mean errors for the baseline, training and validation sets, along with the maximum validation error, mean neutral error and individual patch errors. `FilmSystemProfile` stores the system parameters and validation report. Each roll still needs its own endpoint measurements because the chart endpoints are temporary.
 
-Flextight vendor gamma metadata is an explicit scanner declaration rather than a bit-depth guess.
-It remains authoritative when an explicit fallback or old-project compatibility has already
-authorized admission and there is no malformed ICC, but its device primaries stay uncharacterized.
-With no such authorization, it fails closed as well.
+## 4. Cineon density-domain inversion
 
-TIFF uses the white-light model and contains no RGB decoupling.
+### 4.1 Film base and six absolute endpoints
 
-### 2.4 State at which the three paths converge
+Even an unexposed colour negative absorbs light in its support, fog and masking dyes. A typical orange C-41 base transmits more red than blue, so $T_R>T_G>T_B$ corresponds to $d_R < d_G < d_B$. For example, the three densities might read 0.09, 0.29 and 0.54 D. The order is a useful diagnostic, though the values vary with the film and capture conditions.
 
-| Front end | Primaries on entry to the density domain |
+In normal negative inversion, full transmission defines zero density. `TBase` is fixed at unity, though legacy projects and specialised calibrations can still read the field. In each channel, base transmittance $B_c$ sets the black endpoint $l_c=D_{\min,c}$. Together with the highlight endpoint $h_c=D_{\max,c}$, this gives six absolute densities across the three channels. For samples above the numerical floor, the old division in transmittance and the current subtraction in density are exactly equivalent.
+
+$$l_c=-\log_{10}B_c$$
+$$-\log_{10}(T_c/B_c)=d_c-l_c$$
+
+Shifting the highlight endpoint to $h_c-l_c$ as well leaves both the density span and the normalised sample position unchanged. Dividing by the current base again would correct for it twice.
+
+### 4.2 Numerical floor and monochrome luminance
+
+$$d_c=-\log_{10}(\max(T_c,10^{-4}))$$
+
+The floor limits the encoded density to 4 D. Using the measured highlight as the limit would clip detail beyond that endpoint too early. Each channel has a 65,536-entry lookup table that covers the entire 16-bit grid exactly at native sample points. For corrected values above 1, the app evaluates the logarithm directly. With B&W negatives, it first combines the channels into luminance as shown below, then takes the logarithm and uses one pair of endpoints for all three channels.
+
+$$T_Y=0.2126T_R+0.7152T_G+0.0722T_B$$
+
+The sum here weights transmittances in linear light. Averaging densities instead would give the equivalent of a geometric mean of transmittances.
+
+### 4.3 Highlight proxy and confidence
+
+Without a sensitometric wedge, the scene can only provide an estimate of the highlight endpoint. The estimator may temporarily work in densities relative to the base. It excludes the panel, perforations, contaminated edges and samples the source codes cannot resolve. It also rejects pixels with a mean density of at least 3 D or any channel at 4 D or above. After ranking by mean density across channels and filtering out isolated spikes and anomalous plateaux, it takes roughly the densest 0.1% of pixels. Each channel mean comes from that same set.
+
+Each frame therefore contributes a candidate $r_i$ whose three values come from the same locations. Its weight $w_i$ depends on the number of valid pixels, the support in the high-density tail, any protective fallback and the risk of quantisation. For $n$ valid pixels and $m$ pixels in the tail, the initial quality weight is
+
+$$w_0=\min(1,\sqrt{n/10000})\min(1,\sqrt{m/32})$$
+
+A protective fallback multiplies the weight by 0.55. Quantisation risk reduces it further according to the fraction of resolvable samples, and the final weight is limited to the range 0.05 to 1. With fewer than three candidates, the estimate comes from the frame with the highest sum of channel densities. Otherwise the estimator selects a quality-weighted medoid in log chroma space.
+
+$$p_i=(\ln(r_{iR}/r_{iG}),\ln(r_{iB}/r_{iG}))$$
+$$J_i=\frac{\sum_j w_j\Vert p_i-p_j\Vert_2}{\sqrt{w_i}}$$
+
+The selected frame is the actual candidate with the smallest $J_i$. Its own weight enters the denominator, making a low-quality frame less likely to be selected even near the centre. The total weight and the Kish effective sample size together limit the amount of independent evidence.
+
+$$N_K=\frac{(\sum_i w_i)^2}{\sum_i w_i^2}$$
+$$N=\max(1,\min(\sum_i w_i,N_K))$$
+$$P=95+5\exp(-(N-1)/5)$$
+
+One frame gives P100. As independent evidence accumulates, the percentile approaches P95. The estimator interpolates between weight midpoints at ordinary sample spacings but avoids crossing isolated large gaps. Broad-spectrum input protects individual channel extremes by default, while decoupled Path A defaults to candidates from shared pixel locations alone. The channel percentiles $u_c$ set a single scale factor, preserving the channel ratios of the medoid $r$.
+
+$$r'=r\max(1,\max_c(u_c/r_c))$$
+
+The estimator converts the result back to absolute endpoints and reports confidence based on candidate count, quality, chroma dispersion and risk. A robust percentile may leave out an exceptionally dense frame, which you can calibrate separately. Readings close to the 3 D limit can also indicate clipped scanner blacks. Check the original code values before deciding whether to rescan.
+
+### 4.4 Endpoints and grey card
+
+Negative code values increase with density. For a grey card of density $g_c$, fixing the base and assigning code 470 to the card defines a straight line through two points. Solving for the highlight endpoint gives
+
+$$\frac{g_c-l_c}{h_c-l_c}=\frac{470-95}{1023-95}$$
+$$h_c=l_c+\frac{928}{375}(g_c-l_c)$$
+
+Grey-card and highlight samples both determine the same $h_c$. Manual cast correction and Deep-WB also estimate endpoints, so a later measurement can replace an earlier one. If the grey-card density is too close to the base, even a small amount of noise can make the slope unreliable.
+
+### 4.5 Affine inversion and channel slopes
+
+On the nearly straight portion of the characteristic curve, the emulsion response to exposure $H$ is $d_c=l_c+\gamma_c\log_{10}(H/H_0)$. Each layer has its own contrast, so recovering log exposure requires a separate inverse slope for each layer. Two-point calibration estimates these factors from the usable density spans on the roll. A printed chart alone cannot determine absolute emulsion gamma because the paper contributes its own contrast.
+
+The output density span is $W=1.856$, with $h_c>l_c$. The implementation sets a lower bound of $10^{-6}$ D on the denominator. For a valid span, the two endpoints uniquely determine the slope and intercept of each channel.
+
+$$S_c=\frac{W}{h_c-l_c},\quad b_c=-W-S_cl_c$$
+$$a_c=S_cd_c+b_c=W(z_c-1)$$
+
+Substituting the black and highlight endpoints gives $-W$ and 0 respectively. The common part of the three slopes sets the span, while their differences control highlight colour. For the intercepts, the common part sets the black level and the differences control shadow colour. This accounts for all six degrees of freedom. The prepared film still carries a non-zero base value because black subtraction happens later, during scene reconstruction.
+
+### 4.6 ECN-2 and process changes
+
+ECN-2 motion-picture negatives can differ from C-41 negatives in masking, dyes and development contrast. For stocks with rem-jet backing, processing removes the backing. Avoid any residue when sampling either endpoint. After cross-processing, remeasure both endpoints and repeat the chart exposure and validation if necessary. A fixed exposure correction in stops won’t account for these differences. Printer lights and print stock response determine the look, with no assumption of 2383 during calibration.
+
+## 5. Path A precision and Status M
+
+### 5.1 Two layers of crosstalk
+
+The lamp references measure linear crosstalk between the lamps and the sensor. Even after separation, overlapping dye absorption bands, orange masking and detector mismatch can still shift chroma. For dye amounts $u_j$ in the three layers and spectral densities $k_j(\lambda)$ for the individual layers, film transmittance is
+
+$$\tau(\lambda)=10^{-\sum_j u_j k_j(\lambda)}$$
+
+Substituting this expression into the integral in section 1 and taking the negative logarithm shows why effective mixing varies with dye concentration. Narrower lamp spectra can reduce the effect without guaranteeing agreement with silver-halide paper or a standard densitometer.
+
+### 5.2 Neutral-preserving chroma matrix
+
+With $e=(1,1,1)^T$, the projection $P=I-ee^T/3$ subtracts the channel mean. In the remaining chroma plane, the orthogonal yellow–blue and red–green axes form the two columns of the basis matrix.
+
+$$u=(1,1,-2)^T/\sqrt{6},\quad w=(1,-1,0)^T/\sqrt{2}$$
+$$Q=[u\mid w],\quad QQ^T=P$$
+$$D=e\bar a+QFQ^Ta,\quad \bar a=e^Ta/3$$
+
+The input $a$ must be density normalised to the endpoints. Compressing chroma in raw density would also compress the orange mask and the differences in layer slopes, moving both neutral endpoints. After normalisation, $Q^Te=0$ keeps the grey axis fixed. The four additional parameters in the ten-parameter chart model are the entries of the two-by-two matrix $F$.
+
+### 5.3 Six-frame chroma compensation
+
+The estimator samples up to six frames evenly across the roll. For each frame it measures the standard deviation of density along both axes before and after separation. Taking the ratio within each frame keeps differences in average scene colour out of the estimate of within-scene variation. For each reliable axis, the amplification and signal weight are
+
+$$A_i=\min(4,\max(1,\sigma_{after}/\sigma_{before}))$$
+$$w_i=\min(1,\max(0.01,\sigma_{before}/0.01))$$
+
+The weight reaches its maximum at 0.01 D. Each axis uses its own weighted median amplification, or unity if no frame reaches 0.003 D on that axis. Placing the reciprocals of the two amplifications on the diagonal of $F$ reduces only the chroma that separation amplified. The older method divides each channel separately and removes the mean again. Only one correction applies. The system chroma matrix takes precedence over Path A compensation, which in turn takes precedence over the optional C-41 direction matrix.
+
+### 5.4 Direction, strength and standard density
+
+After projection to $PMP$, the Frobenius norm gives the strength of a correction. The inner product of two normalised matrices gives the cosine of the angle between them. Among the 18 measured matrices in `C41Crosstalk`, a common direction explains 99.01% of the variance. The minimum cosine is 0.9798, yet strengths range from 0.99 to 1.89. These figures describe that sample and cannot directly calibrate a new rig.
+
+Status M specifies the spectral response of a measuring system. RGB LEDs supply emission spectra. Even when peak wavelengths agree, bandwidth, detector response and the local slope of dye absorption can change the integral. Establishing standard density requires a known reference wedge and matching measurement conditions. Chart ΔE₀₀ tests colour prediction only for the system measured.
+
+## 6. DiV3 v7 rendering and delivery
+
+### 6.1 Shared film preparation and the six signals
+
+Let $a$ denote the density from section 4 and $D$ the result after the optional chroma compensation in section 5. Each code step represents 0.002 D. The 928 steps from 95 to 1023 therefore span $W=928\times0.002=1.856$. Taking code 1023 as the point where the exponent is zero gives
+
+$$C=1023+500D,\quad v=10^D$$
+$$v_{95}=10^{-1.856},\quad v_{1023}=1$$
+
+After correction, inversion and geometry, Stage 1 caches exponential printing density in `PreparedFilmFrame` along with the mask for sprocket holes and layout fill. Here unity corresponds to the upper print code. Scene diffuse white falls at code 685. Changes to the source file, flat, repairs, calibration or geometry require fresh preparation. Switching workflows can reuse the cache because finishing operates on a copy.
+
+| Signal | Meaning |
 |---|---|
-| TIFF, valid embedded ICC (matrix/TRC or A2B/CLUT) | linear ACEScg, carried in by the complete ICC through LittleCMS |
-| TIFF, missing/bad ICC with explicit sRGB fallback | linear ACEScg, carried in by the exact built-in sRGB profile |
-| TIFF, missing/bad ICC with explicit Linear fallback | numeric samples admitted unchanged; primaries uncharacterized |
-| TIFF, Flextight vendor gamma declaration | linearized by the vendor gamma; primaries uncharacterized |
-| Path A / Path B (RAW) | camera native primaries |
+| `PreparedFilm` | Exponential printing density $v$ with separate fill mask. |
+| `CineonPrintingDensity` | Signed floating code $q/1023$ for print LUT or log TIFF. |
+| `ReconstructedSceneLinear` | Black-subtracted positive scene light $E$, unity at 685. |
+| `PaperReflectance` | Linear paper reflectance for SDR encoding. |
+| `DisplayEncoded` | Finished SDR encoded by the target profile's transfer curve. |
+| `ExtendedLinear` | Extended linear sRGB retains super-whites and negative out-of-gamut values until the target limits apply. |
 
-The first two have a complete working-space declaration. Explicit Linear, Flextight vendor gamma,
-and uncalibrated RAW paths preserve the fact that their primaries are uncharacterized; admission
-to density processing is an explicit compatibility/user decision, not an implicit claim that the
-input primaries equal ACEScg.
+`EffectiveFrameParameters` selects the active settings for full frames, regional previews, render recipes and exports. Each mode has its own `FinishAdjustments`. The project saves inactive settings but excludes them from the current render fingerprint. Older projects follow their version’s pipeline. The historical upper endpoint of 1032 belongs to v1/v2 and does not enter these DiV3 equations.
 
-For uncharacterized paths, the density inversion remains $D = -\log_{10}(T/T_\text{base})$, where
-$T_\text{base}$ and the per-channel endpoints come from the same buffer and density is a
-self-referenced ratio. The remaining risk lies on the output side because step 4 must interpret
-the buffer as the working space. See section 3 for the magnitude.
+### 6.2 Standard and analytic rendering
 
----
+#### Scene-linear reconstruction
 
-## 3. Known limitation: input primaries are not declared
+With a response gamma of 0.6 in `Modern`, each code step corresponds to a log exposure increment of $0.002/0.6=1/300$. The linear value at code 95 sets the black floor, and code 685 defines unit white.
 
-### 3.1 The absorbed component of the error
+$$b=10^{-590/300},\quad X(C)=10^{(C-685)/300}$$
+$$E(C)=\max(0,\frac{X(C)-b}{1-b})$$
 
-Step 4 applies the ACEScg → output space matrix to an unconverted buffer; taking sRGB as the
-example:
+Substituting $C=1023+500\log_{10}v$ gives $X=10^{338/300}v^{5/3}$ directly. Codes 95, 470, 685 and 1023 correspond to scene-linear values of approximately 0, 0.183, 1 and 13.5217 respectively. Values above white survive until rendering. White-balance gains $g_c$ and the exposure multiplier act on the reconstructed linear light.
 
-$$M_{\text{ACEScg}\to\text{sRGB}} \approx \begin{pmatrix} 1.7313 & -0.6040 & -0.0801 \\ -0.1316 & 1.1348 & -0.0087 \\ -0.0246 & -0.1258 & 1.0656 \end{pmatrix}$$
+$$x_c=E_c g_c 2^{EV}$$
 
-Its row sums are 1.047 / 0.995 / 0.915, corresponding to roughly a 14% warm cast on neutral grey.
-This component does not appear in the result: $T_\text{base}$ and the per-channel endpoints are
-calibrated against the rendered output (film base read as neutral, darkest area read as neutral),
-which corresponds to the matrix's diagonal part and is absorbed by per-channel normalisation.
+#### Toe and shoulder
 
-### 3.2 The residual component
+For $0\le x<0.05$, the toe follows $T(x)=0.05(x/0.05)^{1.3}$. Elsewhere, $T(x)=x$. For the shoulder, let $y=T(x)$ with a fixed knee at $k=0.5$. The asymptote $H$ is 1 for SDR and the target highlight headroom for HDR. When $y\le k$, the output remains $y$. Above the knee, setting $t=y-k$ gives
 
-The off-diagonal residual after dividing out the per-channel gains ($M \cdot
-\operatorname{diag}(M)^{-1}$):
+$$R_H(y)=k+\frac{(H-k)t}{t+H-k}$$
 
-$$\begin{pmatrix} 1 & -0.5323 & -0.0752 \\ -0.0760 & 1 & -0.0082 \\ -0.0142 & -0.1109 & 1 \end{pmatrix}$$
+The shoulder joins the curve with slope 1 at the knee. For a given input, SDR and HDR results are bit-identical up to and including the knee. Above it, the response increases monotonically towards $H$. Unit diffuse white, for example, maps to 0.75 through the SDR shoulder, or about 0.881 in encoded sRGB. These values describe the shoulder alone and can change with later adjustments.
 
-The G→R term is 0.53, constituting hue and saturation error, and no per-channel operation acts on
-this component. The error is confined to saturated colour and does not include an overall cast.
+#### Display-referred Stage 2
 
-### 3.3 Conditions for a solution
+This stage combines several operations in a fixed order. Levels and a smooth S-shaped contrast curve precede the joint shadow and highlight adjustment. Curves, three-zone colour balance, saturation and vibrance follow, with gamut or range limits applied last. Each workflow enables only the operations it supports. Standard has already applied white balance and exposure in linear light, so it skips them here.
 
-The quantity to be solved is the equivalent primaries of the whole chain: scene → film dye → light
-source → lens → sensor CFA. The dye layer cannot be separated after the fact: what the sensor
-reads is the density of three dye layers, whose absorption bands overlap the CFA passbands, and
-that overlap is the object of the solve (`FrameParams.InputPrimaries` is defined as "the
-EQUIVALENT primaries of the whole chain, sensor spectral response composed with the film's dye
-transmission").
+The internal contrast coefficient $a$ controls the following curve on the unit interval. Beyond either endpoint, the curve continues along the tangent at that end.
 
-Calibration condition: the chart must pass through the film. A standard colour chart is
-photographed on the emulsion being calibrated, that negative is copied on the copy rig being
-calibrated, and the primaries are solved jointly with $T_\text{base}$ and the endpoints so that
-the transform and the inversion are mutually consistent (DiVERE's `divere/utils/ccm_optimizer`
-uses this method, and its `primaries_xy` is derived this way). One calibration per copy rig and
-per emulsion.
+$$f(x)=x+ax(1-x)(2x-1)$$
 
-The joint solve is a necessary condition: the matrix must participate in the calibration to be
-consistent with its result. $T_\text{base}$ and `InputPrimaries` are therefore mutually coupled —
-the base is sampled in the space the primaries declaration defines — and the two must be
-established together.
+The smoothing function $S(u)=u^2(3-2u)$ takes $u$ clamped to the unit interval. Both shadow and highlight weights depend on the same normalised perceptual brightness $t$ before adjustment. The shadow weight falls to zero at 0.70 and the highlight weight starts rising at 0.30. The calculation uses bounded slider values $s,h$ and clamps the result to the unit interval.
 
----
+$$w_s=1-S(t/0.7),\quad w_h=S((t-0.3)/0.7)$$
+$$t'=t+0.85t(1-t)(sw_s+hw_h)$$
 
-## 4. Core: Cineon density-domain inversion
+In hue-preserving mode, the master curve scales all channels by the change in luminance before the individual channel curves apply. Colour balance blends shifts using smooth weights for shadows, midtones and highlights. Saturation scales the distance from the luma axis, while OKLCh Vibrance weights the adjustment by chroma and skin hue in D65 OKLab. Out-of-range SDR colours can move towards grey at the same luminance. HDR retains the extended range until the peak limit applies.
 
-Processing is identical once the three front ends converge.
+In the D-036 HDR calculation, diffuse white enters the extended sRGB curve at 1. Levels remain anchored at 0 and 1 and contrast pivots at 0.5. Shadows, highlights and curves cover the full span from zero to the encoded highlight limit. Dividing by headroom before applying all the adjustments would shift middle grey.
 
-### 4.1 Film-base normalisation (shadow endpoint)
+#### SDR gamut mapping
 
-The base of a colour negative is the unexposed region and is not transparent. It has two
-components: slight absorption of blue light by the base material itself (rendering the base
-yellowish), and the orange anti-halation layer — an orange coupler placed behind the emulsion
-layers to control halation between dye layers. Their sum gives three channel transmittances that
-may differ by a factor of two to three, typically $T_R > T_G > T_B$.
+When output conversion uses desaturation, it first clamps linear luminance $Y$ in the target space to the unit interval. For each target RGB component $c$, the difference from grey is $d_c=c-Y$. The mapping uses the largest common scale that brings all three components inside the RGB cube.
 
-Each channel is normalised by the sampled $T_\text{base} = [T_R, T_G, T_B]$:
+$$c'=Y+t d_c,\quad t=\min(1,t_R,t_G,t_B)$$
 
-$$T_\text{norm} = T / T_\text{base}$$
+For $d_c>10^{-9}$, the upper bound gives $t_c=(1-Y)/d_c$. For $d_c<-10^{-9}$, the lower bound gives $t_c=-Y/d_c$. Otherwise $t_c=1$. This leaves in-gamut pixels unchanged and preserves luminance whenever the original luminance is in range. Extended linear output can retain out-of-range components for later processing.
 
-The operation removes two things at once: $D_\text{min}$ (blank areas take a transmittance of 1 in
-every channel and a density of 0), and the orange cast at the shadow end (each channel is divided
-by its corresponding base value).
+### 6.3 The two Cinema DI imaging paths
 
-This step is the shadow endpoint: $D_\text{min}$ is fixed at 0 for every channel and the mask is
-removed with it, so only the highlight end remains to be declared.
+#### Forward and inverse printer grading
 
-### 4.2 Conversion to the density domain
+In `CinemaDi`, node 01 supplies the calibrated negative, node 02 grades it before the LUT, node 03 renders the image and node 04 applies the final trim. A positive, finite $v$ at node 01 determines the original code. Each stop spans $300\log_{10}2$ codes and each printer point spans 7.5 codes. Let $P_c$ denote the printer points for a channel and $EV$ the print exposure.
 
-Optical density is the negative logarithm of transmittance, with a lower clamp:
+$$C=1023+500\log_{10}(v)$$
+$$s_c=90.3089987\cdot EV+7.5\cdot P_c$$
+$$q_c=470+2^{PrintContrast}(C+s_c-470)$$
 
-$$D = -\log_{10}\!\bigl(\max(T_\text{norm},\ 10^{-D_{\text{floor},c}})\bigr)$$
+On the grading console this works out to about 12 printer points per stop. Recovering the original code requires undoing the contrast adjustment before subtracting the offset.
 
-The clamp floor $D_{\text{floor},c}$ takes that channel's measured deepest density $D_{\max,c}$,
-which is a different quantity from the output range (see 4.3). The physical range of density is
-typically 0 (fully transparent) to above 3.0.
+$$C=470+(q_c-470)2^{-PrintContrast}-s_c$$
 
-The film-base divide, the logarithm and the scan-exposure compensation are folded into a
-per-channel 65536-entry lookup table. A 16-bit input holds only 65536 distinct values, so the
-lookup is exact. Pixels raised above 1 by vignette correction fall outside the table and are
-computed directly.
-
-### 4.3 Highlight endpoint
-
-The quantity declared at the highlight end is each channel's deepest density $D_{\max,c}$. Camera
-RAW and ordinary scan TIFF provide no known physical D-max, so the automatic value is a scene-proxy
-endpoint, not a sensitometric D-max. Each frame first ranks pixels by total density and averages RGB
-over the same deepest 0.1% physical samples; channels never take extrema from different pixels. The
-between-channel difference is highlight balance, so the endpoint and highlight cast remain one fact.
-
-Roll colour consensus is a **quality-weighted medoid** in $(\log R/G,\log B/G)$ space. The selected
-candidate remains one frame's real co-sited triple rather than synthetic RGB; frames with more valid
-pixels, a supported tail and resolved source codes carry more weight. One common RGB scale then adds
-depth from a robust upper percentile of the frame maxima. Quality weights both pull the consensus
-and gate a candidate's own eligibility, so a weak candidate
-cannot win merely by falling at the cluster centre. Effective evidence is bounded by both absolute
-quality-vote mass and Kish effective sample size: P100 for one frame, approaching P95 as independent
-high-quality evidence accumulates. Many equally poor frames therefore cannot impersonate strong evidence.
-Weighted midpoint interpolation is continuous within the ordinary population but never bridges a
-large isolated gap, so one exceptionally deep frame cannot lift the whole roll.
-
-Candidate count, quality, log-chroma dispersion and risk flags produce the reported confidence. If
-the robust percentile is below an absolute extreme, or the endpoint lies against the 3.0-D
-opaque/scanner-black guard, the UI says that extreme frames may clip. The former means those few
-frames may need a single-frame solve; the latter means the input may already be pinned at the
-scanner floor. Neither is presented as a risk-free physical D-max.
-
-Sampling excludes two classes of pixel: light board and sprockets (by a luma cut), and pixels
-whose total density exceeds 3.0 — fully opaque sprockets or frame edges reach the $-\log_{10}$
-clamp (about 6–10), well above real picture tones (about 1–1.5). The criterion is the total
-density across the three channels, taken or rejected per pixel, so that the relationship between
-the three endpoints is not biased by per-channel independent rejection.
-
-The scalar $D_\text{max}$ is a separate quantity: the output range, which determines where density
-0 is mapped, uniform across the roll.
-
-### 4.4 Endpoint nudges
-
-$w_\text{offset}$ (shadow end) and $w_\text{high}$ (highlight end) act per channel on the measured
-endpoints:
-
-$$w_\text{offset}[c]:\ D_{\min,c} \to -w o_c \qquad w_\text{high}[c]:\ D_{\max,c} \to D_{\max,c}/wh_c$$
-
-The slope is subsequently derived from the span, so both ends stay independently pinned: black
-lands at the bottom of the output range and white at 0, regardless of the nudge values. The two
-terms therefore act on colour alone.
-
-Consequently the two carry no calibration-order dependency; the shadow end and the highlight end
-are determined independently.
-
-### 4.5 The inversion
-
-Each channel is one affine map:
-
-$$D_\text{adj} = S_c \cdot D + b_c, \qquad T_\text{pos} = 10^{D_\text{adj}}$$
-
-The span is determined by that channel's two endpoints:
-
-$$S_c = \frac{\text{output range}}{D_{\max,c}/wh_c - (-wo_c)}, \qquad b_c = -\text{output range} - S_c \cdot (-wo_c)$$
-
-The lower density endpoint maps to $-\text{output range}$ (black) and the upper to 0 (white).
-
-The slope is a quantity derived from the difference of the two ends, not an independent parameter.
-Deriving it from the span is what keeps both ends pinned. The three channels retain four colour
-degrees of freedom: the shared part of the slope is the density range and its between-channel
-difference is the highlight cast; the shared part of the offset is the black level and its
-between-channel difference is the shadow cast. This form matches Cineon / DaVinci — decode,
-invert, set the black and white ends, with the look carried by the output transform.
-
-The Cineon log encoding standard was defined by Kodak in the 1990s for the digitisation of motion
-picture film, expressing optical density on a logarithmic scale so that the digital encoding
-corresponds to the film's photochemistry (the logarithmic density–exposure relation). The standard
-is itself a storage encoding, mapping density 0–2.046 to code values 95–685. The other model this
-pipeline references, darktable negadoctor, uses two-ended density calibration plus a single gamma.
-Both complete the inversion and three-channel alignment in the density domain.
-
-#### 4.5.1 Basis for per-channel slopes
-
-Negative density records scene luminance by the relation $D \propto \gamma_\text{film} \cdot \log
-H$, and reconstructing the scene corresponds to dividing by $\gamma_\text{film}$. That quantity is
-per-channel: `docs/calibration/grade_is_overloaded.py` solves the slope per channel and finds a
-mean between-channel spread of 0.141, with the red layer steepest (Portra 160 at R 1.318 / G 1.112
-/ B 1.121). The same fact appears in the luminance/chroma decomposition: solved separately within
-one chain, the gains are 1.010 and 1.347, a ratio of 1.33. The form of this solve is therefore
-per-channel, i.e. three slopes each derived from its own endpoints.
-
-Absolute $\gamma$ values cannot be obtained from the above data: that chart data describes
-densities on PAPER, with paper contrast already present on both sides of the observation, so
-solving a luminance slope from it returns a circular result of ≈1.0. The ratios and
-between-channel spreads cited above are comparisons internal to the chain and are not subject to
-this limit. Absolute per-channel $\gamma$ requires the negative's D-logE curve, i.e. the film
-datasheet, which is the authoritative content of a datasheet (the opposite of the crosstalk
-matrix, which is dominated by the sensor).
-
-#### 4.5.2 Black-floor normalisation
-
-The film base ($D=0$) corresponds to $T_\text{pos} = 10^{b_c}$ and is mapped to pure black so that
-the sampled base lands at 0: $(v - \text{floor})/(1-\text{floor})$, clamped below at 0 with no
-upper clamp. The floor takes the deepest $b_c$ of the three channels: the shadow nudge places each
-channel's black at a different point, and taking the deepest keeps every channel's shadow detail
-above the clamp. The step is folded into the write stage of the inversion.
-
-#### 4.5.3 Path A branch
-
-RGB light-box rolls take the luminance/chroma decomposition here in order to apply the chroma
-compensation matrix or per-channel amp produced by the decouple calibration.
-
-When LCC is enabled, the flat field precedes both the decoupling calibration and chroma-amplification
-measurement. The centre means of the three uniform R/G/B calibration frames are divided by the
-flat's centre mean, and sampled content frames receive the same flat per pixel before amplification
-is measured. This matches the render's `LCC → decouple` order; otherwise vignetting or corner colour
-cast would be incorrectly absorbed into a roll-wide chroma correction.
-
-The content-dependent chroma back-pressure never concatenates pixels across scenes. Up to six
-frames are spaced from the start to the end of the roll; each measures yellow-blue and red-green
-amplification independently, then a saturating signal-quality weighted median reduces the roll.
-Weight reaches its ceiling at 0.01 D of pre-decouple chroma standard deviation, so a strongly
-monochromatic scene cannot dominate. Weak frames are down-weighted, and an axis for which every
-frame stays below 0.003 D falls back to unit amplification rather than fitting noise. This reuses
-the two existing chroma statistics and adds neither decoding nor a pixel pass.
-
-The decomposition acts on the ENDPOINT-NORMALISED density $a_c = S_c D_c + b_c$, not on the raw
-density $D_c$. Raw density chroma $D_c - \bar D$ is not scene colour: it carries the orange mask and
-the three layers' unequal contrast, and at the calibrated white it is far from zero (blue densest,
-by about 0.3). The matrix only ever shrinks chroma (it is built from $1/\text{amp}$), so applied to
-raw chroma it also shrank the white point's own cast: a calibrated white rendered R 1.59 / G 1.00 /
-B 0.72 at amp 1.6, the black end drifted the same way, and the roll came out yellow-red with no
-D-max measurement able to correct it — the render was not honouring the endpoints being measured.
-After normalisation a neutral tone has equal channels, so chroma $a_c - \bar a$ is zero at both ends
-and on every grey between them, and the matrix touches only the scene saturation the decouple
-matrix widened.
-
-With a matrix, the matrix acts on that chroma directly, with no slope scalar ($a$ is already in
-output-density units). The matrix maps the sum-zero plane to itself, so the result is still pure
-chroma; luminance $\bar a$ is untouched.
-
-With a per-channel amp only, that chroma is divided by the amp and has its mean removed again.
-
-The matrix and the amp are alternatives: the chroma compensation matrix is built from
-$1/\text{amp}_{Yb}$ and $1/\text{amp}_{Rg}$ and already carries the amplification per chroma axis.
-
-### 4.6 Parameter differences for ECN-2
-
-ECN-2 is Kodak's development process for motion picture negative (Kodak Vision 3, Fuji Eterna,
-Kodak 5219 and others). The Cineon standard was designed for the digitisation of ECN-2 motion
-picture film.
-
-**Base colour ($T_\text{base}$)**: C-41's orange mask is the result of a standardised process and
-varies little between manufacturers. ECN-2 base carries a rem-jet antistatic backing (a carbon
-black coating, removed mechanically during development), after whose removal a residual
-brown-red/magenta cast is common, giving three-channel ratios noticeably different from C-41;
-residue is more common still when developed in a C-41-compatible process (cross-process).
-
-**Dynamic range ($D_{\max,c}$)**: motion picture film targets theatrical projection and the
-digital intermediate (DI), with a dynamic range typically half a stop to a stop above C-41
-consumer negative, and typical endpoints of about 2.5–3.0 (C-41 about 2.0–2.5). The slope is
-derived from measured endpoints, so the mapping adapts automatically once the endpoints change.
+Both imaging paths share this grade. Floating-point handoffs retain negative codes and values above 1023. The limits `DOMAIN_MIN` and `DOMAIN_MAX` apply to the input only when sampling the LUT.
 
-**Chroma**: ECN-2's DIR coupler formulation and dye layer structure differ from C-41, and its
-saturation logic derives from theatrical printing standards. The pipeline provides no
-corresponding compensation parameter; each roll's difference is presented by its own density
-structure under the same endpoint model. The theatrical look comes from the print stock's density
-curves and a 3D LUT rather than from primary coordinates; the corresponding procedure is to export
-scene-linear ACEScg and apply a 2383 print LUT in a grading application.
-
----
+#### Digital Cinema and ACES 2
 
-## 5. Precision boundary of Path A, and Status M
-
-### 5.1 The second layer of crosstalk
+The ACES adapter assigns code 470 a scene-linear value of exactly 0.18. Using $b,X$ from section 6.2, the scene-linear value for each channel is
 
-Path A addresses spectral coupling at the light-source/film level. A second spectral mismatch
-exists in the system, at the sensor/paper level: the orange mask of a colour negative is designed
-for the spectral response of silver-halide paper, whose cyan dye absorbs additional red light, and
-the mask cancels this with a corresponding complementary density so that the print reads neutral.
-A digital sensor's CFA differs from silver-halide paper's spectral curves, so this cancellation
-fails in the digital domain and produces a systematic cast. Path A's decouple matrix describes the
-relationship between light source and dye and contains no information about the relationship
-between sensor and paper.
+$$E_A(q)=0.18\frac{\max(0,X(q)-b)}{X(470)-b}$$
 
-After the first layer is handled, the second-layer residual is typically ΔE 3–6. Reducing it to
-ΔE < 2 requires calibrating from chart data and applying a density-domain channel mixing matrix,
-i.e. modelling the second layer separately.
+The `working_acescg_v1` adapter converts linear ACEScg directly from AP1 to AP0. The legacy identifier `density_proxy_709_v1` selects the same adapter. The ACES 2 Output Transform computes lightness, chroma and gamut compression in double precision. It locates an initial interpolation interval using integer hue, then refines the interval against the actual, unevenly spaced hue nodes.
 
-### 5.2 Form of this layer
+- **Modern Display**　A bisection search along the neutral axis of the 100-nit Rec.709 output transform finds a fixed AP0 scene gain that places code 470 near 0.183 linear SDR luminance. HDR reuses this gain with 203 nits as relative white. The transform sets its relative peak to 100 times the target headroom.
+- **Cinema Reference**　Unit scene gain puts code 470 near 0.10 SDR luminance. HDR uses the actual target peak and an absolute white of 100 nits, then scales by $100/203$ on conversion to the shared carrier. Both display choices leave the grade intact.
 
-Fitting a 3×3 density-domain matrix to chart density data for 8 C-41 emulsions reduces the
-residual by 68–80% (RMS from ~0.10–0.14 to ~0.03).
-
-### 5.3 Separation of direction and strength
+Classic DRT retains analytic rendering. If a creative LUT is active, the app blends its result in the display domain using the confirmed input and output encodings and the selected strength. SDR expects Rec.709 or sRGB input, while HDR expects BT.2020 PQ. A mismatch in dynamic range bypasses the LUT.
 
-The same Vision 3 5219 under daylight, solved independently on a Nikon 9000ED and a Hasselblad X5:
-
-$$M_{9000\text{ED}} = \begin{bmatrix} 1.1683 & 0.0863 & -0.0253 \\ 0.1650 & 0.6741 & 0.1108 \\ 0.2447 & -0.1499 & 1.0216 \end{bmatrix}, \qquad M_{X5} = \begin{bmatrix} 1.0717 & 0.0462 & -0.0879 \\ -0.1006 & 0.7614 & 0.1701 \\ 0.1500 & -0.3916 & 1.1930 \end{bmatrix}$$
-
-Taking the chroma action ($P M P$, projecting out luminance), their direction cosine is +0.9918
-(an angle of 7.3°) and their strengths differ by a factor of 1.21 (1.272 against 1.533).
-
-[`C41Crosstalk`](../../../OpenRevelare.Core/Calibration/C41Crosstalk.cs) records the same conclusion over a
-larger sample: across 18 matrices a single common direction explains 99.01% of the variance (worst
-individual agreement cosine 0.9798), with strength distributed over 0.99–1.89. That sample spans
-different scanners, different manufacturers' dye sets and different processes (5207 appears
-developed both C-41 and ECN-2, and both land on this direction). The direction is universal by
-structural cause: three subtractive dye layers read by three sensor channels whose passbands
-overlap. Strength is structurally equal to `target chroma / negative chroma` and depends on the
-target declared by the calibration.
-
-For comparison, the published Status M → Print Density matrix (a conversion between standard
-scales) has $\|M-I\|$ of 0.129, one quarter of the instrument matrices above.
-
-### 5.4 Relation between narrow-band light and Status M
-
-Status M is a set of response functions (filter × detector); narrow-band LEDs are an emission
-spectrum. Status M's nominal peaks are R 644 nm / G 542 nm / B 435.7 nm, while commercially
-available RGB LED panels peak typically at 630 / 525 / 465 nm, deviations of −14 / −17 / +29 nm.
-In regions where dye absorption curves are steep, a shift of this magnitude produces a measurable
-difference.
-
-### 5.5 Current implementation state
-
-The datasheet serves to define the target scale and to supply $D_\text{min}$ / $D_\text{max}$ and
-the toe and shoulder positions as verification data. Correction strength depends on the specific
-sensor and the declared target and comes from measurement.
-
-`C41Crosstalk.Direction` compiles the common direction in as a constant (switched by
-`FrameParams.UseC41Crosstalk`), which currently has no interface entry point and is off by
-default. Path A rolls ignore it, as their own `DecoupleChromaMatrix` already occupies the same
-slot in the inversion and is measured from that roll's light source. Turning strength into a
-measured quantity requires a calibration wedge of known Status M density and a corresponding
-solver (neither of which exists at present), and requires the target chroma to be determined
-first.
-
----
-
-## 6. Output: step 4 and Stage 2
-
-The inversion outputs an ACEScg linear positive. Under the NONE output intent, processing ends
-here and the result is exported directly.
-
-Under the BASIC output intent, a two-part post-process runs, divided according to the physical
-nature of each operation.
-
-### 6.1 Part one (linear light)
-
-White balance gains and exposure compensation. Both scale light — a gain of 2 corresponds to twice
-the photons — which in the linear domain is a single multiplication (linear 0.25 × 2 encodes to
-0.735).
-
-### 6.2 Step 4 (conversion)
-
-Primaries and transfer function are converted together, entering the output space. The step
-changes gamut and gamma at once.
-
-### 6.3 Part two (display space)
-
-Levels, contrast, highlights/shadows, curves and saturation. These are perceptual operations whose
-definitions hold in the encoded domain: contrast pivots on 0.5 as mid-grey, the levels endpoints
-are 0 and 1, and curve control points lie on a bounded perceptual ramp. Display mid-grey through
-contrast = 0.5 outputs 0.5000 under the two-part chain.
-
-Encoding occurs exactly once in the chain and sits in the middle, so the data is already in the
-corresponding domain when it reaches the curve. The curve's companding is fixed at gamma 2.2 and
-is not derived from the output space: that constant defines the semantics of saved curve control
-points, so the same curve represents the same shape after the output space is changed.
-
-Samples outside [0,1] pass through the curve without truncation, as the curve is defined only on
-[0,1], and the headroom of a wide working space is thereby retained (an ACEScg red reaches 1.23 on
-the sRGB scale). Negatives are clamped: powers of a negative base are undefined, and a negative
-indicates the colour has left the gamut entirely, which the output stage handles.
-
-Encoding precedes these operations, and operations after it may exceed range; contrast is one such
-(measured at 1.049 for a setting of 0.2, as rotating about mid-grey lifts highlights past the
-white point). Display-domain encoded values are undefined outside [0,1], so an explicit clamp is
-applied at the end of the chain.
-
-The seven operations are fused into a single pass: each is per-pixel, a full frame read and write
-at 24 MP is 288 MB per pass, and fusing completes all of the arithmetic in one read and write.
-The chain is bandwidth-bound.
-
-`display_referred_stage2` is saved with the roll (true for new rolls): the semantics of the slider
-values depend on the domain they act in, and are pinned together with the project.
-
-### 6.4 Output space
-
-The output space is selected in the main window from sRGB (default), Display P3 and Adobe RGB. It
-is a roll parameter and is saved into the project: Stage 2 runs inside it, so changing it changes
-the rendered result. On a change the slider values are retained and the picture changes with them,
-the values meaning "this much adjustment in the current output space". One output space applies
-across the roll, so that the frames of a contact sheet are comparable.
-
-`ColorSpaces` additionally registers Rec709 and two Kodak dye-set spaces (Kodak Endura Premier,
-Kodak 2383) so that older projects parse; these are migrated to sRGB on load, with a note in the
-status bar. Rec709 shares sRGB's primaries and differs only in transfer function. The two Kodak
-spaces describe the dye set's encoding primaries (measured primary-triangle areas of 127% and 141%
-of sRGB) rather than the medium's reproducible gamut; the look of a darkroom enlargement or a
-theatrical projection resides in density curves and a 3D LUT.
-
-### 6.5 Gamut mapping
-
-Colours outside the destination gamut contract toward the luminance-matched neutral axis,
-preserving hue and luminance, with in-gamut pixels unaffected. Expressed as "grey + t·(colour −
-grey)", the smallest $t$ bringing the worst channel exactly to the boundary has a closed form, so
-the step is a constant number of arithmetic operations rather than an iterative search. Pixels
-brighter than the destination white are tone-limited first and then desaturated against the
-limited grey. The working space ACEScg is wider than every output space, so this step occurs in
-actual processing.
-
-### 6.6 Export and preview
-
-Stage 2 completes in the destination space. Standard export no longer reconstructs a profile from
-its name: it obtains both pixels and the exact ICC from the sole `RenderedFrame`, writing 16-bit
-TIFF or 8-bit JPEG. That exact profile is embedded by default; only exact display-referred sRGB may
-be omitted explicitly, while every other output forces it. Scene-linear ACEScg uses 32-bit IEEE
-floating-point TIFF with a deterministic linear ACEScg ICC; negative and greater-than-one channels
-must not be quantised or clamped. GUI and CLI share the same exporter.
-
-Preview branches from the same `RenderedFrame`, but does not send file-encoded values to the panel
-unchanged. It first uses the exact output ICC to convert into D65 linear extended sRGB, preserving
-negative and greater-than-one components, then composites the image, patch, masks, crop, and
-selection in one shared FP16 scene.
-
-The Windows Advanced Color presenter uploads an `R16G16B16A16_FLOAT` scRGB surface and DWM performs
-the single monitor transform. In legacy SDR, the application-level LittleCMS converts to the
-current monitor ICC before a BGRA8 upload, so the application owns that single transform. The
-contract belongs to the preview surface: moving it between displays, or changing the profile, DPI,
-or Advanced Color state, invalidates presentation only and cannot alter the render/export
-fingerprint. An invalid monitor ICC or presenter failure must visibly fall back to emergency sRGB8
-with diagnostics rather than claim WYSIWYG. Linux explicitly uses Avalonia's SDR sRGB8 fallback;
-HDR rendering and export remain available, while HDR display preview waits for compositor-thread
-HDR GPU interop from Avalonia instead of accessing raw Wayland handles.
-
-### 6.7 Roll-wide consistency
-
-$T_\text{base}$, the per-channel endpoints $D_{\max,c}$, the output range, the decouple matrix,
-$\alpha$ and chroma_amp are all computed at roll level, and all frames share one set of
-parameters.
+#### Film Print and tetrahedral interpolation
+
+Film Print takes full-range Cineon printing density $q/1023$ directly, labelled `G/1023` in the print pack. The built-in tables use a 33³ grid with the red index varying fastest. The six possible orderings of the fractional coordinates divide each cell into six tetrahedra. For $r\ge g\ge b$, interpolation between the four vertices gives
+
+$$U=(1-r)V_{000}+(r-g)V_{100}$$
+$$V=U+(g-b)V_{110}+bV_{111}$$
+
+The other five orderings use the corresponding permutations of the axes. Each of the eight built-in MIT-licensed recipes generated by `spectral_film_lut` contains an SDR table and an HDR table. The project records the revision and the SHA-256 digest of each table.
+
+| Stock | Revision 1 APD offset |
+|---|---|
+| Kodak VISION 2383 | −0.027281, −0.033963, −0.070216 |
+| Kodak VISION Premier 2393 | −0.034909, −0.047289, −0.045014 |
+| Fujifilm Eterna-CP 3513DI | −0.045353, −0.054063, −0.103298 |
+| Fujifilm Eterna-CP 3523XD | −0.040351, −0.045896, −0.051559 |
+| Kodak 2302 B&W Release Print | 0.116952 |
+| Kodak 5383 | −0.045904, −0.049077, −0.079061 |
+| Kodak 5384 | −0.050099, −0.047916, −0.065168 |
+| Kodak EXR 5386 | −0.029879, −0.025312, −0.077568 |
+
+The seven colour recipes start from the LAD reference at code 470, with 0.002 APD per code step. Bradford adaptation brings projection white to D65, followed by normalisation of code 1023 to $Y=1$. A least-squares fit finds each stock’s `apdOffset` so that the XYZ values at 470 approach $0.165$ times the XYZ values of D65 white. An equal-density print with the same mean APD balances chromaticity while preserving the normalised luminance. For 2302, the green channel supplies scalar transmittance. A joint fit of offset and slope targets luminances of 0.165 at 470 and 0.72 at 685.
+
+SDR keeps the print’s physical shoulder and uses Rec.709 gamma 2.4. Above code 685, HDR adds a smooth quadratic extension in the logarithm of relative negative luminance, up to two stops for colour and one for 2302. Highlights roll off from 203 nits towards a ceiling of 1000 nits before BT.2020 ST 2084 PQ encoding. Individual tables may peak below that ceiling. For a lower output peak, compression applies above 203 nits.
+
+Check both the input and output encodings of an external `.cube`. Conversion from `Rec709`, `DciP3` or `Srgb` to the target profile uses each encoding’s own white point and curve. For `Rec2020Pq`, the decoder recovers absolute luminance and normalises it to 203 nits, preserving the original shoulder. Deriving SDR from a PQ-only table requires confirmation.
+
+For SDR-only prints, the HDR extension follows D-034 in using a single scale factor for all channels. Under D-038, DiV3 decodes the same graded codes and measures luminance after the toe but before the shoulder.
+
+$$Y=0.2126R+0.7152G+0.0722B$$
+$$g=\max(1,R_H(Y)/R_1(Y))$$
+
+If the denominator is at most $10^{-6}$, the gain defaults to 1. Multiplying all three linear print channels in the carrier by $g$ preserves their ratios. The gain remains 1 for $Y\le0.5$. Even a monotonic analytic gain cannot guarantee monotonic final luminance at the boundaries of an arbitrary LUT.
+
+### 6.4 Darkroom optical model
+
+#### Unified enlarger exposure vector
+
+`Darkroom` records the enlarger head settings as a vector of three log exposures $u$. For the additive RGB LED head, each channel setting $s_c$ measures stops relative to a 10-second exposure.
+
+$$u_c=s_c\log_{10}2,\quad t_c=10\cdot2^{s_c}$$
+
+The dichroic YMC filters absorb blue, green and red light respectively. Arranging the cyan, magenta and yellow CC values in RGB channel order and dividing by 100 gives $f=(C,M,Y)/100$. Longer exposure can compensate for density common to all three filters, so the model subtracts the mean filter density and uses $s$ for the overall exposure in stops.
+
+$$u_c=s\log_{10}2-(f_c-\bar f)$$
+
+In the reverse conversion, $\bar u/\log_{10}2$ gives the overall exposure in stops and $100(\bar u-u_c)$ gives the equivalent subtractive filtration. Both heads describe the same exposure vector. With either head, a longer exposure gives the paper more light and produces a darker print.
+
+#### Pre-paper contrast, flash and H&D curves
+
+Projecting the negative onto paper gives a log exposure of $h_c=-\log_{10}(\max(v_c,10^{-4}))$. Code 470 corresponds to $(1023-470)0.002=1.106$, which serves as the pivot for pre-paper contrast $K$. The model then adds the enlarger offset and the zero point $z_c$ of each curve.
+
+$$p_c=1.106+K(h_c-1.106)+u_c+z_c$$
+
+The unflashed curve uses a reflectance of 0.18 to set its zero point. Below saturation, the pre-flash adds exposure in linear light with coefficient $0\le\alpha\le0.1$. The reference exposure $H_t$ is the linear exposure that raises paper density by 0.04 D above its minimum.
+
+$$p'_c=\log_{10}(10^{p_c}+\alpha H_t)$$
+
+With $L=\log_{10}65536$, the lookup coordinate $x=1-p'_c/L$ is clamped to the unit interval. Combining the measured master and channel curves into $F_c$ gives a table from which the model obtains paper density and then reflectance.
+
+$$d_{p,c}=L(1-F_c(x)),\quad \rho_c=10^{-d_{p,c}}$$
+
+The six colour papers are Kodak Endura Premier, Portra Endura, Supra Endura, Ultra Endura, Ektacolor Edge and Neutral RA-4. The neutral reference rescales the Endura Premier green curve to a glossy paper density range of 0.01 to 2.40 D. The seventh paper, Ilford MGFB, has separate curves for grades 00, 0, 1, 2, 3, 4 and 5. The model represents 00 internally as −1. For a fractional grade, it sets the zero point of each neighbouring curve independently before interpolating in density.
+
+$$d_p=(1-t)d_n+td_{n+1},\quad 0\le t\le1$$
+
+A matte finish lifts deep blacks. The effect diminishes as reflectance rises and disappears at paper white. For B&W paper, the choice of neutral, warm or selenium toning produces a tint that varies with $\rho(1-\rho/\rho_{white})$.
+
+#### Paper black and metering
+
+Paper Proof preserves the paper’s own black level. Display Balanced compensates in linear sRGB before the output matrix, using paper black luminance $B$, pixel luminance $Y$ and a pivot of 0.18. A valid black level lies between zero and the pivot. Luminance at or below paper black maps to zero, while values at or above the pivot pass through unchanged. The transition between them follows
+
+$$t=\frac{Y-B}{0.18-B},\quad q=\max(0,Y-B(1-t)^2)$$
+$$r=\min(1,q/0.001)$$
+$$RGB'=RGB\frac{qr(2-r)}{Y}$$
+
+Metering takes place before black-point compensation. The target for the grey card is 0.18 reflectance. The target shadow density is a fraction $f$ of the selected paper’s maximum density, with a default of 0.95. Let $e_g,e_s$ be the required relative log exposures for grey and shadow and $h_g,h_s$ the measured values. These two points determine the contrast required in each channel and the exposure offset that holds grey at its target.
+
+$$K_c=\frac{e_s-e_g}{h_s-h_g}$$
+$$u_c=e_g-1.106-K(h_g-1.106)$$
+
+The solver rejects reversed grey and shadow samples or excessively noisy measurements. For MGFB it searches by default from soft to hard in half-grade steps until it finds a fit. For fixed grades or colour paper it increases K only with permission, subject to the needs of the most demanding channel and the configured limit. Test strips, grade proofs and the ring-around all use the same prepared negative. The paper workflow has its own finishing adjustments and delivers a reflective SDR print.
+
+### 6.5 HDR, file handoffs, display and processing
+
+#### Matched Base v2 and gain maps
+
+A standalone SDR render can have its own tone and chromaticity. In an adaptive file, the SDR base also has to match the HDR master. For Digital Cinema, the creative branch and native PQ prints, Matched Base v2 maps the master into the base gamut, removes negative components and preserves the resulting chromaticity. Let $m$ be the resulting linear RGB triple, $Y_h$ its luminance and $Y_s$ the linear luminance of the independent SDR template.
+
+$$a=\min(1,\max(0,Y_s)/Y_h)$$
+$$B=\frac{am}{\max(1,\max_c(am_c))}$$
+
+The base is zero when $Y_h\le10^{-10}$. Its luminance is bounded by $\min(Y_s,Y_h)$. Scaling all channels by the same factor, at most 1, avoids hue shifts from clipping them individually. An explicit SDR export still uses the independent reference. Gain is expressed as a base-2 logarithm. With linear offsets, the gain and reconstruction equations for one channel are
+
+$$G=\log_2\frac{H+o_h}{B+o_s}$$
+$$H=(B+o_s)2^G-o_h$$
+
+A gain-map JPEG carries both ISO 21496-1 and XMP `hdrgm` metadata. Ordinary viewers display the primary SDR image. Adaptive HDR HEIC pairs an SDR image with an ISO gain map for HDR reconstruction. Single-layer 10-bit HEIC encodes BT.2020 PQ directly and needs no gain map.
+
+#### Scientific and DI handoffs
+
+- **Scene-linear positive DNG 1.4**　DiV3 reconstructs $E$ from the prepared negative and writes 32-bit floating-point `LinearRaw`. The file stores samples as $E/16$, sets `BaselineExposure` to +4 EV and includes `OR_LINEAR_POSITIVE=1` in the description. Since $2^4=16$, a reader that applies the tag has already restored the scale. Don’t add another four stops in that case. The signal excludes creative white balance, the shoulder and any print stock or paper look.
+- **Cineon printing-density log TIFF**　The base version stores $C/1023$ and the Cinema DI graded version stores $q/1023$, both as 32-bit floats that retain out-of-range codes. Neither includes an ICC profile, node 03 imaging or node 04 trim. Read the file as full-range printing density.
+- **Scene-linear ACEScg TIFF**　Slides and legacy v2 projects deliver scene-linear light as 32-bit floats with an embedded ICC profile. A finished 16-bit linear DNG already includes the display look, and a finished floating-point HDR TIFF has also been rendered. Floating-point precision alone cannot identify the processing stage.
+
+#### Screen presentation and the monitor transform
+
+Rendered pixels carry their profile identity and processing record. Each display surface applies the monitor transform once. Exports and histograms both read the signal before that transform.
+
+| Path | How the image reaches the display |
+|---|---|
+| Windows Advanced Color | DWM receives FP16 scRGB with a scale of 1.0 for WCG or `SdrWhiteNits/80` for HDR. |
+| Windows legacy SDR | LittleCMS converts to the current monitor ICC exactly once. |
+| macOS | Metal presents through FP16 `CAMetalLayer` when available. |
+| Linux | The display falls back to SDR. |
+
+D-028 highlight soft-proofing applies only when the target calls for more headroom than the display offers and the display still has some room above white. For a pixel whose largest component exceeds white at 1, it rolls that component smoothly towards the display peak and scales the other components by the same factor. The slope at white is 1. With no headroom, the display clips. The project peak, rendered frame, histogram and exports stay unchanged.
+
+#### Memory and film data held on the GPU
+
+The Auto, Low memory and High performance settings of `MemoryProfile` govern caching, background prewarming and concurrency. Available memory limits how much work can run at once. Releasing caches keeps current edits and undo history. The GPU checks the working set, temporary buffers and readback space against a separate device memory budget.
+
+Windows D3D11 and macOS Metal share kernels for resizing, luminance sharpening and print LUT cubes. DiV3 uses an immutable film identifier to reuse uploads. Each session caches up to two uploads and evicts the least recently used one first. Standard rendering and eligible colour papers can run the finishing calculation in one GPU dispatch on the resident data. After readback, both use the shared Stage 2 operations, range limits, fill and recipe generation. The host can recompute sensitive pixels near the toe or a quantisation boundary.
+
+For colour paper in Paper Proof with $K=1$, ABI v1 passes 37 floating-point values. With Display Balanced or $K\ne1$, ABI v2 also passes the appearance mode, media black, pivot, smoothing width and K. If an older library lacks v2, that operation runs on the CPU. The CPU also handles monochrome paper, pre-flash, matte finishes and non-uniform tables.
+
+Auto groups operations by type and size and validates both cold and warm runs. For general kernels the tolerance combines an absolute term of $10^{-6}$ with a relative term of $2\times10^{-6}$. Print cubes require exact floating-point equality, while resident film allows an absolute error of at most $10^{-5}$. The GPU is selected only if the warm run is about 10% faster than the CPU. A busy device or insufficient resources can send a single operation back to the CPU. A device error or a failed consistency check disables that backend for the rest of the session.

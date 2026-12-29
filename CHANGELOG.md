@@ -1,5 +1,35 @@
 # OpenRevelare — 更新日志
 
+## 未发布 / Unreleased（v2.0.0）
+
+**新增**
+
+- **三模式工作台。** 标准、电影 DI 和相纸放印共用一套可锁定的整卷底片校准。遇到异常帧，可以单独覆盖校准参数。切换模式时，各模式的成片设置会各自保留。旧版工程可按需迁移到 DiV3。
+- **DiV3 v7 双分支电影 DI。** 数字电影可用 ACES 2、经典 DRT 和创意 LUT。胶片印片内置八种采用 MIT 许可的印片，每种都有 SDR 和 HDR 版本，可在图库里实时预览。自定义 LUT 可按文件夹分类，也可搜索。01–04 串行节点可无损查看中间结果或旁路节点。变换前配光时，可使用二维印片调光轮和 Cineon Log 视图。
+- **物理相纸放印。** 七种相纸选项包括实测特性曲线和派生的中性参考。YMC 和 RGB 放大机头都按真实硬件建模。在放大尺框上做光学裁切，也可用背光观片台看底片。可用灰卡和暗部测光，用试条和校样比较效果。彩纸 GPU ABI v2 支持纸黑外观和纸前反差。
+- **设备与色彩校准中心。** 在这里管理相机和扫描仪的参考配置。可用 ColorChecker Classic 24 求解 6 或 10 参数的 `FilmSystemProfile`，也可选择独立验证。
+- **科学交接与 HDR。** 可导出 32 位浮点场景线性正像 DNG 1.4，也可导出 Cineon 印片密度 TIFF，保留基础密度或带上 LUT 前的配光。新版数字电影和原生 HDR 印片的自适应交付使用 Matched Base v2。
+
+**改进**
+
+- **工作台和归档。** 除尘和裁切合用一个工具箱，可以浮在工作区上方，也能拆成独立窗口。工作台使用通用的可调宽度面板，三栏拆帧工作台仍可使用。做归档印样时，可以分别修改版式和卷信息。
+- **预览和内存。** `MemoryProfile` 可选自动、低内存或高性能，还可以实时查看内存用量和释放缓存。符合条件的标准模式和相纸放印（彩纸）在成片处理时会复用留在 GPU 上的底片数据，也可回退到 CPU。SIMD 加快了部分 RAW 预览的重采样。
+
+---
+
+**Added**
+
+- **Three-mode workbench.** Standard, Cinema DI and Darkroom share the same roll-wide Film Calibration. You can lock it for the roll and override it to rescue an individual frame. Each mode keeps its own finishing settings when you switch. You can choose to migrate an older project to DiV3.
+- **DiV3 v7 dual-branch Cinema DI.** In Digital Cinema, you can use ACES 2, Classic DRT and Creative LUTs. In Film Print, preview eight MIT-licensed SDR/HDR stock pairs live in the LUT gallery, and organise custom LUTs in category folders or find them by searching. The 01–04 serial node graph has non-destructive taps and bypass. Use the 2D Printer Light Wheel and Cineon Log view to grade before the transform.
+- **Physical Darkroom printing.** Choose from seven paper options, including measured characteristic curves and a derived neutral reference. The YMC and RGB enlarger heads are modelled on real hardware. Crop optically on the easel and view film on the backlit lightbox. You can meter greys and shadows and compare results with test strips and proofs. The colour-paper GPU ABI v2 supports paper black appearance and pre-paper contrast.
+- **Device & Color Calibration Center.** Manage camera and scanner references in one place. Use ColorChecker Classic 24 to solve for a six- or ten-parameter `FilmSystemProfile` and validate it independently if needed.
+- **Scientific handoffs and HDR.** Export a 32-bit float Scene-Linear Positive DNG 1.4 or a Cineon printing-density TIFF with either base density or the pre-LUT grade. Adaptive delivery uses Matched Base v2 for new Digital Cinema and native HDR print rendering.
+
+**Improved**
+
+- **Workspace and archival output.** Dust & Crop share a toolbox that can float or detach into a separate window. The workspace has resizable panes and still includes the three-column Strip Splitting workbench. When making an archival contact sheet, you can edit the layout and roll information separately.
+- **Preview and memory.** Set `MemoryProfile` to Auto, Low memory or High performance. You can check live memory use and free up the cache. Eligible Standard and colour Darkroom finishing reuse film data already on the GPU and can fall back to the CPU. SIMD speeds up resampling for eligible RAW previews.
+
 ## v1.12.3（2026-12-26）
 
 **新增**

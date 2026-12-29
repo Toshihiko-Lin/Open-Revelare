@@ -1,87 +1,68 @@
-# Your first roll: import, edit, export, reopen
+# OpenRevelare 2.0 · First roll
 
-Start with a roll you can keep editing and recalculate later. Originals stay untouched; edits live in a `.ncproj` project. Use the User Guide for individual controls and Theory for the algorithms.
-
-The menu or toolbar's Reset this frame's finishing adjustments keeps film calibration, crop, split-frame identity and dust repairs, and can be undone in one step.
+For your first pass through **Film Calibration → Print / Grade → Export**, choose a roll you copied or scanned under consistent conditions. Look for a frame with detail in both shadows and highlights and something neutral in the scene. Use that frame as your reference through all five steps. OpenRevelare saves your edits in a `.ncproj` project and leaves the originals untouched. For help with individual controls, see User guide. For the maths behind them, see How it works.
 
 ## 1. Import one roll
 
-Add the RAW files or scans from one roll. Scans can be TIFF or 8-bit JPEG, BMP or PNG. The default Path B is for white-light camera copying. For negatives captured with RGB light, select that light source and provide matching reference images. Keep one input family per roll: use RAW flat fields with RAW originals and scanned flat fields with scans.
+Choose File → New roll… to select your originals and film type. If you plan to use a device profile, save it first under Settings → Device calibration… so you can select it on import.
 
-Add originals, choose the film type, then import. Enable splitting for multi-frame scans when needed. Device calibration has its own menu entry; light-source selection is shown directly, without an advanced section.
+- Choose Path B for camera RAW files shot over a white light panel. If you used combined narrow-band RGB light, choose Path A. You’ll also need three reference RAWs from the same setup with the film removed, one each under red, green and blue light.
+- For scans, keep the image uninverted and use TIFF, scanner DNG or 8-bit JPEG, BMP or PNG. A valid embedded ICC profile takes priority. If OpenRevelare can’t determine how a TIFF was encoded, check the scanner software’s output settings before choosing Keep sRGB or Read as linear.
+- If a file contains several frames, open Film strips. Select a strip on the left, check the dividers in the centre and set the format and orientation on the right. After import, you can right-click the thumbnail to split the strip again or restore it whole. This works for both scans and camera RAWs. For negatives, leave automatic roll analysis on.
 
-For negatives, leave automatic roll analysis enabled initially. Valid TIFF ICC profiles take priority. If the file has no trustworthy declaration, confirm the suggested sRGB or linear interpretation against the scanner's actual output. Colour adjustments cannot fix an incorrect input interpretation.
+### Slides and reversal film
 
-**Done when:** frames appear in the filmstrip, the current frame is visible and background analysis reports progress. **Recover by:** checking the filename and error in the status bar; try a single original first, then import the roll again. For negatives, import the uninverted scan rather than a finished positive.
+Choose Color positive or B&W Slide to skip negative inversion and mask removal. Slides start with the camera’s as-shot white balance. To replace it, choose Sample light source and draw a box over an evenly lit, unclipped part of the panel or inside a sprocket hole. Share the sample only across frames copied under the same light. You can always switch back with Use camera WB. Adjust exposure with Viewing brightness. If the edges still look grey, use Viewing tone map to sample a dark, unexposed edge or a gap between frames. Keep light leaks, the holder and sprocket holes out of the box. You can clear this dark sample separately.
 
-### Slides / reversal film: manual workflow
+**What to look for**　You should see the filmstrip and the current frame, along with the progress of roll analysis if you imported negatives.
 
-Select Color slide or B&W slide before import. Slides use as-shot white balance by default. To calibrate, use Sample light source on even panel light or a hole interior, avoiding dust and clipping. This replaces as-shot white balance rather than stacking with it. Share calibration across captures made under the same conditions, then crop, grade and remove dust as needed.
+**If something looks off**　Check the error in the status bar and try importing the file it names on its own. Verify the film type and how the app interprets the input. Pair camera RAWs with RAW flat fields and scans with scanner flat fields.
 
-Viewing brightness in the right sidebar adjusts linear exposure uniformly. Light sampling establishes a fixed white reference, and Use camera WB restores the default white balance. Highlights roll off smoothly near the SDR or HDR output limit.
+## 2. Wait for analysis and check Film Calibration
 
-If the film edge looks grey, use Viewing map to sample an even unexposed edge or frame gap. Avoid holes, light leaks and the holder. The sample lowers shadow brightness while preserving RGB ratios, and can be cleared separately. Preview and finished output are both rendered from the linear source samples. The automatic analysis below applies only to negatives.
+If you’re working with slides, finish the viewing adjustments and go straight to step 4. On a negative roll, the first conversion is provisional. Once analysis finishes, open Film Calibration on the top bar. The optical densitometer shows where the film base `D_min` and highlight endpoint `D_max` came from, along with confidence and risk indicators for each. The highlight endpoint is an estimate based on the scene. If the lighting looks uneven, check Lens correction and the LCC flat field here before recalculating.
 
-## 2. Let roll analysis finish, then check calibration
+Start with Roll Baseline and use Per-Frame if an individual negative needs its own calibration. To sample the base by hand, find a clean, even stretch of clear, unexposed film along the edge, away from lettering and sprocket holes. If you photographed a grey card, sample it to set middle grey at Cineon 470. For colour negatives without a card, you can try Deep-WB smart cast correction. Check a few frames before choosing Lock baseline and then Finish calibration.
 
-The first image is a provisional single-frame conversion. Wait for pooled roll analysis before assessing the final calibration. Check film-base and highlight evidence on the Cineon page.
+**What to look for**　You should be able to trust the source of the base reading. On a few representative frames, any overall cast should make sense for the light in the scene.
 
-Film base means clean, unexposed transparent rebate. The highlight endpoint is a scene proxy, not a measurement of the film's physical maximum density. Without visible clean base, an automatic estimate may be inferred from picture content.
+**If something looks off**　Check the edges of the original, the lighting and the reference files. Running automatic roll calibration again replaces the measured black and white endpoints, so save a project copy before you unlock the baseline and try again.
 
-For manual base sampling, select an even, unexposed area near the edge of the negative. Avoid text, dust, sprocket holes and the light panel. After changing the light source, device correction or flat field, rerun calibration and check the endpoints.
+## 3. Choose a workflow on the top bar and edit
 
-**Done when:** analysis has finished, the base provenance and confidence make sense, and representative frames have no unexplained overall cast. **Recover by:** checking input interpretation, source borders and reference files, then rerunning automatic roll calibration. It resets calibration endpoints and black/white offsets, so save a project copy before rerunning on an edited roll.
+All three workflows use the same calibrated negative, and each keeps its own adjustments. Switch between them on the top bar to compare the results.
 
-## 3. Reuse calibration, adjust individual frames
+- **Standard**　Set white balance and exposure in scene-linear light before refining tone and colour.
+- **Cinema DI**　Set the printer lights before the LUT, then choose Digital Cinema for ACES 2 or Film Print to try a print stock. Each of the eight built-in MIT-licensed stocks comes in both SDR and HDR. You can also load your own `.cube`.
+- **Darkroom**　Choose one of seven papers and adjust enlarger time and filtration to see how the paper curve shapes a reflective SDR print. Paper Proof shows the black the paper can produce, while Display Balanced brings shadows closer to screen black.
 
-Apply a verified representative calibration to the roll if needed. Automatic pooled analysis already shares its calibration, so repeating the sync is unnecessary. Use Display controls for individual white balance, exposure, contrast, saturation and curves.
+Use Dust Removal to clean up spots and Crop & Geometry to refine the framing. If a toolbox obscures the picture, drag it aside or detach it into a separate window. Make a virtual copy to keep a second version. `Ctrl+C` copies settings from the active panel and `Ctrl+V` applies them to the current frame only. Roll analysis has already established a shared baseline. To share a grade as well, check the sync items and choose whether to apply them to the checked frames or the whole roll.
 
-To transfer a grade, copy Display parameters, tick destination frames and paste to the selection. Check enabled sync groups first. Controls edit the current frame; ticked frames are targets for explicit batch commands.
+**What to look for**　As you move through the roll, colour should feel consistent while brighter and darker scenes still look distinct.
 
-Orientation, cropping and sprocket masks have separate apply operations. Keep different compositions separate. A successful batch is one undo operation; an unavailable target prevents the whole batch and preserves the selection for retry.
+**If something looks off**　If you synced the wrong settings or frames, undo the sync straight away and check the source frame, targets and sync items. You can reset the current frame’s finishing adjustments without losing calibration, strip divisions, crop or dust repairs.
 
-**Done when:** representative frames share a consistent calibration while exposure preserves scene differences. **Recover by:** undoing an incorrect sync immediately, then checking source, targets and sync groups.
+## 4. Export the test frame, then the roll
 
-## 4. Export one representative frame first
+Enter the film capture EXIF in the side drawer, then press `Ctrl+E` to export your test frame to a folder separate from the originals. Open the file in a colour-managed viewer. Once you’ve checked the dimensions, naming, handling of duplicate names and choice of frames, choose File → Export roll… to export the roll. For a single page of proofs, choose File → Export contact sheet… from the menu.
 
-Use an output folder separate from the originals. sRGB JPEG is suitable for sharing; 16-bit TIFF is useful for further editing. HDR, linear DNG and ACEScg masters require a compatible downstream workflow.
+- For finished SDR images, choose JPEG or 16-bit TIFF in sRGB, Display P3 or Adobe RGB, or export a finished 16-bit linear DNG. For HDR, choose gain-map JPEG or 10-bit HEIC with single-layer PQ or Adaptive HDR. Where supported, Matched Base v2 matches the SDR base to the HDR master.
+- For further grading, use a 32-bit floating-point file. With DiV3 negatives you can export a scene-linear positive DNG 1.4 or a Cineon printing-density log TIFF, with or without the printer grade. For slides and legacy v2 projects, use scene-linear ACEScg TIFF.
 
-Export a representative image with shadows, highlights and neutral areas. Check it in a colour-managed viewer, then confirm format, colour space, dimensions, naming, selected targets and conflict handling before exporting the roll.
+**What to look for**　Once the export finishes, open the file and check that the dimensions, colours and highlight detail match what you expected.
 
-Choose a format and size directly: JPEG for sharing, TIFF for further editing, or HEIC, linear DNG and scene-linear ACEScg TIFF when needed. Exports retain the roll's SDR/HDR and rendering space; P3 or Adobe RGB is not silently changed to sRGB. Open the side panel to add film capture details. Scene-linear TIFF excludes finishing adjustments and does not replace archiving originals, project and references.
+**If something looks off**　Check write permissions, free space and the source files. Even after reopening the same project, you can retry failed and pending items in one click from Task centre → View batch export result… using the saved paths and settings. Completed items are skipped. If the project, references, LUT or completed files have changed, keep the report and start a fresh roll export.
 
-For SDR-reader compatibility, HDR JPEG includes an SDR primary with the final master's colour and an HDR gain map. HDR HEIC defaults to BT.2020/PQ, with an optional Adaptive HDR SDR primary and ISO gain map; floating-point HDR TIFF is a linear master. Those formats still require a viewer that interprets their colour declarations correctly.
+## 5. Reopen, verify recovery and archive
 
-**Done when:** the status reports completion and the output opens with the expected dimensions and colours. **Recover by:** checking folder permissions, free disk space and source availability; keep originals and project intact, fix the cause and retry.
+Watch the status bar change from unsaved to saving and finally to saved. Hover over it to see the path and time, or click to retry a failed save. If saving fails as you close the project, the window stays open so you can retry, save a recovery copy or explicitly discard your changes. OpenRevelare saves the project beside the originals when that folder is writable. Otherwise it uses `rolls` in your user configuration directory. OpenRevelare resolves relative paths from the folder containing the `.ncproj` file. Move the whole folder tree together and autosave will keep those relative paths.
 
-Roll exports show per-frame results. After restarting the app, reopen the same project and choose File → View last batch export results to review or retry failed and pending entries in one step. Completed entries are not exported again. Retries keep the task's settings and destination paths while reading the current originals.
+Under File → Project management, choose View project dependencies… to check originals, flat fields, Path A references and custom LUTs. The JSON inventory lists local paths without copying the files. To include the files, choose Archive project and originals… and keep the resulting folder intact. It contains a snapshot of the project as it stood when archiving began (`project.ncproj`), copies of the originals and references, and a SHA-256 manifest (`checksums.json`). If a file is missing or changes during the copy, or if archiving stops early, OpenRevelare won’t publish a partial archive.
 
-The result entry remains available even if the current frame cannot display. Results identify the original roll, start time and format. If the project, a LUT, a calibration reference or a completed output changed after the task began, the old results remain available for review, but a new roll export is required to avoid mixing colour bases or overwriting changed files.
+### Replacing files during editing
 
-## 5. Reopen and verify recovery
+OpenRevelare decodes a changed original the next time it reads the file. If the file changes during a read, the app discards the result, so you may still see the last valid preview. Restore or reload the original before sampling or exporting. If you replaced a reference, reload it explicitly and recalibrate, or reopen the project. If you meant to replace an original, check the new file and save the project to update the fingerprint used to locate the file.
 
-Let autosave finish before returning to the library or closing. Reopen the roll and check exposure and framing on one edited frame. Projects are saved beside writable originals, with a fallback in the user configuration directory's `rolls` folder.
+**What to look for**　Reopen the project and compare the frame list with the one you saved. Your test frame should still have the same calibration, exposure and composition.
 
-The status bar independently shows unsaved, saving, saved or failed state. Hover for the project path and last save time; click to retry. A failed close-time save keeps the window open and offers retry, a recovery copy or explicit discard.
-
-When archiving, keep originals, `.ncproj`, flat fields, Path A references and custom LUTs together. A project does not contain the original photographs or bundle every external reference.
-
-Use File → View project dependencies to inspect resource paths, using frames and missing files, and export a JSON manifest. Shared files appear once, including virtual-copy uses; disabled but declared references remain listed. File presence does not validate contents or calibration revisions, so also resolve reference warnings. The manifest includes full local paths; review it before sharing. Exporting a manifest does not copy photographs or references.
-
-Existing relative paths in a project resolve against the `.ncproj` directory, rather than the application's working directory. They remain resolvable when the directory layout moves together. Autosaving after reopening preserves those relative paths.
-
-Choose File → Archive project and originals, then select a location. The app creates a new folder containing copies of the originals, declared calibration files and custom LUTs, plus `project.ncproj` and `checksums.json`. Keep the whole folder when moving or backing up the roll. The archive captures adjustments at the start of the operation while the original project continues saving. Missing or changing resources, cancellation and write failures leave no published partial folder. The SHA-256 checksums can be used to verify the files later.
-
-Missing references preserve the declared Path A/B and LCC enable choice. A persistent notice prevents exporting a degraded result. Use Restore project references to select a new folder; references in different folders can be restored separately. Newly saved projects verify relocated originals using length and sampled fingerprints from the start/end of the file, not full-file checksums. Older projects without fingerprints ask for explicit confirmation of same-name matches.
-
-Recovery replaces only unavailable references and validates candidate flat fields and LUTs before writing the project. Invalid candidates do not overwrite saved declarations. Modified references require explicit recovery/reload or reopening; failed or cancelled validation does not publish a different active LUT. Saving after an intentional original replacement updates its relocation fingerprint.
-
-Removing frames and copies, creating copies, adding and sorting are undoable; removal never deletes originals. LCC enable choice is saved for the whole roll. Older projects use the first frame's flag when the roll flag is absent; only projects with neither flag retain the compatibility default of enabling an available reference.
-
-**Done when:** the frame list, calibration, adjustments and framing return as expected. **Recover by:** checking that you opened the same project and that original/reference paths exist. Resolve a save failure before switching rolls.
-
-## Replacing files during editing
-
-Cache reads and background publication check source revisions. A changed original is decoded again on the next read; results computed while it changed are rejected. If a calibration reference changes, explicitly reload and recalibrate, or reopen the project. The application does not silently replace its colour basis.
-
-An image still on screen may be the last valid preview. After a change or read-failure message, restore or reload the file before sampling or exporting.
+**If something looks off**　Check the project path first. If a reference is missing, OpenRevelare keeps your capture route and LCC choice and blocks export to avoid dropping the correction. Choose Restore project references… in the warning and point it to one folder at a time. New projects match originals by file length and fingerprints sampled from the beginning and end of each file. For older projects, confirm matches by filename. References to flat fields and LUTs update only after validation.

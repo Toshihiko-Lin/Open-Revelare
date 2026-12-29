@@ -10,7 +10,7 @@ English speakers: contributions are welcome in English. Code comments in this re
 
 需要 [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0)。
 
-首次编译前，请先按 [README 的源码构建步骤](README.zh-CN.md#从源码构建)安装工具链并构建原生依赖，包括 Little CMS、LibRaw、compute 和 HEIC；Windows 还需构建 Win32 presenter。仅安装 .NET SDK 不足以运行完整测试或发布程序。
+第一次编译时，按 [README 的源码构建步骤](README.zh-CN.md#从源码构建)装好工具链，再构建 Little CMS、LibRaw、compute 和 HEIC。在 Windows 或 macOS 上，还要构建对应平台的原生 presenter。跑完整测试或打包发布都需要这些依赖。
 
 - [LibRaw 构建说明](packaging/libraw/README.md)
 - [Little CMS 构建说明](packaging/lcms/README.md)
@@ -31,15 +31,25 @@ dotnet run --project src/OpenRevelare.Gui -c Release
 
 | 目录 | 是什么 |
 |---|---|
-| `src/OpenRevelare.Core` | 全部图像处理。**不依赖任何 UI**，CLI 和 GUI 共用这一份 |
-| `src/OpenRevelare.Gui` | Avalonia 界面 |
-| `src/OpenRevelare.Cli` | 命令行，也是 Core 的第二个消费者 |
+| `src/OpenRevelare.ColorManagement` | 色彩空间、ICC 配置文件与变换 |
+| `src/OpenRevelare.Core` | 图像读写、物理标定、反转、渲染与导出算法 |
+| `src/OpenRevelare.Application` | CLI 和 GUI 共用的导入、渲染和导出流程 |
+| `src/OpenRevelare.Presentation` | 各平台共用的屏幕呈现接口约定和合成逻辑 |
+| `src/OpenRevelare.Presentation.Win32`、`src/OpenRevelare.Presentation.Win32.Native` | Windows 呈现适配层与原生实现 |
+| `src/OpenRevelare.Presentation.MacOS`、`src/OpenRevelare.Presentation.MacOS.Native` | macOS 呈现适配层与原生实现 |
+| `src/OpenRevelare.Gui` | Avalonia 桌面界面 |
+| `src/OpenRevelare.Cli` | 批处理、科学交接与输入审计命令 |
+| `src/OpenRevelare.DeepWb.Onnx` | 可选 Deep-WB 模型的安装与 ONNX 推理 |
+| `src/OpenRevelare.PureNeg.ModelHost` | 可选 PURE Neg 组件使用的模型宿主 |
 | `src/OpenRevelare.Core.Tests` | Core、ColorManagement 和 Presentation 的无界面 xUnit 测试，含金标准回归基线 |
 | `src/OpenRevelare.Application.Tests` | Application 和 CLI 的无界面 xUnit 测试 |
 | `src/OpenRevelare.Tests` | GUI 和架构依赖检查的 xUnit 集成测试 |
+| `src/OpenRevelare.Presentation.Win32.Tests`、`src/OpenRevelare.Presentation.MacOS.Tests` | 各平台呈现契约与回退测试 |
+| `OpenRevelare.Tools.sln` | `benchmarks/` 下的基准与验证工具，以及 `devtools/` 下的 GUI 预览工具 |
+| `tools/print-stocks/` | 成对 SDR/HDR 印片 LUT 的生成与验证 |
 | `docs/calibration/` | 支撑各项物理结论的标定实验脚本 |
 
-**Core 不许 `using Avalonia`。** 这条边界是「同一份计算，GUI 和 CLI 出一样的结果」的唯一保障，也是 Core 能被测试的原因。
+依赖方向是 `ColorManagement ← Core ← Application ← Cli / Gui`。**Core 和 Application 都不能引用 Avalonia 或 GUI。** 这样 CLI 和 GUI 才能共用计算和导出逻辑，也能在不启动界面的情况下单独跑测试。
 
 ## 提 PR 之前
 
@@ -62,7 +72,7 @@ dotnet run --project src/OpenRevelare.Gui -c Release
 
 ## 金标准基线（重要）
 
-`src/OpenRevelare.Core.Tests/Golden/*.txt` 是整条管线的**逐像素**基线，守的是 README 承诺的那句「同一卷底片任何时候、任何机器上处理，结果都一样」。
+`src/OpenRevelare.Core.Tests/Golden/*.txt` 记录了整条管线的**逐像素**基线。用同样的参考输入和渲染参数跑一遍，就能看出像素有没有变。
 
 如果你的改动让它红了，**先停下来回答一个问题：这次改动本就应该改变每一张照片的像素吗？**
 
@@ -94,14 +104,14 @@ feat: 印样可选版面比例与横竖，差额落在页边距上
 
 - **动 Stage 1 的数学**（`Inversion` / `FilmBase` / `DensityEndpoints`）。这是产品承诺所在，金标准基线首当其冲。
 - **给同一个自由度加第二个控件。** 比如再加一组「亮度」「对比度」滑块——`FrameParams` 顶部那段注释详细讲了为什么参数数量必须等于自由度数量，历史上这里有过十几个参数描述同样的六个数，结局是同一个校正被应用两遍。
-- **加联网功能。** 当前联网用于更新检查和用户主动安装可选模型；图像处理应保持可离线、无需账号。新增联网行为需说明用途、失败处理和隐私影响。
-- **扩大 GPU 加速范围。** 当前 Windows/macOS 仅对部分缩放、锐化和 LUT 操作提供自适应加速，反转等核心处理仍使用 CPU。扩展前请给出包含传输与分配开销的测量、CPU 一致性验证与回退方案，见 [compute 说明](packaging/compute/README.md)。
+- **加联网功能。** 现在的联网用途是检查更新，以及按用户要求下载更新或安装可选组件。图像处理要能离线跑，也不能要求账号。要加联网功能，请说清楚为什么要联网、失败了怎么办、会不会影响隐私。
+- **扩大 GPU 加速范围。** Windows D3D11 和 macOS Metal 会自适应加速缩放、输出锐化、导出时合并缩放与锐化，以及 3D 印片 LUT 插值。DiV3 标准模式和符合条件的彩色相纸放印也能用 GPU 完成成片处理，复用留在 GPU 上的底片数据。反转和 ICC 转换仍由 CPU 负责。要扩大范围，请测量传输和分配的开销，验证与 CPU 结果的一致性，并保留 CPU 回退路径。见 [compute 说明](packaging/compute/README.md)。
 
 拿不准就先开个 issue 或 Discussion 聊，比写完一大堆代码再被劝退省事。
 
 ## 报告问题
 
-见 [issue 模板](https://github.com/Toshihiko-Lin/Open-Revelare/issues/new/choose)。**颜色相关的问题请务必附源文件和 `.ncproj`**——管线是确定性的，有这两样就一定能复现；没有的话谁也只能猜。
+遇到颜色问题，请附上能复现问题的最少一组文件，包括源文件、`.ncproj`，以及用到的外部 LUT 或校准配置。也请说一下问题是出在预览还是导出。见 [issue 模板](https://github.com/Toshihiko-Lin/Open-Revelare/issues/new/choose)。
 
 ## 许可
 

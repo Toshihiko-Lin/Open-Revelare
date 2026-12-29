@@ -39,9 +39,21 @@ body:
     attributes:
       label: Version / 版本
       description: From Help → About / 「帮助 → 关于」里的版本号
-      placeholder: "1.6.1"
+      placeholder: "2.0.0"
     validations:
       required: true
+  - type: dropdown
+    id: workflow
+    attributes:
+      label: Workflow or workspace / 工作流或工作区
+      options:
+        - Standard / 标准
+        - Cinema DI / 电影 DI
+        - Darkroom / 相纸放印
+        - Library / 图库
+        - Import / 导入
+    validations:
+      required: false
   - type: dropdown
     id: os
     attributes:

@@ -5,15 +5,14 @@ body:
   - type: markdown
     attributes:
       value: |
-        This one **needs files**. Every step is deterministic: the same input plus the same
-        `.ncproj` produces the same image on any machine — so with both, this is always
-        reproducible. Without them, nobody can do more than guess.
+        Include the **source and `.ncproj`** so we can reproduce the conversion. Include
+        any custom LUT or calibration profile used, and say whether the issue appears
+        in the preview, the export, or both.
 
         ---
 
-        这类问题**必须有文件才能查**。这个程序的每一步都是确定性的：同样的输入加同样的
-        `.ncproj`，在任何机器上都出同一张图。所以只要你给得出这两样，问题一定能被复现和定位；
-        给不出的话，任何人都只能猜。
+        请提供**源文件和 `.ncproj`** 以便复现转换结果，同时附上所用的自定义 LUT 或校准配置，
+        并说明问题出现在预览、导出文件，还是两者都有。
   - type: textarea
     id: wrong
     attributes:
@@ -30,13 +29,24 @@ body:
         上传不含隐私、能够复现问题的最小 ZIP 文件。
     validations:
       required: true
+  - type: dropdown
+    id: workflow
+    attributes:
+      label: Workflow mode / 工作流模式
+      options:
+        - Standard / 标准
+        - Cinema DI / 电影 DI
+        - Darkroom / 相纸放印
+        - Slide / 反转片
+    validations:
+      required: false
   - type: textarea
     id: readings
     attributes:
       label: Calibration readings / 标定读数
       description: |
-        Enter the three-channel base (D_min) and highlight (D_max) readings from roll calibration.
-        「整卷校准」页里的片基（D_min）与高光（D_max）三个数。
+        Enter the three-channel base (D_min) and highlight (D_max) readings from the Film Calibration panel, when applicable.
+        如适用，请填写「底片校准」面板中片基（D_min）与高光（D_max）的三通道读数。
         橙色片基应当 R<G<B（典型 ~0.09 / 0.29 / 0.54），明显不符往往就是问题所在。
       placeholder: "D_min: 0.09 / 0.29 / 0.54    D_max: 2.21 / 2.34 / 2.79"
   - type: input
