@@ -248,7 +248,7 @@ public partial class MainWindow : Window
                 vm.AskRelinkFolder = AskRelinkFolderAsync;
                 vm.ConfirmDeepWbDownload = ConfirmDownload;
                 vm.ConfirmUnverifiedRelink = ConfirmRelink;
-                vm.PickFileAsync = PickPrintLutFileAsync;
+                vm.PickLutFileAsync = PickPrintLutFileAsync;
                 vm.UiBatchCompleted += BatchCompleted;
                 vm.PropertyChanging += Changing;
                 vm.PropertyChanged += Changed;
@@ -264,7 +264,7 @@ public partial class MainWindow : Window
                     vm.FrameParamsLoaded -= ParamsLoaded;
                     vm.RollImported -= OnRollImported;
                     if (vm.AskRelinkFolder == AskRelinkFolderAsync) vm.AskRelinkFolder = null;
-                    if (vm.PickFileAsync == PickPrintLutFileAsync) vm.PickFileAsync = null;
+                    if (vm.PickLutFileAsync == PickPrintLutFileAsync) vm.PickLutFileAsync = null;
                     if (vm.ConfirmDeepWbDownload == ConfirmDownload) vm.ConfirmDeepWbDownload = null;
                     if (vm.ConfirmUnverifiedRelink == ConfirmRelink) vm.ConfirmUnverifiedRelink = null;
                 };
@@ -3288,11 +3288,14 @@ public partial class MainWindow : Window
     /// Asks for a print-film .cube. The view owns the dialog; the view-model owns what to do with
     /// the answer, including telling the user when the file will not load.
     /// </summary>
-    private async Task<string?> PickPrintLutFileAsync()
+    internal static string LutPickerTitle(bool creative) =>
+        creative ? Loc.T("选择显示域创意 LUT (.cube)") : Loc.T("选择 Cineon 印片 LUT (.cube)");
+
+    private async Task<string?> PickPrintLutFileAsync(bool creative)
     {
         var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
         {
-            Title = Loc.T("选择印片 LUT（.cube，需以 Cineon log 为输入）"),
+            Title = LutPickerTitle(creative),
             AllowMultiple = false,
             FileTypeFilter = new[]
             {
@@ -3421,7 +3424,20 @@ public partial class MainWindow : Window
     {
         var dialog = new DeviceCalibrationDialog(applyToRoll: Vm?.CurrentFrame != null);
         await dialog.ShowDialog(this);
-        if (dialog.SelectedFilmSystemProfile is { } profile) Vm?.ApplyFilmSystemProfile(profile);
+        if (dialog.SelectedFilmSystemProfile is { } profile && Vm is { } model)
+            await ApplyFilmSystemProfileWithLockPromptAsync(model, profile);
+    }
+
+    internal async Task<bool> ApplyFilmSystemProfileWithLockPromptAsync(MainViewModel vm, FilmSystemProfile? profile)
+    {
+        if (vm.ActiveFilmSystemProfile?.Id == profile?.Id) return true;
+        if (!vm.CalibrationLocked) return vm.TryApplyFilmSystemProfile(profile);
+        bool accepted = false;
+        await new InfoDialog(Loc.T("底片校准已锁定"),
+            Loc.T("切换系统色卡将改变上游色彩输入并使当前底片校准失效。是否解锁底片校准并应用所选色卡？"))
+            .WithAction(Loc.T("解锁并切换色卡"), Loc.T("取消"), () => accepted = true, isDefault: false)
+            .ShowDialog(this);
+        return accepted && vm.TryApplyFilmSystemProfile(profile, unlockIfLocked: true);
     }
 
     private void OnSwitchFilmSystemClick(object? sender, RoutedEventArgs e)
@@ -3431,7 +3447,7 @@ public partial class MainWindow : Window
         void Add(string label, FilmSystemProfile? profile)
         {
             var item = new MenuItem { Header = (vm.ActiveFilmSystemProfile?.Id == profile?.Id ? "✓ " : "") + label };
-            item.Click += (_, _) => vm.ApplyFilmSystemProfile(profile);
+            item.Click += async (_, _) => await ApplyFilmSystemProfileWithLockPromptAsync(vm, profile);
             menu.Items.Add(item);
         }
         Add(Loc.T("不使用系统色卡"), null);
@@ -3479,6 +3495,16 @@ public partial class MainWindow : Window
     ///
     /// The picker refreshes when opened after files are copied into the folder.
     /// </summary>
+    private async void OnManageLutLibraryClick(object? sender, RoutedEventArgs e)
+    {
+        if (Vm is not { } vm) return;
+        var dialog = new LutLibraryDialog(vm.LutFolderPath, vm.HdrEnabled,
+            vm.CanChooseRenderWorkflow && vm.Frames.Count > 0 && !vm.IsLibraryMode,
+            switchToCinemaDi: () => { vm.RenderWorkflow = RenderWorkflowMode.CinemaDi; vm.SelectedDiNode = 2; });
+        try { await dialog.ShowDialog(this); }
+        finally { vm.RefreshPrintLuts(); }
+    }
+
     private void OnOpenLutFolderClick(object? sender, RoutedEventArgs e)
     {
         e.Handled = true;
@@ -3489,7 +3515,11 @@ public partial class MainWindow : Window
             Process.Start(ShellFolderLauncher.Create(dir));
 
             if (Vm is { } vm)
-                vm.StatusText = Loc.F($"把 .cube 复制进 {dir}，重新展开【外观 LUT】下拉列表即可生效。");
+                vm.StatusText = vm.IsCinemaDiWorkflow
+                    ? Loc.F($"已打开 LUT 文件夹：{dir}。放入 .cube 后点击刷新即可在电影 DI 中使用。")
+                    : vm.ShowPrintLutPicker
+                        ? Loc.F($"已打开 LUT 文件夹：{dir}。放入 .cube 后重新展开「外观 LUT」列表即可生效。")
+                        : Loc.F($"已打开 LUT 文件夹：{dir}。放入 .cube 后刷新 LUT 库，在电影 DI 工作流中即可使用。");
         }
         // A machine with no file manager is not worth a dialog, but the path still has to reach
         // the user — otherwise the menu item looks broken. The status bar carries it either way.
@@ -3506,7 +3536,9 @@ public partial class MainWindow : Window
     {
         if (Vm is not { } vm) return;
         vm.RefreshPrintLuts();
-        vm.StatusText = Loc.T("已刷新 LUT 列表。");
+        vm.StatusText = vm.ShowPrintLutPicker
+            ? Loc.F($"已刷新 LUT 列表（{vm.UserLutCount} 个自定义 .cube）。")
+            : Loc.F($"已刷新用户 LUT 库（{vm.UserLutCount} 个 .cube，可在电影 DI 中使用）。");
     }
 
     private static string AppVersion => Services.AppInfo.Version;

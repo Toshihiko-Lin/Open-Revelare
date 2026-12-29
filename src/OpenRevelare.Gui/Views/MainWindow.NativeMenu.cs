@@ -228,6 +228,7 @@ public partial class MainWindow
                 {
                     Items =
                     {
+                        Item(Loc.T("管理 LUT 库…"), OnManageLutLibraryClick),
                         Item(Loc.T("打开 LUT 文件夹"), OnOpenLutFolderClick),
                         Item(Loc.T("刷新 LUT 列表"), OnRefreshLutListClick),
                     },

@@ -114,7 +114,13 @@ public partial class MainViewModel
     public void RefreshPrintLuts() => RefreshPrintLuts(_lutFolder ?? Settings.LutDir);
     internal void RefreshPrintLuts(string folder)
     {
-        if (!ShowPrintLutPicker) return;
+        if (!ShowPrintLutPicker)
+        {
+            ScanLutLibrary(folder);
+            _printLutListDirty = true;
+            NotifyLutCategories();
+            return;
+        }
         RebuildPrintLutList(IsCinemaDiWorkflow && !IsFilmPrint ? "" : _storedPrintLut, true, folder);
         if (IsCinemaDiWorkflow)
         {

@@ -11,6 +11,7 @@ namespace OpenRevelare.Gui.Views;
 internal sealed class ColorCheckerCornerCanvas : Control
 {
     private Bitmap? _thumbnail;
+    public bool HasImage => _thumbnail != null;
     private int _drag = -1;
     private (double X, double Y)[] _corners = DefaultCorners();
     public (double X, double Y)[] Corners => [.. _corners];
@@ -22,11 +23,21 @@ internal sealed class ColorCheckerCornerCanvas : Control
         _thumbnail?.Dispose();
         _thumbnail = image;
         IsVisible = image != null;
-        ResetCorners();
+        _drag = -1;
+        _corners = DefaultCorners();
+        InvalidateVisual();
+        if (HasImage) Changed?.Invoke();
     }
 
-    public void ResetCorners() => SetCorners(DefaultCorners());
-    public void Rotate() => SetCorners([_corners[3], _corners[0], _corners[1], _corners[2]]);
+    public void ResetCorners()
+    {
+        if (HasImage) SetCorners(DefaultCorners());
+    }
+
+    public void Rotate()
+    {
+        if (HasImage) SetCorners([_corners[3], _corners[0], _corners[1], _corners[2]]);
+    }
 
     private void SetCorners((double X, double Y)[] next)
     {

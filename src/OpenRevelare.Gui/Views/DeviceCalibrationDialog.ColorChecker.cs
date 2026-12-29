@@ -30,7 +30,27 @@ internal sealed partial class DeviceCalibrationDialog
         _chartName = new() { Name = "SystemProfileName" }, _chartNotes = new();
     private FilmSystemProfile? _solved;
     private CalibrationReference? _training, _validation;
-    private bool _chartActive;
+    private bool _chartActive, _solutionStale;
+    private string? _missingBaseDeviceId;
+    private readonly TextBlock _chartStaleNotice = Warning("ColorCheckerStaleNotice", "WarnBrush");
+    private readonly TextBlock _missingBaseDeviceWarning = Warning("MissingBaseDeviceWarning", "ErrorBrush");
+    private Button _resetTraining = null!, _rotateTraining = null!, _resetValidation = null!,
+        _rotateValidation = null!, _removeValidation = null!;
+
+    private static TextBlock Warning(string name, string brush)
+    {
+        var text = new TextBlock { Name = name, Classes = { "dialogNote" }, TextWrapping = TextWrapping.Wrap, IsVisible = false };
+        text.Bind(TextBlock.ForegroundProperty, new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension(brush));
+        return text;
+    }
+
+    private void UpdateChartControls()
+    {
+        _resetTraining.IsEnabled = _rotateTraining.IsEnabled = !_busy && _trainingCanvas.HasImage;
+        _resetValidation.IsEnabled = _rotateValidation.IsEnabled = !_busy && _validationCanvas.HasImage;
+        _removeValidation.IsEnabled = !_busy && (_validation != null || _validationCanvas.HasImage);
+    }
+
     public FilmSystemProfile? SelectedFilmSystemProfile { get; private set; }
 
     private void BuildColorChecker(bool select, bool apply)
@@ -55,7 +75,14 @@ internal sealed partial class DeviceCalibrationDialog
         SetOptions(_process, "C-41", "ECN-2", "E-6", Loc.T("其他"));
         SetOptions(_degree, Loc.T("仅等效输入基色（推荐 · 6 参数）"), Loc.T("等效输入基色 + 中性保持密度矩阵（10 参数）"));
         _degree.SelectionChanged += (_, _) => InvalidateChart();
-        _baseDevice.SelectionChanged += (_, _) => InvalidateChart();
+        _baseDevice.SelectionChanged += (_, _) =>
+        {
+            if (_loading || _refreshingProfiles) return;
+            _selectedBaseDeviceId = MissingBaseSelected ? _missingBaseDeviceId
+                : _baseDevice.SelectedIndex > 0 ? _profiles[_baseDevice.SelectedIndex - 1].Id : null;
+            _missingBaseDeviceWarning.IsVisible = MissingBaseSelected;
+            InvalidateChart();
+        };
         _process.SelectionChanged += (_, _) => ChartEdited();
         foreach (var field in new[] { _stock, _chartName, _chartNotes, _chartLight })
             field.PropertyChanged += (_, e) =>
@@ -76,21 +103,35 @@ internal sealed partial class DeviceCalibrationDialog
             }
             Add(Action(validation ? "载入独立验证负片（可选）…" : "载入训练负片…",
                 () => PickChart(validation), validation ? "PickValidationChart" : "PickTrainingChart"));
-            Add(Action("重置四角", () => { canvas.ResetCorners(); return Task.CompletedTask; }));
-            Add(Action("旋转 90°", () => { canvas.Rotate(); return Task.CompletedTask; }));
-            if (validation) Add(Action("移除验证图", () =>
+            var reset = Action("重置四角", () => { canvas.ResetCorners(); return Task.CompletedTask; },
+                validation ? "ResetValidationCornersButton" : "ResetTrainingCornersButton");
+            var rotate = Action("旋转 90°", () => { canvas.Rotate(); return Task.CompletedTask; },
+                validation ? "RotateValidationCornersButton" : "RotateTrainingCornersButton");
+            Add(reset);
+            Add(rotate);
+            if (validation)
             {
-                _validation = null;
-                file.Text = "";
-                canvas.SetImage(null);
-                return Task.CompletedTask;
-            }));
+                (_resetValidation, _rotateValidation) = (reset, rotate);
+                Add(_removeValidation = Action("移除验证图", () =>
+                {
+                    if (_validation != null || canvas.HasImage)
+                    {
+                        _validation = null;
+                        file.Text = "";
+                        canvas.SetImage(null);
+                        InvalidateChart();
+                        UpdateChartControls();
+                    }
+                    return Task.CompletedTask;
+                }, "RemoveValidationChartButton"));
+            }
+            else (_resetTraining, _rotateTraining) = (reset, rotate);
             return new StackPanel { Spacing = 4, Children = { controls, file, canvas } };
         }
 
         _chartName.Watermark = DefaultChartName();
         _chartEditor.Children.Add(PreferenceCard("步骤 1 · 载入色卡负片与四角定位",
-            Row("采集设备配置", _baseDevice), Row("胶片型号", _stock), Row("冲洗工艺", _process),
+            Row("采集设备配置", _baseDevice), _missingBaseDeviceWarning, Row("胶片型号", _stock), Row("冲洗工艺", _process),
             Row("光源与工作模式（可选）", _chartLight),
             Note("选择拍摄在胶片上的 ColorChecker Classic 负片（RAW / TIFF）。拖动四角对齐色卡外框，金色 TL 对应 A1，灰阶在底行。青色框内为采样区。"),
             Chart(false, _trainingCanvas, _trainingFile), Chart(true, _validationCanvas, _validationFile)));
@@ -98,7 +139,7 @@ internal sealed partial class DeviceCalibrationDialog
         solve.Classes.Add("primary");
         _validationSummary.Name = "ColorCheckerValidation";
         _chartEditor.Children.Add(PreferenceCard("步骤 2 · 求解与独立验证报告", _degree, solve,
-            _validationSummary, _swatches,
+            _chartStaleNotice, _validationSummary, _swatches,
             Note("左侧为目标，右侧为校准预测（sRGB 预览）。仅适用于相同设备、光源、胶片和冲洗条件。切换后请重新测量本卷片基和端点。")));
         var save = Action("保存系统色卡", () => { SaveChart(); return Task.CompletedTask; }, "SaveFilmSystemProfileButton");
         var use = Action(apply ? "保存并应用到当前卷" : "保存并选用系统色卡", () =>
@@ -117,8 +158,31 @@ internal sealed partial class DeviceCalibrationDialog
     private void ReloadChartLibrary()
     {
         _systemProfiles.ItemsSource = _systemStore.LoadAll();
-        _baseDevice.ItemsSource = new[] { Loc.T("不使用设备校准配置") }.Concat(_profiles.Select(p => p.Name)).ToArray();
-        _baseDevice.SelectedIndex = 0;
+        SelectBaseDevice(_chartActive ? _selectedBaseDeviceId : null);
+    }
+
+    private string? _selectedBaseDeviceId;
+    private bool MissingBaseSelected => _missingBaseDeviceId != null && _baseDevice.SelectedIndex > _profiles.Length;
+
+    private static string ShortDeviceId(string id) => id[..Math.Min(8, id.Length)];
+
+    private void SyncBaseDeviceItems(string? missingDeviceId)
+    {
+        List<string> items = [Loc.T("不使用设备校准配置"), .. _profiles.Select(p => p.Name)];
+        if (!string.IsNullOrWhiteSpace(missingDeviceId))
+            items.Add(Loc.F($"[缺失] 原设备配置 ({ShortDeviceId(missingDeviceId)})"));
+        _baseDevice.ItemsSource = items;
+    }
+
+    private void SelectBaseDevice(string? id)
+    {
+        _selectedBaseDeviceId = string.IsNullOrWhiteSpace(id) ? null : id;
+        int index = Array.FindIndex(_profiles, device => device.Id == _selectedBaseDeviceId);
+        _missingBaseDeviceId = index < 0 ? _selectedBaseDeviceId : null;
+        SyncBaseDeviceItems(_missingBaseDeviceId);
+        _baseDevice.SelectedIndex = _missingBaseDeviceId != null ? _profiles.Length + 1 : index + 1;
+        _missingBaseDeviceWarning.Text = Loc.T("原采集设备配置已缺失或被删除。请恢复原配置，或重新选择采集设备后再求解。");
+        _missingBaseDeviceWarning.IsVisible = MissingBaseSelected;
     }
 
     private void SelectChart(string? id)
@@ -147,12 +211,13 @@ internal sealed partial class DeviceCalibrationDialog
             _chartName.Text = p?.Name ?? "";
             _chartLight.Text = p?.LightSource ?? "";
             _chartNotes.Text = p?.Notes ?? "";
-            _baseDevice.SelectedIndex = Array.FindIndex(_profiles, device => device.Id == p?.BaseDeviceProfileId) + 1;
+            SelectBaseDevice(p?.BaseDeviceProfileId);
             _process.SelectedIndex = p?.Process switch { null or "C-41" => 0, "ECN-2" => 1, "E-6" => 2, _ => 3 };
             _degree.SelectedIndex = (int)(p?.Degree ?? SystemCalibrationDegree.PrimariesOnly);
             _measurementMetrics = null;
             _isDirty = draft;
             _solved = p;
+            _solutionStale = _chartStaleNotice.IsVisible = false;
             DisplayValidation();
             _scroll.Offset = default;
             UpdateWorkflow();
@@ -169,11 +234,12 @@ internal sealed partial class DeviceCalibrationDialog
     private void InvalidateChart()
     {
         if (!_chartActive || _loading || _closed || _refreshingProfiles) return;
+        _solutionStale = true;
         ChartEdited();
-        _solved = null;
-        DisplayValidation();
+        _chartStaleNotice.Text = Loc.T("参数或色卡已更改，当前仍显示上次求解报告；请重新运行色卡求解与验证后再保存。");
+        _chartStaleNotice.IsVisible = _solved != null;
         UpdateWorkflow();
-        Report(Loc.T("请运行色卡求解与验证。"));
+        Report(Loc.T("参数或色卡已更改，请重新运行色卡求解与验证。"));
     }
 
     private async Task PickChart(bool validation)
@@ -203,10 +269,13 @@ internal sealed partial class DeviceCalibrationDialog
         if (validation) _validation = reference; else _training = reference;
         (validation ? _validationFile : _trainingFile).Text = Path.GetFileName(path);
         (validation ? _validationCanvas : _trainingCanvas).SetImage(bitmap);
+        UpdateChartControls();
     }
 
     private async Task SolveChart()
     {
+        if (MissingBaseSelected)
+            throw new InvalidOperationException(Loc.T("原采集设备配置已缺失，请先恢复或重新选择采集设备。"));
         var training = _training ?? throw new InvalidOperationException(Loc.T("请先载入训练负片。"));
         var validation = _validation;
         var device = _baseDevice.SelectedIndex > 0 ? _profiles[_baseDevice.SelectedIndex - 1] : null;
@@ -217,6 +286,7 @@ internal sealed partial class DeviceCalibrationDialog
         var result = await Task.Run(() => SolveSources(training, validation, corners, validationCorners, device, degree));
         if (_closed) return;
         _solved = result with { Id = _id };
+        _solutionStale = _chartStaleNotice.IsVisible = false;
         _isDirty = true;
         DisplayValidation();
         UpdateWorkflow();
@@ -333,7 +403,8 @@ internal sealed partial class DeviceCalibrationDialog
 
     private FilmSystemProfile ChartSnapshot()
     {
-        var p = _solved ?? throw new InvalidOperationException(Loc.T("请运行色卡求解与验证。"));
+        if (_solved == null || _solutionStale) throw new InvalidOperationException(Loc.T("请运行色卡求解与验证。"));
+        var p = _solved;
         return p with
         {
             Name = string.IsNullOrWhiteSpace(_chartName.Text) ? DefaultChartName() : _chartName.Text.Trim(),

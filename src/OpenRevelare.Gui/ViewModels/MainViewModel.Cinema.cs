@@ -444,7 +444,10 @@ public partial class MainViewModel
     internal void SelectCinemaCard(CinemaStock stock)
     {
         if (!stock.Availability.IsAvailable || !IsCinemaDiWorkflow) return;
-        if (IsFilmPrint) PrintLutIndex = stock.PickerIndex;
+        // A previously applied HDR stock can need SDR consent even when its index is unchanged.
+        if (IsFilmPrint && stock.Availability.RequiresDerivedSdr)
+            SelectStock(stock.Path, CurrentFrame?.FrameId);
+        else if (IsFilmPrint) PrintLutIndex = stock.PickerIndex;
         else if (stock.Path.Length != 0) SelectStock(stock.Path, CurrentFrame?.FrameId, creative: true);
         else if (HasCreativeLook) ChangeCinemaBranch(CinemaDiRenderBranch.DigitalCinema, "");
     }

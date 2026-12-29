@@ -11,7 +11,8 @@ namespace OpenRevelare.Tests;
 [Collection("Standalone Avalonia input")]
 public sealed class GuiPresentationStateTests
 {
-    [Fact]
+    // Loc.Apply also updates live Avalonia controls, which require the headless animation clock.
+    [Avalonia.Headless.XUnit.AvaloniaFact]
     public void Zoom_detail_tracks_patch_diagnostics_and_language_changes()
     {
         string language = Loc.Current;

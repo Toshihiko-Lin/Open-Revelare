@@ -190,6 +190,7 @@
                                 <MenuItem Header="{i18n:T '设备校准…'}" Click="OnDeviceCalibrationClick" />
                                 <Separator />
                                 <MenuItem Header="{i18n:T '资源与文件夹'}">
+                                    <MenuItem Name="ManageLutLibraryMenuItem" Header="{i18n:T '管理 LUT 库…'}" Click="OnManageLutLibraryClick" />
                                     <MenuItem Header="{i18n:T '打开 LUT 文件夹'}" Click="OnOpenLutFolderClick" />
                                     <MenuItem Header="{i18n:T '刷新 LUT 列表'}" Click="OnRefreshLutListClick" />
                                 </MenuItem>
@@ -1811,7 +1812,12 @@
                                     </ListBox>
                                 </StackPanel>
                                 <StackPanel Orientation="Horizontal" IsVisible="{Binding IsPqDraft}">
-                                    <CheckBox IsVisible="{Binding !IsCreativeDraft}" Content="{i18n:T '派生 SDR'}" IsChecked="{Binding ConfirmDerivedSdr, Mode=TwoWay}" />
+                                    <CheckBox IsVisible="{Binding !IsCreativeDraft}" IsChecked="{Binding ConfirmDerivedSdr, Mode=TwoWay}">
+                                        <Grid>
+                                            <TextBlock IsVisible="{Binding RequiresDerivedSdr}" Text="{i18n:T '需要派生 SDR'}" />
+                                            <TextBlock IsVisible="{Binding !RequiresDerivedSdr}" Text="{i18n:T '派生 SDR'}" />
+                                        </Grid>
+                                    </CheckBox>
                                     <NumericUpDown Minimum="204" Maximum="10000" Value="{Binding LutMasterPeak, Mode=TwoWay}" Width="112" />
                                     <TextBlock Text="nits" VerticalAlignment="Center" />
                                 </StackPanel>
@@ -2551,9 +2557,9 @@
                             </Grid>
                         </Border>
                         <ScrollViewer Name="CalibrationScroll" Grid.Row="1" HorizontalScrollBarVisibility="Disabled">
-                            <StackPanel IsEnabled="{Binding CanEditCalibration}">
+                            <StackPanel>
                                 <StackPanel Margin="12,10" Spacing="6">
-                                    <Grid ColumnDefinitions="Auto,*" Margin="0,0,0,2">
+                                    <Grid ColumnDefinitions="Auto,*" IsEnabled="{Binding CanEditCalibration}" Margin="0,0,0,2">
                                         <TextBlock Grid.Column="0" Text="{i18n:T '底片类型'}" VerticalAlignment="Center" Margin="0,0,8,0" Classes="fieldLabel" />
                                         <ComboBox Grid.Column="1" SelectedIndex="{Binding FilmTypeIndex, Mode=TwoWay}"
                                             IsEnabled="{Binding HasImage}" HorizontalAlignment="Stretch"
@@ -2564,7 +2570,7 @@
                                             <ComboBoxItem Content="{i18n:T '黑白正片'}" />
                                         </ComboBox>
                                     </Grid>
-                                    <Grid ColumnDefinitions="*,4,36" Height="36">
+                                    <Grid ColumnDefinitions="*,4,36" IsEnabled="{Binding CanEditCalibration}" Height="36">
                                         <Button Name="CalibrationAutoButton" Click="OnStationAutoCalibration" VerticalAlignment="Center">
                                             <TextBlock Name="CalibrationAutoLabel" TextTrimming="CharacterEllipsis" />
                                         </Button>
@@ -2622,12 +2628,12 @@
                                             </Grid>
                                         </Grid>
                                     </Border>
-                                    <Grid Name="CalibrationSampling" ColumnDefinitions="*,6,*,6,*" Height="32">
+                                    <Grid Name="CalibrationSampling" IsEnabled="{Binding CanEditCalibration}" ColumnDefinitions="*,6,*,6,*" Height="32">
                                         <ToggleButton Classes="surfaceAction" MinHeight="32" Grid.Column="0" Name="CalBase" Content="{i18n:T '片基'}" ToolTip.Tip="{i18n:T '框选裸片基'}" Click="OnSampleFilmBaseClick" />
                                         <ToggleButton Classes="surfaceAction" MinHeight="32" Grid.Column="2" Name="CalMax" Content="{i18n:T '高光'}" ToolTip.Tip="{i18n:T '框选高光白点'}" Click="OnSampleDMaxClick" />
                                         <ToggleButton Classes="surfaceAction" MinHeight="32" Grid.Column="4" Name="CalGrey" Content="{i18n:T '灰卡 470'}" ToolTip.Tip="{i18n:T '灰卡锚点 (470)'}" Click="OnSampleNeutralGreyClick" />
                                     </Grid>
-                                    <Expander Name="ManualDensityEndpoints" Classes="inspectorSection" Header="{i18n:T '手动密度端点'}" IsExpanded="False">
+                                    <Expander Name="ManualDensityEndpoints" IsEnabled="{Binding CanEditCalibration}" Classes="inspectorSection" Header="{i18n:T '手动密度端点'}" IsExpanded="False">
                                         <StackPanel>
                                             <ctl:SliderRow Name="CalibrationMinSlider" Label="D_min" Minimum="-2" Maximum="2" Decimals="3" Increment="0.005" DefaultValue="0" HoverKeyStep="0.001" Value="{Binding DMinLevel}" />
                                             <ctl:SliderRow Name="CalibrationMaxSlider" Label="D_max" Minimum="0.3" Maximum="4" Decimals="3" Increment="0.005" DefaultValue="2" HoverKeyStep="0.001" Value="{Binding DMaxLevel}" />
@@ -2646,7 +2652,7 @@
                                             </Expander>
                                         </StackPanel>
                                     </Expander>
-                                    <Button Name="SmartSlopeButton" MinHeight="32" Tag="Slope" Click="OnSmartBalance" Classes="smartAction" AutomationProperties.Name="{Binding SmartSlopeLabel}">
+                                    <Button Name="SmartSlopeButton" IsEnabled="{Binding CanEditCalibration}" MinHeight="32" Tag="Slope" Click="OnSmartBalance" Classes="smartAction" AutomationProperties.Name="{Binding SmartSlopeLabel}">
                                         <StackPanel Orientation="Horizontal" Spacing="4">
                                             <ctl:Icon Data="{StaticResource IcoDownload}" IsVisible="{Binding !IsDeepWbInstalled}" />
                                             <ctl:Icon Data="{StaticResource IcoWand}" IsVisible="{Binding IsDeepWbInstalled}" />
@@ -2654,7 +2660,7 @@
                                         </StackPanel>
                                     </Button>
                                 </StackPanel>
-                                <Expander Name="CapturePrep" Classes="inspectorSection" IsExpanded="False">
+                                <Expander Name="CapturePrep" IsEnabled="{Binding CanEditCalibration}" Classes="inspectorSection" IsExpanded="False">
                                     <Expander.Header>
                                         <Grid ColumnDefinitions="*,Auto">
                                             <TextBlock Text="{i18n:T '方向与遮罩'}" />
@@ -2704,7 +2710,7 @@
                                         </Grid>
                                     </StackPanel>
                                 </Expander>
-                                <Border Name="FilmCalibrationLensHost">
+                                <Border Name="FilmCalibrationLensHost" IsEnabled="{Binding CanEditCalibration}">
                                     <Expander Name="LensCorrectionExpander" Classes="inspectorSection" Header="{i18n:T '镜头校正'}" IsExpanded="False">
                                         <StackPanel Spacing="6">
                                             <Border Name="LensSourceSummary" Height="32" Background="{DynamicResource Panel2Brush}" Padding="8,0" CornerRadius="4">

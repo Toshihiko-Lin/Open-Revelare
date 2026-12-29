@@ -9,9 +9,10 @@ public sealed record PrintLutPickerItem(string Label, bool IsAvailable, string D
     public override string ToString() => Label;
 }
 
-internal readonly record struct LutAvailability(bool IsAvailable, bool NeedsConfirmation, string ShortBadge, string DetailReason)
+internal readonly record struct LutAvailability(bool IsAvailable, bool NeedsConfirmation, string ShortBadge, string DetailReason,
+    bool RequiresDerivedSdr = false)
 {
-    public static LutAvailability Ready => new(true, false, "", "");
+    public static LutAvailability Ready => new(true, false, "", "", false);
 }
 
 internal static class PrintLutMetadata
@@ -84,9 +85,10 @@ internal static class PrintLutMetadata
                 return Off(Loc.T("仅限 HDR"), Loc.T("Rec.2020 PQ LUT，仅适用于 HDR 输出模式"));
         }
         if (cinema && (!probe.HasDeclaredInput || probe.OutputEncoding == LutOutputEncoding.Unknown))
-            return new(true, true, Loc.T("需确认契约"), Loc.T("请确认输入和输出编码，应用前保留当前成像。"));
+            return new(true, true, Loc.T("需确认契约"), Loc.T("请确认输入和输出编码，应用前保留当前成像。"),
+                !digital && pqOutput && !hdrEnabled);
         if (cinema && !digital && pqOutput && !hdrEnabled)
-            return new(true, true, Loc.T("需确认派生 SDR"), Loc.T("需要派生 SDR"));
+            return new(true, true, Loc.T("需确认派生 SDR"), Loc.T("需要派生 SDR"), true);
         return LutAvailability.Ready;
     }
 }

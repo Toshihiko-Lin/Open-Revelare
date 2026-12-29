@@ -315,11 +315,20 @@ public partial class MainViewModel
     }
 
     public void ApplyFilmSystemProfile(FilmSystemProfile? profile)
+        => TryApplyFilmSystemProfile(profile, unlockIfLocked: false);
+
+    public bool TryApplyFilmSystemProfile(FilmSystemProfile? profile, bool unlockIfLocked = false)
     {
         profile?.Validate();
-        if (_filmSystemProfile == profile) return;
+        if (_filmSystemProfile == profile) return true;
+        if (CalibrationLocked && !unlockIfLocked)
+        {
+            CanMutateCalibration();
+            return false;
+        }
         CommitUndo();
         CancelRollAnalysis();
+        _rollCalibration.CalibrationLocked = false;
         _filmSystemProfile = profile;
         foreach (var frame in Frames) BakeSystemProfile(frame.Params);
         ClearGreyCard();
@@ -327,7 +336,9 @@ public partial class MainViewModel
         RebuildThumbnails();
         MarkEdit();
         CommitUndo();
+        NotifyCalibrationState();
         NotifyCalibrationInfo();
+        return true;
     }
 
     /// <summary>Copy only the enabled groups, preserving dormant workflow settings.</summary>

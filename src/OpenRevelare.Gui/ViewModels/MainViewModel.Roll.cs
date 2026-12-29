@@ -379,8 +379,9 @@ public partial class MainViewModel
             if (IsDarkroomWorkflow) return;
             if (UsesLegacyColorPipeline) value = false;
             if (_hdrEnabled == value) return;
-            CancelLutImport();
+            if (IsCreativeDraft) CancelLutImport();
             _hdrEnabled = value;
+            if (HasLutImport) OnPropertyChanged(nameof(RequiresDerivedSdr));
             OnPropertyChanged(nameof(HdrEnabled));
             OnPropertyChanged(nameof(IsEffectiveHdrEnabled));
             OnPropertyChanged(nameof(CanChooseOutputSpace));
@@ -939,6 +940,7 @@ public partial class MainViewModel
                 if (_lutDraft.Lut.OutputEncoding != LutOutputEncoding.Unknown) return;
                 _lutDraft = _lutDraft with { Output = output };
                 OnPropertyChanged(nameof(IsPqDraft));
+                OnPropertyChanged(nameof(RequiresDerivedSdr));
                 OnPropertyChanged(nameof(LutImportTitle));
                 OnPropertyChanged(nameof(PrintLutOutputIndex));
                 return;
@@ -1146,6 +1148,32 @@ public partial class MainViewModel
         StatusText = Loc.F($"已同步 LUT 到 {targets.Length} 帧。");
     }
 
+    private bool _printLutListDirty;
+    private IReadOnlyList<LutFileEntry> _userLutEntries = [];
+    public int UserLutCount => _dropIns.Length;
+    public int UserLutFolderCount => _dropInFolders.Length;
+
+    internal IReadOnlyList<LutFileEntry> ScanUserLutEntries(string? folder = null)
+    {
+        RefreshPrintLuts(folder ?? LutFolderPath);
+        return _userLutEntries;
+    }
+
+    private bool ScanLutLibrary(string folder)
+    {
+        _lutFolder = folder;
+        var folders = PrintLuts.ScanUserFolders(_lutFolder).ToArray();
+        bool foldersChanged = !_dropInFolders.SequenceEqual(folders, StringComparer.Ordinal);
+        _dropInFolders = folders;
+        var scanned = PrintLuts.ScanUserFolder(_lutFolder);
+        _dropIns = scanned.Select(e => e.FullPath).ToArray();
+        _dropInCategories = scanned.ToDictionary(e => e.FullPath, e => e.Category, StringComparer.OrdinalIgnoreCase);
+        _userLutEntries = scanned;
+        OnPropertyChanged(nameof(UserLutCount));
+        OnPropertyChanged(nameof(UserLutFolderCount));
+        return foldersChanged;
+    }
+
     /// <summary>The SDR/HDR state the picker's rows were last filtered for; null = never built.</summary>
     private bool? _printLutListForHdr;
     private bool _printLutListForCinemaDi;
@@ -1161,7 +1189,7 @@ public partial class MainViewModel
         // lookup starts at 1 — that includes the BUNDLED rows, whose sentinels are perfectly
         // findable paths. The trailing "choose a file" verb is excluded as before.
         //
-        bool rebuild = refresh || _printLutPaths.Count == 0 || _printLutListForHdr != _hdrEnabled
+        bool rebuild = _printLutListDirty || refresh || _printLutPaths.Count == 0 || _printLutListForHdr != _hdrEnabled
             || _printLutListForCinemaDi != IsCinemaDiWorkflow;
         int existing = rebuild ? -1
             : string.IsNullOrWhiteSpace(active) ? 0
@@ -1202,13 +1230,8 @@ public partial class MainViewModel
                 ids.Add(stock.Id);
             }
 
-        _lutFolder = folder ?? _lutFolder ?? Settings.LutDir;
-        var folders = PrintLuts.ScanUserFolders(_lutFolder).ToArray();
-        bool foldersChanged = !_dropInFolders.SequenceEqual(folders, StringComparer.Ordinal);
-        _dropInFolders = folders;
-        var scanned = PrintLuts.ScanUserFolder(_lutFolder);
-        _dropIns = scanned.Select(e => e.FullPath).ToArray();
-        _dropInCategories = scanned.ToDictionary(e => e.FullPath, e => e.Category, StringComparer.OrdinalIgnoreCase);
+        bool foldersChanged = ScanLutLibrary(folder ?? LutFolderPath);
+        _printLutListDirty = false;
         var paths = _dropIns.ToList();
         if (!string.IsNullOrWhiteSpace(active)
             && !ids.Contains(active, StringComparer.OrdinalIgnoreCase)
@@ -1251,7 +1274,7 @@ public partial class MainViewModel
                 OnPropertyChanged(nameof(PrintLutIndex));
                 OnPropertyChanged(nameof(PrintLutHint));
             }
-            if (foldersChanged) NotifyLutCategories();
+            if (refresh || foldersChanged) NotifyLutCategories();
             return;
         }
 
@@ -1303,13 +1326,13 @@ public partial class MainViewModel
 
     private async Task PickLutAsync(bool creative)
     {
-        if (!ShowPrintLutPicker || PickFileAsync is null) return;
+        if (!ShowPrintLutPicker || (PickLutFileAsync is null && PickFileAsync is null)) return;
         var targetFrameId = CurrentFrame?.FrameId;
         var branchBefore = CinemaBranch;
         var rollBefore = _roll;
         var workflowBefore = _renderWorkflow;
         var pipelineBefore = _colorPipelineVersion;
-        string? path = await PickFileAsync();
+        string? path = PickLutFileAsync != null ? await PickLutFileAsync(creative) : await PickFileAsync!();
         if (_disposed || !ReferenceEquals(_roll, rollBefore) || _renderWorkflow != workflowBefore || _colorPipelineVersion != pipelineBefore)
         {
             StatusText = Loc.T("胶卷或流程已更改，未应用 LUT。");
@@ -1358,6 +1381,7 @@ public partial class MainViewModel
         }
     }
     public bool ConfirmCineonInput { get; set; }
+    public bool RequiresDerivedSdr => IsPqDraft && !IsCreativeDraft && !HdrEnabled;
     public bool IsPqDraft => _lutDraft?.Output == LutOutputEncoding.Rec2020Pq;
     public bool ConfirmDerivedSdr { get; set; }
     public double LutMasterPeak { get; set; } = 1000;
@@ -1381,6 +1405,7 @@ public partial class MainViewModel
         OnPropertyChanged(nameof(NeedsCineonConfirmation));
         OnPropertyChanged(nameof(ConfirmCineonInput));
         OnPropertyChanged(nameof(IsPqDraft));
+        OnPropertyChanged(nameof(RequiresDerivedSdr));
         OnPropertyChanged(nameof(ConfirmDerivedSdr));
         OnPropertyChanged(nameof(LutMasterPeak));
         OnPropertyChanged(nameof(LutImportTitle));
@@ -1418,7 +1443,11 @@ public partial class MainViewModel
             _lutDraft = new(path, lut, frameId, lut.OutputEncoding, creative,
                 creative && lut.HasDeclaredInput ? lut.InputEncoding : null);
             ConfirmCineonInput = lut.HasDeclaredInput;
-            if (lut.HasDeclaredInput && !IsPqDraft && lut.OutputEncoding != LutOutputEncoding.Unknown)
+            bool peakExceedsDefault = !creative && lut.OutputEncoding == LutOutputEncoding.Rec2020Pq
+                && (lut.MinimumCode < 0 || lut.MaximumCode > Pq.FromNits((float)LutMasterPeak) + 1e-5f);
+            if (peakExceedsDefault)
+                StatusText = Loc.T("PQ LUT 码值高于 1000 nit，请确认母版峰值亮度后应用。");
+            else if (!availability.NeedsConfirmation)
                 ConfirmLutImport();
             if (HasLutImport) NotifyLutDraft();
         }
@@ -1441,9 +1470,9 @@ public partial class MainViewModel
             else contract = PrintLuts.ConfirmImport(draft.Lut, ConfirmCineonInput, draft.Output);
             if (IsPqDraft && contract != null)
             {
-                if (!ConfirmDerivedSdr) throw new InvalidDataException(Loc.T("需要派生 SDR"));
+                if (RequiresDerivedSdr && !ConfirmDerivedSdr) throw new InvalidDataException(Loc.T("需要派生 SDR"));
                 if (LutMasterPeak is not (> 203 and <= 10000)) throw new InvalidDataException("203 < PQ ≤ 10000 nits");
-                contract = contract with { DeriveSdr = true, MasterPeakNits = LutMasterPeak };
+                contract = contract with { DeriveSdr = ConfirmDerivedSdr, MasterPeakNits = LutMasterPeak };
             }
             contract?.Verify(draft.Lut, draft.Path, contract.Output);
             look?.Verify(draft.Lut, draft.Path);
@@ -1494,6 +1523,7 @@ public partial class MainViewModel
     }
 
     /// <summary>Supplied by the view: shows a .cube open dialog, null if cancelled.</summary>
+    public Func<bool, Task<string?>>? PickLutFileAsync { get; set; }
     public Func<Task<string?>>? PickFileAsync { get; set; }
 
     /// <summary>What the selected output space is for, shown under the picker.</summary>

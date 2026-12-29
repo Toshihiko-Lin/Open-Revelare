@@ -143,8 +143,8 @@ public sealed class CubeLut
     /// <summary>Flat RGB triples, red-fastest. Length is <c>Size³ · 3</c>.</summary>
     private readonly float[] _data;
     internal float[] Table => _data;
-    internal float MaximumCode { get; }
-    internal float MinimumCode { get; }
+    public float MaximumCode { get; }
+    public float MinimumCode { get; }
 
     internal float[] GpuParameters()
     {

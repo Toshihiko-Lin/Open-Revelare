@@ -338,7 +338,7 @@ public class V4Wave2CinemaDiTests
             await vm.EnsureCinemaLutPreviewsForTestAsync();
             Assert.Same(cached, vm.CinemaLutPreviews);
             File.WriteAllLines(path, new[] { "LUT_3D_SIZE 2" }.Concat(Enumerable.Repeat("0 0 0", 8)));
-            vm.PickFileAsync = () => Task.FromResult<string?>(path);
+            vm.PickLutFileAsync = _ => Task.FromResult<string?>(path);
             Click(window.FindControl<Button>("CinemaImportLutBtn")!);
             window.UpdateLayout();
             Assert.True(vm.HasLutImport);

@@ -512,9 +512,10 @@ internal sealed partial class DeviceCalibrationDialog : Window
         _picker.IsVisible = !_chartActive && _goal == Goal.Unspecified;
         _summary.IsVisible = !_picker.IsVisible;
         _editor.IsVisible = _save.IsVisible = _apply.IsVisible = !_picker.IsVisible && !_chartActive;
-        _export.IsEnabled = !_busy && (_editor.IsVisible || _chartActive && _solved != null);
+        UpdateChartControls();
+        _export.IsEnabled = !_busy && (_editor.IsVisible || _chartActive && _solved != null && !_solutionStale);
         _goalTitle.Text = _chartActive ? Loc.T("系统色卡标定（ColorChecker 24）") : _titles.GetValueOrDefault(_goal);
-        if (_chartActive) _badge.Text = _solved == null ? Loc.T("未完成") : Loc.T("已验证");
+        if (_chartActive) _badge.Text = _solved == null ? Loc.T("未完成") : _solutionStale ? Loc.T("待重新求解") : Loc.T("已验证");
         foreach (var (control, goals) in _sections) control.IsVisible = goals.Contains(_goal);
         _scannerDetails.IsVisible = _camera.IsChecked != true;
         _inputState.IsEnabled = !_busy && _goal != Goal.ScannerInputIcc;

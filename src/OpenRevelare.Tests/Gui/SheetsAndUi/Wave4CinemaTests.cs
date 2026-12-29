@@ -179,7 +179,7 @@ public sealed class Wave4CinemaTests : IDisposable
             vm.RefreshPrintLuts(_dir.FullName);
             if (!creative) vm.CinemaBranch = CinemaDiRenderBranch.FilmPrint;
             Assert.True(vm.CreateLutFolder("Imported"));
-            vm.PickFileAsync = () => Task.FromResult<string?>(source);
+            vm.PickLutFileAsync = _ => Task.FromResult<string?>(source);
             await vm.PickCinemaLutAsync();
             Assert.True(vm.HasLutImport);
             Assert.True(w.CopyLutToLibraryCheck.IsVisible);
@@ -364,11 +364,11 @@ public sealed class Wave4CinemaTests : IDisposable
             Check(rec, true);
             Check(cineon, false, "仅限模拟拷贝片");
             Check(pq, false, "仅限 HDR");
-            vm.PickFileAsync = () => Task.FromResult<string?>(cineon);
+            vm.PickLutFileAsync = _ => Task.FromResult<string?>(cineon);
             Click(w.CinemaImportLutBtn);
             Assert.Contains("Cineon", vm.StatusText);
             Assert.False(vm.HasLutImport);
-            vm.PickFileAsync = () => Task.FromResult<string?>(rec);
+            vm.PickLutFileAsync = _ => Task.FromResult<string?>(rec);
             Click(w.CinemaImportLutBtn);
             Assert.False(vm.IsFilmPrint);
             Assert.Equal(rec, vm.RenderParamsForTest().CinemaDiSettings.DigitalCreativeLut);
@@ -382,9 +382,17 @@ public sealed class Wave4CinemaTests : IDisposable
             Check(pq, true);
             Assert.Contains(Loc.T("LUT 不适用于当前模式"), w.DiStatus02.Text);
             Click(Card(pq));
-            Assert.True(vm.IsPqDraft);
+            Assert.False(vm.HasLutImport);
+            Assert.Equal(pq, vm.RenderParamsForTest().CinemaDiSettings.DigitalCreativeLut);
+            Assert.Equal(1000, vm.RenderParamsForTest().CinemaDiSettings.DigitalCreativeContract!.MasterPeakNits);
+
+            string custom = Look("Custom", "Rec.2020 PQ", "");
+            vm.PickLutFileAsync = _ => Task.FromResult<string?>(custom);
+            await vm.PickCinemaLutAsync();
+            Assert.True(vm.HasLutImport);
             Assert.False(vm.NeedsCreativeInput);
-            Assert.False(vm.CanEditPrintLutContract);
+            vm.PrintLutOutputIndex = 3;
+            Assert.True(vm.IsPqDraft);
             vm.LutMasterPeak = 800;
             vm.ConfirmLutImport();
             Assert.Equal(800, vm.RenderParamsForTest().CinemaDiSettings.DigitalCreativeContract!.MasterPeakNits);
