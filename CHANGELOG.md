@@ -1,72 +1,48 @@
 # OpenRevelare — 更新日志
 
-## 未发布 / Unreleased（v2.0.0）
+## v2.0.0（2026-12-30）
 
 **新增**
 
-- **三模式工作台。** 标准、电影 DI 和相纸放印共用一套可锁定的整卷底片校准。遇到异常帧，可以单独覆盖校准参数。切换模式时，各模式的成片设置会各自保留。旧版工程可按需迁移到 DiV3。
-- **DiV3 v7 双分支电影 DI。** 数字电影可用 ACES 2、经典 DRT 和创意 LUT。胶片印片内置八种采用 MIT 许可的印片，每种都有 SDR 和 HDR 版本，可在图库里实时预览。自定义 LUT 可按文件夹分类，也可搜索。01–04 串行节点可无损查看中间结果或旁路节点。变换前配光时，可使用二维印片调光轮和 Cineon Log 视图。
-- **物理相纸放印。** 七种相纸选项包括实测特性曲线和派生的中性参考。YMC 和 RGB 放大机头都按真实硬件建模。在放大尺框上做光学裁切，也可用背光观片台看底片。可用灰卡和暗部测光，用试条和校样比较效果。彩纸 GPU ABI v2 支持纸黑外观和纸前反差。
-- **设备与色彩校准中心。** 在这里管理相机和扫描仪的参考配置。可用 ColorChecker Classic 24 求解 6 或 10 参数的 `FilmSystemProfile`，也可选择独立验证。
-- **科学交接与 HDR。** 可导出 32 位浮点场景线性正像 DNG 1.4，也可导出 Cineon 印片密度 TIFF，保留基础密度或带上 LUT 前的配光。新版数字电影和原生 HDR 印片的自适应交付使用 Matched Base v2。
+- **底片校准与三模式工作台。** 整卷片基与密度端点在校准阶段统一锁定，单帧曝光异常时可独立覆盖。工作台提供**标准**（保留 1.0 处理管线）、**电影 DI** 与**相纸放印**三种模式，各模式独立保存成片参数；旧版 1.x 工程默认保持原效果，可按需迁移。
+- **电影 DI 模式。** 采用四段串行节点调色，支持中间节点检视、旁路与实时缩略图。包含数字电影（ACES 2、三色轮、创意 LUT）和模拟拷贝片两条分支，内置 8 款 SDR/HDR 拷贝印片；自定义 `.cube` LUT 支持分目录管理、搜索和即时刷新。
+- **相纸放印模式。** 按光学放大机与银盐相纸流程设计，内置 7 款相纸选项，支持背光观片台、尺框裁切、灰卡与暗部测光、曝光与滤色试条、纸黑适配以及白边导出。
+- **三栏拆帧工作台。** 扫描条片与相机 RAW 均可按 135/120 自动拆帧、纠偏拉直、设置朝向，一键复用布局到同卷其余条片，或直接导出无损 16 位 TIFF；修图过程中可在底片条右键重新拆帧或恢复整条，保留已有调色与除尘并支持撤销。
+- **手动除尘升级与浮动工具箱。** 除尘与裁切整合为可悬浮、可拆分为独立窗口的工具箱。手动除尘新增 `Alt+单击` 取样、拖动去划痕、羽化与不透明度调节，以及按 `A` 键切换的高反差污点检视；修补标记默认隐藏（按 `H` 切换），红外除尘现已兼容多页灰度红外 TIFF。
+- **设备校准中心与专业导出。** 统一管理相机翻拍与扫描仪参考配置，支持 ColorChecker 24 色卡建模，导入时可直接复用已保存的 RGB 光源配置。导出新增 32 位场景线性正像 DNG 1.4 与 Cineon 印片密度 TIFF，归档印样新增多套版式模板。
 
 **改进**
 
-- **工作台和归档。** 除尘和裁切合用一个工具箱，可以浮在工作区上方，也能拆成独立窗口。工作台使用通用的可调宽度面板，三栏拆帧工作台仍可使用。做归档印样时，可以分别修改版式和卷信息。
-- **预览和内存。** `MemoryProfile` 可选自动、低内存或高性能，还可以实时查看内存用量和释放缓存。符合条件的标准模式和相纸放印（彩纸）在成片处理时会复用留在 GPU 上的底片数据，也可回退到 CPU。SIMD 加快了部分 RAW 预览的重采样。
-
----
-
-**Added**
-
-- **Three-mode workbench.** Standard, Cinema DI and Darkroom share the same roll-wide Film Calibration. You can lock it for the roll and override it to rescue an individual frame. Each mode keeps its own finishing settings when you switch. You can choose to migrate an older project to DiV3.
-- **DiV3 v7 dual-branch Cinema DI.** In Digital Cinema, you can use ACES 2, Classic DRT and Creative LUTs. In Film Print, preview eight MIT-licensed SDR/HDR stock pairs live in the LUT gallery, and organise custom LUTs in category folders or find them by searching. The 01–04 serial node graph has non-destructive taps and bypass. Use the 2D Printer Light Wheel and Cineon Log view to grade before the transform.
-- **Physical Darkroom printing.** Choose from seven paper options, including measured characteristic curves and a derived neutral reference. The YMC and RGB enlarger heads are modelled on real hardware. Crop optically on the easel and view film on the backlit lightbox. You can meter greys and shadows and compare results with test strips and proofs. The colour-paper GPU ABI v2 supports paper black appearance and pre-paper contrast.
-- **Device & Color Calibration Center.** Manage camera and scanner references in one place. Use ColorChecker Classic 24 to solve for a six- or ten-parameter `FilmSystemProfile` and validate it independently if needed.
-- **Scientific handoffs and HDR.** Export a 32-bit float Scene-Linear Positive DNG 1.4 or a Cineon printing-density TIFF with either base density or the pre-LUT grade. Adaptive delivery uses Matched Base v2 for new Digital Cinema and native HDR print rendering.
-
-**Improved**
-
-- **Workspace and archival output.** Dust & Crop share a toolbox that can float or detach into a separate window. The workspace has resizable panes and still includes the three-column Strip Splitting workbench. When making an archival contact sheet, you can edit the layout and roll information separately.
-- **Preview and memory.** Set `MemoryProfile` to Auto, Low memory or High performance. You can check live memory use and free up the cache. Eligible Standard and colour Darkroom finishing reuse film data already on the GPU and can fall back to the CPU. SIMD speeds up resampling for eligible RAW previews.
-
-## v1.12.3（2026-12-26）
-
-**新增**
-
-- **全新三栏拆帧工作台，长条扫描更好切。** 拆帧弹窗提供更大画布与右侧参数栏，支持按 135/120 画幅重检、自动纠偏与微调倾角、为单格或整条预设 90° 朝向，并可一键套用到同卷其余长条，或直接导出无损 16 位 TIFF 单张；自动识别也更准确，能避开片边文字、齿孔与空白片尾。
-- **支持随时重切或恢复整条，并放开相机 RAW 拆帧。** 无论导入时还是修图过程中，都可在底片条右键重新分割或恢复原条片（扫描件与相机 RAW 均适用）；重切会保留已有调色与除尘并支持一键撤销，同条切帧更流畅。
-- **手动除尘升级，支持划痕、手动取样与污点检视。** 新增 `Alt+单击` 手动取样、拖动去划痕、羽化与不透明度调节，以及按 `A` 键开启的高反差「污点检视」视图（便于快速查灰，不影响导出）；修补痕迹默认隐藏（按 `H` 切换显示），红外除尘现也兼容多页灰度红外 TIFF 扫描件。
-
-**改进**
-
-- **拆帧与大裁切缩略图更清晰，三平台预览更跟手。** 长条子帧与大幅裁切在底片条中不再发糊；拖动滑条、缩放平移与裁切时的响应更快、内存更稳。
-- **放大查看、自定义 LUT 与提示反馈更顺手。** 放大时会在倍率旁显示「加载原图… / 原图细节」；增删自定义 `.cube` 后无需重启即可刷新生效；网络异常或拖入空文件夹时提示更明确。
+- **预览、缩略图与内存控制。** 偏好设置新增自动、低内存和高性能三档内存策略，支持查看实时占用并手动释放缓存。改善拆帧与大裁切缩略图清晰度，三平台交互更流畅，放大查看时显示原图加载状态。
+- **布局与引导。** 主窗口与主要弹窗面板均支持拖动调整尺寸；新增 2.0 欢迎说明与 5 步实景引导（可从「帮助」菜单再次打开）；改进网络异常与空文件夹提示。
 
 **修复**
 
-- **修复 v1.12.2 引入的交互卡顿与裁切错位（重点改善 macOS 高分屏体验）。** 消除拖动滑条、缩放窗口和在外接盘/网盘拖框裁切时的卡顿闪断，以及拖框中途旋转或切换比例导致的错位。
-- **改善无灯板与边缘微漏光底片的单张自动片基识别。** 宽片基留边（如 120 负片）与相机 RAW 翻拍更不易反相发灰偏青，也不再误把无边照片的暗角当成片基。
-- **提升更新检查、自动保存与 HDR 导出稳定性。** 避免状态栏提示残留、切卷后自动保存状态错乱，以及导出前漏检原片改动。
+- **修复 v1.12.2 引入的交互卡顿与裁切错位。** 消除拖动滑条、缩放窗口和在外接盘/网盘拖框裁切时的卡顿与闪烁（重点改善 macOS 高分屏），修复拖框中途旋转或切换比例导致的错位。
+- **改善单张自动片基识别。** 宽片基留边（如 120 负片）、无灯板或边缘轻微漏光的底片更不易反相发灰偏青，不再误将无边照片的暗角识别为片基。
+- **提升更新检查、自动保存与 HDR 导出稳定性。** 修复状态栏更新提示残留、切卷后自动保存状态异常，以及 HDR 导出前漏检原片改动的问题。
 
 ---
 
 **Added**
 
-- **Redesigned 3-column strip-splitting workbench.** Enjoy a larger strip canvas with a dedicated right-hand panel for 135/120 format re-detection, tilt estimation and fine adjustment, per-frame or per-strip 90° orientation, one-click layout copy across the roll, and direct lossless 16-bit TIFF subframe export. Auto-detection now better avoids film-edge lettering, sprockets, and blank ends.
-- **Re-split or restore strips anytime, including camera RAW.** Right-click any frame in the filmstrip to split, re-split, or restore a whole strip on both scans and camera RAW files—preserving existing edits and dust repairs with single-step undo and faster switching across subframes.
-- **Upgraded manual dust & scratch tools plus multi-page IR TIFF support.** Adds `Alt+Click` manual sampling, drag-to-remove scratches, feather and opacity controls, and a high-contrast **Visualize Spots** preview (`A`) to spot faint dust easily. Spot markers stay hidden by default (`H` to toggle), and infrared dust detection now also supports multi-page grayscale infrared TIFF scans.
+- **Roll-wide film calibration and three finishing modes.** Lock film base and density endpoints once for the roll, with per-frame overrides when an exposure deviates. **Standard** (retaining the 1.0 pipeline), **Cinema DI**, and **Darkroom** keep separate finishing settings; existing 1.x projects retain their original rendering and migrate only on request.
+- **Cinema DI mode.** Four-node serial grading with per-node inspection, bypass, and live thumbnails. Includes Digital Cinema (ACES 2, three-way color wheels, creative LUTs) and Film Print branches with 8 built-in SDR/HDR print stocks; custom `.cube` LUTs support folder organization, search, and live reload.
+- **Darkroom printing mode.** Models optical enlarger filtration and silver-halide paper response with 7 paper options, a backlit lightbox, easel cropping, grey and shadow metering, exposure and filter test strips, paper-black adaptation, and optional white borders on export.
+- **Three-column strip-splitting workbench.** Split 135 and 120 strips on both scans and camera RAW with auto-detection, straightening, orientation presets, one-click layout copy across the roll, and lossless 16-bit TIFF export. Right-click any frame in the filmstrip to re-split or restore the full strip at any time while keeping existing edits and dust repairs (undoable).
+- **Manual dust upgrades and floating Dust/Crop toolbox.** Dust and Crop share a toolbox that can float over the workspace or detach into its own window. Manual dust removal adds `Alt+Click` sampling, drag-to-remove scratches, feather and opacity controls, and a high-contrast **Visualize Spots** view (`A`). Repair markers stay hidden by default (`H` to toggle), and infrared dust detection now supports multi-page grayscale IR TIFFs.
+- **Device calibration center and pro exports.** Manage camera capture and scanner reference profiles in one place, build ColorChecker 24 profiles, and reuse saved RGB light profiles during import. Added 32-bit scene-linear positive DNG 1.4 and Cineon printing-density TIFF exports, plus new archival contact-sheet templates.
 
 **Improved**
 
-- **Sharper cropped thumbnails and smoother previews across all platforms.** Split subframes and tight crops stay crisp in the filmstrip, and sliders, panning, zooming, and cropping respond faster with steadier memory usage on Windows, macOS, and Linux.
-- **Clearer zoom detail, instant LUT refresh, and better feedback.** Zooming shows a subtle full-resolution detail status, custom `.cube` changes load without restarting, and network or empty-folder errors are reported clearly.
+- **Previews, thumbnails, and memory management.** Added Auto, Low Memory, and High Performance memory profiles in Preferences with live usage readouts and one-click cache release. Sharper thumbnails for split frames and tight crops, smoother previews across Windows, macOS, and Linux, and a full-resolution loading indicator when zoomed in.
+- **Workspace layout and onboarding.** Resizable panels across the main window and major dialogs, a 2.0 welcome overview with a 5-step guided tour (available anytime from **Help**), and clearer messages for network errors and empty folders.
 
 **Fixed**
 
-- **Fixed v1.12.2 stuttering and crop misalignment (especially on high-DPI macOS displays).** Eliminated lag and flickers while dragging sliders, resizing windows, or cropping on external/cloud drives, and fixed crop drift when rotating or changing aspect ratios mid-drag.
-- **Fixed single-frame auto film-base casts on boardless or edge-leaked negatives.** Wide-rebate scans (such as 120 film) and camera RAW captures lock onto the true film base more reliably without mistaking full-bleed vignettes for film base.
-- **Improved update check, auto-save, and HDR export reliability.** Prevented stuck update notices, stale auto-save warnings after switching rolls, and missed source-file change checks before HDR export.
+- **Fixed v1.12.2 stuttering and crop misalignment.** Eliminated lag and flicker when dragging sliders, resizing windows, or cropping on external or cloud drives (especially on high-DPI macOS displays), and fixed crop drift when rotating or changing aspect ratios mid-drag.
+- **Improved single-frame auto film-base detection.** Wide-rebate scans (such as 120 film), boardless setups, and light-leaked edges are less prone to flat or cyan casts, and full-bleed vignettes are no longer mistaken for film base.
+- **Improved update check, auto-save, and HDR export stability.** Fixed stuck update notices, stale auto-save states after switching rolls, and missed source-file change checks before HDR export.
 
 ## v1.12.2（2026-12-23）
 
