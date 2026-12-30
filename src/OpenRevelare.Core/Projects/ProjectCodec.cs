@@ -378,6 +378,7 @@ internal static class ProjectCodec
             if (!ModernModeSettings.HasShift(p.ColorBalanceShadows)) modern.Remove("color_balance_shadows");
             if (!ModernModeSettings.HasShift(p.ColorBalanceMidtones)) modern.Remove("color_balance_midtones");
             if (!ModernModeSettings.HasShift(p.ColorBalanceHighlights)) modern.Remove("color_balance_highlights");
+            OmitNeutralFinishBalance(modern["finish"], p.ModernSettings.Finish);
             o["modern"] = modern;
             var cinema = p.CinemaDiSettings;
             var paper = p.DarkroomSettings;
@@ -427,6 +428,10 @@ internal static class ProjectCodec
                 o["cinema_di"] = nested;
                 o["darkroom"] = JsonSerializer.SerializeToNode(paper, WorkflowJson);
             }
+            OmitNeutralFinishBalance(o["cinema_di"]?["finish"], schema < 7 ? cinema.ActiveFinish : cinema.Finish);
+            if (schema >= 7 && cinema.PrintFinish is { } printFinish)
+                OmitNeutralFinishBalance(o["cinema_di"]?["print_finish"], printFinish);
+            OmitNeutralFinishBalance(o["darkroom"]?["finish"], paper.Finish);
             if (p.Vibrance != 0) o["vibrance"] = p.Vibrance;
         }
         else
@@ -452,6 +457,14 @@ internal static class ProjectCodec
             o.Remove("split_cell");
         }
         return o;
+    }
+
+    private static void OmitNeutralFinishBalance(JsonNode? node, FinishAdjustments finish)
+    {
+        if (node is not JsonObject json) return;
+        if (!ModernModeSettings.HasShift(finish.ColorBalanceShadows)) json.Remove("color_balance_shadows");
+        if (!ModernModeSettings.HasShift(finish.ColorBalanceMidtones)) json.Remove("color_balance_midtones");
+        if (!ModernModeSettings.HasShift(finish.ColorBalanceHighlights)) json.Remove("color_balance_highlights");
     }
 
     private static readonly JsonSerializerOptions WorkflowJson = new()

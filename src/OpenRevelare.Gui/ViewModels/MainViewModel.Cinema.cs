@@ -9,6 +9,78 @@ namespace OpenRevelare.Gui.ViewModels;
 
 public partial class MainViewModel
 {
+    private double[] _diBalanceShadows = [0, 0], _diBalanceMidtones = [0, 0], _diBalanceHighlights = [0, 0];
+
+    public double[] DiBalanceShadows => _diBalanceShadows;
+    public double[] DiBalanceMidtones => _diBalanceMidtones;
+    public double[] DiBalanceHighlights => _diBalanceHighlights;
+    public bool HasDiShadowsBalance => ModernModeSettings.HasShift(_diBalanceShadows);
+    public bool HasDiMidtonesBalance => ModernModeSettings.HasShift(_diBalanceMidtones);
+    public bool HasDiHighlightsBalance => ModernModeSettings.HasShift(_diBalanceHighlights);
+    public bool HasDiColorBalance => HasDiShadowsBalance || HasDiMidtonesBalance || HasDiHighlightsBalance;
+    public string DiBalanceShadowsReadout => ColorBalanceWheelMath.Readout(_diBalanceShadows[0], _diBalanceShadows[1]);
+    public string DiBalanceMidtonesReadout => ColorBalanceWheelMath.Readout(_diBalanceMidtones[0], _diBalanceMidtones[1]);
+    public string DiBalanceHighlightsReadout => ColorBalanceWheelMath.Readout(_diBalanceHighlights[0], _diBalanceHighlights[1]);
+
+    private double[]? DiBalanceZone(int zone) => zone switch
+    {
+        0 => _diBalanceShadows,
+        1 => _diBalanceMidtones,
+        2 => _diBalanceHighlights,
+        _ => null,
+    };
+
+    public void SetDiColorBalance(int zone, double warmth, double tint)
+    {
+        if (!IsCinemaDiWorkflow || Monochrome || !_paramsLoaded || !double.IsFinite(warmth) || !double.IsFinite(tint)
+            || DiBalanceZone(zone) is not { } balance) return;
+        (warmth, tint) = ColorBalanceWheelMath.Clamp(warmth, tint);
+        if (balance[0] == warmth && balance[1] == tint) return;
+        (balance[0], balance[1]) = (warmth, tint);
+        NotifyDiColorBalance();
+        ScheduleRender(singleFrameEdit: true);
+    }
+
+    public void ResetDiColorBalance(int? zone = null)
+    {
+        if (!IsCinemaDiWorkflow || Monochrome || !_paramsLoaded || !HasDiColorBalance) return;
+        var balance = zone is int i ? DiBalanceZone(i) : null;
+        if (zone.HasValue && (balance is null || !ModernModeSettings.HasShift(balance))) return;
+        CommitUndo();
+        if (balance is not null) Array.Clear(balance);
+        else
+        {
+            Array.Clear(_diBalanceShadows);
+            Array.Clear(_diBalanceMidtones);
+            Array.Clear(_diBalanceHighlights);
+        }
+        NotifyDiColorBalance();
+        ScheduleRender(singleFrameEdit: true);
+        CommitUndo();
+    }
+
+    private void LoadDiColorBalance(FinishAdjustments finish)
+    {
+        _diBalanceShadows = [.. finish.ColorBalanceShadows];
+        _diBalanceMidtones = [.. finish.ColorBalanceMidtones];
+        _diBalanceHighlights = [.. finish.ColorBalanceHighlights];
+        NotifyDiColorBalance();
+    }
+
+    private void NotifyDiColorBalance()
+    {
+        OnPropertyChanged(nameof(DiBalanceShadows));
+        OnPropertyChanged(nameof(DiBalanceMidtones));
+        OnPropertyChanged(nameof(DiBalanceHighlights));
+        OnPropertyChanged(nameof(DiBalanceShadowsReadout));
+        OnPropertyChanged(nameof(DiBalanceMidtonesReadout));
+        OnPropertyChanged(nameof(DiBalanceHighlightsReadout));
+        OnPropertyChanged(nameof(HasDiShadowsBalance));
+        OnPropertyChanged(nameof(HasDiMidtonesBalance));
+        OnPropertyChanged(nameof(HasDiHighlightsBalance));
+        OnPropertyChanged(nameof(HasDiColorBalance));
+    }
+
     public bool IsFilmPrint => IsCinemaDiWorkflow && _cinemaDiSettings.RenderBranch == CinemaDiRenderBranch.FilmPrint;
     public bool ShowLegacyDigitalNotice => IsCinemaDiWorkflow && !IsFilmPrint &&
         _cinemaDiSettings.DigitalDrt == DigitalCinemaDrt.ClassicV1;
@@ -643,7 +715,8 @@ public partial class MainViewModel
     public int SelectedDiNode { get => _selectedDiNode; set => SetProperty(ref _selectedDiNode, Math.Clamp(value, 0, 3)); }
     internal CinemaDiBypassState DiStages => new(
         PrintExposureEv != 0 || PrintContrast != 0 || PrinterLightR != 0 || PrinterLightG != 0 || PrinterLightB != 0,
-        Black != 0 || Shadows != 0 || Highlights != 0 || White != 0 || Saturation != 0 || HasDiCurveEdits);
+        Black != 0 || Shadows != 0 || Highlights != 0 || White != 0 || Saturation != 0 || HasDiCurveEdits
+        || (!Monochrome && HasDiColorBalance));
     public bool CanBypassDiNode(DiNodeId node) => IsCinemaDiWorkflow && !IsFilmCalibrationOpen &&
         node <= DiMonitorNode && DiStages.IsStageBypassEligible(node, ObservationMode);
     public bool CanBypassAll => CanBypassDiNode(DiNodeId.PrinterLights) || CanBypassDiNode(DiNodeId.OutputTrim);
@@ -675,9 +748,10 @@ public partial class MainViewModel
     {
         get
         {
-            var parts = new List<string>(3);
+            var parts = new List<string>(4);
             if (Black != 0 || Shadows != 0 || Highlights != 0 || White != 0) parts.Add(Loc.T("光影"));
             if (HasDiCurveEdits) parts.Add(Loc.T("曲线"));
+            if (!Monochrome && HasDiColorBalance) parts.Add(Loc.T("色彩平衡"));
             if (Saturation != 0) parts.Add($"{Loc.T("饱和")} {Saturation:+0.00;-0.00;0}");
             return string.Join(" · ", parts);
         }
@@ -738,7 +812,8 @@ public partial class MainViewModel
             or nameof(ActiveFilmSystemProfile) or nameof(HasAnalyzedCalibration) or nameof(CalibrationRevision)
             or nameof(HasNonNeutralDiPrintGrade)
             or nameof(HasPrintLut) or nameof(PrintLutIndex) or nameof(Black) or nameof(Shadows)
-            or nameof(Highlights) or nameof(White) or nameof(Saturation) or nameof(HasDiCurveEdits))) return;
+            or nameof(Highlights) or nameof(White) or nameof(Saturation) or nameof(HasDiCurveEdits)
+            or nameof(HasDiColorBalance) or nameof(Monochrome))) return;
         // These changes already request a render. Never schedule another from a partial frame load.
         // A cut suspends downstream bypass controls without forgetting the user's switches.
         bool clear = reset || ObservationMode is PreviewObservationMode.Negative or PreviewObservationMode.BeforeEdits;

@@ -72,6 +72,7 @@ public static class EffectiveFrameParameters
             result.PrinterLights = [0, 0, 0];
             result.Vibrance = 0;
             result.ActiveFinish.ClearChannelCurves();
+            result.ActiveFinish.ResetColorBalance();
         }
         return result;
     }

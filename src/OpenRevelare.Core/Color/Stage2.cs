@@ -411,7 +411,7 @@ public static class Stage2
         ArgumentNullException.ThrowIfNull(cal);
         var display = EffectiveFrameParameters.Display(cal, version);
         var finish = display.Finish;
-        if (display.Vibrance != 0 || Stage2OpPlan.UsesColorBalance(cal)) return true;
+        if (display.Vibrance != 0 || Stage2OpPlan.UsesColorBalance(cal, version)) return true;
         if ((finish.BlackPoint != 0.0 || finish.WhitePoint != 1.0) && finish.BlackPoint < finish.WhitePoint) return true;
         if (display.Contrast != 0.0 || finish.Highlights != 0.0 || finish.Shadows != 0.0 || finish.Saturation != 0.0) return true;
         bool ends = finish.CurveHasEndpoints;

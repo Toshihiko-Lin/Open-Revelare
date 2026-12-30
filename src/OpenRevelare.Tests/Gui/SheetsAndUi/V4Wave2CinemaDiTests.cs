@@ -662,6 +662,9 @@ public class V4Wave2CinemaDiTests
         vm.PrintLutIndex = 1;
         vm.Saturation = .4;
         vm.Black = .25;
+        vm.SetDiColorBalance(0, .12, -.05);
+        vm.SetDiColorBalance(1, -.4, .3);
+        vm.SetDiColorBalance(2, .3, .6);
         vm.BeginInteractive();
         vm.EndInteractive();
         var original = vm.RenderParamsForTest();

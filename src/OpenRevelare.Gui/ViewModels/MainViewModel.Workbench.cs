@@ -49,6 +49,14 @@ public partial class MainViewModel
     public bool IsDevelopOpen => ActiveWorkbenchView == WorkbenchView.Develop;
     public EditScope ActiveEditScope => IsFilmCalibrationOpen ? EditScope.Calibration : EditScope.ActiveWorkflow;
     public CalibrationScope ActiveCalibrationScope => IsCurrentFrameCalibrationOverridden ? CalibrationScope.FrameRescue : CalibrationScope.RollBaseline;
+    public void EnterAfterNewImport()
+    {
+        if (Frames.Count == 0) return;
+        // The first frame may still be decoding when the import returns.
+        if (CanChooseRenderWorkflow) ActiveWorkbenchView = WorkbenchView.FilmCalibration;
+        else EnterDevelop();
+    }
+
     public void EnterFilmCalibration()
     {
         if (CanChooseRenderWorkflow && HasImage && Frames.Count > 0) ActiveWorkbenchView = WorkbenchView.FilmCalibration;

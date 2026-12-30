@@ -183,6 +183,50 @@
                     </Border>
                     <TextBlock Grid.Column="1" Name="PositiveImportHint" Classes="dialogNote" Text="{i18n:T '正片采用手动校准'}" />
                 </Grid>
+                <StackPanel Name="LightSourceSection" Spacing="6">
+                    <Grid ColumnDefinitions="*,Auto">
+                        <TextBlock Classes="fieldLabel" Text="{i18n:T '翻拍光源'}" />
+                        <Border Grid.Column="1" Classes="segmentGroove">
+                            <Grid ColumnDefinitions="*,*" MinWidth="236" MaxWidth="270">
+                                <RadioButton Name="WhiteLightChoice" Classes="dialogSegment" MinHeight="32"
+                                             GroupName="lightSource" Content="{i18n:T '白光'}" IsChecked="True"
+                                             IsCheckedChanged="OnLightSourceChanged" />
+                                <RadioButton Grid.Column="1" Name="RgbLightChoice" Classes="dialogSegment" MinHeight="32"
+                                             GroupName="lightSource" Content="{i18n:T 'RGB 合成光'}"
+                                             ToolTip.Tip="{i18n:T '优先使用设备校准中保存的 RGB 三色参考图；也可临时选择含 3 张单色光 RAW 的文件夹。'}"
+                                             IsCheckedChanged="OnLightSourceChanged" />
+                            </Grid>
+                        </Border>
+                    </Grid>
+                    <Border Name="RgbCalibrationPanel" IsVisible="False"
+                            Background="{DynamicResource Panel2Brush}" BorderBrush="{DynamicResource BorderSoftBrush}"
+                            BorderThickness="1" CornerRadius="4" Padding="10,8">
+                        <StackPanel Spacing="6">
+                            <Grid Name="RgbProfilePickerRow" ColumnDefinitions="*,Auto">
+                                <ComboBox Name="RgbProfileChoice" HorizontalAlignment="Stretch" Margin="0,0,6,0"
+                                          AutomationProperties.Name="{i18n:T 'RGB 灯板设备配置'}" />
+                                <Button Grid.Column="1" Name="CreateOrManageRgbProfileButton"
+                                        Content="{i18n:T '校准中心…'}" Click="OnManageRgbProfiles" />
+                            </Grid>
+                            <TextBlock Name="RgbProfileStatus" Classes="dialogNote" TextWrapping="Wrap" />
+                            <StackPanel Name="CreateRgbProfileRow" Spacing="4">
+                                <TextBlock Classes="dialogNote" TextWrapping="Wrap"
+                                           Text="{i18n:T '尚未保存 RGB 灯板设备配置，可前往校准中心保存一次后长期复用，或临时选择文件夹。'}" />
+                                <Button Name="CreateRgbProfileButton" Content="{i18n:T '去校准中心创建…'}" Click="OnManageRgbProfiles" />
+                            </StackPanel>
+                            <Border Name="CalRow" IsVisible="False">
+                                <StackPanel Spacing="4">
+                                    <Grid ColumnDefinitions="*,Auto">
+                                        <TextBox Name="CalEdit" BorderBrush="{DynamicResource InputOutlineBrush}" IsReadOnly="True" Margin="0,0,6,0"
+                                                 Watermark="{i18n:T '选择含 R/G/B 校正图的文件夹'}" />
+                                        <Button Grid.Column="1" Content="{i18n:T '选择…'}" Click="OnPickCal" />
+                                    </Grid>
+                                    <TextBlock Name="CalDetect" TextWrapping="Wrap" Classes="dialogNote" IsVisible="False" />
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
                 <Expander Name="CaptureExpander" Classes="inspectorSection disclosureRow"
                           IsVisible="{Binding #ImportProcessingOptions.IsVisible}">
                     <Expander.Header>
@@ -212,28 +256,6 @@
                         <TextBlock Name="FilmSystemProfileWarning" Foreground="{DynamicResource WarnBrush}"
                                    TextWrapping="Wrap" IsVisible="False" />
                     </StackPanel>
-                </Expander>
-                <Expander Name="AdvancedOpticsExpander" Classes="inspectorSection disclosureRow" IsExpanded="False">
-                    <Grid ColumnDefinitions="88,*" RowDefinitions="Auto,Auto">
-                        <TextBlock Text="{i18n:T '翻拍光源'}" VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,8,0" />
-                        <ComboBox Name="LightSourceChoice" Grid.Column="1" HorizontalAlignment="Stretch"
-                                  SelectedIndex="0" SelectionChanged="OnLightSourceChanged"
-                                  ToolTip.Tip="{i18n:T '分别拍摄红、绿、蓝三张单色光参考图（共 3 张 RAW，勿混入白光图），放在同一文件夹。软件会自动识别 R/G/B，用于校正通道串扰。'}">
-                            <ComboBoxItem Content="{i18n:T '白光（默认）'}" />
-                            <ComboBoxItem Content="{i18n:T 'RGB 合成光（Path A）'}" />
-                        </ComboBox>
-                        <Border Name="CalRow" Grid.Row="1" Grid.Column="1" IsVisible="False"
-                                Margin="0,4,0,0">
-                            <StackPanel Spacing="4">
-                                <Grid ColumnDefinitions="*,Auto">
-                                    <TextBox Name="CalEdit" BorderBrush="{DynamicResource InputOutlineBrush}" IsReadOnly="True" Margin="0,0,6,0"
-                                             Watermark="{i18n:T '选择含 R/G/B 校正图的文件夹'}" />
-                                    <Button Grid.Column="1" Content="{i18n:T '选择…'}" Click="OnPickCal" />
-                                </Grid>
-                                <TextBlock Name="CalDetect" TextWrapping="Wrap" Classes="dialogNote" IsVisible="False" />
-                            </StackPanel>
-                        </Border>
-                    </Grid>
                 </Expander>
             </StackPanel>
         </ScrollViewer>

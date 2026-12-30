@@ -2056,18 +2056,61 @@
                             </Grid>
                         </Grid>
                         <LayoutTransformControl Grid.Row="1" Name="TrimScale" ClipToBounds="True">
-                            <Grid Name="TrimDeck" ColumnDefinitions="Auto,16,*" HorizontalAlignment="Center" IsVisible="False">
+                            <Grid Name="TrimDeck" ColumnDefinitions="Auto,16,0,0,*" HorizontalAlignment="Center" IsVisible="False">
                                 <ScrollViewer Name="TrimCurvesScroll" VerticalScrollBarVisibility="Hidden" HorizontalScrollBarVisibility="Disabled">
                                     <Border Name="DiCurvesHost" VerticalAlignment="Center" />
                                 </ScrollViewer>
-                                <ScrollViewer Name="TrimSlidersScroll" Grid.Column="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                                <StackPanel Name="TrimSliders" Grid.IsSharedSizeScope="True" VerticalAlignment="Center" HorizontalAlignment="Stretch" Spacing="4">
-                                    <ctl:SliderRow Label="{i18n:T '黑场'}" Minimum="-1" Maximum="1" Decimals="2" Increment="0.01" DefaultValue="0" Value="{Binding Black}" Bipolar="True" TrackBrush="{DynamicResource TrackLumBrush}" />
-                                    <ctl:SliderRow Label="{i18n:T '阴影'}" Minimum="-1" Maximum="1" Decimals="2" Increment="0.01" DefaultValue="0" Value="{Binding Shadows}" Bipolar="True" TrackBrush="{DynamicResource TrackLumBrush}" />
-                                    <ctl:SliderRow Label="{i18n:T '高光'}" Minimum="-1" Maximum="1" Decimals="2" Increment="0.01" DefaultValue="0" Value="{Binding Highlights}" Bipolar="True" TrackBrush="{DynamicResource TrackLumBrush}" />
-                                    <ctl:SliderRow Label="{i18n:T '白场'}" Minimum="-1" Maximum="1" Decimals="2" Increment="0.01" DefaultValue="0" Value="{Binding White}" Bipolar="True" TrackBrush="{DynamicResource TrackLumBrush}" />
-                                    <ctl:SliderRow Margin="0,8,0,0" Label="{i18n:T '饱和度'}" Minimum="-1" Maximum="1" Decimals="2" Increment="0.01" DefaultValue="0" Value="{Binding Saturation}" Bipolar="True" TrackBrush="{DynamicResource TrackSatBrush}" />
-                                </StackPanel>
+                                <Border Name="TrimWheelsSlot" Grid.Column="2" VerticalAlignment="Center" />
+                                <ScrollViewer Name="TrimSlidersScroll" Grid.Column="4" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                                    <StackPanel Name="TrimRightStack" VerticalAlignment="Center" Spacing="4">
+                                        <Border Name="TrimWheelsHost" IsVisible="{Binding IsColourRoll}">
+                                            <Border.Styles>
+                                                <Style Selector="Grid#GradingConsole.focusConsole Button#DiResetBalanceBtn">
+                                                    <Setter Property="Height" Value="18" />
+                                                    <Setter Property="MinHeight" Value="18" />
+                                                </Style>
+                                            </Border.Styles>
+                                            <StackPanel Spacing="1">
+                                                <Grid ColumnDefinitions="*,Auto">
+                                                    <TextBlock Text="{i18n:T '色彩平衡'}" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource TextDimBrush}" VerticalAlignment="Center" />
+                                                    <Button Grid.Column="1" Name="DiResetBalanceBtn" Classes="btnMicro" Content="{i18n:T '归零'}" IsEnabled="{Binding HasDiColorBalance}" Click="OnResetDiColorBalanceClick" />
+                                                </Grid>
+                                                <UniformGrid Name="DiBalanceWheelsGrid" Rows="1" Columns="3">
+                                                    <UniformGrid.Styles>
+                                                        <Style Selector="TextBlock">
+                                                            <Setter Property="LineHeight" Value="13" />
+                                                        </Style>
+                                                        <Style Selector="TextBlock.readout">
+                                                            <Setter Property="FontFamily" Value="Inter, Segoe UI, sans-serif" />
+                                                            <Setter Property="LineHeight" Value="12" />
+                                                        </Style>
+                                                    </UniformGrid.Styles>
+                                                    <StackPanel>
+                                                        <ctl:ColorBalanceWheel Name="DiWheelShadows" Width="44" Height="44" Cursor="Cross" HorizontalAlignment="Center" AutomationProperties.Name="{i18n:T '阴影色轮'}" ToolTip.Tip="{i18n:T '拖动调节阴影色彩平衡，Shift 精调，双击归零'}" />
+                                                        <TextBlock Text="{i18n:T '阴影'}" FontSize="11" HorizontalAlignment="Center" />
+                                                        <TextBlock Name="DiReadShadows" Text="{Binding DiBalanceShadowsReadout}" Classes="readout" FontSize="10" HorizontalAlignment="Center" />
+                                                    </StackPanel>
+                                                    <StackPanel>
+                                                        <ctl:ColorBalanceWheel Name="DiWheelMidtones" Width="44" Height="44" Cursor="Cross" HorizontalAlignment="Center" AutomationProperties.Name="{i18n:T '中间调色轮'}" ToolTip.Tip="{i18n:T '拖动调节中间调色彩平衡，Shift 精调，双击归零'}" />
+                                                        <TextBlock Text="{i18n:T '中间调'}" FontSize="11" HorizontalAlignment="Center" />
+                                                        <TextBlock Name="DiReadMidtones" Text="{Binding DiBalanceMidtonesReadout}" Classes="readout" FontSize="10" HorizontalAlignment="Center" />
+                                                    </StackPanel>
+                                                    <StackPanel>
+                                                        <ctl:ColorBalanceWheel Name="DiWheelHighlights" Width="44" Height="44" Cursor="Cross" HorizontalAlignment="Center" AutomationProperties.Name="{i18n:T '高光色轮'}" ToolTip.Tip="{i18n:T '拖动调节高光色彩平衡，Shift 精调，双击归零'}" />
+                                                        <TextBlock Text="{i18n:T '高光'}" FontSize="11" HorizontalAlignment="Center" />
+                                                        <TextBlock Name="DiReadHighlights" Text="{Binding DiBalanceHighlightsReadout}" Classes="readout" FontSize="10" HorizontalAlignment="Center" />
+                                                    </StackPanel>
+                                                </UniformGrid>
+                                            </StackPanel>
+                                        </Border>
+                                        <StackPanel Name="TrimSliders" Grid.IsSharedSizeScope="True" HorizontalAlignment="Stretch" Spacing="4">
+                                            <ctl:SliderRow Label="{i18n:T '黑场'}" Minimum="-1" Maximum="1" Decimals="2" Increment="0.01" DefaultValue="0" Value="{Binding Black}" Bipolar="True" TrackBrush="{DynamicResource TrackLumBrush}" />
+                                            <ctl:SliderRow Label="{i18n:T '阴影'}" Minimum="-1" Maximum="1" Decimals="2" Increment="0.01" DefaultValue="0" Value="{Binding Shadows}" Bipolar="True" TrackBrush="{DynamicResource TrackLumBrush}" />
+                                            <ctl:SliderRow Label="{i18n:T '高光'}" Minimum="-1" Maximum="1" Decimals="2" Increment="0.01" DefaultValue="0" Value="{Binding Highlights}" Bipolar="True" TrackBrush="{DynamicResource TrackLumBrush}" />
+                                            <ctl:SliderRow Label="{i18n:T '白场'}" Minimum="-1" Maximum="1" Decimals="2" Increment="0.01" DefaultValue="0" Value="{Binding White}" Bipolar="True" TrackBrush="{DynamicResource TrackLumBrush}" />
+                                            <ctl:SliderRow Margin="0,8,0,0" Label="{i18n:T '饱和度'}" Minimum="-1" Maximum="1" Decimals="2" Increment="0.01" DefaultValue="0" Value="{Binding Saturation}" Bipolar="True" TrackBrush="{DynamicResource TrackSatBrush}" />
+                                        </StackPanel>
+                                    </StackPanel>
                                 </ScrollViewer>
                             </Grid>
                         </LayoutTransformControl>
@@ -2827,6 +2870,15 @@
                                             <Button.Flyout><MenuFlyout><MenuItem Header="{i18n:T '逐帧独立自动校准整卷'}" Click="OnAutoInvertFramesInRollClick" /></MenuFlyout></Button.Flyout>
                                         </Button>
                                     </Grid>
+                                    <Border IsEnabled="{Binding CanEditCalibration}" IsVisible="{Binding CanEditNegativeChannels}">
+                                        <Button Name="SmartSlopeButton" MinHeight="32" Tag="Slope" Click="OnSmartBalance" Classes="smartAction" AutomationProperties.Name="{Binding SmartSlopeLabel}">
+                                            <StackPanel Orientation="Horizontal" Spacing="4">
+                                                <ctl:Icon Data="{StaticResource IcoDownload}" IsVisible="{Binding !IsDeepWbInstalled}" />
+                                                <ctl:Icon Data="{StaticResource IcoWand}" IsVisible="{Binding IsDeepWbInstalled}" />
+                                                <TextBlock VerticalAlignment="Center" Text="{Binding SmartSlopeLabel}" />
+                                            </StackPanel>
+                                        </Button>
+                                    </Border>
                                     <Border Name="Densitometer" DataContextChanged="OnStationContextChanged" Height="96" Background="{DynamicResource Panel2Brush}" Padding="8,4"
                                             BorderThickness="1" CornerRadius="5" BorderBrush="{DynamicResource BorderSoftBrush}">
                                         <Grid RowDefinitions="*,30" ColumnDefinitions="*,*">
@@ -2848,25 +2900,42 @@
                                                 <Button Grid.Column="1" Name="CalibrationDetails" Classes="quiet" Content="{i18n:T '详情 ▾'}">
                                                     <Button.Flyout>
                                                         <Flyout Placement="BottomEdgeAlignedRight">
-                                                            <ScrollViewer MaxHeight="320" Width="308">
-                                                                <StackPanel Spacing="6">
-                                                                    <TextBlock Classes="readout" Text="{Binding DMinLevel, StringFormat='{}D_min  {0:F3}'}" />
-                                                                    <TextBlock Classes="readout" Text="{Binding DMaxLevel, StringFormat='{}D_max  {0:F3}'}" />
-                                                                    <Grid ColumnDefinitions="86,*" IsVisible="{Binding FilmBaseText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
-                                                                        <TextBlock Classes="fieldLabel" Text="{i18n:T '片基'}" />
-                                                                        <TextBlock Name="FilmBaseTextReadout" Grid.Column="1" Classes="readout" TextAlignment="Right" TextWrapping="Wrap" Text="{Binding FilmBaseText}" />
+                                                            <ScrollViewer MaxHeight="340" Width="340" HorizontalScrollBarVisibility="Disabled">
+                                                                <StackPanel Spacing="8" Margin="0,0,6,0">
+                                                                    <Grid ColumnDefinitions="*,12,*">
+                                                                        <TextBlock Classes="readout" FontSize="{DynamicResource FontXs}" FontWeight="SemiBold"
+                                                                                   Text="{Binding DMinLevel, StringFormat='{}D_min  {0:F3}'}" />
+                                                                        <TextBlock Grid.Column="2" Classes="readout" FontSize="{DynamicResource FontXs}" FontWeight="SemiBold"
+                                                                                   Text="{Binding DMaxLevel, StringFormat='{}D_max  {0:F3}'}" />
                                                                     </Grid>
-                                                                    <Grid ColumnDefinitions="86,*" IsVisible="{Binding HighlightConfidenceText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
-                                                                        <TextBlock Classes="fieldLabel" Text="{i18n:T '高光参考'}" />
-                                                                        <TextBlock Name="HighlightConfidenceTextReadout" Grid.Column="1" Classes="readout" TextAlignment="Right" TextWrapping="Wrap" Text="{Binding HighlightConfidenceText}" />
+                                                                    <Border Height="1" Background="{DynamicResource BorderSoftBrush}" />
+                                                                    <Grid ColumnDefinitions="68,10,*" IsVisible="{Binding FilmBaseText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+                                                                        <TextBlock Classes="fieldLabel" VerticalAlignment="Top" FontSize="{DynamicResource FontXs}"
+                                                                                   Foreground="{DynamicResource TextMuteBrush}" Text="{i18n:T '片基'}" />
+                                                                        <TextBlock Name="FilmBaseTextReadout" Grid.Column="2" TextAlignment="Left" TextWrapping="Wrap"
+                                                                                   FontSize="{DynamicResource FontXs}" FontWeight="Normal" Foreground="{DynamicResource TextBrush}"
+                                                                                   LineHeight="18" Text="{Binding FilmBaseText}" />
                                                                     </Grid>
-                                                                    <Grid ColumnDefinitions="86,*" IsVisible="{Binding GreyCardText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
-                                                                        <TextBlock Classes="fieldLabel" Text="{i18n:T '灰卡'}" />
-                                                                        <TextBlock Name="GreyCardTextReadout" Grid.Column="1" Classes="readout" TextAlignment="Right" TextWrapping="Wrap" Text="{Binding GreyCardText}" />
+                                                                    <Grid ColumnDefinitions="68,10,*" IsVisible="{Binding HighlightConfidenceText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+                                                                        <TextBlock Classes="fieldLabel" VerticalAlignment="Top" FontSize="{DynamicResource FontXs}"
+                                                                                   Foreground="{DynamicResource TextMuteBrush}" Text="{i18n:T '高光参考'}" />
+                                                                        <TextBlock Name="HighlightConfidenceTextReadout" Grid.Column="2" TextAlignment="Left" TextWrapping="Wrap"
+                                                                                   FontSize="{DynamicResource FontXs}" FontWeight="Normal" Foreground="{DynamicResource TextBrush}"
+                                                                                   LineHeight="18" Text="{Binding HighlightConfidenceText}" />
                                                                     </Grid>
-                                                                    <Grid ColumnDefinitions="86,*" IsVisible="{Binding CalibrationEvidence, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
-                                                                        <TextBlock Classes="fieldLabel" Text="{i18n:T '健康状态'}" />
-                                                                        <TextBlock Name="CalibrationEvidenceReadout" Grid.Column="1" Classes="readout" TextAlignment="Right" TextWrapping="Wrap" Text="{Binding CalibrationEvidence}" />
+                                                                    <Grid ColumnDefinitions="68,10,*" IsVisible="{Binding GreyCardText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+                                                                        <TextBlock Classes="fieldLabel" VerticalAlignment="Top" FontSize="{DynamicResource FontXs}"
+                                                                                   Foreground="{DynamicResource TextMuteBrush}" Text="{i18n:T '灰卡'}" />
+                                                                        <TextBlock Name="GreyCardTextReadout" Grid.Column="2" TextAlignment="Left" TextWrapping="Wrap"
+                                                                                   FontSize="{DynamicResource FontXs}" FontWeight="Normal" Foreground="{DynamicResource TextBrush}"
+                                                                                   LineHeight="18" Text="{Binding GreyCardText}" />
+                                                                    </Grid>
+                                                                    <Grid ColumnDefinitions="68,10,*" IsVisible="{Binding CalibrationEvidence, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+                                                                        <TextBlock Classes="fieldLabel" VerticalAlignment="Top" FontSize="{DynamicResource FontXs}"
+                                                                                   Foreground="{DynamicResource TextMuteBrush}" Text="{i18n:T '健康状态'}" />
+                                                                        <TextBlock Name="CalibrationEvidenceReadout" Grid.Column="2" TextAlignment="Left" TextWrapping="Wrap"
+                                                                                   FontSize="{DynamicResource FontXs}" FontWeight="Normal" Foreground="{DynamicResource TextBrush}"
+                                                                                   LineHeight="18" Text="{Binding CalibrationEvidence}" />
                                                                     </Grid>
                                                                 </StackPanel>
                                                             </ScrollViewer>
@@ -2921,7 +2990,7 @@
                                         </StackPanel>
                                     </Expander>
                                 </StackPanel>
-                                <Expander Name="CapturePrep" IsEnabled="{Binding CanEditCalibration}" Classes="inspectorSection" IsExpanded="False">
+                                <Expander Name="CapturePrep" IsEnabled="{Binding CanEditCalibration}" Classes="inspectorSection" IsExpanded="True">
                                     <Expander.Header>
                                         <Grid ColumnDefinitions="*,Auto">
                                             <TextBlock Text="{i18n:T '方向与遮罩'}" />
@@ -3055,16 +3124,6 @@
                                         </StackPanel>
                                     </Expander>
                                 </Border>
-                                <Expander Name="CalibrationAutoToolsExpander" Classes="inspectorSection" Header="{i18n:T '其他自动工具'}"
-                                          IsExpanded="False" IsEnabled="{Binding CanEditCalibration}">
-                                    <Button Name="SmartSlopeButton" IsEnabled="{Binding CanEditCalibration}" MinHeight="32" Tag="Slope" Click="OnSmartBalance" Classes="smartAction" AutomationProperties.Name="{Binding SmartSlopeLabel}">
-                                        <StackPanel Orientation="Horizontal" Spacing="4">
-                                            <ctl:Icon Data="{StaticResource IcoDownload}" IsVisible="{Binding !IsDeepWbInstalled}" />
-                                            <ctl:Icon Data="{StaticResource IcoWand}" IsVisible="{Binding IsDeepWbInstalled}" />
-                                            <TextBlock VerticalAlignment="Center" Text="{Binding SmartSlopeLabel}" />
-                                        </StackPanel>
-                                    </Button>
-                                </Expander>
                             </StackPanel>
                         </ScrollViewer>
                     </Grid>

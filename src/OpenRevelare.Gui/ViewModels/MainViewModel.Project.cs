@@ -1215,6 +1215,7 @@ public partial class MainViewModel
         _curvePreserveHue = finish.CurvePreserveHue;
         // Carried, not assumed: a legacy curve stays legacy until the user edits it.
         _curveHasEndpoints = finish.CurveHasEndpoints;
+        LoadDiColorBalance(p.CinemaDiSettings.ActiveFinish);
         // Geometry
         Rotation = p.Rotation; _quarterTurns = p.QuarterTurns; _flipH = p.FlipH; _flipV = p.FlipV;
         _cropRect = p.CropRect is { } r && CropRebase.TryNormalizeUnit(r, out var clean) ? clean : null;

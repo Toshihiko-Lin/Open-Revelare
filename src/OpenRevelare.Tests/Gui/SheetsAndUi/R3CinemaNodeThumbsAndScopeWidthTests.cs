@@ -55,7 +55,7 @@ public sealed class R3CinemaNodeThumbsAndScopeWidthTests
             Assert.Equal(previews, thumbs.Select(thumb => thumb.Source));
 
             vm.BeginInteractive();
-            vm.Black = .42;
+            vm.SetDiColorBalance(1, .5, -.2);
             await vm.EnsureCinemaNodePreviewsForTestAsync();
             Assert.Same(previews[3], w.DiThumb03.Source);
             vm.EndInteractive();
@@ -69,7 +69,7 @@ public sealed class R3CinemaNodeThumbsAndScopeWidthTests
             Assert.Equal(46, w.SerialGraph.Bounds.Height);
             Assert.All(thumbs, thumb => Assert.False(thumb.IsEffectivelyVisible));
             var final = w.DiThumb03.Source;
-            vm.Black = .06;
+            vm.SetDiColorBalance(1, -.4, .3);
             await vm.EnsureCinemaNodePreviewsForTestAsync();
             Assert.Same(final, w.DiThumb03.Source);
             w.CinemaFocusViewerBtn.IsChecked = false;

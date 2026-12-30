@@ -99,8 +99,14 @@ internal readonly struct Stage2OpPlan
     internal Vector2 BalanceShadows { get; }
     internal Vector2 BalanceMidtones { get; }
     internal Vector2 BalanceHighlights { get; }
-    internal static bool UsesColorBalance(FrameParams cal) =>
-        !cal.Monochrome && cal.RenderWorkflow == RenderWorkflowMode.Modern && cal.HasColorBalance;
+    internal static bool UsesColorBalance(FrameParams cal, ColorPipelineVersion version) =>
+        !cal.Monochrome && cal.RenderWorkflow switch
+        {
+            RenderWorkflowMode.Modern => cal.ModernSettings.HasColorBalance,
+            RenderWorkflowMode.CinemaDi => version == ColorPipelineVersion.DiV3 && !cal.IsPositiveFilm &&
+                cal.CinemaDiSettings.ActiveFinish.HasColorBalance,
+            _ => false,
+        };
 
     internal float Vibrance { get; }
     internal float SoftContrastAmount { get; }
@@ -112,13 +118,14 @@ internal readonly struct Stage2OpPlan
         var display = EffectiveFrameParameters.Display(cal, version);
         var finish = display.Finish;
         Vibrance = (float)display.Vibrance;
-        DoColorBalance = UsesColorBalance(cal);
+        DoColorBalance = UsesColorBalance(cal, version);
         if (DoColorBalance)
         {
             static Vector2 Shift(double[] pair) => new(.14f * (float)pair[0], .14f * (float)pair[1]);
-            BalanceShadows = Shift(cal.ColorBalanceShadows);
-            BalanceMidtones = Shift(cal.ColorBalanceMidtones);
-            BalanceHighlights = Shift(cal.ColorBalanceHighlights);
+            bool cinema = cal.RenderWorkflow == RenderWorkflowMode.CinemaDi;
+            BalanceShadows = Shift(cinema ? finish.ColorBalanceShadows : cal.ModernSettings.ColorBalanceShadows);
+            BalanceMidtones = Shift(cinema ? finish.ColorBalanceMidtones : cal.ModernSettings.ColorBalanceMidtones);
+            BalanceHighlights = Shift(cinema ? finish.ColorBalanceHighlights : cal.ModernSettings.ColorBalanceHighlights);
         }
         SoftContrastAmount = Math.Clamp((float)display.Contrast * .9f, -.95f, .95f);
 

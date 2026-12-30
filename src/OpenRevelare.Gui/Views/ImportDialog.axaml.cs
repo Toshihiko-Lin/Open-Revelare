@@ -41,7 +41,7 @@ public partial class ImportDialog : Window
     public bool AddToCurrent => _acceptedDestination ?? CurrentRollChoice.IsChecked == true;
     public static readonly FuncValueConverter<string, string> RemoveName =
         new(path => Loc.T("移除文件") + " · " + Path.GetFileName(path));
-    private bool UsesRgbLight => LightSourceChoice.SelectedIndex == 1;
+    private bool UsesRgbLight => RgbLightChoice?.IsChecked == true;
 
     public static readonly FuncValueConverter<string, string> FileName = new(path => Path.GetFileName(path) ?? "");
     public static readonly FuncValueConverter<string, string> Folder = new(path => Path.GetDirectoryName(path) ?? "");
@@ -125,9 +125,11 @@ public partial class ImportDialog : Window
 
     private void OnWorkflowChanged(object? sender, RoutedEventArgs e)
     {
-        if (CaptureModeChoice is not null && SelectedCaptureMode == CaptureWorkflowMode.CameraRgbLight
-            && sender is RadioButton { GroupName: "film" })
-            _ = CheckCaptureAsync();
+        if (CaptureModeChoice is not null && sender is RadioButton { GroupName: "film" })
+        {
+            if (UsingSavedRgbProfile) _ = CheckCaptureAsync();
+            RefreshTemporaryRgbValidation();
+        }
         else UpdateReadyUi();
     }
 
@@ -137,7 +139,7 @@ public partial class ImportDialog : Window
         ImportProcessingOptions.IsVisible = !AddToCurrent;
         if (!AddToCurrent) QueueLensDetection();
         _ = CheckCaptureAsync();
-        _ = CheckCalibrationAsync();
+        RefreshTemporaryRgbValidation();
     }
 
     private async Task AddPathsAsync(IEnumerable<string> paths)
@@ -191,14 +193,12 @@ public partial class ImportDialog : Window
     private void UpdateReadyUi()
     {
         if (OkBtn is null || ReadyHint is null) return;
-        AdvancedOpticsExpander.IsVisible = AllowsPathA;
-        bool rgb = AllowsPathA && UsesRgbLight;
+        UpdateRgbPanel();
+        bool rgb = UsesTemporaryRgbFolder;
         string issue = !rgb || (_calState == CalState.Valid && _calPendingFolder == CalEdit.Text) ? ""
             : _calState == CalState.Checking ? Loc.T("正在查找 RGB 校正图…") : Loc.T("请选择包含 RGB 校正图的文件夹。");
         CalDetect.IsVisible = rgb;
         CalDetect.Text = _calMessage ?? issue;
-        AdvancedOpticsExpander.Header = UsesRgbLight ? Loc.T("翻拍光源 · RGB 合成光") : Loc.T("翻拍光源 · 白光");
-        if (rgb) AdvancedOpticsExpander.IsExpanded = true;
         if (!AddToCurrent && _captureBlocker.Length > 0) issue = _captureBlocker;
         if (_scanCount > 0 && _scanCount < Files.Count) issue = Loc.T("请将扫描件和相机 RAW 分卷导入。");
 
@@ -218,11 +218,10 @@ public partial class ImportDialog : Window
         ReadyHint.IsVisible = issue.Length > 0;
     }
 
-    private void OnLightSourceChanged(object? sender, SelectionChangedEventArgs e)
+    private void RefreshTemporaryRgbValidation()
     {
-        if (CalRow is null) return;
-        CalRow.IsVisible = UsesRgbLight;
-        _ = CheckCalibrationAsync();
+        if (_calPendingFolder != TemporaryRgbFolder) _ = CheckCalibrationAsync();
+        else UpdateReadyUi();
     }
 
     private async void OnPickCal(object? sender, RoutedEventArgs e)
@@ -236,7 +235,7 @@ public partial class ImportDialog : Window
     private async Task CheckCalibrationAsync()
     {
         int generation = ++_calRequestGen;
-        string? folder = _calPendingFolder = AddToCurrent || !UsesRgbLight ? null : CalEdit.Text;
+        string? folder = _calPendingFolder = TemporaryRgbFolder;
         _calMessage = null;
         _calState = string.IsNullOrWhiteSpace(folder) ? CalState.Idle : CalState.Checking;
         UpdateReadyUi();
@@ -269,7 +268,7 @@ public partial class ImportDialog : Window
         UpdateReadyUi();
         if (!OkBtn.IsEnabled) return;
         var request = new Submission(Files.ToArray(), AddToCurrent, FilmTypeChoice, SplitChk.IsChecked == true,
-            AutoInvertChk.IsChecked == true, AllowsPathA && UsesRgbLight ? _calPendingFolder : null);
+            AutoInvertChk.IsChecked == true, UsesTemporaryRgbFolder ? _calPendingFolder : null);
         _acceptingImport = true;
         OkBtn.IsEnabled = false;
         try

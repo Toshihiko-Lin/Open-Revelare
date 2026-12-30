@@ -1,8 +1,11 @@
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
+using Avalonia.Input.Raw;
+using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using OpenRevelare.Core;
@@ -36,6 +39,9 @@ public class R25CinemaAdaptiveTests(ITestOutputHelper output)
     public Task Trim_stays_paired_when_resized_revealed_and_dragged() => WithCinema((w, vm) =>
     {
         vm.SelectedDiNode = 3;
+        vm.SetDiColorBalance(0, .995, -.099);
+        vm.SetDiColorBalance(1, -.6, .8);
+        vm.SetDiColorBalance(2, .6, -.8);
         foreach (var (width, height) in new[] { (1000, 700), (1280, 800), (1440, 900), (1920, 1080), (2560, 1440) })
         {
             (w.Width, w.Height) = (width, height);
@@ -66,6 +72,16 @@ public class R25CinemaAdaptiveTests(ITestOutputHelper output)
         CheckTrim(w);
         Drag(w, w.CinemaFocusViewerBtn, default);
         CheckTrim(w);
+        (w.Width, w.Height) = (1000, 700);
+        Layout(w);
+        CheckTrim(w);
+        vm.Monochrome = true;
+        Layout(w);
+        CheckTrim(w);
+        Assert.False(w.TrimWheelsHost.IsEffectivelyVisible);
+        Assert.False(w.DiWheelShadows.IsEffectivelyVisible);
+        Assert.False(w.DiWheelMidtones.IsEffectivelyVisible);
+        Assert.False(w.DiWheelHighlights.IsEffectivelyVisible);
     });
 
     private void CheckTrim(MainWindow w)
@@ -79,12 +95,28 @@ public class R25CinemaAdaptiveTests(ITestOutputHelper output)
         Rect pair = Inside(deck, slot), left = Inside(curveScroll, slot), right = Inside(sliderScroll, slot);
         var plot = w.Curves.FindControl<CurveCanvas>("Canvas")!;
         double gap = right.Left - left.Right;
+        bool colour = w.TrimWheelsHost.IsEffectivelyVisible;
+        bool wide = colour && slot.Bounds.Width >= 620 && slot.Bounds.Height >= 192 &&
+            !w.GradingConsole.Classes.Contains("focusConsole");
         output.WriteLine($"{w.Bounds.Size} slot={slot.Bounds.Size} pair={pair} curve={left.Size} gap={gap:F1} sliders={right.Size} plot={Inside(plot, slot).Size} viewer={w.PreviewViewport.Bounds.Size} graph={w.GraphWires.Topology} {w.GraphNetwork.Bounds.Size}");
         Assert.InRange(Math.Abs(pair.Center.X - slot.Bounds.Width / 2), 0, 1);
-        Assert.InRange(pair.Width, Math.Min(510, slot.Bounds.Width) - 1, 821);
+        Assert.InRange(pair.Width, Math.Min(510, slot.Bounds.Width) - 1, wide ? 1081 : 821);
         Assert.InRange(Math.Abs(pair.Left - left.Left) + Math.Abs(pair.Right - right.Right), 0, 1);
-        Assert.InRange(gap, 7, 21);
-        Assert.InRange(left.Width / pair.Width, .28, .45);
+        if (wide)
+        {
+            Assert.Same(w.TrimWheelsSlot, w.TrimWheelsHost.Parent);
+            Rect wheels = Inside(w.TrimWheelsHost, slot);
+            Assert.InRange(wheels.Left - left.Right, 12, 18);
+            Assert.InRange(right.Left - wheels.Right, 12, 18);
+        }
+        else
+        {
+            Assert.Equal(0, deck.ColumnDefinitions[2].ActualWidth);
+            Assert.Equal(0, deck.ColumnDefinitions[3].ActualWidth);
+            Assert.Same(w.TrimRightStack, w.TrimWheelsHost.Parent);
+            Assert.InRange(gap, 7, 21);
+            Assert.InRange(left.Width / pair.Width, .28, .45);
+        }
         Assert.InRange(sliders.Bounds.Width, 168, 461);
         Assert.Null(w.ConsoleScale.LayoutTransform);
         Assert.Null(w.TrimScale.LayoutTransform);
@@ -98,14 +130,140 @@ public class R25CinemaAdaptiveTests(ITestOutputHelper output)
         if (slot.Bounds.Height >= 192) Assert.InRange(plot.Bounds.Width / plot.Bounds.Height, .75, 1.5);
         var canvas = Inside(plot, curve);
         double edge = 0;
-        foreach (string name in new[] { "BtnW", "BtnR", "BtnG", "BtnB", "BtnReset" })
+        string[] curveButtons = colour ? ["BtnW", "BtnR", "BtnG", "BtnB", "BtnReset"] : ["BtnW", "BtnReset"];
+        foreach (string name in curveButtons)
         {
             Rect button = Inside(w.Curves.FindControl<Control>(name)!, curve);
             Assert.True(button.Left >= edge && button.Bottom <= canvas.Top, name);
             edge = button.Right;
         }
         Assert.True(Inside(w.Curves.FindControl<CheckBox>("PreserveChk")!, curve).Top >= canvas.Bottom);
+
+        if (!colour) return;
+        var wheelsBounds = new[] { w.DiWheelShadows, w.DiWheelMidtones, w.DiWheelHighlights }
+            .Select(wheel => Inside(wheel, slot)).ToArray();
+        Assert.All(wheelsBounds, wheel =>
+        {
+            Assert.Equal(wheel.Width, wheel.Height);
+            Assert.InRange(wheel.Width, wide ? 64 : 44, wide ? 118 : 88);
+            Assert.Equal(wheelsBounds[0].Top, wheel.Top);
+        });
+        Assert.True(wheelsBounds[0].Right <= wheelsBounds[1].Left && wheelsBounds[1].Right <= wheelsBounds[2].Left,
+            $"Wheels overlap in {w.DiBalanceWheelsGrid.Bounds.Size}: {string.Join(" | ", wheelsBounds)}");
+        foreach (var readout in new[] { w.DiReadShadows, w.DiReadMidtones, w.DiReadHighlights })
+        {
+            Inside(readout, (Control)readout.Parent!);
+            Inside(readout, slot);
+            Assert.InRange(readout.TextLayout.Width, 1, readout.Bounds.Width + 1);
+        }
+        if (!wide)
+        {
+            Assert.True(w.TrimWheelsHost.Bounds.Bottom <= sliders.Bounds.Top);
+            if (slot.Bounds.Height < 192) Assert.True(sliderScroll.Extent.Height > sliderScroll.Viewport.Height);
+        }
     }
+
+    [AvaloniaFact]
+    public Task Wheels_edit_output_trim_with_undo_bypass_reset_and_scene_sync() => WithCinema((w, vm) =>
+    {
+        vm.SelectedDiNode = (int)DiNodeId.OutputTrim;
+        Layout(w);
+        Assert.False(w.DiModified03.IsVisible);
+        Assert.False(w.DiPower03.IsEnabled);
+        Assert.False(w.DiResetBalanceBtn.IsEnabled);
+
+        DragWheel(w.DiWheelShadows, new Vector(9, -4));
+        double[] shadows = [.. vm.DiBalanceShadows];
+        Assert.True(shadows[0] > 0 && shadows[1] > 0);
+        Assert.Equal(vm.DiBalanceShadowsReadout, w.DiReadShadows.Text);
+        Assert.Equal(w.DiReadShadows.Text, AutomationProperties.GetHelpText(w.DiWheelShadows));
+        Assert.True(w.DiModified03.IsVisible && w.DiPower03.IsEnabled && w.DiResetBalanceBtn.IsEnabled);
+        Assert.Equal(Loc.T("色彩平衡"), vm.DiTrimStatus);
+        vm.Undo();
+        Assert.False(vm.HasDiColorBalance);
+        vm.Redo();
+        Assert.Equal(shadows, vm.DiBalanceShadows);
+
+        DragWheel(w.DiWheelMidtones, new Vector(9, -4), RawInputModifiers.Shift);
+        Assert.Equal(shadows[0] / 4, vm.DiBalanceMidtones[0], 8);
+        Assert.Equal(shadows[1] / 4, vm.DiBalanceMidtones[1], 8);
+        Assert.True(w.DiWheelHighlights.Focus());
+        Press(Key.Left);
+        Press(Key.Down, RawInputModifiers.Shift);
+        Assert.Equal(new double[] { -.05, -.01 }, vm.DiBalanceHighlights);
+
+        var original = vm.RenderParamsForTest();
+        w.DiPower03.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Assert.True(vm.PreviewBypass.Trim);
+        Assert.False(vm.PreviewBypass.ApplyPreviewBypass(original).ActiveFinish.HasColorBalance);
+        vm.DiBypassNode03 = false;
+        vm.DiBypassAll = true;
+        Assert.False(vm.PreviewBypass.ApplyPreviewBypass(original).ActiveFinish.HasColorBalance);
+        Assert.True(original.ActiveFinish.HasColorBalance);
+        vm.DiBypassAll = false;
+
+        var center = Center(w.DiWheelShadows);
+        for (int i = 0; i < 2; i++)
+        {
+            w.MouseDown(center, MouseButton.Left);
+            w.MouseUp(center, MouseButton.Left);
+        }
+        Assert.False(vm.HasDiShadowsBalance);
+        vm.Undo();
+        Assert.Equal(shadows, vm.DiBalanceShadows);
+        Assert.True(w.DiWheelHighlights.Focus());
+        Press(Key.Home);
+        Assert.False(vm.HasDiHighlightsBalance);
+        vm.ResetDiColorBalance(1);
+        Assert.False(vm.HasDiMidtonesBalance);
+        vm.Undo();
+        Assert.True(vm.HasDiMidtonesBalance);
+        w.DiResetBalanceBtn.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Assert.False(vm.HasDiColorBalance);
+        Assert.False(w.DiModified03.IsVisible || w.DiPower03.IsEnabled);
+        vm.Undo();
+        Assert.True(vm.HasDiColorBalance);
+
+        vm.CinemaBranch = CinemaDiRenderBranch.FilmPrint;
+        vm.SetDiColorBalance(0, -.3, -.4);
+        vm.CinemaBranch = CinemaDiRenderBranch.DigitalCinema;
+        Assert.Equal(shadows, vm.DiBalanceShadows);
+        vm.CinemaBranch = CinemaDiRenderBranch.FilmPrint;
+        Assert.Equal(new double[] { -.3, -.4 }, vm.DiBalanceShadows);
+        Assert.Equal("-30 / -40", w.DiReadShadows.Text);
+        vm.Sync.SceneTone = true;
+        vm.Sync.DiPrintLut = true;
+        vm.ApplySceneToRoll();
+        var target = vm.Frames.Single(f => f != vm.CurrentFrame).Params;
+        Assert.Equal(CinemaDiRenderBranch.FilmPrint, target.CinemaDiSettings.RenderBranch);
+        Assert.Equal(vm.DiBalanceShadows, target.ActiveFinish.ColorBalanceShadows);
+        Assert.Equal(vm.DiBalanceMidtones, target.ActiveFinish.ColorBalanceMidtones);
+        Assert.Equal(vm.DiBalanceHighlights, target.ActiveFinish.ColorBalanceHighlights);
+        Assert.False(target.CinemaDiSettings.Finish.HasColorBalance);
+        vm.Monochrome = true;
+        vm.SetDiColorBalance(0, .6, .5);
+        vm.ResetDiColorBalance();
+        vm.ApplySceneToRoll();
+        Assert.Equal(new double[] { -.3, -.4 }, vm.DiBalanceShadows);
+        Assert.False(vm.CanBypassDiNode(DiNodeId.OutputTrim));
+
+        Point Center(Control wheel) => wheel.TranslatePoint(new Point(wheel.Bounds.Width / 2, wheel.Bounds.Height / 2), w)!.Value;
+
+        void DragWheel(Control wheel, Vector delta, RawInputModifiers modifiers = RawInputModifiers.None)
+        {
+            var point = Center(wheel);
+            w.MouseDown(point, MouseButton.Left);
+            w.MouseMove(point + delta * .5, modifiers | RawInputModifiers.LeftMouseButton);
+            w.MouseMove(point + delta, modifiers | RawInputModifiers.LeftMouseButton);
+            w.MouseUp(point + delta, MouseButton.Left);
+        }
+
+        void Press(Key key, RawInputModifiers modifiers = RawInputModifiers.None)
+        {
+            w.KeyPress(key, modifiers, PhysicalKey.None, null);
+            w.KeyRelease(key, modifiers, PhysicalKey.None, null);
+        }
+    });
 
     [AvaloniaFact]
     public Task Graph_tracks_splitters_and_focus_with_a_live_log_tap() => WithCinema((w, vm) =>

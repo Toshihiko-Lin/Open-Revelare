@@ -81,6 +81,214 @@ public sealed class CaptureImportTests : IDisposable
         return Assert.IsType<ImportConfig>(dialog.Result);
     }
 
+    private DeviceCalibrationProfile SaveOpticalProfile(DeviceCalibrationCapability capability, params CalibrationReferenceRole[] roles)
+    {
+        var references = roles.Select(role =>
+        {
+            string path = Path.Combine(_root, $"{Guid.NewGuid():N}-{role}.CR3");
+            File.WriteAllText(path, role.ToString());
+            return DeviceCalibrationStore.Register(role, path);
+        }).ToArray();
+        var profile = new DeviceCalibrationProfile { Name = Guid.NewGuid().ToString("N"), DeviceModel = "Camera",
+            Capability = capability, References = references };
+        _store.Save(profile);
+        return profile;
+    }
+
+    private DeviceCalibrationProfile SaveRgbProfile() => SaveOpticalProfile(DeviceCalibrationCapability.CameraRgbLight,
+        CalibrationReferenceRole.RgbLightRed, CalibrationReferenceRole.RgbLightGreen, CalibrationReferenceRole.RgbLightBlue);
+
+    [AvaloniaFact]
+    public async Task Inline_rgb_uses_the_preferred_saved_profile_without_a_folder()
+    {
+        var other = SaveRgbProfile();
+        var rgb = SaveRgbProfile();
+        var dialog = new ImportDialog([], true, new ImportLensPreview(_ => Task.FromResult<ImportLensPreviewResult?>(null)));
+        dialog.Show();
+        try
+        {
+            Settings.Current.LastCameraCaptureProfileId = rgb.Id;
+            Assert.True(dialog.WhiteLightChoice.IsChecked);
+            dialog.CalEdit.Text = "previously selected folder";
+            dialog.RgbLightChoice.IsChecked = true;
+            Assert.Equal($"{rgb.Name} · {rgb.DeviceModel}", dialog.RgbProfileChoice.SelectedItem);
+            Assert.Equal(dialog.RgbProfileChoice.SelectedItem, dialog.CaptureProfileChoice.SelectedItem);
+            Assert.Equal(1, dialog.CaptureModeChoice.SelectedIndex);
+            Assert.True(dialog.RgbCalibrationPanel.IsVisible);
+            Assert.False(dialog.CalRow.IsVisible);
+            Assert.False(dialog.OkBtn.IsEnabled);
+            dialog.Files.Add("frame.CR3");
+            await WaitForCheck(dialog);
+            Assert.Contains(Loc.T("红、绿、蓝参考图已就绪。"), dialog.RgbProfileStatus.Text);
+            var cfg = Accept(dialog);
+            Assert.True(cfg.PathA);
+            Assert.Null(cfg.CalDir);
+            Assert.Equal(rgb.Id, cfg.CaptureProfile!.Id);
+            Assert.Equal(rgb.References.Select(r => r.Path), cfg.CalRgbPaths);
+        }
+        finally
+        {
+            if (dialog.IsVisible) dialog.Close();
+            _store.Delete(rgb.Id);
+            _store.Delete(other.Id);
+        }
+    }
+
+    [AvaloniaTheory]
+    [InlineData(0)]
+    [InlineData(1)]
+    public async Task White_restores_the_previous_capture_profile_and_mode(int whiteMode)
+    {
+        var flat = SaveOpticalProfile(DeviceCalibrationCapability.CameraFlatField, CalibrationReferenceRole.FlatField);
+        var rgb = SaveRgbProfile();
+        var dialog = Dialog("frame.CR3");
+        dialog.Show();
+        try
+        {
+            Select(dialog, flat);
+            dialog.CaptureModeChoice.SelectedIndex = whiteMode;
+            dialog.RgbLightChoice.IsChecked = true;
+            dialog.RgbProfileChoice.SelectedItem = $"{rgb.Name} · {rgb.DeviceModel}";
+            Assert.Equal(dialog.RgbProfileChoice.SelectedItem, dialog.CaptureProfileChoice.SelectedItem);
+            dialog.CaptureModeChoice.SelectedIndex = 0;
+            Assert.True(dialog.WhiteLightChoice.IsChecked);
+            Assert.False(dialog.RgbCalibrationPanel.IsVisible);
+            dialog.CaptureModeChoice.SelectedIndex = 1;
+            Assert.True(dialog.RgbLightChoice.IsChecked);
+            dialog.WhiteLightChoice.IsChecked = true;
+            Assert.Equal($"{flat.Name} · {flat.DeviceModel}", dialog.CaptureProfileChoice.SelectedItem);
+            Assert.Equal(whiteMode, dialog.CaptureModeChoice.SelectedIndex);
+            Assert.False(dialog.RgbCalibrationPanel.IsVisible);
+            await WaitForCheck(dialog);
+            var cfg = Accept(dialog);
+            Assert.False(cfg.PathA);
+            Assert.Null(cfg.CalDir);
+            Assert.Null(cfg.CalRgbPaths);
+            Assert.Equal(whiteMode == 1, cfg.LccEnabled);
+        }
+        finally
+        {
+            if (dialog.IsVisible) dialog.Close();
+            _store.Delete(rgb.Id);
+            _store.Delete(flat.Id);
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task Temporary_rgb_folder_validates_and_ignores_a_result_from_an_earlier_selection()
+    {
+        var rgb = SaveRgbProfile();
+        var flat = SaveOpticalProfile(DeviceCalibrationCapability.CameraFlatField, CalibrationReferenceRole.FlatField);
+        var stale = new TaskCompletionSource<(string, string, string)>();
+        var dialog = Dialog("frame.CR3");
+        dialog.IdentifyRgbAsync = _ => stale.Task;
+        dialog.Show();
+        try
+        {
+            Select(dialog, flat);
+            dialog.RgbLightChoice.IsChecked = true;
+            dialog.RgbProfileChoice.SelectedItem = Loc.T("临时选择 RGB 文件夹…");
+            Assert.True(dialog.CalRow.IsVisible);
+            Assert.Equal($"{flat.Name} · {flat.DeviceModel}", dialog.CaptureProfileChoice.SelectedItem);
+            dialog.CalEdit.Text = "old RGB folder";
+            Assert.False(dialog.OkBtn.IsEnabled);
+            dialog.RgbProfileChoice.SelectedItem = $"{rgb.Name} · {rgb.DeviceModel}";
+            await WaitForCheck(dialog);
+            Assert.True(dialog.OkBtn.IsEnabled);
+            dialog.IdentifyRgbAsync = _ => Task.FromException<(string, string, string)>(new IOException("missing RGB"));
+            dialog.RgbProfileChoice.SelectedItem = Loc.T("临时选择 RGB 文件夹…");
+            dialog.CalEdit.Text = "bad RGB folder";
+            stale.SetResult(("old-R", "old-G", "old-B"));
+            await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+            await WaitForCheck(dialog);
+            Assert.Contains("missing RGB", dialog.CalDetect.Text);
+            Assert.False(dialog.OkBtn.IsEnabled);
+            dialog.IdentifyRgbAsync = _ => Task.FromResult(("r", "g", "b"));
+            dialog.CalEdit.Text = "valid RGB folder";
+            var cfg = Accept(dialog);
+            Assert.True(cfg.PathA);
+            Assert.Equal("valid RGB folder", cfg.CalDir);
+            Assert.Null(cfg.CalRgbPaths);
+            Assert.True(cfg.LccEnabled);
+            Assert.Equal(flat.References.Single().Path, cfg.LccPath);
+        }
+        finally
+        {
+            if (dialog.IsVisible) dialog.Close();
+            _store.Delete(rgb.Id);
+            _store.Delete(flat.Id);
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task Rgb_shortcut_opens_a_clean_rgb_editor_and_applies_the_new_profile()
+    {
+        var dialog = Dialog("frame.CR3");
+        dialog.Show();
+        DeviceCalibrationDialog? manager = null;
+        try
+        {
+            dialog.RgbLightChoice.IsChecked = true;
+            var shortcut = dialog.CreateRgbProfileButton.IsEffectivelyVisible
+                ? dialog.CreateRgbProfileButton : dialog.CreateOrManageRgbProfileButton;
+            Assert.True(shortcut.IsEffectivelyVisible);
+            shortcut.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Dispatcher.UIThread.RunJobs();
+            manager = Assert.IsType<DeviceCalibrationDialog>(Assert.Single(dialog.OwnedWindows));
+            Assert.True(manager.GetVisualDescendants().OfType<StackPanel>().Single(p => p.Name == "EditorView").IsVisible);
+            Assert.False(manager.IsDirty);
+            var roles = new[] { CalibrationReferenceRole.RgbLightRed, CalibrationReferenceRole.RgbLightGreen, CalibrationReferenceRole.RgbLightBlue };
+            var files = roles.Select(role =>
+            {
+                string path = Path.Combine(_root, $"{role}.dng");
+                CfaDngFixture.WriteCfaDng(path, 160, 128, signal: (_, _) => 1000, includeExposure: true);
+                return (role, path);
+            }).ToArray();
+            await manager.RegisterCameraReferences(files, [[1, .1, .1], [.1, 1, .1], [.1, .1, 1]]);
+            manager.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "SaveAndSelectButton")
+                .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Dispatcher.UIThread.RunJobs();
+            await WaitForCheck(dialog);
+            var cfg = Accept(dialog);
+            Assert.NotNull(manager.SelectedProfileId);
+            Assert.Equal(manager.SelectedProfileId, cfg.CaptureProfile!.Id);
+            Assert.Equal(CaptureWorkflowMode.CameraRgbLight, cfg.CaptureMode);
+            Assert.Equal(files.Select(f => f.path), cfg.CalRgbPaths);
+        }
+        finally
+        {
+            if (dialog.IsVisible) dialog.Close();
+            if (manager?.SelectedProfileId is { } id) _store.Delete(id);
+        }
+    }
+
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task New_imports_choose_the_station_for_the_film_and_existing_rolls_open_in_develop(bool positive)
+    {
+        string source = Path.Combine(_root, "frame.tif");
+        File.Copy(PhaseBRoll.Source(), source);
+        using var vm = new MainViewModel();
+        var window = new MainWindow { DataContext = vm };
+        try
+        {
+            Task Invoke(string method, object argument) => (Task)typeof(MainWindow)
+                .GetMethod(method, BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(window, [argument])!;
+            var cfg = new ImportConfig { IsPositiveFilm = positive, AutoInvert = false, Paths = { source } };
+            Assert.Equal(WorkbenchView.Library, vm.ActiveWorkbenchView);
+            vm.EnterAfterNewImport();
+            Assert.Equal(WorkbenchView.Library, vm.ActiveWorkbenchView);
+            await Invoke("ImportConfigurationAsync", cfg);
+            await PhaseBRoll.Settle(vm);
+            Assert.Equal(positive ? WorkbenchView.Develop : WorkbenchView.FilmCalibration, vm.ActiveWorkbenchView);
+            await vm.EnterLibraryAsync();
+            await Invoke("OnLibraryOpenRequested", new RollCard(Assert.IsType<Catalog.Roll>(vm.CurrentRoll)));
+            Assert.Equal(WorkbenchView.Develop, vm.ActiveWorkbenchView);
+        }
+        finally { window.DataContext = null; window.Close(); }
+    }
+
     [Fact]
     public void Storage_checks_cross_folder_project_and_active_references_before_deleting()
     {
@@ -211,8 +419,12 @@ public sealed class CaptureImportTests : IDisposable
         {
             Select(dialog, rgb);
             await WaitForCheck(dialog);
-            Assert.False(dialog.AdvancedOpticsExpander.IsVisible);
+            Assert.True(dialog.LightSourceSection.IsVisible);
+            Assert.True(dialog.RgbLightChoice.IsChecked);
+            Assert.True(dialog.RgbCalibrationPanel.IsVisible);
+            Assert.False(dialog.CalRow.IsVisible);
             dialog.Film1.IsChecked = true;
+            Assert.False(dialog.LightSourceSection.IsVisible);
             Assert.False(dialog.OkBtn.IsEnabled);
             Assert.Contains("RGB", dialog.ReadyHint.Text);
             dialog.Film0.IsChecked = true;
@@ -256,7 +468,8 @@ public sealed class CaptureImportTests : IDisposable
             dialog.Files.Add(source);
             Select(dialog, white);
             await WaitForCheck(dialog);
-            Assert.True(dialog.AdvancedOpticsExpander.IsVisible);
+            Assert.True(dialog.LightSourceSection.IsVisible);
+            Assert.True(dialog.WhiteLightChoice.IsChecked);
             var whiteConfig = Accept(dialog);
             Assert.True(whiteConfig.LccEnabled);
             Assert.False(whiteConfig.PathA);
@@ -374,8 +587,8 @@ public sealed class CaptureImportTests : IDisposable
             dialog.Show();
             try
             {
-                Assert.Contains("3", ToolTip.GetTip(dialog.LightSourceChoice)?.ToString());
-                dialog.LightSourceChoice.SelectedIndex = 1;
+                Assert.NotNull(ToolTip.GetTip(dialog.RgbLightChoice));
+                dialog.RgbLightChoice.IsChecked = true;
                 Assert.False(dialog.OkBtn.IsEnabled);
                 if (mono)
                 {
@@ -384,7 +597,7 @@ public sealed class CaptureImportTests : IDisposable
                     Assert.True(dialog.OkBtn.IsEnabled);
                 }
                 (mono ? dialog.Film3 : dialog.Film1).IsChecked = true;
-                Assert.False(dialog.AdvancedOpticsExpander.IsVisible);
+                Assert.False(dialog.LightSourceSection.IsVisible);
                 var config = Accept(dialog);
                 Assert.True(config.IsPositiveFilm);
                 Assert.False(config.PathA);
@@ -417,12 +630,12 @@ public sealed class CaptureImportTests : IDisposable
         dialog.Show();
         try
         {
-            dialog.LightSourceChoice.SelectedIndex = 1;
+            dialog.RgbLightChoice.IsChecked = true;
             dialog.Manual.IsChecked = true;
             dialog.SplitChk.IsChecked = true;
             Select(dialog, profile);
             await WaitForCheck(dialog);
-            Assert.False(dialog.AdvancedOpticsExpander.IsVisible);
+            Assert.False(dialog.LightSourceSection.IsVisible);
             var config = Accept(dialog);
             Assert.Equal(profile.Id, config.CaptureProfile!.Id);
             Assert.Equal(CaptureWorkflowMode.ScannerInputIcc, config.CaptureMode);

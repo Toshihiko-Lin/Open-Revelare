@@ -91,7 +91,7 @@ internal sealed partial class DeviceCalibrationDialog
         return new DockPanel { Children = { header, utilities, library } };
     }
 
-    private Task StartGoal(Goal goal)
+    private void SelectGoal(Goal goal)
     {
         bool scanner = goal is Goal.ScannerInputIcc or Goal.ScannerMeasuredDensity;
         bool density = goal == Goal.ScannerMeasuredDensity;
@@ -105,7 +105,6 @@ internal sealed partial class DeviceCalibrationDialog
             Scanner = density ? new() { Mode = ScannerAcquisitionMode.Transmission, Workflow = ScannerCalibrationWorkflow.MeasuredDensity } : new(),
         });
         Report(Loc.T("新配置尚未保存。"));
-        return Task.CompletedTask;
     }
 
     private void BuildWizard(Control scannerFields)
@@ -131,7 +130,11 @@ internal sealed partial class DeviceCalibrationDialog
             if (goal != Goal.Unspecified) _titles[goal] = Loc.T(title);
             var button = Action(title, () =>
             {
-                if (goal != Goal.Unspecified) return StartGoal(goal);
+                if (goal != Goal.Unspecified)
+                {
+                    SelectGoal(goal);
+                    return Task.CompletedTask;
+                }
                 LoadChart(null);
                 return Task.CompletedTask;
             }, name);

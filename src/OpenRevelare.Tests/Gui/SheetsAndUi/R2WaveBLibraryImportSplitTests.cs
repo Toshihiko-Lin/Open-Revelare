@@ -351,7 +351,7 @@ public sealed class R2WaveBLibraryImportSplitTests
         {
             Assert.InRange(dialog.FileList.Bounds.Height, 64, 90);
             Assert.Equal(36, dialog.OkBtn.Bounds.Height);
-            dialog.LightSourceChoice.SelectedIndex = 1;
+            dialog.RgbLightChoice.IsChecked = true;
             dialog.CalEdit.Text = "A";
             dialog.CalEdit.Text = "B";
             Assert.False(dialog.OkBtn.IsEnabled);
@@ -391,7 +391,7 @@ public sealed class R2WaveBLibraryImportSplitTests
             dialog.Files.RemoveAt(1);
             dialog.Film0.IsChecked = true;
             dialog.KeepWhole.IsChecked = true;
-            dialog.LightSourceChoice.SelectedIndex = 1;
+            dialog.RgbLightChoice.IsChecked = true;
             dialog.CurrentRollChoice.IsChecked = true;
             read.SetResult(null);
             await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);

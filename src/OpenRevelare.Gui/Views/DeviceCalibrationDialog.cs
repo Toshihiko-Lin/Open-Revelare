@@ -69,7 +69,7 @@ internal sealed partial class DeviceCalibrationDialog : Window
     private readonly ListBox _files = new() { MinHeight = 90, MaxHeight = 160 };
 
 
-    public DeviceCalibrationDialog(bool allowApplySelection = false, bool applyToRoll = false)
+    public DeviceCalibrationDialog(bool allowApplySelection = false, bool applyToRoll = false, DeviceCalibrationCapability? initialGoal = null)
     {
         Title = Loc.T("设备与色彩校准中心");
         Classes.Add("dialog");
@@ -213,7 +213,8 @@ internal sealed partial class DeviceCalibrationDialog : Window
             _validationCanvas.SetImage(null);
         };
         Opened += (_, _) => { try { Reload(); } catch (Exception ex) { Report(ex.Message); } };
-        Load(new());
+        if (initialGoal is { } goal) SelectGoal(goal);
+        else Load(new());
     }
 
     private static int IccAnswer(CaptureSignalState state) => state switch

@@ -60,11 +60,13 @@ public sealed class PhaseB2UiContractTests
             Assert.True(dialog.OkBtn.IsEnabled);
             dialog.SplitChk.IsChecked = true;
             Assert.Equal(Loc.T("分割…"), dialog.OkBtn.Content);
-            dialog.LightSourceChoice.SelectedIndex = 1;
-            Assert.True(dialog.AdvancedOpticsExpander.IsExpanded);
+            dialog.RgbLightChoice.IsChecked = true;
+            Assert.True(dialog.RgbCalibrationPanel.IsVisible);
+            Assert.True(dialog.CalRow.IsVisible);
             Assert.False(dialog.OkBtn.IsEnabled);
             dialog.CurrentRollChoice.IsChecked = true;
             Assert.False(dialog.ImportProcessingOptions.IsVisible);
+            Assert.False(dialog.LightSourceSection.IsVisible);
             Assert.True(dialog.OkBtn.IsEnabled);
             dialog.Files.Clear();
             Assert.True(dialog.EmptyDropHint.IsVisible);
@@ -192,7 +194,7 @@ public sealed class PhaseB2UiContractTests
             vm.EnterFilmCalibration();
             Assert.Equal(128, plot.Height);
             var capturePrep = Get<Expander>("CapturePrep");
-            Assert.False(capturePrep.IsExpanded);
+            Assert.True(capturePrep.IsExpanded);
             var lens = Get<Expander>("LensCorrectionExpander");
             Assert.Same(lens, Get<Border>("FilmCalibrationLensHost").Child);
             Assert.False(lens.IsExpanded);

@@ -53,6 +53,10 @@ public sealed class FinishAdjustments
     public double Highlights { get; set; }
     public double Shadows { get; set; }
     public double Saturation { get; set; }
+    // Per-zone [warmth, tint], normalized to [-1, 1].
+    public double[] ColorBalanceShadows { get; set; } = [0, 0];
+    public double[] ColorBalanceMidtones { get; set; } = [0, 0];
+    public double[] ColorBalanceHighlights { get; set; } = [0, 0];
     public List<(double X, double Y)> CurvePointsM { get; set; } = [];
     public List<(double X, double Y)> CurvePointsR { get; set; } = [];
     public List<(double X, double Y)> CurvePointsG { get; set; } = [];
@@ -61,13 +65,19 @@ public sealed class FinishAdjustments
     public bool CurveHasEndpoints { get; set; }
 
     [JsonIgnore]
+    public bool HasColorBalance => ModernModeSettings.HasShift(ColorBalanceShadows) ||
+        ModernModeSettings.HasShift(ColorBalanceMidtones) || ModernModeSettings.HasShift(ColorBalanceHighlights);
+
+    [JsonIgnore]
     public bool IsNeutral => BlackPoint == 0 && WhitePoint == 1 && Highlights == 0 && Shadows == 0 &&
-        Saturation == 0 && CurvePointsM.Count + CurvePointsR.Count + CurvePointsG.Count + CurvePointsB.Count == 0;
+        Saturation == 0 && !HasColorBalance && CurvePointsM.Count + CurvePointsR.Count + CurvePointsG.Count + CurvePointsB.Count == 0;
 
     public FinishAdjustments Clone() => new()
     {
         BlackPoint = BlackPoint, WhitePoint = WhitePoint, Highlights = Highlights, Shadows = Shadows,
         Saturation = Saturation, CurvePreserveHue = CurvePreserveHue, CurveHasEndpoints = CurveHasEndpoints,
+        ColorBalanceShadows = [.. ColorBalanceShadows], ColorBalanceMidtones = [.. ColorBalanceMidtones],
+        ColorBalanceHighlights = [.. ColorBalanceHighlights],
         CurvePointsM = [.. CurvePointsM], CurvePointsR = [.. CurvePointsR],
         CurvePointsG = [.. CurvePointsG], CurvePointsB = [.. CurvePointsB],
     };
@@ -79,10 +89,18 @@ public sealed class FinishAdjustments
         CurvePointsB.Clear();
     }
 
+    public void ResetColorBalance()
+    {
+        ColorBalanceShadows = [0, 0];
+        ColorBalanceMidtones = [0, 0];
+        ColorBalanceHighlights = [0, 0];
+    }
+
     public void Reset()
     {
         BlackPoint = Highlights = Shadows = Saturation = 0;
         WhitePoint = 1;
+        ResetColorBalance();
         CurvePointsM.Clear();
         ClearChannelCurves();
         CurvePreserveHue = true;
@@ -96,9 +114,19 @@ public sealed class FinishAdjustments
         WorkflowValidation.Scalar(Highlights, nameof(Highlights));
         WorkflowValidation.Scalar(Shadows, nameof(Shadows));
         WorkflowValidation.Scalar(Saturation, nameof(Saturation));
+        CheckBalance(ColorBalanceShadows, nameof(ColorBalanceShadows));
+        CheckBalance(ColorBalanceMidtones, nameof(ColorBalanceMidtones));
+        CheckBalance(ColorBalanceHighlights, nameof(ColorBalanceHighlights));
         foreach (var curve in new[] { CurvePointsM, CurvePointsR, CurvePointsG, CurvePointsB })
             if (curve is null || curve.Any(p => !double.IsFinite(p.X) || !double.IsFinite(p.Y)))
                 throw new ArgumentException("Expected finite curve coordinates.");
+
+        static void CheckBalance(double[] pair, string name)
+        {
+            if (pair is not { Length: 2 }) throw new ArgumentException("Expected warmth and tint.", name);
+            WorkflowValidation.Scalar(pair[0], name, -1, 1);
+            WorkflowValidation.Scalar(pair[1], name, -1, 1);
+        }
     }
 }
 

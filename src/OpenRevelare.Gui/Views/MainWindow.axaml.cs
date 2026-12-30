@@ -217,6 +217,7 @@ public partial class MainWindow : Window
             UpdateCinemaNodeThumbnails(Vm);
             if (DataContext is MainViewModel vm)
             {
+                UpdateDiNodes(vm);
                 // The engine behind PresentationColorManagement is Lazy ON PURPOSE, and this
                 // line is what defeated it: touching it here constructed LittleCMS during window
                 // construction, so a missing, quarantined or SHA-mismatched lcms2 threw out of
@@ -362,6 +363,8 @@ public partial class MainWindow : Window
                     }
                     if (args.PropertyName == nameof(MainViewModel.IsCinemaDiWorkflow)) UpdateFocusLutBar();
                     if (args.PropertyName == nameof(MainViewModel.SelectedDiNode)) SelectDiDeck(vm.SelectedDiNode);
+                    if (args.PropertyName == nameof(MainViewModel.IsColourRoll) && TrimDeck.IsVisible)
+                        LayoutTrimDeck(TrimScale.Bounds.Size);
                     if (args.PropertyName is nameof(MainViewModel.DiSignalStatusText) or nameof(MainViewModel.SelectedDiNode) or nameof(MainViewModel.Aces2Reference))
                         UpdateDiNodes(vm);
                     if (args.PropertyName == nameof(MainViewModel.CinemaNodePreviews)) UpdateCinemaNodeThumbnails(vm);
@@ -3011,7 +3014,7 @@ public partial class MainWindow : Window
             RollbackCapture(cfg);
             return;
         }
-        vm.EnterDevelop();
+        vm.EnterAfterNewImport();
     }
 
     private Task<bool> RunSplitPrePassAsync(ImportConfig cfg) =>

@@ -99,8 +99,6 @@ public partial class App : Avalonia.Application
             var startFiles = (desktop.Args ?? Array.Empty<string>()).Where(File.Exists).ToList();
             string? startProject = startFiles.FirstOrDefault(
                 f => string.Equals(Path.GetExtension(f), ".ncproj", StringComparison.OrdinalIgnoreCase));
-            // A roll named on the command line goes straight to 修片; otherwise the session starts
-            // on the wall (the view model's default), which only needs its cards loaded.
             if (startProject is not null)
                 Dispatcher.UIThread.Post(async () =>
                 {
@@ -114,7 +112,7 @@ public partial class App : Avalonia.Application
                     // be answered first is gone: TiffInputDetector reads what the file declares,
                     // and the preview offers a correction if it had to fall back on convention.
                     await vm.LoadRollAsync(startFiles);
-                    vm.EnterDevelop();
+                    vm.EnterAfterNewImport();
                 });
             else
                 Dispatcher.UIThread.Post(async () => await vm.EnterLibraryAsync());

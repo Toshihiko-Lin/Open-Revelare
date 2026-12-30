@@ -56,6 +56,9 @@ public partial class MainWindow
         DiLightR.Changing += value => Vm?.SetPrinterLightsAtomic(value, Vm.PrinterLightG, Vm.PrinterLightB);
         DiLightG.Changing += value => Vm?.SetPrinterLightsAtomic(Vm.PrinterLightR, value, Vm.PrinterLightB);
         DiLightB.Changing += value => Vm?.SetPrinterLightsAtomic(Vm.PrinterLightR, Vm.PrinterLightG, value);
+        WireBalanceWheel(DiWheelShadows, 0);
+        WireBalanceWheel(DiWheelMidtones, 1);
+        WireBalanceWheel(DiWheelHighlights, 2);
         TrimScale.SizeChanged += (_, e) => LayoutTrimDeck(e.NewSize);
         GraphWires.Cards = [DiCard00, DiCard01, DiCard02, DiCard03];
         GraphSlot.SizeChanged += (_, e) => LayoutGraphNetwork(e.NewSize);
@@ -66,6 +69,15 @@ public partial class MainWindow
         StockDeck.SizeChanged += (_, e) => LutImportDrawer.Width = Math.Clamp(e.NewSize.Width * .52, 220, 400);
         CinemaScopes.SizeChanged += (_, _) => ApplyScopeHeight();
     }
+
+    private void WireBalanceWheel(ColorBalanceWheel wheel, int zone)
+    {
+        wheel.InteractionStarted += () => Vm?.BeginInteractive();
+        wheel.InteractionEnded += () => Vm?.EndInteractive();
+        wheel.BalanceChanging += (warmth, tint) => Vm?.SetDiColorBalance(zone, warmth, tint);
+    }
+
+    private void OnResetDiColorBalanceClick(object? sender, RoutedEventArgs e) => Vm?.ResetDiColorBalance();
 
     private void OnCinemaSync(object? sender, RoutedEventArgs e) => SyncControllerButton.Flyout?.ShowAt(sender as Button ?? CinemaSync);
     private void OnCinemaBranch(object? sender, RoutedEventArgs e)
@@ -137,24 +149,9 @@ public partial class MainWindow
         UpdateFocusLutBar();
         if (!wasVisible && StockDeck.IsVisible && Vm is { } vm) RevealStock(vm.ActiveCinemaLut);
         bool showTrim = !scopes && !StockDeck.IsVisible;
-        if (showTrim && !TrimDeck.IsVisible) LayoutTrimDeck(TrimScale.Bounds.Size);
         TrimDeck.IsVisible = showTrim;
+        if (showTrim) LayoutTrimDeck(TrimScale.Bounds.Size);
         if (GradingConsole.IsVisible) LayoutCinemaDeck(GradingConsole.Width, ScopesTab.IsVisible);
-    }
-
-    private void LayoutTrimDeck(Size size)
-    {
-        if (size.Width <= 0 || size.Height <= 0) return;
-        double height = size.Height;
-        TrimCurvesScroll.MaxHeight = TrimSlidersScroll.MaxHeight = height;
-        bool compact = GradingConsole.Classes.Contains("focusConsole") || height < 192;
-        double pairWidth = Math.Min(size.Width, Math.Clamp(height * 3.1, 620, 820));
-        double curveWidth = Math.Clamp(Math.Min(height - 10, pairWidth * .44), 146, 280);
-        double gap = pairWidth < 460 ? 10 : pairWidth >= 660 ? 20 : 16;
-        TrimDeck.Width = Math.Min(pairWidth, curveWidth + gap + 460);
-        TrimDeck.ColumnDefinitions[1].Width = new(gap);
-        DiCurvesHost.Width = curveWidth;
-        DiCurvesHost.Height = Math.Clamp(height - 4, compact ? 100 : 168, Math.Min(260, curveWidth + 44));
     }
 
     private void SetGraphLayout(bool ribbon)

@@ -134,6 +134,39 @@ public partial class MainWindow
         UpdateDeckVisibility();
     }
 
+    private void LayoutTrimDeck(Size size)
+    {
+        if (size.Width <= 0 || size.Height <= 0) return;
+        double height = size.Height;
+        TrimCurvesScroll.MaxHeight = TrimSlidersScroll.MaxHeight = height;
+        bool compact = GradingConsole.Classes.Contains("focusConsole") || height < 192;
+        bool colour = Vm?.IsColourRoll == true;
+        bool wide = size.Width >= 620 && !compact && colour;
+        double deckWidth = Math.Min(size.Width, wide
+            ? Math.Clamp(height * 4.4, 720, 1080)
+            : Math.Clamp(height * 3.1, 620, 820));
+        double curveWidth = Math.Clamp(Math.Min(height - 10, deckWidth * (wide ? .33 : .44)), 146, 280);
+        double gap = wide ? 14 : deckWidth < 460 ? 10 : deckWidth >= 660 ? 20 : 16;
+        // Leave 168 DIP for the sliders plus the scrollbar when both share the narrow pane.
+        if (colour && !wide) curveWidth = Math.Min(curveWidth, Math.Max(146, deckWidth - gap - 184));
+        double wheelsWidth = wide ? deckWidth - curveWidth - 2 * gap - Math.Clamp(deckWidth * .29, 176, 275) : 0;
+        TrimDeck.Width = wide ? deckWidth : Math.Min(deckWidth, curveWidth + gap + 460);
+        TrimDeck.ColumnDefinitions[1].Width = new(gap);
+        TrimDeck.ColumnDefinitions[2].Width = new(wheelsWidth);
+        TrimDeck.ColumnDefinitions[3].Width = new(wide ? gap : 0);
+        DiCurvesHost.Width = curveWidth;
+        DiCurvesHost.Height = Math.Clamp(height - 4, compact ? 100 : 168, Math.Min(260, curveWidth + 44));
+
+        if (wide) WorkspaceControlHost.Transfer(TrimWheelsHost, TrimWheelsSlot);
+        else WorkspaceControlHost.Transfer(TrimWheelsHost, TrimRightStack, 0);
+        double rightWidth = TrimDeck.Width - curveWidth - gap;
+        double diameter = wide
+            ? Math.Clamp(Math.Min(height - 54, wheelsWidth / 3 - 8), 64, 118)
+            : Math.Clamp(Math.Min(height - 50, (rightWidth - 20) / 3), 44, 88);
+        DiWheelShadows.Width = DiWheelMidtones.Width = DiWheelHighlights.Width = diameter;
+        DiWheelShadows.Height = DiWheelMidtones.Height = DiWheelHighlights.Height = diameter;
+    }
+
     private void LayoutCinemaDeck(double width, bool two)
     {
         var settings = Settings.Current;

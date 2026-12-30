@@ -246,6 +246,9 @@ public partial class MainWindow
         if (!vm.IsCinemaDiWorkflow) return;
         RefreshGraph(vm);
         LightWheel.SetLights(vm.PrinterLightR, vm.PrinterLightG, vm.PrinterLightB);
+        DiWheelShadows.SetBalance(vm.DiBalanceShadows[0], vm.DiBalanceShadows[1]);
+        DiWheelMidtones.SetBalance(vm.DiBalanceMidtones[0], vm.DiBalanceMidtones[1]);
+        DiWheelHighlights.SetBalance(vm.DiBalanceHighlights[0], vm.DiBalanceHighlights[1]);
         DiLightR.SetLight(vm.PrinterLightR);
         DiLightG.SetLight(vm.PrinterLightG);
         DiLightB.SetLight(vm.PrinterLightB);

@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Headless.XUnit;
 using Avalonia.Interactivity;
+using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using OpenRevelare.Core;
@@ -75,25 +76,57 @@ public sealed class R2WaveCCalibrationTests
             Assert.Equal(vm.DMinLevel.ToString("F3"), Get<TextBlock>("DMinLevelReadout").Text);
             Assert.Equal(vm.DMaxLevel.ToString("F3"), Get<TextBlock>("DMaxLevelReadout").Text);
             Assert.Equal(18, Get<TextBlock>("DMinLevelReadout").FontSize);
-            vm.FilmBaseText = vm.HighlightConfidenceText = vm.GreyCardText = new string('X', 280);
+            Assert.Equal(18, Get<TextBlock>("DMaxLevelReadout").FontSize);
+            vm.FilmBaseText = string.Concat(Enumerable.Repeat("片基：物理片基 · 置信度 95% · 8/10 帧支持。", 8));
+            vm.HighlightConfidenceText = string.Concat(Enumerable.Repeat("Highlight reference measured across the roll. ", 8));
+            vm.GreyCardText = string.Concat(Enumerable.Repeat(Loc.T("高光：灰卡物理锚点 · Cineon 470 · 用户确认区域") + " ", 4));
             var details = Get<Button>("CalibrationDetails");
-            details.Flyout!.ShowAt(details);
+            var flyout = Assert.IsType<Flyout>(details.Flyout);
+            flyout.ShowAt(details);
             Dispatcher.UIThread.RunJobs();
+            var scroll = Assert.IsType<ScrollViewer>(flyout.Content);
+            var content = Assert.IsType<StackPanel>(scroll.Content);
+            var metrics = Assert.IsType<Grid>(content.Children[0]);
+            var densities = metrics.Children.OfType<TextBlock>().ToArray();
+            Assert.Equal(new[] { $"D_min  {vm.DMinLevel:F3}", $"D_max  {vm.DMaxLevel:F3}" }, densities.Select(t => t.Text));
+            Assert.All(densities, t => Assert.Equal(FontWeight.SemiBold, t.FontWeight));
+            var names = new[] { "FilmBaseTextReadout", "HighlightConfidenceTextReadout", "GreyCardTextReadout" };
+            var rows = content.Children.OfType<Grid>().Skip(1).Where(row => row.IsVisible).ToArray();
+            Assert.Equal(names.Length, rows.Length);
+            double bottom = metrics.Bounds.Bottom;
+            for (int i = 0; i < names.Length; i++)
+            {
+                var row = rows[i];
+                var value = row.Children.OfType<TextBlock>().Single(t => t.Name == names[i]);
+                var label = Assert.IsType<TextBlock>(row.Children[0]);
+                Assert.InRange(value.FontSize, 11, 13);
+                Assert.Equal(FontWeight.Normal, value.FontWeight);
+                Assert.Equal(TextAlignment.Left, value.TextAlignment);
+                Assert.Equal(TextWrapping.Wrap, value.TextWrapping);
+                Assert.True(value.Bounds.Height > value.LineHeight);
+                Assert.True(value.Bounds.Left >= label.Bounds.Right && value.Bounds.Right <= row.Bounds.Width);
+                Assert.True(row.Bounds.Top >= bottom && value.Bounds.Bottom <= row.Bounds.Height);
+                bottom = row.Bounds.Bottom;
+            }
+            Assert.InRange(scroll.Bounds.Height, 1, 340);
+            Assert.True(scroll.Extent.Height > scroll.Viewport.Height);
             Assert.Equal(sampling, Top("CalBase"));
-            details.Flyout.Hide();
+            flyout.Hide();
             foreach (string name in new[] { "CalBase", "CalMax", "CalGrey", "CalibrationAutoButton",
                 "CalibrationAutoMenu", "CalibrationDoneButton", "CalibrationRollScope", "CalibrationFrameScope", "CalibrationDetails" })
             {
                 var button = Get<Button>(name);
                 Assert.True(button.Bounds.Height >= 28 && button.FontSize >= 12, $"{name} {button.Bounds} {button.FontSize}");
             }
-            var tools = Get<Expander>("CalibrationAutoToolsExpander");
-            Assert.False(tools.IsExpanded);
-            tools.IsExpanded = true;
-            Dispatcher.UIThread.RunJobs();
-            window.UpdateLayout();
+            Assert.Null(window.FindControl<Expander>("CalibrationAutoToolsExpander"));
             var slope = Get<Button>("SmartSlopeButton");
             Assert.True(slope.IsEffectivelyVisible && slope.Bounds.Height >= 28 && slope.FontSize >= 12);
+            Assert.True(Top("SmartSlopeButton") >= Top("CalibrationAutoButton") + auto.Bounds.Height);
+            Assert.True(Top("Densitometer") >= Top("SmartSlopeButton") + slope.Bounds.Height);
+            vm.LockCalibration();
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(slope.IsEffectivelyEnabled);
+            vm.UnlockCalibration();
         }
         finally { window.DataContext = null; window.Close(); }
     }

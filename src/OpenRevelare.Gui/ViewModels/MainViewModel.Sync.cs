@@ -397,6 +397,14 @@ public partial class MainViewModel
                     d.ColorBalanceMidtones = [.. s.ColorBalanceMidtones];
                     d.ColorBalanceHighlights = [.. s.ColorBalanceHighlights];
                 }
+                if (IsCinemaDiWorkflow && IsColourRoll)
+                {
+                    var sourceFinish = s.ActiveFinish;
+                    var targetFinish = d.ActiveFinish;
+                    targetFinish.ColorBalanceShadows = [.. sourceFinish.ColorBalanceShadows];
+                    targetFinish.ColorBalanceMidtones = [.. sourceFinish.ColorBalanceMidtones];
+                    targetFinish.ColorBalanceHighlights = [.. sourceFinish.ColorBalanceHighlights];
+                }
                 d.Highlights = s.Highlights; d.Shadows = s.Shadows; d.Saturation = s.Saturation;
             }
             if (Sync.SceneCurves)

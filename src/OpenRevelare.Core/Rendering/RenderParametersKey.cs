@@ -157,6 +157,12 @@ public static class RenderParametersKey
             else { k.Add(p.PrintLut); k.Add(p.PrintLutOutput); }
         }
         var f = isolated ? p.ActiveFinish : p.ModernSettings.Finish;
+        if (isolated && p.RenderWorkflow == RenderWorkflowMode.CinemaDi && !p.Monochrome && f.HasColorBalance)
+        {
+            k.Array(f.ColorBalanceShadows);
+            k.Array(f.ColorBalanceMidtones);
+            k.Array(f.ColorBalanceHighlights);
+        }
         k.Add(f.BlackPoint); k.Add(f.WhitePoint); k.Add(f.Highlights); k.Add(f.Shadows); k.Add(f.Saturation);
         k.Points(f.CurvePointsM); k.Points(f.CurvePointsR); k.Points(f.CurvePointsG); k.Points(f.CurvePointsB);
         k.Add(f.CurveHasEndpoints); k.Add(f.CurvePreserveHue);

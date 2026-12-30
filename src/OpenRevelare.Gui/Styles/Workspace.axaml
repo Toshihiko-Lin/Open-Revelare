@@ -511,7 +511,7 @@
     <Style Selector="Border#CalibrationFooter Button.primary, Button#CalibrationAutoButton.primary">
         <Setter Property="Height" Value="{DynamicResource BtnPrimaryHeight}" />
     </Style>
-    <Style Selector="Border#Densitometer TextBlock.readout">
+    <Style Selector="Border#Densitometer TextBlock#DMinLevelReadout.readout, Border#Densitometer TextBlock#DMaxLevelReadout.readout">
         <Setter Property="FontSize" Value="18" />
         <Setter Property="FontWeight" Value="Bold" />
         <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
