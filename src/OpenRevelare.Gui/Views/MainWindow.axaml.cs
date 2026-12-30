@@ -283,6 +283,7 @@ public partial class MainWindow : Window
                     vm.Frames.CollectionChanged -= FramesChanged;
                     vm.FrameParamsLoaded -= ParamsLoaded;
                     vm.RollImported -= OnRollImported;
+                    ClearNativeMenuBindings();
                     vm.SetCinemaNodePreviewsVisible(false);
                     if (vm.AskRelinkFolder == AskRelinkFolderAsync) vm.AskRelinkFolder = null;
                     if (vm.PickLutFileAsync == PickPrintLutFileAsync) vm.PickLutFileAsync = null;

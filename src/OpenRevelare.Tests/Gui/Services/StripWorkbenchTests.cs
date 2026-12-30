@@ -86,7 +86,8 @@ public sealed class StripWorkbenchTests
             var next = ImageIo.LoadWorkingPreviewRegion(path, (.5, 0, .25, 1), 96, version, engine, linear);
             Assert.Equal(batch[0].SourceWidth, next.SourceWidth);
             // A native decode will hit or miss the independent LibRaw source-byte cache.
-            if (!PhysicalMemory.TryGetAvailableBytes(out long free) || free > (600L << 20))
+            if (!PhysicalMemory.TryGetAvailableBytes(out long free)
+                || free > OpenRevelare.Application.RuntimeMemoryCoordinator.Shared.Limits.DecodeReserveBytes + (256L << 20))
                 Assert.Equal(afterBatch, RawDecode.SourceCacheStatistics());
             ImageIo.ClearParentDecode();
             var fresh = ImageIo.LoadWorkingPreviewRegion(path, (.5, 0, .25, 1), 96, version, engine, linear);

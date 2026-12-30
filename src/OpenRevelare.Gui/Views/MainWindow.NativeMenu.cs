@@ -39,6 +39,7 @@ public partial class MainWindow
 {
     private bool _nativeMenuReady;
     private readonly Dictionary<string, NativeMenuItem> _nativeLanguageItems = new();
+    private readonly List<IDisposable> _nativeMenuBindings = new();
 
     /// <summary>
     /// 装上原生菜单栏。非 macOS 平台直接返回——窗口内那条 <c>Menu</c> 继续用，
@@ -66,14 +67,22 @@ public partial class MainWindow
     /// <summary>配对的退订，由 <c>OnClosing</c> 调用。</summary>
     private void TearDownNativeMenu()
     {
+        ClearNativeMenuBindings();
         if (!_nativeMenuReady) return;
         Loc.Changed -= RebuildNativeMenu;
         _nativeMenuReady = false;
     }
 
+    private void ClearNativeMenuBindings()
+    {
+        foreach (var binding in _nativeMenuBindings) binding.Dispose();
+        _nativeMenuBindings.Clear();
+    }
+
     private void RebuildNativeMenu()
     {
         if (!OperatingSystem.IsMacOS()) return;
+        ClearNativeMenuBindings();
         NativeMenu.SetMenu(Avalonia.Application.Current!, BuildAppMenu());
         NativeMenu.SetMenu(this, BuildWindowMenu());
     }
@@ -417,7 +426,8 @@ public partial class MainWindow
     /// </summary>
     private NativeMenuItem Bind(NativeMenuItem item, string path)
     {
-        item.Bind(NativeMenuItem.IsEnabledProperty, new Binding(path) { Source = Vm });
+        if (Vm is null) { item.IsEnabled = false; return item; }
+        _nativeMenuBindings.Add(item.Bind(NativeMenuItem.IsEnabledProperty, new Binding(path) { Source = Vm }));
         return item;
     }
 }

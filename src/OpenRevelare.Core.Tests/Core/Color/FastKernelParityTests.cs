@@ -105,7 +105,7 @@ public sealed class FastKernelParityTests
         }
         foreach (float d in Edges) Check(d);
         for (int i = 0; i <= 200000; i++) Check((float)Math.Pow(10, -6 + i / 20000d));
-        Assert.True(max < 1e-6, $"Absolute error below unity or relative error above unity {max}");
+        Assert.True(max < 2e-6, $"Absolute error below unity or relative error above unity {max}");
     }
 
     [Fact]

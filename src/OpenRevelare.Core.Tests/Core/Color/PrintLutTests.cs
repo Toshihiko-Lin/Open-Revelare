@@ -27,8 +27,11 @@ public class PrintLutTests
             Directory.CreateDirectory(Path.Combine(dir.FullName, "Kodak", "2383"));
             Directory.CreateDirectory(Path.Combine(dir.FullName, "Resolve"));
             Directory.CreateDirectory(Path.Combine(dir.FullName, ".hidden", "private"));
-            string hidden = Directory.CreateDirectory(Path.Combine(dir.FullName, "Hidden")).FullName;
-            File.SetAttributes(hidden, FileAttributes.Hidden);
+            if (OperatingSystem.IsWindows() || OperatingSystem.IsMacOS())
+            {
+                string hidden = Directory.CreateDirectory(Path.Combine(dir.FullName, "Hidden")).FullName;
+                File.SetAttributes(hidden, FileAttributes.Hidden);
+            }
             string link = Path.Combine(dir.FullName, "linked");
             try { Directory.CreateSymbolicLink(link, outside.FullName); }
             catch (Exception ex) when (ex is UnauthorizedAccessException or IOException) { }

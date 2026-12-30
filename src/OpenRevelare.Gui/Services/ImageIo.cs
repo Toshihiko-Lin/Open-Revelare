@@ -168,7 +168,8 @@ public static class ImageIo
     {
         long buffered = effectiveRawCacheCap > 0 && sourceBytes <= effectiveRawCacheCap ? sourceBytes : 0;
         bool half = !full && canHalfSize && pixels is > 0 and < 160_000_000;
-        long native = pixels > 0 ? checked(pixels * (half ? 8 : 26)) : DecodeScheduler.FullSlotBytes;
+        long native = pixels > 0 ? checked(pixels * (half ? 8 : 26))
+            : sourceBytes is >= 0 and < (1L << 20) ? 0 : DecodeScheduler.FullSlotBytes;
         return checked((64L << 20) + buffered + native + outputBytes);
     }
 

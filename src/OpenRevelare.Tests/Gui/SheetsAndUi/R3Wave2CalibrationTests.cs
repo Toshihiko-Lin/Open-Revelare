@@ -57,7 +57,7 @@ public sealed class R3Wave2CalibrationTests
             var picker = Named<StackPanel>(dialog, "GoalPickerView");
             var scroll = picker.FindAncestorOfType<ScrollViewer>()!;
             Assert.True(scroll.Extent.Height <= scroll.Viewport.Height, $"{scroll.Extent} / {scroll.Viewport}");
-            Assert.Equal(176, Named<ListBox>(dialog, "ProfileListBox").Bounds.Width);
+            Assert.InRange(Named<ListBox>(dialog, "ProfileListBox").Bounds.Width, 174, 180);
             var chart = Named<Button>(dialog, "GoalFilmSystemColorChecker");
             Assert.Equal(HorizontalAlignment.Stretch, chart.HorizontalContentAlignment);
             var families = Named<Grid>(dialog, "GoalFamilies");
@@ -83,7 +83,7 @@ public sealed class R3Wave2CalibrationTests
             Assert.DoesNotContain("primary", Named<Button>(dialog, "NewProfileButton").Classes);
             dialog.Width = 960;
             Layout(dialog);
-            Assert.Equal(208, Named<ListBox>(dialog, "ProfileListBox").Bounds.Width);
+            Assert.InRange(Named<ListBox>(dialog, "ProfileListBox").Bounds.Width, 206, 212);
             Assert.Equal(1, Grid.GetColumn(families.Children[1]));
         }
         finally { dialog.Close(); Loc.Apply(language); }

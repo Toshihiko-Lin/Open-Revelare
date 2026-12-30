@@ -218,8 +218,12 @@ public class ColorManagedImage : Control
             var size = region.Size;
             if (size.Width <= 0 || size.Height <= 0) return null;
 
+            var colorType = bmp.Format == Avalonia.Platform.PixelFormats.Rgba8888
+                ? SKColorType.Rgba8888 : SKColorType.Bgra8888;
+            var alphaType = bmp.AlphaFormat == Avalonia.Platform.AlphaFormat.Premul
+                ? SKAlphaType.Premul : SKAlphaType.Unpremul;
             var info = new SKImageInfo(size.Width, size.Height,
-                                       SKColorType.Bgra8888, SKAlphaType.Unpremul,
+                                       colorType, alphaType,
                                        SkiaColorSpace.For(space));
 
             using var pixels = new SKBitmap();

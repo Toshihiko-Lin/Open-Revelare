@@ -49,6 +49,9 @@ public static class TestDataIsolation
         string data = Path.Combine(Root, "data");
         Directory.CreateDirectory(config);
         Directory.CreateDirectory(data);
+        // Pin the throwaway test profile to Chinese so headless App startup (Loc.Apply) stays
+        // deterministic on English CI runners rather than following the host OS locale.
+        File.WriteAllText(Path.Combine(config, "settings.json"), "{\"Language\":\"zh\"}");
 
         Environment.SetEnvironmentVariable("OPENREVELARE_CONFIG_DIR", config);
         Environment.SetEnvironmentVariable("OPENREVELARE_DATA_DIR", data);

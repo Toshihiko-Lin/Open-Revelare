@@ -12,7 +12,7 @@
     "src/OpenRevelare.Gui/ViewModels/MainViewModel.Project.cs": 1248,
     "src/OpenRevelare.Gui/ViewModels/MainViewModel.Roll.cs": 2665,
     "src/OpenRevelare.Gui/ViewModels/MainViewModel.cs": 6218,
-    "src/OpenRevelare.Gui/Views/MainWindow.axaml.cs": 3664,
+    "src/OpenRevelare.Gui/Views/MainWindow.axaml.cs": 3665,
     "src/OpenRevelare.Gui/Views/PreferencesDialog.axaml.cs": 1114
   },
   "types": {
@@ -43,8 +43,8 @@
     },
     "OpenRevelare.Gui.Views.MainWindow": {
       "files": 15,
-      "lines": 8851,
-      "shared_fields": 142
+      "lines": 8862,
+      "shared_fields": 143
     },
     "OpenRevelare.Gui.Views.PreferencesDialog": {
       "files": 1,
