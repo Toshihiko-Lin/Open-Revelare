@@ -180,15 +180,53 @@ public static class ImageIo
     /// A full-resolution decode of one rectangle of <paramref name="path"/>: its share of the
     /// frame, since a TIFF window streams and holds only its own pixels.
     /// </summary>
-    private static T GatedTiffRegion<T>(string path, (double X, double Y, double W, double H) rect, Func<T> decode)
+    private static T GatedTiffRegion<T>(string path, (double X, double Y, double W, double H) rect,
+        Func<T> decode, CancellationToken ct = default)
     {
         return SourceStamp.ReadStable(path, () =>
         {
             if (RasterInput.IsPhoto(path)) return Gated(RasterFullBytes(path), decode);
             var (width, height) = RasterInput.ReadSize(path);
             var region = SourceRegion.Resolve(rect, width, height).Pixels;
-            return Gated(EstimateTiffDecodeBytes(path, checked(12L * region.Width * region.Height)), decode);
+            return Scheduler.RunDecode(EstimateTiffDecodeBytes(path, checked(12L * region.Width * region.Height)), decode, ct);
         });
+    }
+
+    // Bypass ParentFor even for compressed TIFFs. The source window is already snapped
+    // to file pixels and no parent decode should outlive the band.
+    internal static WorkingFrame LoadWorkingTiffPixelRectExact(string path, int x, int y, int w, int h,
+        int fileWidth, int fileHeight, ColorPipelineVersion version, IColorManagementEngine engine,
+        TiffInputAssumption assumption, CancellationToken ct)
+    {
+        var rect = Normalised((x, y, w, h), fileWidth, fileHeight);
+        return GatedTiffRegion(path, rect, () => RasterInput.LoadWorkingRegion(path, rect, 0,
+            assumption, version, engine, TransformPrecision.Exact), ct);
+    }
+
+    // RAW and photo inputs require a full decode. Take a cancellable scheduler slot
+    // without inserting a second full-resolution copy into the parent cache.
+    internal static (WorkingFrame Working, SourceRegion Region) LoadExactPreviewSource(string path,
+        (double X, double Y, double W, double H)? box, ColorPipelineVersion version, IColorManagementEngine engine,
+        TiffInputAssumption assumption, RawDecode.RawBackend backend, RawDecode.FbddMode fbdd,
+        long estimatedBytes, CancellationToken ct)
+    {
+        bool raw = RawDecode.IsRawExtension(path);
+        long bytes = Math.Max(estimatedBytes, raw ? RawDecodeBytes(path, full: true) : RasterFullBytes(path));
+        return SourceStamp.ReadStable(path, () => Scheduler.RunDecode(bytes, () =>
+        {
+            ct.ThrowIfCancellationRequested();
+            if (raw && box is { } crop)
+            {
+                var (pixels, region) = RawDecode.DecodeRawRegionExact(path, backend, fbdd, crop, out bool fallback);
+                return (RawDecode.AdmitRawWorking(pixels, path, fallback ? $"{backend}->LibRaw fallback" :
+                    backend.ToString(), fbdd, "full-quality region decode"), region);
+            }
+            var full = raw ? RawDecode.DecodeRawWorking(path, backend, fbdd, out _)
+                : RasterInput.LoadWorkingFrame(path, assumption, version, engine);
+            ct.ThrowIfCancellationRequested();
+            var window = SourceRegion.Resolve(box ?? (0, 0, 1, 1), full.Pixels.Width, full.Pixels.Height);
+            return (box is null ? full : full.WithPixels(Geometry.ApplyCrop(full.Pixels, window.Bounds)), window);
+        }, ct));
     }
 
     private static long RasterFullBytes(string path)

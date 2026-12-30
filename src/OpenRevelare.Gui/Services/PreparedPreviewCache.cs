@@ -6,7 +6,7 @@ using OpenRevelare.Presentation;
 namespace OpenRevelare.Gui.Services;
 
 internal sealed record PreparedPreviewKey(RollFrame Frame, SourceStamp Source, string Region,
-    RenderCacheKey Parameters, ColorPipelineVersion Pipeline, SourceStamp? Lut);
+    RenderCacheKey Parameters, ColorPipelineVersion Pipeline, SourceStamp? Lut, bool Accurate = false);
 
 internal sealed record CachedPreviewData(RenderedFrame Rendered, PresentationScene Scene, HistogramData Histogram)
 {

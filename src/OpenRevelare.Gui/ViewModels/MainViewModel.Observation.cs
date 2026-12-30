@@ -56,6 +56,7 @@ public partial class MainViewModel
         bool modeChanged = ObservationMode != mode;
         bool nodeChanged = DiMonitorNode != node;
         if (!modeChanged && !nodeChanged) return;
+        CancelAccurateSettle();
         DiMonitorNode = node;
         if (_showingNegative && mode != PreviewObservationMode.Normal)
         {

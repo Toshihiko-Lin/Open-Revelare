@@ -108,6 +108,10 @@ public sealed class GainMapHeicTests
             Assert.NotNull(fit); Assert.True(new FileInfo(path).Length <= ceiling);
             if (forceResize) Assert.True(fit!.Shrunk);
             byte[] before = File.ReadAllBytes(path);
+            var scaledBase = Resample.ResizeRendered(sdr, fit.LongEdge, allowUpscale: false);
+            var scaledHdr = Resample.ResizeRendered(hdr, fit.LongEdge, allowUpscale: false);
+            HeicIO.ExportGainMapHeic(scaledBase, scaledHdr, ColorSpaces.Srgb, target, path, fit.Quality);
+            Assert.Equal(before, File.ReadAllBytes(path));
             Assert.Throws<ArgumentException>(() => HeicIO.ExportGainMapHeic(sdr,
                 Frame(ColorSpaces.LinearExtendedSrgb, true, 127, 96), ColorSpaces.Srgb, target, path));
             Assert.Equal(before, File.ReadAllBytes(path));

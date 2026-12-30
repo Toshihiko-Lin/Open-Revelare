@@ -71,7 +71,8 @@ internal sealed class PreviewWarmupCoordinator(IList<RollFrame> frames, Prepared
                 if (!StillCurrent()) return;
                 if ((uint)adjacent >= frames.Count) continue;
                 var frame = frames[adjacent];
-                if (neighbour(frame) is not { } request || cache.Get(request.Key) is not null) continue;
+                if (neighbour(frame) is not { } request || cache.Get(request.Key with { Accurate = true }) is not null
+                    || cache.Get(request.Key) is not null) continue;
                 if (!await renderLane.WaitAsync(0, ct)) return;
                 CachedPreviewData prepared;
                 try

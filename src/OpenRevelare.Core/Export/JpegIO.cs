@@ -99,7 +99,7 @@ public static class JpegIO
                 {
                     prepared?.Dispose();
                     prepared = null;
-                    scaled = Resample.ToLongEdge(full, maxEdge, allowUpscale: false);
+                    scaled = Resample.ResizeRendered(frame, maxEdge, allowUpscale: false).Pixels;
                 }
                 prepared ??= PrepareImage(scaled, description, profileBytes, xmp: null, sourceExif: sourceExif);
                 return Encode(prepared, q);
@@ -162,7 +162,7 @@ public static class JpegIO
         for (int factor = 1; ; factor++)
         {
             // The search ladder: the source edge divided by 1, 2, 3 … Each step is hit EXACTLY by
-            // Resample.ToLongEdge, so the size the fit reports is the size the file has — it used
+            // Resample.ResizeRendered, so the size the fit reports is the size the file has — it used
             // to be an integer box factor, which landed at or under the step and made "长边 2048 +
             // 不超过 10 MB" produce a number neither option had asked for.
             int maxEdge = (sourceEdge + factor - 1) / factor;
@@ -268,10 +268,8 @@ public static class JpegIO
                     prepared?.Dispose();
                     prepared = null;
                     // Both renditions are always resampled from their originals.
-                    scaledBase = sdrBase.WithPixels(
-                        Resample.ToLongEdge(sdrBase.Pixels, maxEdge, allowUpscale: false));
-                    scaledHdr = hdr.WithPixels(
-                        Resample.ToLongEdge(hdr.Pixels, maxEdge, allowUpscale: false));
+                    scaledBase = Resample.ResizeRendered(sdrBase, maxEdge, allowUpscale: false);
+                    scaledHdr = Resample.ResizeRendered(hdr, maxEdge, allowUpscale: false);
                 }
                 prepared ??= new PreparedGainMap(scaledBase, scaledHdr, baseSpace, target, description, profileBytes, sourceExif);
                 return prepared.Encode(q);

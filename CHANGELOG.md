@@ -18,6 +18,7 @@
 
 **修复**
 
+- **修复彩色负片预览与同尺寸导出色差，并升级为线性光缩放与两级精确预览。** 修复颗粒明显底片先降采样再反转/调色导致的暗部与高反差边缘色差，所有成品缩小导出统一改为物理正确的线性光面积平均后再锐化；预览保持低延迟代理拖动，松手后自动按导出流程有界流式精渲并同步更新直方图、示波器与状态提示；同时修复 Windows DirectCompute 临时缓冲延迟释放导致的原生内存滞留。[#19](https://github.com/Toshihiko-Lin/Open-Revelare/issues/19)
 - **修复 v1.12.2 引入的交互卡顿与裁切错位。** 消除拖动滑条、缩放窗口和在外接盘/网盘拖框裁切时的卡顿与闪烁（重点改善 macOS 高分屏），修复拖框中途旋转或切换比例导致的错位。
 - **改善单张自动片基识别。** 宽片基留边（如 120 负片）、无灯板或边缘轻微漏光的底片更不易反相发灰偏青，不再误将无边照片的暗角识别为片基。
 - **提升更新检查、自动保存与 HDR 导出稳定性。** 修复状态栏更新提示残留、切卷后自动保存状态异常，以及 HDR 导出前漏检原片改动的问题。
@@ -40,6 +41,7 @@
 
 **Fixed**
 
+- **Fixed color negative preview-vs-export discrepancies with linear-light resampling and two-tier accurate previews.** Resolved shadow and high-contrast edge color shifts caused by downsampling grainy negatives before inversion and grading. Finished downscaled exports now filter in linear light before output sharpening, while the editor keeps low-latency proxy dragging and asynchronously settles via bounded band-streaming from full-resolution sources (atomically updating the preview, histogram, scopes, and accuracy badge). Also fixed Windows DirectCompute native scratch-buffer memory retention. [#19](https://github.com/Toshihiko-Lin/Open-Revelare/issues/19)
 - **Fixed v1.12.2 stuttering and crop misalignment.** Eliminated lag and flicker when dragging sliders, resizing windows, or cropping on external or cloud drives (especially on high-DPI macOS displays), and fixed crop drift when rotating or changing aspect ratios mid-drag.
 - **Improved single-frame auto film-base detection.** Wide-rebate scans (such as 120 film), boardless setups, and light-leaked edges are less prone to flat or cyan casts, and full-bleed vignettes are no longer mistaken for film base.
 - **Improved update check, auto-save, and HDR export stability.** Fixed stuck update notices, stale auto-save states after switching rolls, and missed source-file change checks before HDR export.

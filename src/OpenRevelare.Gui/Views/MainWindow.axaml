@@ -2244,6 +2244,10 @@
                             <!-- Monospace: this number changes on every wheel notch, and a
                                  proportional 1 is narrower than a 9 — set as body text the
                                  whole readout twitches sideways while you zoom. -->
+                            <TextBlock Name="PreviewAccuracyLabel" Classes="readout" TextTrimming="CharacterEllipsis"
+                                       MaxWidth="140" VerticalAlignment="Center" Margin="0,0,6,0"
+                                       Text="{Binding PreviewAccuracyStatusText}" IsVisible="{Binding HasPreviewAccuracyStatus}"
+                                       ToolTip.Tip="{Binding PreviewAccuracyToolTip}" />
                             <TextBlock Name="ZoomDetailLabel" TextTrimming="CharacterEllipsis" MaxWidth="130" Classes="readout" VerticalAlignment="Center" Margin="0,0,6,0"
                                        Text="{Binding ZoomDetailStatusText}" IsVisible="{Binding HasZoomDetailStatus}"
                                        ToolTip.Tip="{i18n:T '放大查看时按需渲染局部原图细节，缩放回适合窗口后自动释放。'}" />

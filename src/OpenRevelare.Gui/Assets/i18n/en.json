@@ -1,4 +1,10 @@
 {
+  "精渲中…": "Refining…",
+  "精确预览": "Accurate preview",
+  "代理预览（内存受限）": "Proxy (low memory)",
+  "正在用原片生成精确预览，仍可继续编辑。": "Rendering from the original. You can continue editing.",
+  "按导出流程渲染原片后缩小，不含输出锐化和相纸边框。": "Rendered from the original at export quality, then resized without output sharpening or paper borders.",
+  "可用内存不足，暂时显示代理预览。": "Showing the proxy because available memory is low.",
   "LUT 资源库": "LUT Library",
   "格式错误": "Invalid format",
   "无法读取": "Cannot read",

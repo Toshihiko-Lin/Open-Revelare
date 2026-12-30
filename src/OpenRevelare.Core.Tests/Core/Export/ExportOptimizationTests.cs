@@ -47,8 +47,8 @@ public sealed class ExportOptimizationTests
             Assert.Equal(resize, fit.Shrunk);
             Assert.True(fit.Shrunk || fit.QualityReduced);
             byte[] fitted = File.ReadAllBytes(path);
-            var baseAtSize = sdr.WithPixels(Resample.ToLongEdge(sdr.Pixels, fit.LongEdge, false));
-            var hdrAtSize = master.WithPixels(Resample.ToLongEdge(master.Pixels, fit.LongEdge, false));
+            var baseAtSize = Resample.ResizeRendered(sdr, fit.LongEdge, false);
+            var hdrAtSize = Resample.ResizeRendered(master, fit.LongEdge, false);
             Export(baseAtSize, hdrAtSize, fit.Quality);
             Assert.Equal(fitted, File.ReadAllBytes(path));
             Assert.Equal(original, sdr.Pixels.Data);

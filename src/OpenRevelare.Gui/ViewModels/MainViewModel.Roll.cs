@@ -2592,12 +2592,14 @@ public partial class MainViewModel
         (double X, double Y, double W, double H)? box)
     {
         var stamp = SourceStamp.Capture(sourcePath);
-        var key = new FullRequest(stamp, pipelineVersion, tiffInputAssumption, box);
+        var key = new FullRequest(stamp, pipelineVersion, tiffInputAssumption, box,
+            Settings.Current.DecodeBackend, Settings.Current.FbddMode);
         PendingFull pending;
         lock (_fullSlotGate)
         {
             FullSlot? current = _fullSlot is { } slot && slot.Source == stamp
                 && slot.PipelineVersion == pipelineVersion && slot.TiffInputAssumption == tiffInputAssumption
+                && slot.Backend == key.Backend && slot.Fbdd == key.Fbdd
                 ? slot : null;
             if (current is not null && current.Box == box)
             {
@@ -2616,7 +2618,7 @@ public partial class MainViewModel
             {
                 if (!_disposed && ReferenceEquals(_pendingFull, pending))
                 {
-                    _fullSlot = new(sourcePath, pipelineVersion, tiffInputAssumption, result.Working, stamp, box);
+                    _fullSlot = new(sourcePath, pipelineVersion, tiffInputAssumption, result.Working, stamp, box, key.Backend, key.Fbdd);
                     _fullSlotBounds = result.Bounds;
                     _pendingFull = null;
                 }
@@ -2656,7 +2658,8 @@ public partial class MainViewModel
     }
 
     private sealed record FullRequest(SourceStamp Stamp, ColorPipelineVersion Pipeline,
-        TiffInputAssumption Assumption, (double, double, double, double)? Box);
+        TiffInputAssumption Assumption, (double X, double Y, double W, double H)? Box,
+        RawDecode.RawBackend Backend, RawDecode.FbddMode Fbdd);
     private sealed record PendingFull(FullRequest Key,
         Lazy<(WorkingFrame Working, (double X, double Y, double W, double H) Bounds)> Decode);
     private PendingFull? _pendingFull;

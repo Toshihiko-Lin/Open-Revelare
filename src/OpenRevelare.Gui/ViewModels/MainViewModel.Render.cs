@@ -52,6 +52,7 @@ public partial class MainViewModel
     /// <summary>A slider thumb or curve point was grabbed — enter low-latency drag mode.</summary>
     public void BeginInteractive()
     {
+        CancelAccurateSettle();
         _previewWarmup.Cancel();
         CommitUndo();          // the grab closes the previous edit; the drag itself is one step
         _renderCts?.Cancel();  // whatever the last change queued is about to be superseded
@@ -95,6 +96,7 @@ public partial class MainViewModel
     // calibration setters may broadcast in place, so the default is a full snapshot.
     private void ScheduleRender(bool markEdit = true, bool singleFrameEdit = false)
     {
+        CancelAccurateSettle();
         _previewWarmup.Cancel();
         if (_suppressRender || _previewLinear is null) return;
         if (!EnsureCurrentPreviewSource()) return;
@@ -141,6 +143,7 @@ public partial class MainViewModel
     /// <summary>Full-resolution render with no debounce — the settling pass after a drag.</summary>
     private void RenderNow()
     {
+        CancelAccurateSettle();
         _previewWarmup.Cancel();
         if (_suppressRender || _previewLinear is null) return;
         if (!EnsureCurrentPreviewSource()) return;
@@ -212,6 +215,8 @@ public partial class MainViewModel
         bool logLights = log && monitorNode == DiNodeId.PrinterLights && !PreviewBypass.Lights;
         bool needsBitmap = !log || Avalonia.Application.Current is not null;
         int plot = AnalysisPlotIndex;
+        // Preserve file coordinates for the snapped full-resolution export window.
+        var fileParameters = p;
         p = log ? ForPreview(p) : DiagnosticPreviewParams(ForPreview(WithDustReviewPreview(p)).Clone());
         // PreparedKey hashes the effective snapshot, including the selected LUT and all finish fields.
         var bypass = monitorNode == DiNodeId.PrintFilm ? PreviewBypass with { Trim = true } : PreviewBypass;
@@ -235,13 +240,14 @@ public partial class MainViewModel
             && !HasDustPreviewOverride && !_cropEditing;
         Task thumbnailTask = Task.CompletedTask;
 
-        (Bitmap? bmp, HistogramData hist, WriteableBitmap? clip,
-         PresentationScene scene, PresentationScene? clipScene, RenderedFrame rendered,
-         LogMonitor? monitor, PreparedScopes scopes) = await Task.Run(async () =>
+        // During a frame switch LoadParams queues the render before clearing IsBusy.
+        // A cache hit needs no background admission and is safe at that point.
+        bool eligible = preparedKey is not null && bypass == default && AccuratePreviewEnabled &&
+            !_cropEditing && !HasDustPreviewOverride && !IsCalibrationDiagnosticNeutralPreview;
+        bool accurate = false;
+        var publication = await Task.Run(async () =>
         {
             await _previewRenderLane.WaitAsync(ct);
-            Bitmap? bitmap = null;
-            WriteableBitmap? clipping = null;
             try
             {
                 ct.ThrowIfCancellationRequested();
@@ -251,48 +257,20 @@ public partial class MainViewModel
                     (prepared, monitor) = PrepareLogView(source, p, pipelineVersion, sourceStamp, logLights, ct);
                 else
                 {
-                    prepared = preparedKey is null ? null : _preparedPreviews.Get(preparedKey);
+                    prepared = eligible ? _preparedPreviews.Get(preparedKey! with { Accurate = true }) : null;
+                    accurate = prepared is not null;
+                    prepared ??= preparedKey is null ? null : _preparedPreviews.Get(preparedKey);
                     RenderTrace.Count(prepared is null ? "preview.prepared.miss" : "preview.prepared.hit");
                     prepared ??= PrepareDisplayData(source, p, pipelineVersion, ct, sourceStamp, reuseFilm: true);
                 }
-                RenderedFrame rendered = prepared.Rendered;
-                ImageBuffer outImg = rendered.Pixels;
-                PresentationScene scene = prepared.Scene;
-                ct.ThrowIfCancellationRequested();
-                // Histogram on the same buffer that feeds the display (Basic = already sRGB-encoded).
-                HistogramData h = prepared.Histogram;
-                ct.ThrowIfCancellationRequested();
-                ClippingMasks? masks = wantClipping ? DetectClipping(outImg) : null;
-                clipping = masks is { } detected
-                    ? BuildClippingOverlay(outImg, detected)
-                    : null;
-                PresentationScene? clipScene = masks is { } sceneMasks
-                    ? BuildClippingPresentationScene(outImg, sceneMasks)
-                    : null;
-                ct.ThrowIfCancellationRequested();
-                var scopes = ScopeAnalysisCoordinator.Prepare(rendered, scene, monitor?.Raw, plot);
-                ct.ThrowIfCancellationRequested();
-                if (needsBitmap) bitmap = RenderTrace.Measure("preview.fallback", () => BuildFallbackBitmap(rendered, scene));
                 sourceStamp?.RequireCurrent();
                 ct.ThrowIfCancellationRequested();
-                if (preparedKey is not null) _preparedPreviews.Put(preparedKey, prepared, preparedGeneration);
-                return (bitmap, h, clipping,
-                        scene, clipScene, rendered, monitor, scopes);
-            }
-            catch
-            {
-                bitmap?.Dispose();
-                clipping?.Dispose();
-                throw;
+                if (preparedKey is not null && !accurate)
+                    _preparedPreviews.Put(preparedKey, prepared, preparedGeneration);
+                return PreparePublication(prepared, monitor, plot, wantClipping, needsBitmap, ct);
             }
             finally { _previewRenderLane.Release(); }
         }, ct);
-
-        void Discard()
-        {
-            bmp?.Dispose();
-            clip?.Dispose();
-        }
 
         void Apply()
         {
@@ -300,28 +278,29 @@ public partial class MainViewModel
             if (_disposed || log != ShowLogView || monitorNode != DiMonitorNode || ct.IsCancellationRequested || !ReferenceEquals(frame, CurrentFrame)
                 || !ReferenceEquals(working, _previewWorking) || pipelineVersion != _colorPipelineVersion
                 || (interactiveSource is not null && (!_interacting || _showingNegative || _showingBeforeEdits))
-                || sourceStamp is { IsCurrent: false })
+                || sourceStamp is { IsCurrent: false } || preparedKey?.Lut is { IsCurrent: false })
             {
                 RenderTrace.Count("preview.publish.stale");
-                Discard();
+                publication.Discard();
                 return;
             }
             if (!log && presentation != PresentationKey())
             {
-                Discard();
+                publication.Discard();
                 ScheduleRender(markEdit: false);
                 return;
             }
-            PublishCompletePreview(
-                rendered,
-                scene,
-                bmp,
-                hist,
-                clip,
-                clipScene,
-                refreshSprocketMask: true, monitor, scopes);
+            bool settle = preparedKey is not null && bypass == default && MayRunAccurateSettle;
+            if (settle && !accurate && IsExactPreviewSource(working, preparedKey!))
+            {
+                accurate = true;
+                _preparedPreviews.Put(preparedKey! with { Accurate = true }, publication.Data, preparedGeneration);
+            }
+            Publish(publication, accurate ? PreviewAccuracyState.Accurate : PreviewAccuracyState.Proxy);
             if (wantThumbnail && frame is not null && sourceStamp is not null)
-                thumbnailTask = QueueThumbnail(frame, source, sourceStamp, margin, p, CancellationToken.None, rendered);
+                thumbnailTask = QueueThumbnail(frame, source, sourceStamp, margin, p, CancellationToken.None, publication.Data.Rendered);
+            if (settle && !accurate)
+                StartAccurateSettle(preparedKey!, working, fileParameters, p, presentation, wantThumbnail, ct);
             if (_frameSwitchTrace is { } switchTrace)
             {
                 RenderTrace.Observe("frame.switch.first-publication", switchTrace.Elapsed.TotalMilliseconds);
@@ -335,11 +314,54 @@ public partial class MainViewModel
         }
         if (_disposed || ct.IsCancellationRequested)
         {
-            Discard();
+            publication.Discard();
             return;
         }
         if (!needsBitmap || Dispatcher.UIThread.CheckAccess()) Apply();
         else await Dispatcher.UIThread.InvokeAsync(Apply);
         await thumbnailTask;
+    }
+
+    private sealed record PreviewPublication(CachedPreviewData Data, Bitmap? Bitmap, Bitmap? Clip,
+        PresentationScene? ClipScene, LogMonitor? Monitor, PreparedScopes Scopes)
+    {
+        internal void Discard()
+        {
+            Bitmap?.Dispose();
+            Clip?.Dispose();
+        }
+    }
+
+    private PreviewPublication PreparePublication(CachedPreviewData data, LogMonitor? monitor, int plot,
+        bool wantClipping, bool needsBitmap, CancellationToken ct)
+    {
+        Bitmap? bitmap = null, clip = null;
+        try
+        {
+            var pixels = data.Rendered.Pixels;
+            ct.ThrowIfCancellationRequested();
+            ClippingMasks? masks = wantClipping ? DetectClipping(pixels) : null;
+            clip = masks is { } detected ? BuildClippingOverlay(pixels, detected) : null;
+            var clipScene = masks is { } sceneMasks ? BuildClippingPresentationScene(pixels, sceneMasks) : null;
+            ct.ThrowIfCancellationRequested();
+            var scopes = ScopeAnalysisCoordinator.Prepare(data.Rendered, data.Scene, monitor?.Raw, plot);
+            ct.ThrowIfCancellationRequested();
+            if (needsBitmap) bitmap = RenderTrace.Measure("preview.fallback", () => BuildFallbackBitmap(data.Rendered, data.Scene));
+            ct.ThrowIfCancellationRequested();
+            return new(data, bitmap, clip, clipScene, monitor, scopes);
+        }
+        catch
+        {
+            bitmap?.Dispose();
+            clip?.Dispose();
+            throw;
+        }
+    }
+
+    private void Publish(PreviewPublication result, PreviewAccuracyState accuracy)
+    {
+        var data = result.Data;
+        PublishCompletePreview(data.Rendered, data.Scene, result.Bitmap, data.Histogram, result.Clip, result.ClipScene,
+            refreshSprocketMask: true, result.Monitor, result.Scopes, accuracy);
     }
 }

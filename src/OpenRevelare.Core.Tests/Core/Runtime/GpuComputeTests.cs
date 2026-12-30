@@ -2,6 +2,7 @@ using OpenRevelare.Core;
 using Xunit;
 using OpenRevelare.ColorManagement;
 using OpenRevelare.Presentation;
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 
 namespace OpenRevelare.Tests;
@@ -532,6 +533,91 @@ public sealed class GpuComputeTests
         var small = Fixture(47, 23);
         Assert.True(GpuAcceleration.Equivalent(Resample.ToLongEdge(small, 94, true).Data,
             session.Resize(small, 94, 46)));
+    }
+
+    private static long PrivateBytes()
+    {
+        // Collect discarded results before comparing the live session across calls.
+        GC.GetTotalMemory(forceFullCollection: true);
+        using var process = Process.GetCurrentProcess();
+        return process.PrivateMemorySize64;
+    }
+
+    [GpuFact]
+    public void DirectCompute_repeated_large_resizes_release_scratch()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        var previous = GpuAcceleration.Mode;
+        try
+        {
+            GpuAcceleration.Mode = GpuAccelerationMode.Off;
+            var source = Fixture(6000, 4000);
+            var expected = Resample.ToLongEdge(source, 1600, false);
+            long baseline = PrivateBytes();
+            GpuAcceleration.Mode = GpuAccelerationMode.On;
+            long warm = 0;
+            for (int i = 1; i <= 10; i++)
+            {
+                var actual = Resample.ToLongEdge(source, 1600, false);
+                Assert.True(GpuAcceleration.Equivalent(expected.Data, actual.Data));
+                Assert.Single(GpuAcceleration.Measurements());
+                long current = PrivateBytes();
+                // Allow for device setup and GC segment commitment, but even one
+                // leaked set of DEFAULT resize buffers would add about 368 MiB.
+                if (i == 2) warm = current;
+                if (i > 2) Assert.True(current - warm < (256L << 20),
+                    $"Resize {i} grew by {(current - warm) >> 20} MiB since resize 2");
+                Assert.True(current - baseline < (512L << 20),
+                    $"Resize {i} retained {(current - baseline) >> 20} MiB above baseline");
+            }
+            GC.KeepAlive(source);
+            GC.KeepAlive(expected);
+        }
+        finally { GpuAcceleration.ReleaseResources(); GpuAcceleration.Mode = previous; }
+    }
+
+    [GpuFact]
+    public void DirectCompute_rejected_resize_calibration_releases_scratch()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        var previous = GpuAcceleration.Mode;
+        try
+        {
+            GpuAcceleration.Mode = GpuAccelerationMode.Off;
+            var source = Fixture(6000, 4000);
+            var expected = Resample.ToLongEdge(source, 1600, false);
+            GpuAcceleration.Mode = GpuAccelerationMode.Auto;
+            long baseline = PrivateBytes();
+            // A precomputed CPU reference forces rejection independent of GPU speed.
+            bool TryResize() => GpuAcceleration.TryResize(source, expected.Width, expected.Height,
+                () => expected.Data, out _);
+            Assert.True(TryResize());
+            Assert.False(Assert.Single(GpuAcceleration.Measurements()).Profitable);
+            long retained = PrivateBytes() - baseline;
+            Assert.True(retained < (512L << 20), $"Rejected resize retained {retained >> 20} MiB");
+            Assert.False(TryResize());
+        }
+        finally { GpuAcceleration.ReleaseResources(); GpuAcceleration.Mode = previous; }
+    }
+
+    [GpuFact]
+    public void Large_resize_preserves_resident_film_and_paper_tables()
+    {
+        using var session = new GpuComputeSession();
+        var film = new PreparedFilmFrame(Fixture(257, 131), null, ColorPipelineVersion.DiV3);
+        var modern = new FrameParams { RenderWorkflow = RenderWorkflowMode.Modern };
+        var darkroom = new FrameParams { RenderWorkflow = RenderWorkflowMode.Darkroom };
+        var paper = DarkroomPaperCatalog.Resolve(darkroom.DarkroomSettings.PaperStock, darkroom.Monochrome);
+        float[] Modern() => session.RenderModern(film, modern, modern.ResolvedOutputTarget);
+        float[] Darkroom() => session.RenderDarkroomColor(film, darkroom, darkroom.ResolvedOutputTarget, paper);
+        var firstModern = Modern();
+        var firstDarkroom = Darkroom();
+        Assert.Equal(1UL, session.FilmUploads);
+
+        session.Resize(Fixture(4096, 3072), 1024, 768); // The input alone exceeds 128 MiB.
+        Assert.Equal(firstModern, Modern());
+        Assert.Equal(firstDarkroom, Darkroom());
+        Assert.Equal(1UL, session.FilmUploads);
     }
 
     [GpuFact]

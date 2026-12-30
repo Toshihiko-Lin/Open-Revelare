@@ -1,10 +1,11 @@
+using OpenRevelare.ColorManagement;
+
 namespace OpenRevelare.Core;
 
 /// <summary>
-/// Integer box-average downsampling — the one definition of how a full-resolution frame becomes
-/// a preview.
+/// Integer box-average previews and exact long-edge resizing for raw buffers and rendered frames.
 ///
-/// It lives in Core, and the factor rule is exposed separately from the pixel loop, because two
+/// The box factor rule is exposed separately from the pixel loop because two
 /// call sites have to agree exactly: <see cref="Box"/> itself, which averages an
 /// already-decoded float frame, and <see cref="RawDecode"/>'s downsampling decode, which averages
 /// straight off LibRaw's 16-bit buffer so the full-resolution float frame is never allocated at
@@ -126,9 +127,8 @@ public static class Resample
     /// sharpness rather than as the softness of a bilinear enlargement. It cannot invent detail,
     /// which is why <paramref name="allowUpscale"/> is off by default and stated as a choice.
     ///
-    /// Both run in whatever light the buffer holds. Every caller is a post-render linear or
-    /// display-referred float frame, and averaging is correct in either; what would be wrong is
-    /// averaging gamma-encoded integers, which never reaches here.
+    /// Both filter the raw float values directly. For a <see cref="RenderedFrame"/>, use
+    /// <see cref="ResizeRendered"/> to filter encoded display samples in linear light.
     /// </summary>
     public static ImageBuffer ToLongEdge(ImageBuffer src, int longEdge, bool allowUpscale)
     {
@@ -138,6 +138,65 @@ public static class Resample
         float[] Cpu() => ResizeOnCpu(src, dw, dh);
         float[] both = GpuAcceleration.TryResize(src, dw, dh, Cpu, out float[] accelerated) ? accelerated : Cpu();
         return new ImageBuffer(dw, dh, both).InheritSourceFrom(src);
+    }
+
+    /// <summary>Filter a finished rendition in linear light, preserving its encoding and recipe.
+    /// Linear carriers, log handoffs and unknown profiles retain their original sample domain.</summary>
+    public static RenderedFrame ResizeRendered(RenderedFrame frame, int longEdge, bool allowUpscale)
+    {
+        ArgumentNullException.ThrowIfNull(frame);
+        var src = frame.Pixels;
+        var (dw, dh) = LongEdgeSize(src.Width, src.Height, longEdge, allowUpscale);
+        if (dw == src.Width && dh == src.Height) return frame;
+
+        if (ResolveTransferSpace(frame.Encoding, frame.Recipe) is not { } space ||
+            space.Transfer == TransferFunction.Linear)
+            return frame.WithPixels(ToLongEdge(src, longEdge, allowUpscale));
+
+        // Decode only in the first active pass, without a full-size linear copy.
+        var decoder = new OutputRender.SampleDecoder(space);
+        float[] dst;
+        if (dw != src.Width)
+        {
+            var horizontal = FilterAxis(src.Data, src.Width, src.Height, AxisTaps(src.Width, dw),
+                horizontally: true, decoder: decoder);
+            dst = ResampleAxis(horizontal, dw, src.Height, dh, horizontally: false);
+        }
+        else
+        {
+            dst = FilterAxis(src.Data, src.Width, src.Height, AxisTaps(src.Height, dh),
+                horizontally: false, decoder: decoder);
+        }
+        OutputRender.Encode(dst, space);
+        return frame.WithPixels(new ImageBuffer(dw, dh, dst).InheritSourceFrom(src));
+    }
+
+    internal static ColorSpaceDef? ResolveTransferSpace(CharacterizedPixelEncoding encoding, OutputRecipe recipe)
+    {
+        if (encoding.Transfer != TransferState.ProfileEncoded ||
+            recipe.SignalKind == RenderSignalKind.CineonPrintingDensityLog) return null;
+
+        if (encoding.Profile.Source is ProfileSource.BuiltIn builtIn)
+            return builtIn.Id switch
+            {
+                BuiltInProfileId.Srgb => ColorSpaces.Srgb,
+                BuiltInProfileId.DisplayP3 => ColorSpaces.DisplayP3,
+                BuiltInProfileId.AdobeRgb1998 => ColorSpaces.AdobeRgb,
+                BuiltInProfileId.Rec709 => ColorSpaces.Rec709,
+                BuiltInProfileId.DciP3 => ColorSpaces.DciP3,
+                _ => null,
+            };
+
+        // Legacy output can carry a different curve from the requested display profile.
+        var identity = encoding.Profile.Identity;
+        foreach (var space in new[] { ColorSpaces.Srgb, ColorSpaces.DisplayP3, ColorSpaces.AdobeRgb,
+                                      ColorSpaces.Rec709, ColorSpaces.DciP3 })
+        {
+            if (identity == BuiltInColorProfiles.LegacyPrintLutOutput(space).Identity) return ColorSpaces.Rec709;
+            if (identity == BuiltInColorProfiles.LegacyLinearStage2Output(space).Identity)
+                return space.Transfer == TransferFunction.Linear ? null : space;
+        }
+        return null;
     }
 
     /// <summary>Compute a rectangle of the downscaled image on the same sampling grid as
@@ -186,15 +245,24 @@ public static class Resample
     }
 
     private static float[] FilterAxis(float[] src, int width, int height,
-        (int Start, float[] Weights)[] taps, bool horizontally, int firstRow = 0)
+        (int Start, float[] Weights)[] taps, bool horizontally, int firstRow = 0,
+        OutputRender.SampleDecoder? decoder = null)
+    {
+        int dstWidth = horizontally ? taps.Length : width;
+        int dstHeight = horizontally ? height : taps.Length;
+        var dst = new float[checked(dstWidth * dstHeight * 3)];
+        FilterAxisInto(src, width, height, taps, horizontally, dst, decoder, firstRow);
+        return dst;
+    }
+
+    internal static void FilterAxisInto(float[] src, int width, int height,
+        (int Start, float[] Weights)[] taps, bool horizontally, float[] dst,
+        OutputRender.SampleDecoder? decoder, int firstRow = 0)
     {
         int length = taps.Length;
         int dstWidth = horizontally ? length : width;
-        int dstHeight = horizontally ? height : length;
-        var dst = new float[checked(dstWidth * dstHeight * 3)];
-
         int lines = horizontally ? height : width;
-        ParallelSweep.For(0, lines, line =>
+        void FilterLine(int line)
         {
             for (int i = 0; i < length; i++)
             {
@@ -207,15 +275,25 @@ public static class Resample
                     int si = horizontally
                         ? ((line + firstRow) * width + (start + t)) * 3
                         : ((start + t) * width + line) * 3;
-                    r += src[si] * w; g += src[si + 1] * w; b += src[si + 2] * w;
+                    if (decoder is { } trc)
+                    {
+                        r += trc.Decode(src[si]) * w;
+                        g += trc.Decode(src[si + 1]) * w;
+                        b += trc.Decode(src[si + 2]) * w;
+                    }
+                    else
+                    {
+                        r += src[si] * w; g += src[si + 1] * w; b += src[si + 2] * w;
+                    }
                 }
                 int di = horizontally
                     ? (line * dstWidth + i) * 3
                     : (i * dstWidth + line) * 3;
                 dst[di] = r; dst[di + 1] = g; dst[di + 2] = b;
             }
-        });
-        return dst;
+        }
+        if (lines == 1) FilterLine(0);
+        else ParallelSweep.For(0, lines, FilterLine);
     }
 
     internal static (int Start, float[] Weights)[] AxisTaps(int source, int destination) => destination < source

@@ -58,6 +58,8 @@ public partial class MainViewModel
     private async Task PreparePhotoExportAsync()
     {
         _photoExportActive = true;
+        CancelAccurateSettle();
+        ClearAccurateSource();
         _patchIdleCts?.Cancel();
         _patchCts?.Cancel();
         _patchQueued = null;
@@ -67,6 +69,8 @@ public partial class MainViewModel
             await _patchExportWait.Task;
             _patchExportWait = null;
         }
+        await _accurateSettleLane.WaitAsync();
+        _accurateSettleLane.Release();
         _patchDirty = false;
         ClearZoomSlots();
     }

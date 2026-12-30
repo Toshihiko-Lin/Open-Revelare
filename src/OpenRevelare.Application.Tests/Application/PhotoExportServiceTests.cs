@@ -268,7 +268,7 @@ public sealed class PhotoExportServiceTests : IDisposable
             Downsample = true, MaxLongEdge = 32, ApplySharpen = true, Sharpen = OutputSharpen.Level.High,
         };
         var master = Pipeline.Render(request.Working, request.Parameters, request.PipelineVersion, _colorManagement);
-        var expected = Resample.ToLongEdge(master.Pixels, 32, allowUpscale: false);
+        var expected = Resample.ResizeRendered(master, 32, allowUpscale: false).Pixels;
         OutputSharpen.Apply(expected, OutputSharpen.Level.High);
 
         var result = PhotoExportService.Export(request, _colorManagement);
@@ -278,8 +278,10 @@ public sealed class PhotoExportServiceTests : IDisposable
         Assert.Equal(32, Math.Max(width, height));
     }
 
-    [Fact]
-    public void Sharpening_preserves_a_caller_owned_master()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Sharpening_preserves_a_caller_owned_master(bool requestNoOpResize)
     {
         var request = Request(PhotoExportContainer.Tiff, "output.tiff");
         var master = Pipeline.Render(request.Working, request.Parameters, request.PipelineVersion, _colorManagement);
@@ -290,6 +292,7 @@ public sealed class PhotoExportServiceTests : IDisposable
         var result = PhotoExportService.Export(request with
         {
             PreRenderedMaster = master, ApplySharpen = true, Sharpen = OutputSharpen.Level.High,
+            Downsample = requestNoOpResize, MaxLongEdge = Math.Max(master.Pixels.Width, master.Pixels.Height),
         }, _colorManagement);
 
         Assert.Equal(original, master.Pixels.Data);
@@ -620,7 +623,7 @@ public sealed class PhotoExportServiceTests : IDisposable
 
     private static void AssertRendition(RenderedFrame expected, RenderedFrame actual, bool downsample = false)
     {
-        ImageBuffer pixels = downsample ? Resample.ToLongEdge(expected.Pixels, 32, allowUpscale: false) : expected.Pixels;
+        ImageBuffer pixels = downsample ? Resample.ResizeRendered(expected, 32, allowUpscale: false).Pixels : expected.Pixels;
         Assert.Equal(expected.Encoding, actual.Encoding);
         Assert.Equal((pixels.Width, pixels.Height), (actual.Pixels.Width, actual.Pixels.Height));
         Assert.Equal(pixels.Data, actual.Pixels.Data);

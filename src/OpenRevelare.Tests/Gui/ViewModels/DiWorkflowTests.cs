@@ -10,6 +10,7 @@ using Xunit;
 
 namespace OpenRevelare.Tests;
 
+[Collection("Workbench controls")]
 public sealed class DiWorkflowTests
 {
     private readonly string _dir = Directory.CreateDirectory(
@@ -118,6 +119,7 @@ public sealed class DiWorkflowTests
     public async Task Workflow_switch_is_lossless_undoable_and_reuses_the_prepared_negative()
     {
         using var vm = new MainViewModel(() => 2L << 30);
+        ((IRuntimeMemoryParticipant)vm).ApplyLimits(RuntimeMemoryPolicy.Resolve(MemoryProfile.Auto, 16L << 30));
         await vm.LoadRollAsync([Source("first.tif"), Source("second.tif")]);
         await Settle(vm);
         Assert.True(vm.CanChooseRenderWorkflow);

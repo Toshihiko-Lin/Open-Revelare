@@ -91,7 +91,8 @@ public sealed class StripWorkbenchTests
                 Assert.Equal(afterBatch, RawDecode.SourceCacheStatistics());
             ImageIo.ClearParentDecode();
             var fresh = ImageIo.LoadWorkingPreviewRegion(path, (.5, 0, .25, 1), 96, version, engine, linear);
-            Assert.NotEqual(afterBatch, RawDecode.SourceCacheStatistics());
+            if (RawDecode.EffectiveSourceCacheCapacity > 0)
+                Assert.NotEqual(afterBatch, RawDecode.SourceCacheStatistics());
             Assert.Equal(fresh.Preview.Pixels.Data, next.Preview.Pixels.Data);
         }
         finally { ImageIo.ClearParentDecode(); File.Delete(path); }

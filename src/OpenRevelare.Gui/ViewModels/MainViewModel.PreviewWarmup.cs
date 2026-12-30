@@ -40,6 +40,11 @@ public partial class MainViewModel
             () => reuseFilm && FilmPreviewCacheEnabled
                 ? _filmPreviews.Render(source, p, pipeline, ColorManagement, ct, sourceStamp)
                 : Pipeline.Render(source, p, pipeline, ColorManagement));
+        return PrepareRenderedData(rendered, p, ct);
+    }
+
+    private CachedPreviewData PrepareRenderedData(RenderedFrame rendered, FrameParams p, CancellationToken ct)
+    {
         ct.ThrowIfCancellationRequested();
         PresentationScene scene = RenderTrace.Measure("preview.scene", () => ConvertPreviewScene(rendered));
         ct.ThrowIfCancellationRequested();

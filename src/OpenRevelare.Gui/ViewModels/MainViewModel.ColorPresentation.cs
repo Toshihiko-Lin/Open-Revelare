@@ -180,7 +180,8 @@ public partial class MainViewModel
         PresentationScene? clippingScene,
         bool refreshSprocketMask = false,
         LogMonitor? monitor = null,
-        PreparedScopes? scopes = null)
+        PreparedScopes? scopes = null,
+        PreviewAccuracyState accuracy = PreviewAccuracyState.Proxy)
     {
         ArgumentNullException.ThrowIfNull(rendered);
         ArgumentNullException.ThrowIfNull(scene);
@@ -189,7 +190,11 @@ public partial class MainViewModel
 
         UpdatePresentation(() =>
         {
+            if (_previewRenderedFrame?.Pixels.Width != rendered.Pixels.Width ||
+                _previewRenderedFrame.Pixels.Height != rendered.Pixels.Height)
+                _sprocketOverlayDirty = true;
             _previewRenderedFrame = rendered;
+            PreviewAccuracy = accuracy;
             _previewLogRaw = monitor?.Raw;
             _logUnderflow = monitor?.Underflow ?? 0;
             _logOverflow = monitor?.Overflow ?? 0;
@@ -214,6 +219,7 @@ public partial class MainViewModel
         UpdatePresentation(() =>
         {
             _previewRenderedFrame = null;
+            PreviewAccuracy = PreviewAccuracyState.Proxy;
             _previewLogRaw = null;
             _logUnderflow = _logOverflow = 0;
             UpdateAnalysisScopes(null);

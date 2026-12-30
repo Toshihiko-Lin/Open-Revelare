@@ -40,8 +40,8 @@ public static class HeicIO
             {
                 if (Math.Max(scaledBase.Pixels.Width, scaledBase.Pixels.Height) > edge)
                 {
-                    scaledBase = sdrBase.WithPixels(Resample.ToLongEdge(sdrBase.Pixels, edge, false));
-                    var scaledHdr = hdr.WithPixels(Resample.ToLongEdge(hdr.Pixels, edge, false));
+                    scaledBase = Resample.ResizeRendered(sdrBase, edge, allowUpscale: false);
+                    var scaledHdr = Resample.ResizeRendered(hdr, edge, allowUpscale: false);
                     map = HdrGainMap.Compute(scaledBase, scaledHdr, baseSpace, target,
                         GainMapChannels.PerChannel, useCommonChannelRange: true);
                     basePixels = PreparePixels(scaledBase);
@@ -90,7 +90,7 @@ public static class HeicIO
             {
                 if (Math.Max(scaled.Pixels.Width, scaled.Pixels.Height) > edge)
                 {
-                    scaled = frame.WithPixels(Resample.ToLongEdge(frame.Pixels, edge, allowUpscale: false));
+                    scaled = Resample.ResizeRendered(frame, edge, allowUpscale: false);
                     pixels = null;
                 }
                 // Quality probes share the same quantized pixels, including the expensive

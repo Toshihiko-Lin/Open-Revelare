@@ -712,7 +712,8 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         TiffInputAssumption TiffInputAssumption,
         WorkingFrame Working,
         SourceStamp Source,
-        (double X, double Y, double W, double H)? Box);
+        (double X, double Y, double W, double H)? Box,
+        RawDecode.RawBackend Backend, RawDecode.FbddMode Fbdd);
     private volatile FullSlot? _fullSlot;
 
     [ObservableProperty] private Bitmap? _previewImage;
@@ -854,6 +855,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     [NotifyPropertyChangedFor(nameof(CanToggleLogView))]
     [NotifyPropertyChangedFor(nameof(CanToggleHdrInWorkspace))]
     [NotifyPropertyChangedFor(nameof(DisplayStatus))]
+    [NotifyPropertyChangedFor(nameof(HasPreviewAccuracyStatus))]
     private bool _hasImage;
     [ObservableProperty] private string _fileName = "";
     [ObservableProperty] private HistogramData? _histogram;   // RGB histogram of the rendered positive
@@ -914,6 +916,8 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         // outgoing frame, and the re-select would re-render a frame already on screen.
         if (_reordering) return;
 
+        CancelAccurateSettle();
+        ClearAccurateSource();
         _cinemaNodePreviews.Clear();
         CloseAllDarkroomFloatingWindows();
         SetSmartCastFeedback(null);
@@ -1431,6 +1435,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
             catch (ArgumentException) { SprocketMaskOverlay = null; SprocketMaskScene = null; return; }
         }
 
+        flags = AlignPreviewMask(flags);
         var shaped = new bool[flags.PixelCount];
         for (int p = 0; p < shaped.Length; p++) shaped[p] = flags.Data[p * 3] > 0.5f;
         SprocketMaskOverlay = BitmapConvert.ToMaskOverlay(shaped, flags.Width, flags.Height);
@@ -1443,6 +1448,25 @@ public partial class MainViewModel : ViewModelBase, IDisposable
             blue: 0,
             alpha: 140);
         _sprocketOverlayDirty = false;
+    }
+
+    // The masks describe normalized positions on the proxy. Match the published
+    // grid exactly so rounding of the short edge cannot move the letterbox.
+    private ImageBuffer AlignPreviewMask(ImageBuffer flags)
+    {
+        if (_previewRenderedFrame?.Pixels is not { } target ||
+            (flags.Width == target.Width && flags.Height == target.Height)) return flags;
+        var aligned = new ImageBuffer(target.Width, target.Height);
+        for (int y = 0; y < target.Height; y++)
+        {
+            int sy = (int)((y + .5) * flags.Height / target.Height);
+            for (int x = 0; x < target.Width; x++)
+            {
+                int sx = (int)((x + .5) * flags.Width / target.Width);
+                aligned.Data[(y * target.Width + x) * 3] = flags.Data[(sy * flags.Width + sx) * 3];
+            }
+        }
+        return aligned;
     }
 
     private void UpdateDustOverlay()
@@ -1480,6 +1504,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
             catch (ArgumentException) { DustMaskOverlay = null; DustMaskScene = null; return; }
         }
 
+        flags = AlignPreviewMask(flags);
         var rgba = new byte[checked(flags.PixelCount * 4)];
         for (int i = 0; i < flags.PixelCount; i++)
             DustMaskDisplay.WritePixel(rgba, i, flags.Data[i * 3]);
@@ -2149,6 +2174,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
             _dragSmall = _dragSource = null;
             _darkroomTools.Cancel();
         }
+        _previewSourceSize = (entry.SourceWidth, entry.SourceHeight);
         _previewWorking = entry.Working;
         _previewStamp = entry.Source;
         _calibrationInfoFramePath = frame.Path;
@@ -5646,6 +5672,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
                 OnPropertyChanged(nameof(CalibrationFooterStatusText));
         };
         FilmstripSelection = new(Frames, frame => CurrentFrame = frame);
+        _hasCustomMemoryProbe = previewAvailableBytes is not null;
         _previewAvailableBytes = previewAvailableBytes ?? (() =>
             SystemMemory.TryGetAvailableBytes(out long free) ? free : null);
         _previews = new PreviewCache(_previewAvailableBytes);
@@ -5691,14 +5718,14 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         // contact-sheet dialog has to dirty the roll like any other change.
         Notes.PropertyChanged += (_, _) => { MarkRollDirty(); OnPropertyChanged(nameof(ArchivalSummary)); };
         Loc.Changed += RetranslateText;
-        _memoryRegistration = Memory.Register(this);
+        _memoryRegistration = _hasCustomMemoryProbe ? null : Memory.Register(this);
     }
 
     public void Dispose()
     {
         if (_disposed) return;
         _disposed = true;
-        _memoryRegistration.Dispose();
+        _memoryRegistration?.Dispose();
         _patchIdleCts?.Cancel();
         _patchCts?.Cancel();
         ClearZoomSlots();
@@ -5745,6 +5772,8 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     /// </summary>
     private void RetranslateText()
     {
+        OnPropertyChanged(nameof(PreviewAccuracyStatusText));
+        OnPropertyChanged(nameof(PreviewAccuracyToolTip));
         OnPropertyChanged(nameof(StandardContextSummary));
         OnPropertyChanged(nameof(CompareBeforeHint));
         OnPropertyChanged(nameof(ExposureTrackLabel));

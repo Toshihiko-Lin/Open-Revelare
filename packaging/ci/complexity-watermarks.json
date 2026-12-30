@@ -10,8 +10,8 @@
     "src/OpenRevelare.Core/Color/ColorPipeline.cs": 1164,
     "src/OpenRevelare.Core/Film/Sprocket.cs": 1239,
     "src/OpenRevelare.Gui/ViewModels/MainViewModel.Project.cs": 1248,
-    "src/OpenRevelare.Gui/ViewModels/MainViewModel.Roll.cs": 2665,
-    "src/OpenRevelare.Gui/ViewModels/MainViewModel.cs": 6218,
+    "src/OpenRevelare.Gui/ViewModels/MainViewModel.Roll.cs": 2668,
+    "src/OpenRevelare.Gui/ViewModels/MainViewModel.cs": 6247,
     "src/OpenRevelare.Gui/Views/MainWindow.axaml.cs": 3665,
     "src/OpenRevelare.Gui/Views/PreferencesDialog.axaml.cs": 1114
   },
@@ -32,9 +32,9 @@
       "shared_fields": 0
     },
     "OpenRevelare.Gui.ViewModels.MainViewModel": {
-      "files": 32,
-      "lines": 17050,
-      "shared_fields": 339
+      "files": 33,
+      "lines": 17423,
+      "shared_fields": 346
     },
     "OpenRevelare.Gui.Views.DeviceCalibrationDialog": {
       "files": 5,
@@ -43,7 +43,7 @@
     },
     "OpenRevelare.Gui.Views.MainWindow": {
       "files": 15,
-      "lines": 8864,
+      "lines": 8866,
       "shared_fields": 143
     },
     "OpenRevelare.Gui.Views.PreferencesDialog": {

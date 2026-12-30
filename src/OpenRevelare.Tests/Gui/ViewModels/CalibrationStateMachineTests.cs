@@ -197,6 +197,8 @@ internal static class PhaseBRoll
     internal static async Task<MainViewModel> Open()
     {
         var vm = new MainViewModel(() => 2L << 30);
+        ((OpenRevelare.Application.IRuntimeMemoryParticipant)vm).ApplyLimits(
+            OpenRevelare.Application.RuntimeMemoryPolicy.Resolve(OpenRevelare.Application.MemoryProfile.Auto, 16L << 30));
         await vm.LoadRollAsync([Source(), Source()]);
         await Settle(vm);
         return vm;

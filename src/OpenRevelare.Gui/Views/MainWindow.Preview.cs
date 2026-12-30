@@ -42,6 +42,8 @@ public partial class MainWindow
         PreviewToolbar.SizeChanged += (_, _) =>
         {
             double width = PreviewToolbar.Bounds.Width;
+            PreviewAccuracyLabel.MaxWidth = width < 720 ? 0 : 140;
+            PreviewAccuracyLabel.Margin = width < 720 ? default : new Thickness(0, 0, 6, 0);
             ZoomDetailLabel.MaxWidth = width < 600 ? 0 : 130;
             ZoomDetailLabel.Margin = width < 600 ? default : new Thickness(0, 0, 6, 0);
             ZoomLabel.IsVisible = width >= 380;

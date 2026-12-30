@@ -89,7 +89,7 @@ public static class PhotoExportService
             RenderedFrame positive = Pipeline.RenderSdrRendition(
                 request.Working, ep, request.PipelineVersion, colorManagement, dngSpace);
             ImageBuffer pixels = request.Downsample
-                ? Resample.ToLongEdge(positive.Pixels, request.MaxLongEdge, request.AllowUpscale)
+                ? Resample.ResizeRendered(positive, request.MaxLongEdge, request.AllowUpscale).Pixels
                 : positive.Pixels;
             VerifyBeforeWriting();
             LinearDng.Write(pixels, dngSpace, request.OutputPath, cameraModel: request.DngCameraModel,
@@ -122,8 +122,8 @@ public static class PhotoExportService
         if (request.Downsample)
         {
             // Both layers must stay on the same output pixel grid.
-            sdrBase = sdrBase.WithPixels(Resample.ToLongEdge(sdrBase.Pixels, request.MaxLongEdge, request.AllowUpscale));
-            master = master.WithPixels(Resample.ToLongEdge(master.Pixels, request.MaxLongEdge, request.AllowUpscale));
+            sdrBase = Resample.ResizeRendered(sdrBase, request.MaxLongEdge, request.AllowUpscale);
+            master = Resample.ResizeRendered(master, request.MaxLongEdge, request.AllowUpscale);
         }
         VerifyBeforeWriting();
         return new PhotoExportResult(master, sdrBase, WriteGainMap(master, sdrBase, baseSpace, ep.ResolvedOutputTarget, request));
@@ -166,7 +166,7 @@ public static class PhotoExportService
             master.Recipe.DeliveryIntent != intent || master.Encoding.Range != NumericRange.Extended)
             master = Pipeline.RenderForDelivery(request.Working, ep, request.PipelineVersion, cmm, intent);
         if (request.Downsample)
-            master = master.WithPixels(Resample.ToLongEdge(master.Pixels, request.MaxLongEdge, request.AllowUpscale));
+            master = Resample.ResizeRendered(master, request.MaxLongEdge, request.AllowUpscale);
         CheckSources(request.VerifySourcesCurrent, ct);
         if (scene)
         {
@@ -266,17 +266,13 @@ public static class PhotoExportService
 
     private static RenderedFrame PrepareSingleRendition(RenderedFrame master, PhotoExportRequest request)
     {
-        // Resize the finished render so Stage 1 still measures the original pixels.
-        if (request.Downsample && request.ApplySharpen && request.Sharpen != OutputSharpen.Level.None)
-            return master.WithPixels(OutputSharpen.ResizeAndApply(
-                master.Pixels, request.MaxLongEdge, request.AllowUpscale, request.Sharpen));
-
+        // Sharpen at delivery size after the linear-light filter has restored display codes.
         var output = request.Downsample
-            ? master.WithPixels(Resample.ToLongEdge(master.Pixels, request.MaxLongEdge, request.AllowUpscale))
+            ? Resample.ResizeRendered(master, request.MaxLongEdge, request.AllowUpscale)
             : master;
-        if (request.ApplySharpen)
+        if (request.ApplySharpen && request.Sharpen != OutputSharpen.Level.None)
         {
-            if (ReferenceEquals(output, request.PreRenderedMaster) && request.Sharpen != OutputSharpen.Level.None)
+            if (ReferenceEquals(output, request.PreRenderedMaster))
             {
                 // A benchmark render can still be held by the caller.
                 var pixels = output.Pixels;

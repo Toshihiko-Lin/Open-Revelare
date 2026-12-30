@@ -28,6 +28,7 @@ struct Session {
     size_t staging_bytes = 0;
     std::array<Buffer,12> buffers;
     ComPtr<IDXGIAdapter3> adapter;
+    ComPtr<IDXGIDevice3> dxgi3;
 
     FilmCache cache;
     static constexpr bool staging_required = true;
@@ -35,14 +36,18 @@ struct Session {
         for (int i = 0; i < 8; ++i) buffers[i] = {};
         staging.Reset();
         staging_bytes = 0;
+        // Readback waits for GPU work, but D3D11 can still defer destruction.
+        // Drop bindings and flush releases before trimming driver allocations.
+        // dispatch() rebinds everything; slots 8..11 still own the film and tables.
+        context->ClearState();
+        context->Flush();
+        if (dxgi3) dxgi3->Trim();
     }
     void clear_buffers() {
-        clear_scratch();
         for (int i = 8; i < 12; ++i) buffers[i] = {};
         cache.slots[0] = cache.slots[1] = {};
         cache.paper_valid = cache.srgb_valid = false;
-        context->ClearState();
-        context->Flush();
+        clear_scratch();
     }
     void prepare(BufferPlan required, bool resident = false) {
         // Query the process budget each time: other applications may consume VRAM.
@@ -86,6 +91,7 @@ struct Session {
         // Hardware only: WARP is a CPU implementation, not GPU acceleration.
         check(D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, 0,
             &level, 1, D3D11_SDK_VERSION, &device, nullptr, &context));
+        device.As(&dxgi3);
         ComPtr<IDXGIDevice> dxgi;
         ComPtr<IDXGIAdapter> base_adapter;
         if (SUCCEEDED(device.As(&dxgi)) && SUCCEEDED(dxgi->GetAdapter(&base_adapter)))

@@ -87,6 +87,30 @@ public static class RegionRender
         return SourceBounds(srcW, srcH, cal, rect);
     }
 
+    /// <summary>Half-open source bounds for an integer rectangle on the displayed grid.</summary>
+    public static (int X0, int Y0, int X1, int Y1) RequiredSourceBoundsForRect(
+        int srcW, int srcH, FrameParams cal, (int X0, int Y0, int X1, int Y1) outputRect)
+        => SourceBounds(srcW, srcH, cal, outputRect);
+
+    /// <summary>Render an exact half-open rectangle without rounding through normalized coordinates.</summary>
+    public static RenderedFrame RenderRectFromSlice(WorkingFrame slice, int ofsX, int ofsY, int srcW, int srcH,
+        FrameParams cal, (int X0, int Y0, int X1, int Y1) outputRect, ColorPipelineVersion version,
+        IColorManagementEngine cmm)
+    {
+        ArgumentNullException.ThrowIfNull(slice);
+        if (!Enum.IsDefined(version)) throw new ArgumentOutOfRangeException(nameof(version));
+        if (version != ColorPipelineVersion.LegacyV1) ArgumentNullException.ThrowIfNull(cmm);
+        // Use the full export plan, including legacy colour balance. Only the old zoom
+        // entry points need ResolveRegionPlan's compatibility override.
+        var plan = EffectiveFrameParameters.ResolvePlan(cal, version);
+        var (w, h) = DisplayedSize(srcW, srcH, plan.Parameters);
+        if (outputRect.X0 < 0 || outputRect.Y0 < 0 || outputRect.X1 > w || outputRect.Y1 > h ||
+            outputRect.X0 >= outputRect.X1 || outputRect.Y0 >= outputRect.Y1)
+            throw new ArgumentOutOfRangeException(nameof(outputRect));
+        var pixels = RenderPositiveRect(slice.Pixels, ofsX, ofsY, srcW, srcH, plan, outputRect, cmm);
+        return Pipeline.DescribeRenderedPixels(pixels, plan);
+    }
+
     /// <summary>
     /// <see cref="RequiredSourceBounds"/> for the NEGATIVE patch.
     ///
@@ -215,14 +239,25 @@ public static class RegionRender
         FrameParams cal, Roi roi, bool negative, double[]? negativeWb,
         bool trackFill, out bool[]? fill, ColorPipelineVersion pipelineVersion = ColorPipelineVersion.ManagedV2)
     {
-        fill = null;
         var (rect, realised) = Realise(frameW, frameH, cal, roi);
+        return (RenderPhysicalRect(source, sourceX0, sourceY0, frameW, frameH, cal, rect,
+            negative, negativeWb, trackFill, out fill, pipelineVersion), realised);
+    }
+
+    private static ImageBuffer RenderPhysicalRect(
+        ImageBuffer source, int sourceX0, int sourceY0, int frameW, int frameH,
+        FrameParams cal, (int X0, int Y0, int X1, int Y1) rect, bool negative, double[]? negativeWb,
+        bool trackFill, out bool[]? fill, ColorPipelineVersion pipelineVersion)
+    {
+        fill = null;
         var b = SourceBounds(frameW, frameH, cal, rect);
 
         // Narrow the caller's slice to exactly what is needed. Costs one copy and keeps every
         // operator below working on the tight rectangle regardless of how generous the decode was.
         int sw = b.X1 - b.X0, sh = b.Y1 - b.Y0;
-        var slice = new ImageBuffer(sw, sh);
+        if (b.X0 < sourceX0 || b.Y0 < sourceY0 || b.X1 - sourceX0 > source.Width || b.Y1 - sourceY0 > source.Height)
+            throw new ArgumentException("The source slice does not cover the required rectangle.", nameof(source));
+        var slice = new ImageBuffer(sw, sh).InheritSourceFrom(source);
         for (int y = 0; y < sh; y++)
         {
             int sy = b.Y0 + y - sourceY0;
@@ -258,7 +293,7 @@ public static class RegionRender
             // the preview underneath are one image at two resolutions, so any difference here is a
             // flash the moment the user zooms.
             NegativeView.ToDisplay(negOut.Data, cal.ResolvedOutputSpace);
-            return (negOut, realised);
+            return negOut;
         }
 
         if (cal.DustEnabled && cal.AutomaticDustMask is { } automatic)
@@ -300,7 +335,7 @@ public static class RegionRender
         if (cal.Monochrome) Monochrome.FoldInPlace(slice.Data);
 
         ImageBuffer inverted = cal.IsPositiveFilm ? slice
-            : Inversion.Invert(slice, cal, cal.DecoupleChromaAmp, Pipeline.ResolveChromaMatrix(cal), version: pipelineVersion);
+            : Inversion.InvertInPlace(slice, cal, cal.DecoupleChromaAmp, Pipeline.ResolveChromaMatrix(cal), version: pipelineVersion);
         if (mask != null) Sprocket.ApplyMask(inverted.Data, mask);
 
         // ── Geometry: one composed inverse map, output rect → source coordinate ──
@@ -323,7 +358,7 @@ public static class RegionRender
             fill = outFill;
         }
 
-        return (outImg, realised);
+        return outImg;
     }
 
     /// <summary>
@@ -410,15 +445,23 @@ public static class RegionRender
         ImageBuffer source, int sourceX0, int sourceY0, int frameW, int frameH,
         ResolvedRenderPlan plan, Roi roi, IColorManagementEngine? colorManagement)
     {
+        var (rect, realised) = Realise(frameW, frameH, plan.Parameters, roi);
+        return (RenderPositiveRect(source, sourceX0, sourceY0, frameW, frameH, plan, rect, colorManagement), realised);
+    }
+
+    private static ImageBuffer RenderPositiveRect(
+        ImageBuffer source, int sourceX0, int sourceY0, int frameW, int frameH,
+        ResolvedRenderPlan plan, (int X0, int Y0, int X1, int Y1) rect, IColorManagementEngine? colorManagement)
+    {
         var cal = plan.Parameters;
-        var (pixels, realised) = RenderPhysical(source, sourceX0, sourceY0, frameW, frameH, cal, roi,
+        var pixels = RenderPhysicalRect(source, sourceX0, sourceY0, frameW, frameH, cal, rect,
             negative: false, negativeWb: null, trackFill: cal.OutputIntent == OutputIntent.Basic,
             out var fill, plan.Version);
         if (plan.Version != ColorPipelineVersion.LegacyV1)
             Pipeline.FinishManaged(pixels, fill, plan, colorManagement!);
         else if (cal.OutputIntent == OutputIntent.Basic)
             Pipeline.ApplyLegacyOutput(pixels, fill, cal);
-        return (pixels, realised);
+        return pixels;
     }
 
     private static ((int X0, int Y0, int X1, int Y1) Rect, Roi Realised) Realise(
@@ -480,7 +523,7 @@ public static class RegionRender
             sx0 = Math.Min(sx0,d.X0)-2; sy0 = Math.Min(sy0,d.Y0)-2;
             sx1 = Math.Max(sx1,d.X1)+2; sy1 = Math.Max(sy1,d.Y1)+2;
         }
-        if (cal.EmbeddedLens is null && LensfunCorrections.IsActive(cal) && cal.Lensfun!.Distortion is not null)
+        if (cal.EmbeddedLens is not { IsUsable: true } && LensfunCorrections.IsActive(cal) && cal.Lensfun!.Distortion is not null)
         {
             var d = LensfunCorrections.SourceBounds(sx0, sy0, sx1, sy1, cal.Lensfun, srcW, srcH);
             sx0 = Math.Min(sx0, d.X0) - 2; sy0 = Math.Min(sy0, d.Y0) - 2;
@@ -531,6 +574,13 @@ public static class RegionRender
         var dst = new ImageBuffer(outW, outH);
         float[] s = src.Data, d = dst.Data;
         int sw = src.Width, sh = src.Height;
+        if (cal.Rotation == 0 && cal.QuarterTurns == 0 && !cal.FlipH && !cal.FlipV)
+        {
+            int start = (rect.Y0 + cy0 - ofsY) * sw + rect.X0 + cx0 - ofsX;
+            for (int y = 0; y < outH; y++)
+                Array.Copy(s, (start + y * sw) * 3, d, y * outW * 3, outW * 3);
+            return dst;
+        }
         const float Fill = 1.0f;   // Geometry.ApplyRotation's white corners
 
         Parallel.For(0, outH, oy =>

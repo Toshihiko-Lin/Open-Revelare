@@ -263,7 +263,7 @@ public sealed class HeicExportTests
             // Reusing pixels across quality probes must match a fresh encode at the chosen
             // quality/resolution, including after shrinking the original HDR or SDR frame.
             byte[] fitted = File.ReadAllBytes(path);
-            var expected = frame.WithPixels(Resample.ToLongEdge(frame.Pixels, fit.LongEdge, allowUpscale: false));
+            var expected = Resample.ResizeRendered(frame, fit.LongEdge, allowUpscale: false);
             HeicIO.ExportHeic(expected, path, fit.Quality);
             Assert.Equal(fitted, File.ReadAllBytes(path));
         });
