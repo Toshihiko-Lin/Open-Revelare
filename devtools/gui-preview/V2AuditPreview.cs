@@ -502,13 +502,14 @@ internal static class V2AuditPreview
             {
                 if (import.FileList.Bounds.Height is < 64 or > 90)
                     throw new Exception($"Unexpected tray height {import.FileList.Bounds}");
-                if (import.AdvancedOpticsExpander.IsExpanded) throw new Exception("Optics should start collapsed");
-                import.LightSourceChoice.SelectedIndex = 1;
+                if (import.RgbCalibrationPanel.IsVisible) throw new Exception("RGB calibration panel should start hidden");
+                import.RgbLightChoice.IsChecked = true;
                 Settle(import);
-                if (!import.AdvancedOpticsExpander.IsExpanded || import.OkBtn.IsEnabled || !import.ReadyHint.IsEffectivelyVisible)
+                if (!import.RgbCalibrationPanel.IsVisible || import.OkBtn.IsEnabled || !import.ReadyHint.IsEffectivelyVisible)
                     throw new Exception("Hidden RGB optics validation");
-                import.LightSourceChoice.SelectedIndex = 0;
-                if (!import.OkBtn.IsEnabled) throw new Exception("White light import remained blocked");
+                import.WhiteLightChoice.IsChecked = true;
+                Settle(import);
+                if (import.RgbCalibrationPanel.IsVisible || !import.OkBtn.IsEnabled) throw new Exception("White light import remained blocked");
             }
             if (dialog is ExportDialog export)
             {
