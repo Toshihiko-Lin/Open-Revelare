@@ -43,7 +43,7 @@
     },
     "OpenRevelare.Gui.Views.MainWindow": {
       "files": 15,
-      "lines": 8862,
+      "lines": 8864,
       "shared_fields": 143
     },
     "OpenRevelare.Gui.Views.PreferencesDialog": {

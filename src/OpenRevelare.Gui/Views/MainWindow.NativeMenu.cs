@@ -314,8 +314,9 @@ public partial class MainWindow
     {
         var item = Item(Loc.T("启用 HDR 动态范围"), (EventHandler)((_, _) => ToggleWorkspaceHdr()), gesture: "Shift+H");
         item.ToggleType = NativeMenuItemToggleType.CheckBox;
-        item.Bind(NativeMenuItem.IsCheckedProperty,
-            new Binding(nameof(Vm.IsEffectiveHdrEnabled)) { Source = Vm, Mode = BindingMode.OneWay });
+        if (Vm is not null)
+            _nativeMenuBindings.Add(item.Bind(NativeMenuItem.IsCheckedProperty,
+                new Binding(nameof(Vm.IsEffectiveHdrEnabled)) { Source = Vm, Mode = BindingMode.OneWay }));
         return Bind(item, nameof(Vm.CanToggleHdrInWorkspace));
     }
 
@@ -327,8 +328,9 @@ public partial class MainWindow
             Header = Loc.T("显示齿孔遮罩"),
             ToggleType = NativeMenuItemToggleType.CheckBox,
         };
-        item.Bind(NativeMenuItem.IsCheckedProperty,
-            new Binding(nameof(Vm.ShowSprocketMask)) { Source = Vm, Mode = BindingMode.TwoWay });
+        if (Vm is not null)
+            _nativeMenuBindings.Add(item.Bind(NativeMenuItem.IsCheckedProperty,
+                new Binding(nameof(Vm.ShowSprocketMask)) { Source = Vm, Mode = BindingMode.TwoWay }));
         return Bind(item, nameof(Vm.HasImage));
     }
 
